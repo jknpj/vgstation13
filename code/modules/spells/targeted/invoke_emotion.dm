@@ -106,14 +106,15 @@ var/global/list/invoked_emotions = list()
 		return FALSE	//Not that easy
 	..()
 
-/obj/item/weapon/paper/emotion_invoker/pickup(mob/living/carbon/user)
-	if(isActive && curseTarget)
-		if(user != curseTarget)
-			var/datum/organ/external/affecting = user.get_active_hand_organ()
-			if(affecting.take_damage(1 * cursePower))
-				user.UpdateDamageIcon()
-				to_chat(user, "<span class='warning'>Ouch, paper cut!</span>")
-			user.drop_item(src)
+/obj/item/weapon/paper/emotion_invoker/pickup(mob/living/user)
+	if(isActive && curseTarget && iscarbon(user))
+		var/mob/living/carbon/C = user
+		if(C != curseTarget)
+			var/datum/organ/external/affecting = C.get_active_hand_organ()
+			if(affecting && affecting.take_damage(1 * cursePower))
+				C.UpdateDamageIcon()
+				to_chat(C, "<span class='warning'>Ouch, paper cut!</span>")
+			C.drop_item(src)
 
 /obj/item/weapon/paper/emotion_invoker/Destroy()
 	processing_objects.Remove(src)

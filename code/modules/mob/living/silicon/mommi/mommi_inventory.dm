@@ -41,6 +41,7 @@
 	//inv_sight.icon_state = "sight"
 
 	update_items()
+	W.pickup(src)
 	return TRUE
 
 /mob/living/silicon/robot/mommi/u_equip(W as obj)

@@ -6385,9 +6385,9 @@
 	return 1
 
 /obj/item/weapon/reagent_containers/food/snacks/chocofrog/pickup(mob/living/user as mob)
-	var/mob/living/carbon/human/H = user
-	if(!H)
+	if(!ishuman(user))
 		return 1
+	var/mob/living/carbon/human/H = user
 
 	spawn(0)
 		if((clumsy_check(H)) || prob(25))

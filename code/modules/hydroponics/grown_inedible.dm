@@ -157,10 +157,12 @@
 	if(istype(M, /mob/living))
 		to_chat(M, "<span class='warning'>You are heated by the warmth of the of the [name]!</span>")
 		M.bodytemperature += potency/2 * TEMPERATURE_DAMAGE_COEFFICIENT
-/obj/item/weapon/grown/novaflower/pickup(mob/living/carbon/human/user as mob)
-	if(!user.gloves || arcanetampered)
-		to_chat(user, "<span class='warning'>The [name] burns your bare hand!</span>")
-		user.adjustFireLoss(rand(1,5))
+/obj/item/weapon/grown/novaflower/pickup(mob/living/user)
+	if(ishuman(user))
+		var/mob/living/carbon/human/H = user
+		if(!H.gloves || arcanetampered)
+			to_chat(H, "<span class='warning'>The [name] burns your bare hand!</span>")
+			H.adjustFireLoss(rand(1,5))
 
 /obj/item/weapon/grown/novaflower/suicide_act(var/mob/living/user)
 	to_chat(viewers(user), "<span class='danger'>[user] is eating some of the [src.name]! It looks like \he's trying to commit suicide.</span>")
@@ -181,14 +183,15 @@
 	throw_range = 3
 	origin_tech = Tc_COMBAT + "=1"
 
-/obj/item/weapon/grown/nettle/pickup(mob/living/carbon/human/user as mob) //todo this
-	if(istype(user))
-		if(!user.gloves || arcanetampered)
-			to_chat(user, "<span class='warning'>The nettle burns your bare hand!</span>")
-			var/datum/organ/external/affecting = user.get_active_hand_organ()
+/obj/item/weapon/grown/nettle/pickup(mob/living/user)
+	if(ishuman(user))
+		var/mob/living/carbon/human/H = user
+		if(!H.gloves || arcanetampered)
+			to_chat(H, "<span class='warning'>The nettle burns your bare hand!</span>")
+			var/datum/organ/external/affecting = H.get_active_hand_organ()
 			if(affecting && affecting.take_damage(0,force))
-				user.UpdateDamageIcon()
-	else
+				H.UpdateDamageIcon()
+	else if(iscarbon(user))
 		user.take_organ_damage(0,force)
 		to_chat(user, "<span class='warning'>The nettle burns your bare hand!</span>")
 
@@ -232,17 +235,16 @@
 	to_chat(viewers(user), "<span class='danger'>[user] is eating some of the [src.name]! It looks like \he's trying to commit suicide.</span>")
 	return (SUICIDE_ACT_BRUTELOSS|SUICIDE_ACT_TOXLOSS)
 
-/obj/item/weapon/grown/deathnettle/pickup(mob/living/carbon/human/user as mob)
-	if(!user.gloves)
-		if(istype(user, /mob/living/carbon/human))
-			var/datum/organ/external/affecting = user.get_active_hand_organ()
-			if(affecting.take_damage(0,force))
-				user.UpdateDamageIcon()
-		else
-			user.take_organ_damage(0,force)
-		if(prob(50))
-			user.Paralyse(5)
-			to_chat(user, "<span class='warning'>You are stunned by the Deathnettle when you try picking it up!</span>")
+/obj/item/weapon/grown/deathnettle/pickup(mob/living/user)
+	if(ishuman(user))
+		var/mob/living/carbon/human/H = user
+		if(!H.gloves)
+			var/datum/organ/external/affecting = H.get_active_hand_organ()
+			if(affecting && affecting.take_damage(0,force))
+				H.UpdateDamageIcon()
+			if(prob(50))
+				H.Paralyse(5)
+				to_chat(H, "<span class='warning'>You are stunned by the Deathnettle when you try picking it up!</span>")
 
 /obj/item/weapon/grown/deathnettle/attack(mob/living/carbon/M as mob, mob/user as mob)
 	if(!..())
