@@ -7,6 +7,7 @@
 	special_role = NINJA
 	logo_state = "ninja-logo"
 	wikiroute = NINJA
+	drops_on_borging = TRUE
 	disallow_job = TRUE
 	restricted_jobs = list()
 	greets = list(GREET_DEFAULT,GREET_WEEB,GREET_CUSTOM)
