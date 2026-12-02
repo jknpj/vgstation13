@@ -561,6 +561,7 @@
 	name = "thrall"
 	special_role = "thrall"
 	logo_state = "thrall-logo"
+	drops_on_borging = TRUE
 
 	var/datum/role/vampire/master
 
