@@ -1844,6 +1844,7 @@
 #include "code\modules\mecha\mecha_visuals.dm"
 #include "code\modules\mecha\mecha_access.dm"
 #include "code\modules\mecha\mecha_ui.dm"
+#include "code\modules\mecha\mecha_tgui.dm"
 #include "code\modules\mecha\mecha_spells.dm"
 #include "code\modules\mecha\mecha_power.dm"
 #include "code\modules\mecha\mecha_misc.dm"

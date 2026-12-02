@@ -84,6 +84,7 @@
 	var/datum/global_iterator/pr_inertial_movement //controls inertial movement in spesss
 	var/datum/global_iterator/pr_give_air //moves air from tank to cabin
 	var/datum/global_iterator/pr_internal_damage //processes internal damage
+	var/datum/global_iterator/pr_cockpit_update //refreshes the open TGUI cockpit
 
 	var/dash_dir = null
 	var/wreckage
@@ -294,6 +295,7 @@
 	pr_inertial_movement = new /datum/global_iterator/mecha_intertial_movement(null,0)
 	pr_give_air = new /datum/global_iterator/mecha_tank_give_air(list(src))
 	pr_internal_damage = new /datum/global_iterator/mecha_internal_damage(list(src),0)
+	pr_cockpit_update = new /datum/global_iterator/mecha_cockpit_update(list(src))
 
 /obj/mecha/proc/check_for_support()
 	if(locate(/obj/structure/grille, orange(1, src)) || locate(/obj/structure/lattice, orange(1, src)) || locate(/turf/simulated, orange(1, src)) || locate(/turf/unsimulated, orange(1, src)))
