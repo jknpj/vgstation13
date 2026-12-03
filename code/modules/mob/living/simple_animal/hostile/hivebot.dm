@@ -35,12 +35,24 @@
 
 	blooded = FALSE
 
+// Installs a behavior tree controller on a hivebot combat variant. Kept as
+// a proc so the combat variants can pick their exact tree; the base hivebot and
+// the beacon are migrated by the generic hostile hook.
+/mob/living/simple_animal/hostile/hivebot/proc/use_behavior_tree(list/tree)
+	stop_automated_movement = TRUE
+	wander = 0
+	return set_ai_tree(tree)
+
 /mob/living/simple_animal/hostile/hivebot/range
 	name = "Ranged Hivebot"
 	desc = "A biggish robot. This one has a gun!"
 	ranged = 1
 	retreat_distance = 5
 	minimum_distance = 5
+
+/mob/living/simple_animal/hostile/hivebot/range/New()
+	..()
+	use_behavior_tree(bt_ranged_hostile_tree(retreat_distance = retreat_distance))
 
 /mob/living/simple_animal/hostile/hivebot/rapid
 	name = "Rapidfire Hivebot"
@@ -50,11 +62,21 @@
 	retreat_distance = 5
 	minimum_distance = 5
 
+/mob/living/simple_animal/hostile/hivebot/rapid/New()
+	..()
+	use_behavior_tree(bt_ranged_hostile_tree(retreat_distance = retreat_distance))
+
 /mob/living/simple_animal/hostile/hivebot/strong
 	name = "Strong Hivebot"
 	desc = "A robot, this one is armed and looks tough!"
 	health = 80
 	ranged = 1
+
+// The strong hivebot runs the ranged tree. Its legacy ranged attack is triggered
+// through use_ability, and the legacy hostile AI no longer acquires targets.
+/mob/living/simple_animal/hostile/hivebot/strong/New()
+	..()
+	use_behavior_tree(bt_ranged_hostile_tree())
 
 /mob/living/simple_animal/hostile/hivebot/emp_act(severity)
 	if(flags & INVULNERABLE)
