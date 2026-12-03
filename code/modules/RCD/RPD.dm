@@ -101,7 +101,7 @@
 // This is to prevent the mouse wheel bindings (which require alt and such)
 // from being a pain to use, because alt click intercepts regular clicks.
 /obj/item/device/rcd/rpd/proc/mob_onclickon(mob/user, list/modifiers, atom/target)
-	if (user.get_active_hand() != src)
+	if (!user.is_holding_item(src))
 		return
 	if(istype(target, /mob/living/carbon))
 		return //If we're alt clicking a carbon, let's assume we want to interact with them.

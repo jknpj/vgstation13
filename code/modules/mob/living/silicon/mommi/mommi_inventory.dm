@@ -2,7 +2,7 @@
 //as they handle all relevant stuff like adding it to the player's screen and such
 
 /mob/living/silicon/robot/mommi/is_holding_item(item)
-	return get_active_hand() == item
+	return tool_state == item
 
 /mob/living/silicon/robot/mommi/get_all_slots()
 	return list(tool_state, head_state)
