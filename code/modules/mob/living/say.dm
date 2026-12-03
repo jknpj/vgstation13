@@ -292,8 +292,7 @@ var/list/headset_modes = list(
 			if(hear_radio_only())
 				type = null //This kills the deaf check for radio only.
 	else
-		deaf_message = "<span class='notice'>You can't hear yourself!</span>"
-		deaf_type = 2 // Since you should be able to hear yourself without looking
+		type = null //You always see your own speech, even when deaf.
 	var/atom/movable/AM = speech.speaker.GetSource()
 	if(!say_understands((istype(AM) ? AM : speech.speaker),speech.language)|| force_compose) //force_compose is so AIs don't end up without their hrefs.
 		rendered_message = render_speech(speech)
