@@ -37,8 +37,7 @@
 		return ..()
 
 /obj/item/clothing/suit/storage/attackby(obj/item/weapon/W as obj, mob/user as mob)
-	hold.attackby(W,user)
-	return 1
+	return hold.attackby(W,user)
 
 /obj/item/clothing/suit/storage/emp_act(severity)
 	hold.emp_act(severity)

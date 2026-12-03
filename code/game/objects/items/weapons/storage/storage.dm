@@ -499,6 +499,8 @@
 		return*/
 
 	if(isrobot(user))
+		if(istype(W, /obj/item/weapon/soap) && (!isMoMMI(user) || istype(src, /obj/item/weapon/storage/internal)))
+			return 0 //Let the soap's afterattack handle cleaning instead of resolving the click here.
 		if(isMoMMI(user))
 			var/mob/living/silicon/robot/mommi/M = user
 			if(M.is_in_modules(W))
