@@ -3,6 +3,8 @@
 	if(brain_dead_chat())
 		return say_dead(message) // he's dead. Let him speak to the dead.
 	else
+		if(copytext(message, 1, 2) == "*")
+			return ..(message) //Let emote commands parse before EMP scrambling.
 		if(prob(emp_damage*4))
 			if(prob(10))
 				return
