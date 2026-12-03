@@ -85,6 +85,9 @@ var/global/list/all_robot_modules = default_nanotrasen_robot_modules + emergency
 #define CYBORG_MAX_TONER 100
 #define CYBORG_PHOTO_COST 20
 #define ROBOT_LOW_POWER 100
+#define SILICON_MODULELOCK_MIN_DURATION 10
+#define SILICON_MODULELOCK_MAX_DURATION 60
+#define SILICON_MODULELOCK_STARMAN_DURATION 4
 
 //Respawnable defines
 #define MEDICAL_MAX_KIT 10

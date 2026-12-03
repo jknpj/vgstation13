@@ -77,7 +77,8 @@
 	var/jeton = FALSE
 
 	var/modulelock = FALSE
-	var/modulelock_time = 120
+	var/modulelock_time = 0
+	var/modulelock_end = 0
 	var/lawupdate = TRUE //Cyborgs will sync their laws with their AI by default
 	var/lockdown //Used when locking down a borg to preserve cell charge
 	var/scrambledcodes = FALSE // Used to determine if a borg shows up on the robotics console.  Setting to one hides them.
@@ -511,7 +512,9 @@
 /mob/living/silicon/robot/emp_act(severity)
 	..()
 	if(prob(50/severity))
-		modulelock_time = rand(10,60)
+		var/lock_duration = rand(SILICON_MODULELOCK_MIN_DURATION, SILICON_MODULELOCK_MAX_DURATION)
+		modulelock_end = REALTIMEOFDAY + lock_duration SECONDS
+		modulelock_time = lock_duration
 		modulelock = TRUE
 
 /mob/living/silicon/robot/triggerAlarm(var/class, area/A, var/O, var/alarmsource)
@@ -1348,6 +1351,12 @@
 
 /mob/living/silicon/robot/proc/toggle_modulelock()
 	modulelock = !modulelock
+	if(modulelock)
+		modulelock_time = SILICON_MODULELOCK_MAX_DURATION
+		modulelock_end = REALTIMEOFDAY + modulelock_time SECONDS
+	else
+		modulelock_time = 0
+		modulelock_end = 0
 	return modulelock
 
 //Currently only used for borg movement, to avoid awkward situations where borgs with RTG or basic cells are always slowed down

@@ -45,7 +45,8 @@
 /mob/living/silicon/robot/starman/emp_act(severity)
 	..()
 	if(modulelock)
-		modulelock_time = min(modulelock_time, 4 SECONDS)
+		modulelock_end = min(modulelock_end, REALTIMEOFDAY + SILICON_MODULELOCK_STARMAN_DURATION SECONDS)
+		modulelock_time = round((modulelock_end - REALTIMEOFDAY) / (1 SECONDS))
 
 /mob/living/silicon/robot/starman/getarmor()
 	return 30
