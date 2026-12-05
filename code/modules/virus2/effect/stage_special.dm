@@ -138,7 +138,7 @@
 	if(iscatbeast(H))
 		to_chat(H, "<span class='notice'>You feel right at home.</span>")
 		return
-	if(H.species && istype(H.species, /datum/species/human/felinid))
+	if(isfelinid(H))
 		to_chat(H, "<span class='notice'>You feel right at home... more than you already do.</span>")
 		return
 	if(H.species && H.species.name == "Human")

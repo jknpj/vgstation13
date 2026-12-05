@@ -139,7 +139,7 @@
 				dir = pick(cardinal - dir)
 
 		var/toxo_seek = FALSE
-		if(!client)
+		if(!client && !(status_flags & GODMODE))
 			try_catch_toxoplasmosis(can_see)
 			toxo_seek = toxo_seeking(can_see)
 		if(toxo_seek)
@@ -296,7 +296,7 @@
 		return FALSE
 	//To the parasite, a Tajaran is close enough to a cat to be worth walking toward, and a
 	//fellow host is reassuring company.
-	return istype(H.species, /datum/species/human/felinid) || iscatbeast(H) || mob_has_toxo(H)
+	return isfelinid(H) || iscatbeast(H) || mob_has_toxo(H)
 
 /mob/living/simple_animal/mouse/proc/toxo_seeking(var/list/can_see)
 	if(!has_toxo())
