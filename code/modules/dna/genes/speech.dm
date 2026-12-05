@@ -117,6 +117,7 @@
 	var/list/phrase_rules = list()
 	var/list/word_rules = list()
 	var/list/intraword_rules = list()
+	var/list/intraword_space_rules = list()
 	var/list/punctuation_rules = list()
 
 /datum/speech_filter/felinid/New()
@@ -310,7 +311,10 @@
 		"x" = "ks"
 	)
 	for(var/orig in intraword)
-		intraword_rules += list(list(regex(orig, "ig"), intraword[orig]))
+		if(findtext(orig, " "))
+			intraword_space_rules += list(list(regex(orig, "ig"), intraword[orig]))
+		else
+			intraword_rules += list(list(regex(orig, "ig"), intraword[orig]))
 
 	// 4. Punctuation (the translator's comma rule is broken, so it is not ported).
 	punctuation_rules += list(list(regex("\\.", "g"), ", nya~"))
@@ -323,6 +327,15 @@
 	//whole-word rules as well (love -> lub -> wub). The reference translator does not
 	//re-scan whole words, so each token is processed once: a whole-word hit is final,
 	//otherwise the intraword rules are applied to it.
+	//Whisper runs treat_speech three times, so revert our own suffixes before
+	//re-applying them: otherwise the inserted punctuation gets suffixed again.
+	while(findtext(msg, ", nyan~!"))
+		msg = replacetext(msg, ", nyan~!", "!")
+	while(findtext(msg, ", nya?"))
+		msg = replacetext(msg, ", nya?", "?")
+	while(findtext(msg, ", nya~"))
+		msg = replacetext(msg, ", nya~", ".")
+
 	var/regex/R
 	for(var/list/rule in phrase_rules)
 		R = rule[1]
@@ -350,6 +363,12 @@
 		outtokens += token
 
 	msg = jointext(outtokens, " ")
+	//Space-bearing intraword rules need the whole message, not a single token.
+	for(var/list/rule in intraword_space_rules)
+		R = rule[1]
+		var/space_result = R.Replace(msg, rule[2])
+		if(space_result)
+			msg = space_result
 	for(var/list/rule in punctuation_rules)
 		R = rule[1]
 		var/punct_result = R.Replace(msg, rule[2])
