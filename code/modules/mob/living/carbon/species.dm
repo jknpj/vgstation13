@@ -374,7 +374,8 @@ var/global/list/emag_cloneable_species = list()
 
 	species_intro = "You are a Felinid: a baseline human whose brain and body have been permanently rewritten by Space Toxoplasmosis.<br>\
 					You have cat ears, a cat tail, and a deep, abiding affection for station cats.<br>\
-					Curing the disease will not make you human again. This was the biggest mistake of your life."
+					Curing the disease will not make you human again.<br>\
+					Porting this race was my biggest mistake. It is infamous for erotic roleplay on other servers, and that is banned here. Don't get ideas."
 
 	//Per-mob cooldowns (the species datum is instantiated per mob in set_species()).
 	var/last_laser_pounce = 0
@@ -399,11 +400,11 @@ var/global/list/emag_cloneable_species = list()
 /datum/species/human/felinid/proc/laser_instinct(var/atom/dot, var/mob/living/carbon/human/H)
 	if(!H || !dot)
 		return FALSE
-	if(world.time < last_laser_pounce)
+	if(REALTIMEOFDAY < last_laser_pounce)
 		return FALSE
 	if(!prob(35))
 		return FALSE
-	last_laser_pounce = world.time + 3 SECONDS
+	last_laser_pounce = REALTIMEOFDAY + 3 SECONDS
 	H.emote("me", EMOTE_VISIBLE, "pounces at the dot!")
 	to_chat(H, "<span class='notice'>You couldn't help yourself.</span>")
 	step_towards(H, dot)
@@ -413,9 +414,9 @@ var/global/list/emag_cloneable_species = list()
 /datum/species/human/felinid/proc/water_spray_reaction(var/mob/living/carbon/human/H)
 	if(!H)
 		return FALSE
-	if(world.time < last_water_spray)
+	if(REALTIMEOFDAY < last_water_spray)
 		return FALSE
-	last_water_spray = world.time + 4 SECONDS
+	last_water_spray = REALTIMEOFDAY + 4 SECONDS
 	H.emote("me", EMOTE_AUDIBLE, "hisses and scrambles away from the spray!")
 	to_chat(H, "<span class='warning'>Your fur! It's RUINED!</span>")
 	H.confused = max(H.confused, 1)

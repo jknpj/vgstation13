@@ -145,7 +145,7 @@
 		//force_organs rebuilds the body so the tail cosmetic organ is created for the new species.
 		H.set_species("Felinid", TRUE, null, TRUE)
 		H.regenerate_icons()
-		to_chat(H, "<span class='danger'>Your body twists and reshapes itself. You feel like you just made the biggest mistake of your life.</span>")
+		to_chat(H, "<span class='danger'>Your body twists and reshapes itself. Somewhere, whoever ported this race deeply regrets everything.</span>")
 
 //Deliberately no deactivate() on the last two symptoms: curing Space Toxoplasmosis
-//removes the disease, but the ears and the species are permanent. The biggest mistake of your life.
+//removes the disease, but the ears and the species are permanent. The biggest mistake of my life.
