@@ -138,6 +138,15 @@
 			else if (prob(25))
 				dir = pick(cardinal - dir)
 
+		var/toxo_seek = FALSE
+		if(!client)
+			try_catch_toxoplasmosis(can_see)
+			toxo_seek = toxo_seeking(can_see)
+		if(toxo_seek)
+			//The parasite doesn't care if the mouse is hungry; it wants the mouse eaten.
+			nutrition = max(0, nutrition - (MOUSESTANDCOST * nutrition_loss_mod))
+			return
+
 		if(!food_target && !client) //Regular mice will be moved towards food, mice with a client won't be
 			for(var/obj/item/weapon/reagent_containers/food/snacks/C in can_see)
 				food_target = C
@@ -208,7 +217,9 @@
 
 /mob/living/simple_animal/mouse/attack_hand(var/mob/living/carbon/human/M)
 	. = ..()
-	if (ishuman(M)||ismonkey(M))
+	//Petting is the one contact path that wasn't gated: keep wild mice as dead-end toxo carriers.
+	//Lab mice (infectable by design) still spread it when handled bare-handed.
+	if ((ishuman(M)||ismonkey(M)) && can_be_infected())
 		var/block = M.check_contact_sterility(HANDS)
 		var/bleeding = M.check_bodypart_bleeding(HANDS)
 		share_contact_diseases(M,block,bleeding)
@@ -236,6 +247,83 @@
 	icon_sleep = "mouse_[_color]_sleep"
 	icon_splat = "mouse_[_color]_splat"
 	icon_eat = "mouse_[_color]_eat"
+
+//Real toxoplasmosis makes rodents lose their fear of cats, so the parasite's lifecycle can finish
+//when the cat eats the mouse. Space Toxoplasmosis does exactly the same thing to station mice.
+/mob/living/simple_animal/mouse/proc/mob_has_toxo(var/mob/living/M)
+	for(var/ID in M.virus2)
+		var/datum/disease2/disease/V = M.virus2[ID]
+		if(istype(V) && V.category == DISEASE_TOXO)
+			return TRUE
+	return FALSE
+
+/mob/living/simple_animal/mouse/proc/has_toxo()
+	return mob_has_toxo(src)
+
+//Wild mice deliberately have can_be_infected() == FALSE, so infect_disease2_predefined() would
+//refuse them. Insert the copy directly instead: they are dead-end carriers that can't pass it on.
+/mob/living/simple_animal/mouse/proc/catch_toxoplasmosis(var/atom/source)
+	if(has_toxo())
+		return
+	var/datum/disease2/disease/toxo = global_diseases[DISEASE_TOXO]
+	if(!toxo)
+		return
+	var/datum/disease2/disease/D = toxo.getcopy()
+	D.log += "<br />[timestamp()] Caught from \the [source]"
+	virus2["[D.uniqueID]-[D.subID]"] = D
+	D.AddToGoggleView(src)
+
+/mob/living/simple_animal/mouse/proc/try_catch_toxoplasmosis(var/list/can_see)
+	if(client || has_toxo())
+		return
+	if(locked_to && istype(locked_to, /obj/item/critter_cage))
+		return
+	for(var/mob/living/simple_animal/cat/C in can_see)
+		if(!C.carrier || C.stat == DEAD)
+			continue
+		if(get_dist(src, C) <= 1 && prob(15))
+			catch_toxoplasmosis(C)
+			break
+
+/mob/living/simple_animal/mouse/proc/is_toxo_target(var/atom/A)
+	if(istype(A, /mob/living/simple_animal/cat))
+		var/mob/living/simple_animal/cat/C = A
+		return C.stat != DEAD
+	if(!ishuman(A))
+		return FALSE
+	var/mob/living/carbon/human/H = A
+	if(H.stat == DEAD)
+		return FALSE
+	//To the parasite, a Tajaran is close enough to a cat to be worth walking toward, and a
+	//fellow host is reassuring company.
+	return istype(H.species, /datum/species/human/felinid) || iscatbeast(H) || mob_has_toxo(H)
+
+/mob/living/simple_animal/mouse/proc/toxo_seeking(var/list/can_see)
+	if(!has_toxo())
+		return FALSE
+	var/atom/nearest = null
+	var/nearest_dist = 999
+	for(var/atom/A in can_see)
+		if(!is_toxo_target(A))
+			continue
+		var/d = get_dist(src, A)
+		if(d < nearest_dist)
+			nearest_dist = d
+			nearest = A
+	if(!nearest)
+		return FALSE
+	if(Adjacent(nearest))
+		//Stops next to its doom instead of biting: fearless, not suicidal.
+		dir = get_dir(src, nearest)
+		if(prob(5))
+			emote("me", EMOTE_AUDIBLE, "squeeks nervously at \the [nearest].")
+		return TRUE
+	if(prob(50)) //drunken parasite drift, not perfect pathfinding
+		if(locked_to)
+			dir = get_dir(src, nearest)
+		else
+			step_towards(src, nearest)
+	return TRUE
 
 /mob/living/simple_animal/mouse/proc/MaintInfection()
 	infectable = TRUE
@@ -309,6 +397,8 @@
 			to_chat(user, "<span class='notice'>It seems a bit frazzled.</span>")
 		if(virus2.len > 0)
 			to_chat(user, "<span class='blob'>It looks a bit sickly.</span>")
+		if(has_toxo())
+			to_chat(user, "<span class='warning'>It seems strangely unafraid.</span>")
 		if(nutrition <= MOUSEHUNGRY)
 			to_chat(user, "<span class = 'danger'>It seems a bit hungry.</span>")
 
