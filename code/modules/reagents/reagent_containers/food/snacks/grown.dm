@@ -1388,6 +1388,13 @@ var/list/strange_seed_product_blacklist = subtypesof(/obj/item/weapon/reagent_co
 	filling_color = "#7edeae"
 	plantname = "mint"
 
+/obj/item/weapon/reagent_containers/food/snacks/grown/catnip
+	name = "catnip"
+	desc = "A bundle of fragrant green leaves. Cats go absolutely nuts for it."
+	potency = 20
+	filling_color = "#7edeae"
+	plantname = "catnip"
+
 /obj/item/weapon/reagent_containers/food/snacks/grown/berries/jungle
 	icon = 'icons/obj/hydroponics/berry.dmi'
 	icon_state = "produce2"

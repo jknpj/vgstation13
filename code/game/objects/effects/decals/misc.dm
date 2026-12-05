@@ -25,6 +25,15 @@
 	var/mob/pointer
 	var/atom/target
 
+/obj/effect/decal/point/New()
+	..()
+	//Felinids can't resist a dot on the floor. The proc handles the chance and cooldown.
+	for(var/mob/living/carbon/human/H in view(src, 7))
+		if(!isfelinid(H) || H.incapacitated())
+			continue
+		var/datum/species/human/felinid/F = H.species
+		F.laser_instinct(src, H)
+
 /obj/effect/decal/point/cargo_load
 	icon_state = "load_this"
 

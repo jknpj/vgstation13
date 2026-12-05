@@ -92,6 +92,11 @@
 		reagents.add_reagent(preset_reagent, 2)
 
 /obj/item/weapon/reagent_containers/spray/proc/make_puff(var/atom/target, var/mob/user)
+	//Felinids and water do not mix. Humans and Tajaran are unaffected.
+	if(isfelinid(target))
+		var/mob/living/carbon/human/H = target
+		var/datum/species/human/felinid/F = H.species
+		F.water_spray_reaction(H)
 	if((has_slimes & slimes_accepted) && preset_reagent)
 		reagents.add_reagent(preset_reagent, 10)
 	// Create the chemical puff

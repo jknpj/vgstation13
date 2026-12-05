@@ -602,6 +602,32 @@
 	density = 1.01
 	//arcane_id = DANBACCO
 
+/datum/reagent/catnip
+	name = "Catnip"
+	id = CATNIP
+	description = "A plant-derived euphoriant that drives felines wild. Mostly harmless to everyone else."
+	reagent_state = REAGENT_STATE_LIQUID
+	color = "#5E9B3A" //rgb: 94, 155, 58
+	custom_metabolism = 0.4
+
+/datum/reagent/catnip/on_mob_life(var/mob/living/M)
+	if(..())
+		return 1
+	if(isfelinid(M))
+		M.druggy = max(M.druggy, 15)
+		M.Dizzy(4)
+		if(prob(15))
+			M.emote("me", EMOTE_AUDIBLE, "purrs contentedly.")
+		if(prob(5))
+			to_chat(M, "<span class='notice'>You feel euphoric and utterly unconcerned with station regulations.</span>")
+		if(isturf(M.loc) && M.canmove && !M.restrained() && prob(10))
+			step(M, pick(cardinal))
+	else if(ishuman(M))
+		//Only baseline humans get the joke; Tajaran and other species get nothing new.
+		var/mob/living/carbon/human/H = M
+		if(H.species && H.species.name == "Human" && prob(5))
+			to_chat(M, "<span class='notice'>It tastes like lawn clippings.</span>")
+
 /datum/reagent/squash
 	name = "Squash"
 	id = SQUASH

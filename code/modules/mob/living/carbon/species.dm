@@ -376,6 +376,10 @@ var/global/list/emag_cloneable_species = list()
 					You have cat ears, a cat tail, and a deep, abiding affection for station cats.<br>\
 					Curing the disease will not make you human again. This was the biggest mistake of your life."
 
+	//Per-mob cooldowns (the species datum is instantiated per mob in set_species()).
+	var/last_laser_pounce = 0
+	var/last_water_spray = 0
+
 //The base /datum/species/conditional_playable() already returns 0; kept here as explicit documentation only.
 /datum/species/human/felinid/conditional_playable()
 	return 0
@@ -390,6 +394,32 @@ var/global/list/emag_cloneable_species = list()
 	if(prob(5))
 		speech.message += pick(" ...nya?", " nya~")
 	return ..(speech, H)
+
+//Laser dots are irresistible. Called by /obj/effect/decal/point/New().
+/datum/species/human/felinid/proc/laser_instinct(var/atom/dot, var/mob/living/carbon/human/H)
+	if(!H || !dot)
+		return FALSE
+	if(world.time < last_laser_pounce)
+		return FALSE
+	if(!prob(35))
+		return FALSE
+	last_laser_pounce = world.time + 3 SECONDS
+	H.emote("me", EMOTE_VISIBLE, "pounces at the dot!")
+	to_chat(H, "<span class='notice'>You couldn't help yourself.</span>")
+	step_towards(H, dot)
+	return TRUE
+
+//Being sprayed with water is the end of the world. Called by spray bottles.
+/datum/species/human/felinid/proc/water_spray_reaction(var/mob/living/carbon/human/H)
+	if(!H)
+		return FALSE
+	if(world.time < last_water_spray)
+		return FALSE
+	last_water_spray = world.time + 4 SECONDS
+	H.emote("me", EMOTE_AUDIBLE, "hisses and scrambles away from the spray!")
+	to_chat(H, "<span class='warning'>Your fur! It's RUINED!</span>")
+	H.confused = max(H.confused, 1)
+	return TRUE
 
 /datum/species/manifested
 	name = "Manifested"
