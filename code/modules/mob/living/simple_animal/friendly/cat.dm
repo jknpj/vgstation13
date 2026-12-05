@@ -145,7 +145,9 @@
 					var/mob/living/carbon/human/H = M
 					if(iscatbeast(H))
 						to_chat(H, "<span class='notice'>You feel right at home.</span>")
-					else if(carrier && H.species && H.species.name == "Human" && prob(10))
+					//The disease is only 30% infectious, so a 25% pet roll keeps the canonical
+					//cat vector at roughly 7.5% per pet instead of an unnoticeable ~3%.
+					else if(carrier && H.species && H.species.name == "Human" && prob(25))
 						H.infect_disease2_predefined(DISEASE_TOXO, 0, "from petting \the [src]")
 			if(I_HURT)
 				playsound(loc, 'sound/voice/cathiss.ogg', 50, 1)

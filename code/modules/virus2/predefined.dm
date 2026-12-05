@@ -168,8 +168,8 @@ var/list/global_diseases = list()
 /datum/disease2/disease/predefined/toxoplasmosis
 	form = "Space Toxoplasmosis"
 	category = DISEASE_TOXO
-	infectionchance = 70
-	infectionchance_base = 70
+	infectionchance = 30
+	infectionchance_base = 30
 	stage_variance = 0
 	can_kill = list()
 
@@ -180,7 +180,7 @@ var/list/global_diseases = list()
 		new /datum/disease2/effect/toxo_felinid
 	)
 
-	spread = SPREAD_BLOOD | SPREAD_CONTACT | SPREAD_AIRBORNE
+	spread = SPREAD_BLOOD | SPREAD_CONTACT
 	robustness = 100
 	mutation_modifier = 0
 

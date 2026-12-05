@@ -376,6 +376,7 @@ var/global/list/emag_cloneable_species = list()
 					You have cat ears, a cat tail, and a deep, abiding affection for station cats.<br>\
 					Curing the disease will not make you human again. This was the biggest mistake of your life."
 
+//The base /datum/species/conditional_playable() already returns 0; kept here as explicit documentation only.
 /datum/species/human/felinid/conditional_playable()
 	return 0
 

@@ -63,7 +63,7 @@
 	desc = "A deep, persistent itch in the infected's sinuses, accompanied by fits of sneezing."
 	stage = 1
 	badness = EFFECT_DANGER_ANNOYING
-	restricted = 1
+	restricted = 2
 	var/list/host_messages = list(
 		"Your nose itches terribly.",
 		"The inside of your sinuses tickles.",
@@ -82,7 +82,7 @@
 	desc = "Rewrites the infected's behavioral drives, filling them with an inexplicable fondness for cats."
 	stage = 2
 	badness = EFFECT_DANGER_ANNOYING
-	restricted = 1
+	restricted = 2
 	affect_voice = 1
 	var/list/host_messages = list(
 		"You feel a sudden urge to find a cat.",
@@ -115,16 +115,12 @@
 	desc = "Reshapes the infected's scalp, making a pair of cat ears push their way out."
 	stage = 3
 	badness = EFFECT_DANGER_ANNOYING
-	restricted = 1
+	restricted = 2
 	max_count = 1
 
 /datum/disease2/effect/toxo_ears/activate(var/mob/living/mob)
-	//Only baseline humans get the ears; Tajaran already have better ones.
-	if(ishuman(mob))
-		var/mob/living/carbon/human/H = mob
-		if(H.species && H.species.name == "Human")
-			H.my_appearance.h_style = "Tajaran Ears"
-			H.regenerate_icons()
+	//Don't touch h_style here: the victim is still Human, and the hair renderer enforces
+	//species_allowed, so writing "Tajaran Ears" now would just leave them bald until stage 4.
 	to_chat(mob, "<span class='warning'>Your ears twitch strangely, and your scalp itches like something is pushing its way out.</span>")
 
 /datum/disease2/effect/toxo_felinid
@@ -132,7 +128,7 @@
 	desc = "Completes the transformation, permanently rewriting the infected baseline human into a Felinid."
 	stage = 4
 	badness = EFFECT_DANGER_HINDRANCE
-	restricted = 1
+	restricted = 2
 	max_count = 1
 
 /datum/disease2/effect/toxo_felinid/activate(var/mob/living/mob)
@@ -141,6 +137,9 @@
 	var/mob/living/carbon/human/H = mob
 	if(iscatbeast(H))
 		to_chat(H, "<span class='notice'>You feel right at home.</span>")
+		return
+	if(H.species && istype(H.species, /datum/species/human/felinid))
+		to_chat(H, "<span class='notice'>You feel right at home... more than you already do.</span>")
 		return
 	if(H.species && H.species.name == "Human")
 		//force_organs rebuilds the body so the tail cosmetic organ is created for the new species.
