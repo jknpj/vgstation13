@@ -374,8 +374,7 @@ var/global/list/emag_cloneable_species = list()
 
 	species_intro = "You are a Felinid: a baseline human whose brain and body have been permanently rewritten by Space Toxoplasmosis.<br>\
 					You have cat ears, a cat tail, and a deep, abiding affection for station cats.<br>\
-					Curing the disease will not make you human again.<br>\
-					Porting this race was my biggest mistake. Don't get ideas."
+					Curing the disease will not make you human again."
 
 	//Per-mob cooldowns (the species datum is instantiated per mob in set_species()).
 	var/last_laser_pounce = 0
