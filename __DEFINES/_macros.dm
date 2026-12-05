@@ -32,6 +32,9 @@
 
 #define isfelinid(A) (ishuman(A) && istype(A:species, /datum/species/human/felinid))
 
+//Baseline humans only: felinids and other /datum/species/human subtypes intentionally FAIL this.
+#define isbasichuman(A) (ishuman(A) && A:species && A:species.name == "Human")
+
 //Joke API for future felinid-specific interactions; nonbinary felinids are covered by plain isfelinid.
 #define iscatgirl(A) (isfelinid(A) && A:gender == FEMALE)
 

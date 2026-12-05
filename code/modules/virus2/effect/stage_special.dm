@@ -141,7 +141,7 @@
 	if(isfelinid(H))
 		to_chat(H, "<span class='notice'>You feel right at home... more than you already do.</span>")
 		return
-	if(H.species && H.species.name == "Human")
+	if(isbasichuman(H))
 		//force_organs rebuilds the body so the tail cosmetic organ is created for the new species.
 		H.set_species("Felinid", TRUE, null, TRUE)
 		H.regenerate_icons()

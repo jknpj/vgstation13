@@ -627,7 +627,7 @@
 	else if(ishuman(M))
 		//Only baseline humans get the joke; Tajaran and other species get nothing new.
 		var/mob/living/carbon/human/H = M
-		if(H.species && H.species.name == "Human" && prob(5))
+		if(isbasichuman(H) && prob(5))
 			to_chat(M, "<span class='notice'>It tastes like lawn clippings.</span>")
 
 /datum/reagent/squash
