@@ -2190,11 +2190,12 @@
 	growth_stages = 2
 	voracious = 1
 
+// Sprites by Emagged bunny (Emaged bunny [bnuy]), 3/20/2023, free to use.
 /datum/seed/catnip //grown for the felinids, mostly
 	name = "catnip"
 	seed_name = "catnip"
 	display_name = "catnip"
-	plant_dmi = 'icons/obj/hydroponics/mint.dmi'
+	plant_dmi = 'icons/obj/hydroponics/catnip.dmi'
 	products = list(/obj/item/weapon/reagent_containers/food/snacks/grown/catnip)
 	chems = list(CATNIP = list(2,4))
 	lifespan = 150
