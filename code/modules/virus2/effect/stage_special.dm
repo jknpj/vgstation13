@@ -146,6 +146,8 @@
 		H.set_species("Felinid", TRUE, null, TRUE)
 		H.regenerate_icons()
 		to_chat(H, "<span class='danger'>Your body twists and reshapes itself. Somewhere, whoever ported this race deeply regrets everything.</span>")
+	else
+		to_chat(H, "<span class='warning'>The disease reaches your brain, takes one long look at your body, and gives up.</span>")
 
 //Deliberately no deactivate() on the last two symptoms: curing Space Toxoplasmosis
 //removes the disease, but the ears and the species are permanent. The biggest mistake of my life.
