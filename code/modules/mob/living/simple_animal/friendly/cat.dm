@@ -35,6 +35,7 @@
 	var/mob/living/simple_animal/mouse/movement_target=null
 	var/kill_verbs = list("splats", "toys with", "worries")
 	var/growl_verbs = list("hisses and spits", "mrowls fiercely", "growls")
+	var/carrier = TRUE //Cats are the natural reservoir for Space Toxoplasmosis. Petting one can pass it on.
 
 	held_items = list()
 
@@ -140,6 +141,12 @@
 				flick_overlay(heart, list(M.client), 20)
 				emote("me", EMOTE_AUDIBLE, "purrs.")
 				playsound(loc, 'sound/voice/catpurr.ogg', 50, 1)
+				if(ishuman(M))
+					var/mob/living/carbon/human/H = M
+					if(iscatbeast(H))
+						to_chat(H, "<span class='notice'>You feel right at home.</span>")
+					else if(carrier && H.species && H.species.name == "Human" && prob(10))
+						H.infect_disease2_predefined(DISEASE_TOXO, 0, "from petting \the [src]")
 			if(I_HURT)
 				playsound(loc, 'sound/voice/cathiss.ogg', 50, 1)
 				emote("me", EMOTE_AUDIBLE, "hisses.")

@@ -878,13 +878,13 @@
 /datum/sprite_accessory/hair/taj_ears
 	name = "Tajaran Ears"
 	icon_state = "ears_plain"
-	species_allowed = list("Tajaran")
+	species_allowed = list("Tajaran", "Felinid")
 	do_colouration = 0
 
 /datum/sprite_accessory/hair/taj_ears_black
 	name = "Black Tajaran Ears"
 	icon_state = "ears_black"
-	species_allowed = list("Tajaran")
+	species_allowed = list("Tajaran", "Felinid")
 	do_colouration = 0
 
 /datum/sprite_accessory/hair/taj_ears_clean

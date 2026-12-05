@@ -362,6 +362,34 @@ var/global/list/emag_cloneable_species = list()
 
 	max_skin_tone = 220
 
+/datum/species/human/felinid // /vg/ - not even a real race, just the aftermath of a bad decision
+	name = "Felinid"
+	known_languages = list(LANGUAGE_HUMAN, LANGUAGE_CATBEAST)
+	tail = "tajaran_brown"
+	tail_type = "tajaran"
+
+	//Still a human underneath: human organs, human icobase, human skin tones. Just... cat.
+	anatomy_flags = HAS_SKIN_TONE | HAS_LIPS | HAS_UNDERWEAR | CAN_BE_FAT | HAS_SWEAT_GLANDS | HAS_TAIL
+	flags = 0 //Not whitelisted, not playable, not even emag-cloneable. The only way in is the disease.
+
+	species_intro = "You are a Felinid: a baseline human whose brain and body have been permanently rewritten by Space Toxoplasmosis.<br>\
+					You have cat ears, a cat tail, and a deep, abiding affection for station cats.<br>\
+					Curing the disease will not make you human again. This was the biggest mistake of your life."
+
+/datum/species/human/felinid/conditional_playable()
+	return 0
+
+/datum/species/human/felinid/handle_post_spawn(var/mob/living/carbon/human/H)
+	if(myhuman != H)
+		return
+	H.my_appearance.h_style = "Tajaran Ears"
+	H.regenerate_icons()
+
+/datum/species/human/felinid/handle_speech(var/datum/speech/speech, mob/living/carbon/human/H)
+	if(prob(5))
+		speech.message += pick(" ...nya?", " nya~")
+	return ..(speech, H)
+
 /datum/species/manifested
 	name = "Manifested"
 	icobase = 'icons/mob/human_races/r_manifested.dmi'
