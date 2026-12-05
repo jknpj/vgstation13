@@ -381,6 +381,10 @@ var/global/list/emag_cloneable_species = list()
 	var/last_laser_pounce = 0
 	var/last_water_spray = 0
 
+/datum/species/human/felinid/New()
+	..()
+	speech_filter = new /datum/speech_filter/felinid
+
 //The base /datum/species/conditional_playable() already returns 0; kept here as explicit documentation only.
 /datum/species/human/felinid/conditional_playable()
 	return 0
@@ -390,11 +394,6 @@ var/global/list/emag_cloneable_species = list()
 		return
 	H.my_appearance.h_style = "Tajaran Ears"
 	H.regenerate_icons()
-
-/datum/species/human/felinid/handle_speech(var/datum/speech/speech, mob/living/carbon/human/H)
-	if(prob(5))
-		speech.message += pick(" ...nya?", " nya~")
-	return ..(speech, H)
 
 //Laser dots are irresistible. Called by /obj/effect/decal/point/New().
 /datum/species/human/felinid/proc/laser_instinct(var/atom/dot, var/mob/living/carbon/human/H)
