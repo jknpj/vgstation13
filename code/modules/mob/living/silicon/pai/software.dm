@@ -129,6 +129,10 @@
 	if(href_list["priv_msg"])	// Admin-PMs were triggering the interface popup. Hopefully this will stop it.
 		return
 	var/soft = href_list["software"]
+	// Purchasable software only works once it has been downloaded, whatever the link says.
+	if(available_software.Find(soft) && !software.Find(soft))
+		to_chat(src, "<span class='warning'>That software is not installed.</span>")
+		return
 	var/sub = href_list["sub"]
 	if(soft)
 		screen = soft
@@ -257,7 +261,9 @@
 				hacktarget = null
 		if(SOFT_CS)
 			if(href_list["chem"])
-				if(!get_holder_of_type(loc, /mob))
+				if(!can_synth_chem(href_list["chem"]))
+					to_chat(src, "<span class='warning'>That chemical is not in the synthesizer's database.</span>")
+				else if(!get_holder_of_type(loc, /mob))
 					to_chat(src, "<span class='warning'>You must have a carrier to inject with chemicals!</span>")
 				else if(!charge && chargeloop(SOFT_CS))
 					var/mob/M = get_holder_of_type(loc, /mob)
@@ -305,6 +311,8 @@
 				ram += 10
 				to_chat(src, "Shared software dependencies with the pAI position tracker, RAM cost refunded.")
 		if(SOFT_HM)
+			if(!holomap_device)
+				holomap_device = new(src)
 			if(href_list["switch_target"])
 				if(holo_target == initial(holo_target))
 					holo_target = "show_user"
@@ -333,7 +341,7 @@
 				uninstallprogress = -1
 			if(subscreen == 1)
 				var/target = href_list[SOFT_UN]
-				if(software.Find(target))
+				if(software.Find(target) && available_software[target]) // built-in software has no RAM cost and cannot be removed
 					var/cost = available_software[target]
 					uninstallprogress = 0 //when canceled or not uninstalling it sits at -1. needs to be 0 or more for the uninstall loop to proceed.
 					if(uninstall_loop(cost))//uninstall operation must finish before refunding RAM
@@ -749,6 +757,17 @@ Target Machine: "}
 	else
 		dat += "Charging... [charge]u ready.<br><br>Deploying at 15u."
 	return dat
+
+// Whether the synthesizer menu above currently offers this reagent ID.
+/mob/living/silicon/pai/proc/can_synth_chem(var/chem_id)
+	for(var/chem in synthable_default_chems)
+		if(synthable_default_chems[chem] == chem_id)
+			return TRUE
+	if(SOFT_MS in software)
+		for(var/chem in synthable_medical_chems)
+			if(synthable_medical_chems[chem] == chem_id)
+				return TRUE
+	return FALSE
 
 /mob/living/silicon/pai/proc/softwareFood()
 	var/dat = "<h3>Nutrition Synthesizer</h3>"
