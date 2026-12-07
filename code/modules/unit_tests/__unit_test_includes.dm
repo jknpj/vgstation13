@@ -8,6 +8,7 @@
 #include "encounter_vaults.dm"
 #include "examine.dm"
 #include "hexadecimal.dm"
+#include "hide_plating.dm"
 #include "highscores.dm"
 #include "human.dm"
 #include "suffocation.dm"
@@ -42,4 +43,5 @@
 #include "vent_scrubber.dm"
 #include "xgm.dm"
 #include "pai_href.dm"
+#include "radio_speech.dm"
 #endif

@@ -75,6 +75,7 @@
 
 	var/obj/docking_port/destination/previous_port //Last port used before entering a transit area
 	var/transit_timeout = 45 SECONDS //Longest time the shuttle can stay in a transit area before getting recalled to the previous location
+	var/flight_id = 0 //Incremented by every pre_flight(), so a transit timeout only ever acts on the flight that started it
 
 	//When the shuttle moves, coordinates of its final location will be offset by rand(-innacuracy, innacuracy)
 	var/innacuracy = 0
@@ -486,6 +487,7 @@
 /datum/shuttle/proc/pre_flight()
 	if(!destination_port)
 		return
+	var/this_flight = ++flight_id
 
 	// Safety: force-retract any ROSAs that haven't finished retracting
 	for(var/obj/machinery/power/rosa/rosa in rosa_machines)
@@ -499,7 +501,8 @@
 		if(transit_check())
 			close_all_doors()
 			previous_port = current_port
-			move_to_dock(transit_port)
+			if(current_port != transit_port) //Already in transit (e.g. after an aborted landing), no need to move
+				move_to_dock(transit_port)
 			spawn(max(1,get_transit_delay()-5))
 				for(var/obj/structure/shuttle/engine/propulsion/P in shuttle_contents())
 					spawn()
@@ -511,10 +514,10 @@
 					M << sound("sound/machines/hyperspace_progress.ogg", repeat = 0, wait = 1, channel = CHANNEL_AMBIENCE, volume = 75)
 			spawn(get_transit_delay())
 				complete_flight()
-			var/obj/docking_port/destination/initial_d = destination_port
 			if(transit_timeout > 0)
 				spawn(transit_timeout)
-					if(destination_port && initial_d == destination_port && current_port == transit_port)
+					//A later flight (e.g. a relaunch after an aborted landing) must not be cancelled by this flight's timer, even if it goes to the same port
+					if(flight_id == this_flight && destination_port && current_port == transit_port)
 						log_game("[name] ([type]) timed out in transit after [transit_timeout / 10] seconds, returning to previous port.")
 						var/obj/docking_port/destination/return_port = previous_port
 						destination_port = null
@@ -530,11 +533,40 @@
 /datum/shuttle/proc/complete_flight()
 	if(destination_port)
 		animate_landing()
-		move_to_dock(destination_port)
+		var/obj/docking_port/destination/D = destination_port
+		var/landed = move_to_dock(D)
 		destination_port = null
+		if(!landed)
+			handle_failed_landing(D)
 
 	moving = 0
 	previous_port = null
+
+//Called by complete_flight() when the shuttle couldn't move to its destination (usually because something, like another shuttle, is in the way)
+//Planetary landing zones get one retry at a freshly picked landing zone. Otherwise the shuttle stays where it is so the crew can pick another destination
+//Returns 1 if the shuttle managed to land somewhere, 0 otherwise
+/datum/shuttle/proc/handle_failed_landing(var/obj/docking_port/destination/D)
+	if(!D)
+		return 0
+	var/dest_name = D.areaname
+
+	if(istype(D, /obj/docking_port/destination/planet_surface))
+		var/datum/virtual_z/vz = D.get_virtual_z()
+		if(vz?.planet)
+			//This deletes the obstructed landing zone (and D with it) and picks a new one
+			var/obj/docking_port/destination/planet_surface/new_port = vz.get_shuttle_landing_zone(src, get_size(), force_new = TRUE)
+			if(new_port)
+				new_port.link_to_shuttle(src)
+				if(move_to_dock(new_port))
+					log_game("[name] ([type]) was unable to land at its landing zone on [dest_name], landed at a new landing zone instead.")
+					return 1
+			vz.clear_lz_warnings(src)
+
+	log_game("[name] ([type]) was unable to land at [dest_name], destination obstructed. Landing aborted.")
+	for(var/obj/machinery/computer/shuttle_control/C in control_consoles)
+		C.announce("Landing at [dest_name] aborted: the destination is obstructed. Please select another destination.")
+	reset_visuals()
+	return 0
 
 /datum/shuttle/proc/transit_check()
 	if(use_transit == NO_TRANSIT) // no transit
@@ -1645,6 +1677,10 @@
 		var/rel_y = T.y - vz.y_min + 1
 		var/found = TRUE
 
+		// Don't pick a spot reserved by another shuttle's landing zone
+		if(overlaps_other_lz(shuttle, T.x, T.y, T.x + x_dim - 1, T.y + y_dim - 1))
+			continue
+
 		for(var/dx = 0; dx < x_dim && found; dx++)
 			for(var/dy = 0; dy < y_dim && found; dy++)
 				var/check_x = rel_x + dx
@@ -1657,7 +1693,7 @@
 					found = FALSE
 					continue
 				var/turf/target = turf_matrix[check_key]
-				if(!target || !istype(target, T.type))
+				if(!target || !istype(target, T.type) || !istype(target.loc, /area/planet)) // Shuttles can't crush non-planet areas (e.g. other shuttles)
 					found = FALSE
 
 		if(found)
@@ -1671,6 +1707,32 @@
 			var/port_dir = turn(shuttle.linked_port.dir, 180)
 
 			return list("bottom_left" = T, "port_turf" = port_turf, "port_dir" = port_dir)
+
+//Returns TRUE if the given rectangle (absolute coordinates) overlaps the landing zone of any other shuttle in this virtual z
+/datum/landing_zone/proc/overlaps_other_lz(var/datum/shuttle/shuttle, var/x1, var/y1, var/x2, var/y2)
+	if(!vz)
+		return FALSE
+	for(var/datum/shuttle/S in vz.shuttle_landing_zones)
+		if(S == shuttle)
+			continue
+		var/datum/landing_zone/other = vz.shuttle_landing_zones[S]
+		if(!other || other == src || !other.docking_port?.loc)
+			continue
+		if(x1 <= other.max_x && x2 >= other.min_x && y1 <= other.max_y && y2 >= other.min_y)
+			return TRUE
+	return FALSE
+
+//Returns TRUE if the shuttle can still land here: the whole footprint is still planet surface, and no other shuttle's landing zone overlaps it
+/datum/landing_zone/proc/is_still_valid(var/datum/shuttle/shuttle)
+	if(!vz || !docking_port?.loc)
+		return FALSE
+	if(shuttle && (shuttle.current_port == docking_port || shuttle.destination_port == docking_port)) //We're sitting on it or already flying to it, complete_flight() handles that case
+		return TRUE
+	update_turfs()
+	for(var/turf/T in turf_list)
+		if(!istype(T.loc, /area/planet))
+			return FALSE
+	return !overlaps_other_lz(shuttle, min_x, min_y, max_x, max_y)
 
 /datum/landing_zone/proc/spawn_warnings()
 	clear_warnings()
