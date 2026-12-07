@@ -35,6 +35,7 @@
 #include "mind_ui.dm"
 #include "rig_power.dm"
 #include "rig_radials.dm"
+#include "rig_modules.dm"
 #include "hour_calculations.dm"
 #include "sqlite_prefs.dm"
 #include "shuttles.dm"
