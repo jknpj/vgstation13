@@ -13,10 +13,9 @@
 	var/manual_disabled = FALSE //Set when the wearer turns the module off; kept across suit reseals
 	var/radial_icon = 'icons/obj/rig_module_radial.dmi'
 	var/radial_icon_state = null //State prefix in radial_icon; _on/_off is appended
-	var/complexity = RIG_MODULE_COMPLEXITY_MINOR //Budget this module consumes on its host suit
+	var/complexity = RIG_MODULE_COST_MINOR //Budget this module consumes on its host suit
 	var/list/incompatible_modules = list() //Module types that cannot share a suit with this one
 	var/redundant = FALSE //TRUE allows more than one module of this exact type on a suit
-	var/removable = TRUE //FALSE makes the module permanent; can_uninstall refuses
 
 /obj/item/rig_module/Destroy()
 	if(rig)
@@ -33,10 +32,6 @@
 	return TRUE
 
 /obj/item/rig_module/proc/can_uninstall(var/obj/item/clothing/suit/space/rig/target, var/mob/user, var/feedback = FALSE)
-	if(!removable)
-		if(feedback && user)
-			to_chat(user, "<span class='warning'>\The [src] is permanently attached to \the [target].</span>")
-		return FALSE
 	return TRUE
 
 /obj/item/rig_module/proc/installed(var/mob/user)
@@ -99,7 +94,7 @@
 /obj/item/rig_module/speed_boost
 	name = "rig speed module"
 	desc = "Self-lubricating joints allow for ease of movement when walking in a rigsuit."
-	complexity = RIG_MODULE_COMPLEXITY_LOW
+	complexity = RIG_MODULE_COST_LOW
 	active_power_usage = 10
 	radial_icon_state = "speed"
 	incompatible_modules = list(/obj/item/rig_module/speed_boost/overdrive)
@@ -127,7 +122,7 @@
 /obj/item/rig_module/speed_boost/overdrive
 	name = "servo overdrive array"
 	desc = "An overclocked set of suit actuators. Diverts a large amount of cell power into the joints, trading runtime for unrestricted movement."
-	complexity = RIG_COMPLEXITY_MAJOR
+	complexity = RIG_MODULE_COST_MAJOR
 	active_power_usage = RIG_OVERDRIVE_POWER_USAGE
 	radial_icon_state = "overdrive"
 	incompatible_modules = list(/obj/item/rig_module/speed_boost)
@@ -140,7 +135,7 @@
 /obj/item/rig_module/health_readout
 	name = "articulated spine"
 	desc = "Lets passer-bys read your health from a distance."
-	complexity = RIG_MODULE_COMPLEXITY_MINOR
+	complexity = RIG_MODULE_COST_MINOR
 	radial_icon_state = "health"
 	toggleable = FALSE
 
@@ -155,7 +150,7 @@
 /obj/item/rig_module/tank_refiller
 	name = "tank pressurizer"
 	desc = "When in atmosphere, syphons from the air to refill the tank connected to your internals."
-	complexity = RIG_MODULE_COMPLEXITY_LOW
+	complexity = RIG_MODULE_COST_LOW
 	radial_icon_state = "tank"
 	var/gas_id
 	var/amount = 50
@@ -246,7 +241,7 @@
 /obj/item/rig_module/plasma_proof
 	name = "plasma-proof sealing authority"
 	desc = "Brings the suit it is installed into up to plasma environment standards."
-	complexity = RIG_MODULE_COMPLEXITY_LOW
+	complexity = RIG_MODULE_COST_LOW
 	active_power_usage = 5
 	radial_icon_state = "plasma"
 
@@ -281,7 +276,7 @@
 /obj/item/rig_module/muscle_tissue
 	name = "artificial muscle tissue"
 	desc = "A flexible tissue with a number of sensors stretched between its surface and interior of the suit. When these sensors detected an impact, the artificial muscle reacts instantaneously, contracting and diffusing the damage."
-	complexity = RIG_COMPLEXITY_EXTREME
+	complexity = RIG_MODULE_COST_EXTREME
 	active_power_usage = 100
 	radial_icon_state = "muscle"
 
@@ -313,7 +308,7 @@
 /obj/item/rig_module/emp_shield
 	name = "\improper EMP dissipation module"
 	desc = "A bewilderingly complex bundle of optic fibers and silicon photonic circuitry."
-	complexity = RIG_MODULE_COMPLEXITY_LOW
+	complexity = RIG_MODULE_COST_LOW
 	active_power_usage = 1
 	radial_icon_state = "emp"
 
@@ -328,7 +323,7 @@
 /obj/item/rig_module/rad_shield
 	name = "radiation absorption device"
 	desc = "Its acronym, R.A.D., and full name both convey the application of this module. By using similar technology as radiation collectors it protects the suit wearer from incoming radiation until its collectors are full. It can be reset by using a suit storage unit's cleaning operation."
-	complexity = RIG_MODULE_COMPLEXITY_MINOR
+	complexity = RIG_MODULE_COST_MINOR
 	active_power_usage = 1
 	radial_icon_state = "rad"
 	incompatible_modules = list(/obj/item/rig_module/rad_shield/adv)
@@ -423,7 +418,7 @@
 /obj/item/rig_module/rad_shield/adv
 	name = "high capacity radiation absorption device"
 	desc = "Its acronym, R.A.D., and full name both convey the application of this module. By using similar technology as radiation collectors, it protects the suit wearer from incoming radiation until its collectors are full. This model features a higher capacity than the basic version. It can be reset by using a suit storage unit's cleaning operation."
-	complexity = RIG_MODULE_COMPLEXITY_MEDIUM
+	complexity = RIG_MODULE_COST_MEDIUM
 	max_capacity = 800 //About 7-8 "item touches" worth based on the same conditions as the above testing.
 	incompatible_modules = list(/obj/item/rig_module/rad_shield)
 
