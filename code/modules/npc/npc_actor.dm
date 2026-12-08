@@ -320,6 +320,10 @@
 		var/turf/unsimulated/mineral/M = rock
 		if(M.busy)
 			return TRUE
+		// A face that refuses the drill (gibtonite is the game's own example) is a dead
+		// end: remember it so the brain stops selecting it every think.
+		if(owner && owner:memory)
+			owner:memory:note_unreachable(rock)
 		return fail("the rock did not give way")
 
 	// The rock is gone; the ore is on the turf that used to hold it. The move that broke

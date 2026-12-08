@@ -350,6 +350,11 @@
 	for(var/turf/unsimulated/mineral/M in view(NPC_VIEW_RANGE, body))
 		if(M.busy || brain.memory.is_blacklisted(M))
 			continue
+		// Gibtonite reads as an ore deposit on the scanner and refuses the drill: never a
+		// dig target, and never an aim point for a tunnel.
+		if(istype(M, /turf/unsimulated/mineral/gibtonite))
+			brain.memory.note_unreachable(M)
+			continue
 		if(!npc_standable_near(M))
 			continue
 		faces += M
@@ -594,6 +599,8 @@
 	var/turf/unsimulated/mineral/best
 	for(var/turf/unsimulated/mineral/M in range(radius, around))
 		if(M.busy || !M.GetScanState())
+			continue
+		if(istype(M, /turf/unsimulated/mineral/gibtonite))
 			continue
 		if(!best || get_dist(around, M) < get_dist(around, best))
 			best = M
