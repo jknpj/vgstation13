@@ -478,20 +478,19 @@
 	var/turf/box_turf = get_turf(ore_box)
 	if(box_turf != endpoint_turf)
 		if(box_turf && get_dist(box_turf, endpoint_turf) <= 1)
-			// One step out: push it. Stand on the far side of the box and step it in; the
-			// unit cannot pull a box onto a tile it is standing on.
-			if(body.pulling)
-				body.stop_pulling()
+			// One step out. `step()` moves the box by itself; the only thing that can
+			// block it is the unit standing on the line tile.
+			if(get_turf(body) == endpoint_turf || body.pulling)
+				if(body.pulling)
+					body.stop_pulling()
+					return
+				var/turf/away = npc_find_free_step(endpoint_turf, box_turf)
+				if(!away)
+					brain.actor.fail("no free turf beside the line input to step off")
+					return
+				brain.actor.walk_to_turf(away)
 				return
-			var/dir_to_line = get_dir(box_turf, endpoint_turf)
-			var/turf/push_from = get_step(box_turf, opposite_dirs[dir_to_line])
-			if(!push_from || push_from == endpoint_turf || !npc_turf_free(push_from))
-				brain.actor.fail("no free turf behind the box to push it onto the line")
-				return
-			if(get_turf(body) != push_from)
-				brain.actor.walk_to_turf(push_from)
-				return
-			step(ore_box, dir_to_line)
+			step(ore_box, get_dir(box_turf, endpoint_turf))
 			return
 		if(get_dist(body, ore_box) > NPC_REACH)
 			brain.actor.approach(ore_box)
@@ -644,6 +643,21 @@
 		if(!best || get_dist(around, M) < get_dist(around, best))
 			best = M
 	return best
+
+/// A free cardinal step from T that is not `avoid`; a tile next to the box is preferred.
+/proc/npc_find_free_step(var/turf/T, var/turf/avoid)
+	if(!T)
+		return null
+	var/turf/fallback
+	for(var/dir in cardinal)
+		var/turf/N = get_step(T, dir)
+		if(!N || N == avoid || !npc_turf_free(N))
+			continue
+		if(avoid && get_dist(N, avoid) <= 1)
+			return N
+		if(!fallback)
+			fallback = N
+	return fallback
 
 /// The first walkable non-rock turf that touches rock, nearest first. The map marks the
 /// unmined field as rock turfs; the unit walks to the edge of that field and digs in.
