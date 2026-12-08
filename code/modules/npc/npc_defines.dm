@@ -25,6 +25,8 @@
 #define NPC_PATH_NODE_LIMIT 250
 /// Step budget for one engine path search (the deploy route across the station).
 #define NPC_LONG_PATH_BUDGET 500
+/// Re-searches allowed when an engine route crosses an atom the body cannot cross.
+#define NPC_PATH_EXCLUDES 3
 /// Longest walk command before the actor gives up and re-plans.
 #define NPC_WALK_TIMEOUT 120 SECONDS
 /// Reach used for adjacency checks.

@@ -149,16 +149,28 @@
 	if(get_turf(body) == T)
 		return TRUE
 	if(get_dist(body, T) > NPC_LONG_PATH_DISTANCE && access_key)
-		var/long = npc_get_long_path(body, T, access_key)
-		if(islist(long))
-			if(length(long))
+		// The engine search ignores Cross() rules (plastic flaps, windows), so validate the
+		// route with the body's own crossing and re-search with the blocking turf excluded.
+		var/list/excluded = list()
+		var/turf/exclude = null
+		for(var/attempt = 1, attempt <= NPC_PATH_EXCLUDES, attempt++)
+			var/long = npc_get_long_path(body, T, access_key, exclude)
+			if(!islist(long))
+				// The engine search window is taken by another unit: wait for the next think
+				// instead of spending a doomed local A* on a station-length route.
+				last_error = "waiting for a free engine path search"
+				return FALSE
+			if(!length(long))
+				break // the engine found no route at all
+			var/turf/blocked = npc_path_blocked_turf(body, long)
+			if(!blocked)
 				last_path_ms = 0
 				return walk_long_path(long)
-			return fail("no route to ([T.x],[T.y],[T.z])")
-		// The engine search window is taken by another unit: wait for the next think
-		// instead of spending a doomed local A* on a station-length route.
-		last_error = "waiting for a free engine path search"
-		return FALSE
+			if(blocked in excluded)
+				break // excluding it again would cycle
+			excluded += blocked
+			exclude = blocked
+		// No crossable engine route: the local A* below honours Cross() and may detour.
 	return walk_to_turf(T)
 
 /// One tile per tick. Deterministic and cheap. Re-checks `usable()` every step, so a

@@ -31,13 +31,26 @@ var/global/npc_path_gate_last = -1000
 
 /// One engine path search for a long route. Returns a list of turfs, "gate" when another
 /// unit holds the search window (retry later), or null when the engine found no route.
-/proc/npc_get_long_path(var/mob/living/mover, var/turf/goal, var/obj/item/weapon/card/id/access_key)
+/proc/npc_get_long_path(var/mob/living/mover, var/turf/goal, var/obj/item/weapon/card/id/access_key, var/turf/exclude = null)
 	if(!mover || !goal || !access_key || !isturf(mover.loc))
 		return null
 	if(!npc_path_gate_ready())
 		return "gate"
 	npc_path_gate_last = world.time
-	return get_walkable_path_to(mover, goal, max_distance = NPC_LONG_PATH_BUDGET, id = access_key, simulated_only = TRUE)
+	return get_walkable_path_to(mover, goal, max_distance = NPC_LONG_PATH_BUDGET, id = access_key, simulated_only = TRUE, exclude = exclude)
+
+/// First step of an engine path that the body cannot actually cross (its own Cross rules),
+/// or null when the whole path is walkable. The engine search ignores `Cross`, so a route
+/// through plastic flaps has to be rejected and re-searched with the tile excluded.
+/proc/npc_path_blocked_turf(var/atom/movable/mover, var/list/path)
+	if(!mover || !length(path))
+		return null
+	var/turf/prev = get_turf(mover)
+	for(var/turf/step in path)
+		if(!npc_can_step(mover, prev, step))
+			return step
+		prev = step
+	return null
 
 #define NPC_NEIGHBOUR(c) list(get_step(c, NORTH), get_step(c, SOUTH), get_step(c, EAST), get_step(c, WEST))
 
@@ -159,6 +172,11 @@ var/global/npc_path_gate_last = -1000
 
 	for(var/atom/A in dest)
 		if(!A.density)
+			// A non-dense atom can still refuse the crossing through its own Cross()
+			// (plastic flaps: `flaps.dm:69` refuses any standing living mob, players
+			// included; windows and shields use the same hook).
+			if(!ismob(A) && !A.Cross(mover, dest))
+				return FALSE
 			continue
 		if(ismob(A)) // people are not walls
 			continue

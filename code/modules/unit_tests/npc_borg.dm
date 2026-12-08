@@ -570,3 +570,43 @@
 		fail("clear_obstacle forced a bolted airlock open")
 	qdel(door)
 	qdel(U)
+
+/// Plastic flaps block every standing living mob (flaps.dm:69), players included. The local
+/// A* must route around them and never step into them.
+/datum/unit_test/npc_borg_flaps_detour/start()
+	var/turf/start = npc_test_spot(0, 0)
+	npc_test_clear(start, 4)
+	var/turf/goal = get_step(start, EAST)
+	goal = get_step(goal, EAST)
+	goal = get_step(goal, EAST)
+	var/turf/direct = get_step(start, EAST)
+	if(!start || !direct || !goal)
+		fail("no test turfs")
+		return
+	direct.ChangeTurf(/turf/simulated/floor)
+	goal.ChangeTurf(/turf/simulated/floor)
+	// Two-tile corridor: direct route east, open detour around north.
+	var/obj/structure/plasticflaps/flaps = new(direct)
+
+	var/mob/living/silicon/robot/npc_unit/U = new(start)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	if(npc_can_step(U, start, direct))
+		fail("npc_can_step accepted a plastic flap for a standing borg")
+		return
+	var/list/path = npc_find_path(U, goal)
+	if(!length(path))
+		fail("no detour path around the flaps")
+		return
+	if(direct in path)
+		fail("the detour path still goes through the flaps")
+	for(var/turf/T in path)
+		if(T == direct)
+			fail("path repeats the flap tile")
+	// The unit must be able to walk the detour D without standing on the flap, forever.
+	A.walk_to_turf(goal)
+	for(var/i = 1 to 3)
+		if(get_turf(U) == direct)
+			fail("the unit stood on the flap tile")
+		sleep(2)
+	qdel(flaps)
+	qdel(U)
