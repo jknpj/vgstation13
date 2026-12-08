@@ -215,7 +215,7 @@
 /datum/npc_borg_job/miner/proc/shuttle_turf()
 	if(!mining_shuttle)
 		return null
-	if(shuttle_board_turf && shuttle_board_z == body.z && !shuttle_board_turf.gcDestroyed)
+	if(shuttle_board_turf && shuttle_board_z == body.z && !shuttle_board_turf.gcDestroyed && npc_turf_free(shuttle_board_turf))
 		return shuttle_board_turf
 	var/turf/best
 	for(var/area/A in mining_shuttle.linked_areas)
@@ -464,7 +464,10 @@
 	var/rock_x = rock.x
 	var/rock_y = rock.y
 	var/rock_z = rock.z
-	if(brain.actor.bump_mine(rock))
+	var/mined_ok = brain.actor.bump_mine(rock)
+	if(stopped())
+		return
+	if(mined_ok)
 		// The satchel collects on movement, but the unit may not be able to step onto the
 		// newly dug tile (a crowd, a wall of ore). Ask the loader to collect from the
 		// tile directly: it is the same proc the move event uses.
@@ -484,6 +487,8 @@
 			return
 		brain.set_intent(new /datum/npc_intent("explore", outside, "walk out to the asteroid"))
 		brain.actor.walk_to_turf(outside)
+		if(stopped())
+			return
 		brain.clear_intent()
 		return
 
@@ -501,6 +506,8 @@
 	if(edge)
 		brain.set_intent(new /datum/npc_intent("explore", edge, "head for the rock field"))
 		brain.actor.walk_to_turf(edge)
+		if(stopped())
+			return
 		brain.clear_intent()
 		return
 
@@ -540,12 +547,6 @@
 			return S
 	return null
 
-/// The tile a box can be staged on beside the line's input: the free side a pulled box
-/// approaches from. Returns null when the input is sealed and no box can ever reach it.
-/datum/npc_borg_job/miner/proc/line_stage_turf()
-	return npc_line_stage_turf(endpoint)
-
-
 /// A belt left switched off at roundstart never reaches the processor. Upstream's
 /// attack_hand cycles 0 -> +1 -> 0 (or -1 first when last_pos is negative), so only
 /// position 1 is the forward line; click until it is, with a named cap.
@@ -556,6 +557,7 @@
 		if(!switch_warned)
 			switch_warned = TRUE
 			brain.actor.fail("no conveyor switch controls the processing line")
+			message_admins("[NPC_TRACE_PREFIX] unit [body ? body.name : "?"] found no conveyor switch for the processing line.")
 		return TRUE
 	if(S.position == 1)
 		switch_tries = 0
@@ -610,14 +612,16 @@
 		if(aside)
 			brain.actor.walk_to_turf(aside)
 		return FALSE
-	// A closed airlock blocks the box. A borg's click on a door is `attack_hand`
-	// (cyborg.dm empty-hand -> attack_robot -> door.dm:189 attack_ai -> door.dm:196
-	// attack_hand), and it needs the door adjacent, like any borg click. No ranged open().
+/// A closed airlock blocks the box. The player path for a borg is walking into it: the
+/// real bump (`door.dm:115 Bumped -> bump_open -> allowed(user) -> open()`), which works
+/// for a borg with access regardless of the AI-control wire (`airlock.dm:410 canAIControl`
+/// only gates `isAI`). No UI click (airlock attack_hand opens the control panel,
+/// airlock.dm:562) and no force-open.
 	var/atom/blocker = npc_dense_atom(next_turf)
 	if(blocker && istype(blocker, /obj/machinery/door))
 		var/obj/machinery/door/D = blocker
 		if(D.density)
-			D.attack_hand(body)
+			body.Move(next_turf) // the real bump into the door, adjacent
 		return FALSE
 	body.Move_Pulled(next_turf, ore_box)
 	if(get_turf(ore_box) == box_turf)
@@ -684,6 +688,8 @@
 			// Last couple of tiles: the mouse-drag the client uses, so the box can enter a
 			// dead-end input the unit cannot stand on.
 			move_box(endpoint_turf)
+			if(stopped())
+				return
 			return
 		// Long haul: pull it by walking to the free side of the line. The walk opens the
 		// outpost airlocks and the engine drags the box along behind (living.dm:735).
@@ -731,6 +737,10 @@
 
 /datum/npc_borg_job/miner/at_recharge_area()
 	return body && station_z && body.z == station_z
+
+/// The station is the home z-level for dock replacement.
+/datum/npc_borg_job/miner/home_z()
+	return station_z ? station_z : (body ? body.z : 0)
 
 /datum/npc_borg_job/miner/route_to_recharge()
 	if(!resolve())
@@ -863,20 +873,6 @@
 	if(!npc_find_side_turf(stage, input))
 		return null
 	return stage
-
-/// One cardinal step from `from` toward `to`; 0 when they are already aligned/equal.
-/proc/npc_cardinal_toward(var/turf/start, var/turf/goal)
-	if(!start || !goal || start.z != goal.z)
-		return 0
-	if(start.x == goal.x && start.y == goal.y)
-		return 0
-	if(start.x == goal.x)
-		return (goal.y > start.y) ? NORTH : SOUTH
-	if(start.y == goal.y)
-		return (goal.x > start.x) ? EAST : WEST
-	if(abs(goal.x - start.x) >= abs(goal.y - start.y))
-		return (goal.x > start.x) ? EAST : WEST
-	return (goal.y > start.y) ? NORTH : SOUTH
 
 /// A free cardinal tile beside `around`, never `avoid`. Used to stand next to a box without
 /// occupying the tile the box is destined for.

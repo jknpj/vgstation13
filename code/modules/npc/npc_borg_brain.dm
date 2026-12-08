@@ -15,9 +15,8 @@
 	Laws: the chassis is a normal silicon (lawset, AI link, lockdown, emag) and is affected
 	by every silicon control exactly like a player borg. This brain does **not** read law
 	content: its job policy is fixed (do the job, never attack crew, stop on emag). The AI
-	cannot task it remotely; while the AI (or any other controller) drives the chassis the
-	brain backs off, a lockdown or an unconscious chassis makes it back off without
-	retrying, and an emag halts it.
+	cannot task or drive it; a lockdown or an unconscious chassis makes the brain back off
+	without retrying, and an emag halts it.
 */
 
 /datum/npc_borg_brain
@@ -45,6 +44,8 @@
 	var/dock_stall_since = 0
 	/// Charge fraction seen in the previous dock think.
 	var/dock_charge_seen = -1
+	/// TRUE once an admin was told the unit has no dock left.
+	var/dock_warned = FALSE
 	/// Ticks spent in the loop.
 	var/think_count = 0
 	/// Last failure line from the body layer.
@@ -134,9 +135,8 @@
 	if(!body.get_cell())
 		halt("chassis has no power cell")
 		return
-	// Lockdown (robotics console), a remote controller (an AI driving the chassis, the same
-	// way it drives any borg) or an immobile chassis: back off quietly, no retries.
-	if(body.lockdown || !body.canmove || length(body.control_object))
+	// Lockdown (robotics console) or an immobile chassis: back off quietly, no retries.
+	if(body.lockdown || !body.canmove)
 		return
 	// Stunned, paralysed or knocked down: the game is in charge, wait it out.
 	if(body.stat != CONSCIOUS)
@@ -172,22 +172,39 @@
 	var/obj/item/weapon/cell/C = body.get_cell()
 	if(!C)
 		return FALSE
-	if(!body.npc_dock || body.npc_dock.gcDestroyed)
-		// The dock was deleted: find or build a replacement before the cell is empty.
-		body.npc_dock = npc_ensure_dock(get_turf(body))
-		if(!body.npc_dock)
-			halt("no recharge dock available")
-			return FALSE
+	if(!ensure_dock())
+		return FALSE
 	return body.get_cell_charge_fraction() <= NPC_RECHARGE_FRACTION || C.charge <= NPC_CELL_RESERVE
+
+/// Makes sure the unit still has a dock. A deleted dock is replaced by a surviving dock on
+/// the job's home z-level; with none left the brain halts and tells admins once. It never
+/// builds a dock at the unit's current position: docks are placed at spawn or by an admin.
+/datum/npc_borg_brain/proc/ensure_dock()
+	if(body.npc_dock && !body.npc_dock.gcDestroyed)
+		return TRUE
+	body.npc_dock = find_replacement_dock()
+	if(body.npc_dock)
+		return TRUE
+	if(!dock_warned)
+		dock_warned = TRUE
+		message_admins("[NPC_TRACE_PREFIX] unit [body ? body.name : "?"] has no recharge dock left on z[job ? job.home_z() : "?"]; standing by.")
+	halt("no recharge dock available")
+	return FALSE
+
+/// A surviving dock on the job's home z-level, or null.
+/datum/npc_borg_brain/proc/find_replacement_dock()
+	var/z = job ? job.home_z() : (body ? body.z : 0)
+	for(var/obj/machinery/recharge_station/npc_dock/D in npc_docks)
+		if(D.gcDestroyed || D.z != z)
+			continue
+		return D
+	return null
 
 /datum/npc_borg_brain/proc/do_recharge()
 	if(!job)
 		return
-	if(!body.npc_dock || body.npc_dock.gcDestroyed)
-		body.npc_dock = npc_ensure_dock(get_turf(body))
-		if(!body.npc_dock)
-			halt("no recharge dock available")
-			return
+	if(!ensure_dock())
+		return
 	if(body.loc == body.npc_dock)
 		var/charge = body.get_cell_charge_fraction()
 		if(charge >= NPC_RECHARGED_FRACTION)

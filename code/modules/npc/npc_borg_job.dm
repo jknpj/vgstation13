@@ -27,6 +27,11 @@
 /datum/npc_borg_job/proc/work()
 	return
 
+/// TRUE when the brain or body is gone or stopped. Every job step returns immediately when
+/// this is set, including after a blocking call (walk, dig, drag).
+/datum/npc_borg_job/proc/stopped()
+	return !brain || brain.halted || !body || body.gcDestroyed
+
 /// Job name for the trace.
 /datum/npc_borg_job/proc/trace_job()
 	return "idle"
@@ -54,3 +59,7 @@
 /// Human-readable reason the job cannot run here, or null when it can.
 /datum/npc_borg_job/proc/deploy_check(var/turf/T)
 	return "no job configured"
+
+/// The z-level of the job's home station, for dock replacement.
+/datum/npc_borg_job/proc/home_z()
+	return body ? body.z : 0

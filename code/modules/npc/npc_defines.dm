@@ -102,6 +102,8 @@
 
 /// Every live unit, so spawn/despawn and the lowpop policy have one registry.
 var/global/list/npc_units = list()
+/// Every recharge dock in the world, so a unit can be moved to a surviving one.
+var/global/list/npc_docks = list()
 /// Most recently deployed unit, for the spawn proc's callers and the unit tests.
 var/global/mob/living/silicon/robot/npc_unit/npc_last_spawned = null
 /// ore_box -> npc_unit: boxes are claimed by one unit so two units never fight over one.
@@ -109,6 +111,7 @@ var/global/list/npc_claimed_boxes = list()
 
 /// TRUE when the box belongs to another live unit.
 /proc/npc_box_taken(var/obj/structure/ore_box/B, var/mob/claimant)
+	npc_prune_claims()
 	if(!B)
 		return TRUE
 	var/mob/owner = npc_claimed_boxes[B]
@@ -119,9 +122,18 @@ var/global/list/npc_claimed_boxes = list()
 		return FALSE
 	return TRUE
 
+/// Drops claims whose box or unit no longer exists. The box has no hook in our module, so
+/// stale entries are pruned whenever claims are read or written.
+/proc/npc_prune_claims()
+	for(var/obj/structure/ore_box/B in npc_claimed_boxes)
+		var/mob/owner = npc_claimed_boxes[B]
+		if(!B || B.gcDestroyed || !owner || owner.gcDestroyed)
+			npc_claimed_boxes -= B
+
 /proc/npc_claim_box(var/obj/structure/ore_box/B, var/mob/claimant)
 	if(!B || !claimant)
 		return
+	npc_prune_claims()
 	// Drop any earlier claim this unit held.
 	for(var/obj/structure/ore_box/old in npc_claimed_boxes)
 		if(npc_claimed_boxes[old] == claimant)

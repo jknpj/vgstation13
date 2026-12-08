@@ -199,8 +199,10 @@
 	last_walk_ms += (REALTIMEOFDAY - walk_start) * NPC_TICK_TO_MS
 	return TRUE
 
-/// Opens a door the way a person does: bump, click, and force it open only if the unit
-/// has access. Returns TRUE when the turf is passable afterwards.
+/// A door the unit just bumped and could not pass. The real bump (`step_to`) already ran
+/// in walk_path; an airlock needs that bump (`door.dm:115` -> `bump_open` -> `allowed` ->
+/// `open()`) and its click opens a control UI instead, so a still-closed airlock is simply
+/// blocked. Other doors toggle on the adjacent click (door.dm:196).
 /datum/npc_actor/proc/clear_obstacle(var/turf/T)
 	var/atom/blocker = npc_dense_atom(T)
 	if(!blocker)
@@ -215,15 +217,14 @@
 	if(!D.density)
 		return TRUE
 
-	D.Bumped(body)
-	sleep(NPC_OBSTACLE_SETTLE)
-
-	if(D.density && !D.operating)
-		D.attack_hand(body)
+	if(istype(D, /obj/machinery/door/airlock))
+		// The real player path for a borg: Move into the airlock, which performs the bump
+		// (`door.dm:115 Bumped -> bump_open -> allowed(user) -> open()`). `step_to` does
+		// not run that bump path, so `Move` is used, adjacent only.
+		body.Move(T)
 		sleep(NPC_OBSTACLE_SETTLE)
-
-	if(D.density && D.allowed(body))
-		D.open()
+	else
+		D.attack_hand(body)
 		sleep(NPC_OBSTACLE_SETTLE)
 
 	return !D.density
@@ -337,6 +338,9 @@
 	// does not, so the handler is called the way the engine would call it.
 	rock.Bumped(body)
 	sleep(NPC_OBSTACLE_SETTLE)
+	// A halt, takeover or despawn during the dig must stop the action here.
+	if(!usable())
+		return FALSE
 
 	if(get_turf(body) == before && istype(rock, /turf/unsimulated/mineral) && rock.density)
 		// Someone else is digging (busy) or the drill is on its own cooldown. Not an
@@ -373,6 +377,8 @@
 	if(get_dist(body, A) > NPC_REACH)
 		var/key = owner ? owner:access_key : null
 		if(!travel_to(A, key))
+			return FALSE
+		if(!usable())
 			return FALSE
 	if(get_dist(body, A) > NPC_REACH)
 		return fail("stopped [get_dist(body, A)] tiles away from [A]")

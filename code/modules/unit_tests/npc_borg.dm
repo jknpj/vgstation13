@@ -33,7 +33,9 @@
 		fail("no recharge dock attached")
 	if(!U.npc_brain)
 		fail("no brain attached")
+	var/obj/machinery/recharge_station/npc_dock/spawn_dock = U.npc_dock
 	assert_eq(npc_borg_despawn_unit(U), TRUE)
+	qdel(spawn_dock)
 	assert_eq(length(npc_units), before)
 
 /datum/unit_test/npc_borg_clientless_drill_mines/start()
@@ -367,7 +369,7 @@
 		return
 	var/turf/mid = start
 	var/turf/far = start
-	for(var/i = 1 to 8)
+	for(var/i = 1 to 12)
 		mid = get_step(mid, EAST)
 		mid.ChangeTurf(/turf/simulated/floor)
 	far = mid
@@ -381,9 +383,14 @@
 		B.actor.walk_to_turf(far)
 	sleep(3)
 	B.halted = TRUE
-	sleep(10)
-	if(get_turf(U) == far)
-		fail("the walk kept going after the brain halted")
+	var/turf/at_halt = get_turf(U)
+	sleep(4)
+	if(get_turf(U) != at_halt)
+		fail("movement continued after the brain halted ([at_halt] -> [get_turf(U)])")
+		return
+	sleep(6)
+	if(get_turf(U) != at_halt)
+		fail("movement resumed later after the brain halted ([at_halt] -> [get_turf(U)])")
 		return
 	qdel(U)
 
@@ -454,4 +461,112 @@
 	if(!J.pull_warned)
 		fail("the unit did not flag the blocked haul to admins")
 	qdel(box)
+	qdel(U)
+
+/// Despawning during the real blocking dig (do_after inside attackby) must not runtime.
+/datum/unit_test/npc_borg_despawn_mid_dig/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 2)
+	var/turf/R = get_step(T, NORTH)
+	if(!T || !R)
+		fail("no test turf")
+		return
+	R.ChangeTurf(/turf/unsimulated/mineral)
+	var/turf/unsimulated/mineral/M = R
+	M.mineral = new /mineral/iron
+	M.mineral.spread = FALSE
+	M.minimum_mine_time = 3 SECONDS
+	M.busy = FALSE
+	M.last_act = 0
+
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	var/obj/item/weapon/pickaxe/P = A.module_item(/obj/item/weapon/pickaxe)
+	A.activate_module(P)
+	A.select_module(P)
+	spawn(0)
+		A.bump_mine(M)
+	sleep(2)
+	npc_borg_despawn_unit(U)
+	sleep(8)
+	if(npc_units.Find(U))
+		fail("the despawned unit is still registered")
+	M.ChangeTurf(/turf/simulated/floor)
+
+/// A deleted dock is replaced by a surviving station dock; with none left, the brain halts
+/// with an admin message instead of looping or building a dock in the field.
+/datum/unit_test/npc_borg_dock_replaced_or_halt/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 3)
+	var/turf/T2 = get_step(T, NORTH)
+	var/turf/T3 = get_step(T, SOUTH)
+	if(!T || !T2 || !T3)
+		fail("no test turfs")
+		return
+	T.ChangeTurf(/turf/simulated/floor)
+	T2.ChangeTurf(/turf/simulated/floor)
+	T3.ChangeTurf(/turf/simulated/floor)
+
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/obj/machinery/recharge_station/npc_dock/D = new(T2)
+	D.prepare()
+	U.npc_dock = D
+	var/obj/item/weapon/cell/C = U.get_cell()
+	C.charge = 0
+
+	qdel(D)
+	var/obj/machinery/recharge_station/npc_dock/D2 = new(T3)
+	D2.prepare()
+	var/obj/machinery/recharge_station/npc_dock/found = B.find_replacement_dock()
+	if(!found)
+		fail("the brain did not find a surviving station dock (docks=[length(npc_docks)] homez=[B.job.home_z()])")
+		return
+	if(found.z != U.z)
+		fail("the replacement dock is on the wrong z ([found.z] vs [U.z])")
+	qdel(D2)
+	for(var/obj/machinery/recharge_station/npc_dock/X in npc_docks.Copy())
+		qdel(X)
+	B.should_recharge()
+	if(!B.halted)
+		fail("the brain did not halt when no dock is left")
+	qdel(U)
+
+/// An airlock whose AI-control wire is cut still opens for a borg through the real walk
+/// bump; a bolted airlock is reported blocked and never forced.
+/datum/unit_test/npc_borg_airlock_bump_and_bolted/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 2)
+	var/turf/Dt = get_step(T, NORTH)
+	if(!T || !Dt)
+		fail("no test turfs")
+		return
+	var/obj/machinery/door/airlock/door = new(Dt)
+	door.aiControlDisabled = 1 // the remote-control wire: only gates isAI
+	door.locked = 0
+	door.secondsMainPowerLost = 0
+	door.secondsBackupPowerLost = 0
+	door.stat = 0
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.robot_access = get_all_accesses()
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	U.Move(Dt) // the real Move bump a walking borg does
+	sleep(25)
+	if(door.canAIControl())
+		fail("test setup: AI control is still enabled")
+	if(door.density)
+		fail("a borg did not open an airlock through the bump (AI wire cut; allowed=[door.allowed(U)] operating=[door.operating] last_airflow=[U.last_airflow])")
+	door.close()
+	sleep(12)
+	door.locked = 1
+	U.Move(Dt)
+	sleep(12)
+	if(!door.density)
+		fail("a bolted airlock was opened")
+	if(A.clear_obstacle(Dt))
+		fail("clear_obstacle forced a bolted airlock open")
+	qdel(door)
 	qdel(U)

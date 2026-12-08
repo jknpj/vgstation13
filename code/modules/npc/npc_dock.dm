@@ -17,6 +17,14 @@
 	/// TRUE when the dock was created by the NPC spawn proc rather than placed by an admin.
 	var/spawned_by_npc = FALSE
 
+/obj/machinery/recharge_station/npc_dock/New()
+	. = ..()
+	npc_docks += src
+
+/obj/machinery/recharge_station/npc_dock/Destroy()
+	npc_docks -= src
+	return ..()
+
 /obj/machinery/recharge_station/npc_dock/process_occupant()
 	if(istype(occupant, /mob/living/silicon/robot/npc_unit))
 		var/mob/living/silicon/robot/npc_unit/R = occupant
