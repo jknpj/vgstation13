@@ -133,7 +133,8 @@
 	var/turf/T = get_turf(target)
 	if(!T)
 		return fail("target has no turf: [target]")
-	if(T.density)
+	// A machine (the dock is one) makes its own turf unpathable: route to the tile beside it.
+	if(target.density || T.density)
 		T = npc_standable_near(T) || T
 	if(get_turf(body) == T)
 		return TRUE
