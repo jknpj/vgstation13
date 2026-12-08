@@ -44,6 +44,8 @@
 #define NPC_ORE_BOX_RADIUS 20
 /// Consecutive failures to move a box before the unit gives the load up and says so.
 #define NPC_PULL_FAIL_LIMIT 3
+/// Distance from the line at which the mouse-drag replaces the walking pull.
+#define NPC_BOX_PUSH_DISTANCE 2
 /// Radius around the outpost where the asteroid surface is looked for.
 #define NPC_ASTEROID_RADIUS 20
 /// Radius searched for the edge of the unmined rock field when no rock is in view.
