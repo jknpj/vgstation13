@@ -32,6 +32,12 @@
 	var/last_path_ms = 0
 	/// Wall time spent walking in the current think, in milliseconds (trace field `wait`).
 	var/last_walk_ms = 0
+	/// Engine-route exclusion remembered across thinks (the gate allows one search per window).
+	var/turf/path_exclude_turf = null
+	/// Goal the exclusion belongs to.
+	var/turf/path_exclude_goal = null
+	/// Exclusion attempts spent on the current goal.
+	var/path_exclude_tries = 0
 
 /datum/npc_actor/New(var/mob/living/silicon/robot/npc_unit/new_body)
 	if(new_body)
@@ -150,27 +156,35 @@
 		return TRUE
 	if(get_dist(body, T) > NPC_LONG_PATH_DISTANCE && access_key)
 		// The engine search ignores Cross() rules (plastic flaps, windows), so validate the
-		// route with the body's own crossing and re-search with the blocking turf excluded.
-		var/list/excluded = list()
-		var/turf/exclude = null
-		for(var/attempt = 1, attempt <= NPC_PATH_EXCLUDES, attempt++)
-			var/long = npc_get_long_path(body, T, access_key, exclude)
-			if(!islist(long))
-				// The engine search window is taken by another unit: wait for the next think
-				// instead of spending a doomed local A* on a station-length route.
-				last_error = "waiting for a free engine path search"
-				return FALSE
-			if(!length(long))
-				break // the engine found no route at all
+		// route with the body's own crossing. One search per gate window: a blocked tile is
+		// remembered for the next think, when the gate is free again.
+		if(path_exclude_goal != T)
+			path_exclude_goal = T
+			path_exclude_turf = null
+			path_exclude_tries = 0
+		var/long = npc_get_long_path(body, T, access_key, path_exclude_turf)
+		if(!islist(long))
+			last_error = "waiting for a free engine path search"
+			return FALSE
+		if(length(long))
 			var/turf/blocked = npc_path_blocked_turf(body, long)
 			if(!blocked)
+				path_exclude_turf = null
+				path_exclude_tries = 0
 				last_path_ms = 0
 				return walk_long_path(long)
-			if(blocked in excluded)
-				break // excluding it again would cycle
-			excluded += blocked
-			exclude = blocked
-		// No crossable engine route: the local A* below honours Cross() and may detour.
+			path_exclude_tries++
+			if(path_exclude_turf == blocked || path_exclude_tries > NPC_PATH_EXCLUDES)
+				// No crossable engine route: the local A* below honours Cross() and may detour.
+				path_exclude_turf = null
+				path_exclude_tries = 0
+			else
+				path_exclude_turf = blocked
+				last_error = "engine route crosses [blocked]; re-searching"
+				return FALSE
+		else
+			path_exclude_turf = null
+			path_exclude_tries = 0
 	return walk_to_turf(T)
 
 /// One tile per tick. Deterministic and cheap. Re-checks `usable()` every step, so a
