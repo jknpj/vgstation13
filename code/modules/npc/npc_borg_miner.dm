@@ -477,25 +477,27 @@
 	// Get the box onto the line's input turf. It stays there between loads.
 	var/turf/box_turf = get_turf(ore_box)
 	if(box_turf != endpoint_turf)
+		if(box_turf && get_dist(box_turf, endpoint_turf) <= 1)
+			// One step out: push it. Stand on the far side of the box and step it in; the
+			// unit cannot pull a box onto a tile it is standing on.
+			if(body.pulling)
+				body.stop_pulling()
+				return
+			var/dir_to_line = get_dir(box_turf, endpoint_turf)
+			var/turf/push_from = get_step(box_turf, opposite_dirs[dir_to_line])
+			if(!push_from || push_from == endpoint_turf || !npc_turf_free(push_from))
+				brain.actor.fail("no free turf behind the box to push it onto the line")
+				return
+			if(get_turf(body) != push_from)
+				brain.actor.walk_to_turf(push_from)
+				return
+			step(ore_box, dir_to_line)
+			return
 		if(get_dist(body, ore_box) > NPC_REACH)
 			brain.actor.approach(ore_box)
 			return
 		if(body.pulling != ore_box)
 			body.start_pulling(ore_box)
-			return
-		if(box_turf && get_dist(box_turf, endpoint_turf) <= 1)
-			if(get_turf(body) == endpoint_turf)
-				// The unit is standing on the line: step off and let the pull drag the
-				// box onto the tile the unit vacates. A box cannot be pushed into a mob.
-				var/turf/away = npc_find_free_step(endpoint_turf, box_turf)
-				if(!away)
-					brain.actor.fail("no free turf beside the line input to pull the box from")
-					return
-				brain.actor.walk_to_turf(away)
-				return
-			var/step_dir = get_dir(box_turf, endpoint_turf)
-			if(step_dir)
-				step(ore_box, step_dir)
 			return
 		var/turf/stand = npc_standable_near(endpoint_turf)
 		if(stand && get_turf(body) != stand)
@@ -642,20 +644,6 @@
 		if(!best || get_dist(around, M) < get_dist(around, best))
 			best = M
 	return best
-
-/// A free cardinal step from T that stays adjacent to `avoid` (so a pulled box follows),
-/// and is not `avoid` itself. Used to vacate the line tile without losing the box.
-/proc/npc_find_free_step(var/turf/T, var/turf/avoid)
-	if(!T)
-		return null
-	for(var/dir in cardinal)
-		var/turf/N = get_step(T, dir)
-		if(!N || N == avoid || !npc_turf_free(N))
-			continue
-		if(avoid && get_dist(N, avoid) > 1)
-			continue
-		return N
-	return null
 
 /// The first walkable non-rock turf that touches rock, nearest first. The map marks the
 /// unmined field as rock turfs; the unit walks to the edge of that field and digs in.
