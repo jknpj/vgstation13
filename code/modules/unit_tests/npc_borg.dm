@@ -350,9 +350,10 @@
 	var/mob/living/silicon/robot/npc_unit/U2 = new(mid)
 	var/datum/npc_borg_brain/B2 = new(U2, /datum/npc_borg_job/miner)
 	U2.npc_brain = B2
-	B2.job.ore_box = box
+	var/datum/npc_borg_job/miner/J2 = B2.job
+	J2.ore_box = box
 	spawn(0)
-		B2.job.move_box(far)
+		J2.move_box(far)
 	sleep(2)
 	npc_borg_despawn_unit(U2)
 	sleep(8)

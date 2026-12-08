@@ -157,6 +157,6 @@
 	var/turf/T = get_turf(src.mob)
 	if(!T)
 		return
-	var/obj/machinery/recharge_station/npc_dock/D = npc_build_dock(T)
+	npc_build_dock(T)
 	message_admins("[key_name(src)] built an NPC recharge dock on ([T.x],[T.y],[T.z]).")
 	log_admin("[key_name(src)] built an NPC recharge dock on ([T.x],[T.y],[T.z]).")
