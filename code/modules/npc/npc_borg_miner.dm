@@ -583,6 +583,13 @@
 	var/dir = get_dir(box_turf, next_turf)
 	if(!dir || (dir & (dir - 1)))
 		return FALSE // only cardinal drags; diagonal steps cut corners
+	if(next_turf == get_turf(body))
+		// The path treats mobs as passable, but a box cannot be dragged into the unit's
+		// own square: step aside first (the drag may follow, and the next think re-paths).
+		var/turf/aside = npc_find_side_turf(get_turf(body), next_turf)
+		if(aside)
+			brain.actor.walk_to_turf(aside)
+		return FALSE
 	// A closed airlock blocks the box even though the unit may pass it. A silicon opens a
 	// door from its field of view, so this is a click, not a walk to the door.
 	var/atom/blocker = npc_dense_atom(next_turf)
