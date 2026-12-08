@@ -316,7 +316,11 @@
 		if(mining_shuttle.destination_port)
 			return FALSE
 		if(mining_shuttle.current_port == station_port)
-			return brain.actor.travel_to(station_dock_turf, brain.access_key) && body.z == station_z
+			// Still aboard at the station: step off before any station-length path (the
+			// shuttle interior is a virtual z; the engine path from it finds no route).
+			if(station_dock_turf)
+				brain.actor.walk_to_turf(station_dock_turf)
+			return !crew_on_shuttle() && body.z == station_z
 		call_shuttle(station_port)
 		return FALSE
 	if(body.z == station_z)
@@ -736,7 +740,8 @@
 */
 
 /datum/npc_borg_job/miner/at_recharge_area()
-	return body && station_z && body.z == station_z
+	// Aboard the docked shuttle the unit is not "at the station" for pathing purposes.
+	return body && station_z && body.z == station_z && !crew_on_shuttle()
 
 /// The station is the home z-level for dock replacement.
 /datum/npc_borg_job/miner/home_z()
