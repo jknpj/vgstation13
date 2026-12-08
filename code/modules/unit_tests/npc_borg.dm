@@ -256,7 +256,10 @@
 	if(box.x == before_x)
 		var/sd = npc_cardinal_toward(get_turf(box), input)
 		var/stepped = step(box, sd)
-		fail("the box did not move toward the input turf (res=[moved] dir=[sd] step=[stepped] loc=[get_turf(box)] dest=[input] dens=[input.density])")
+		var/list/onit = list()
+		for(var/atom/A in input)
+			onit += "[A.type]:[A.density] "
+		fail("the box did not move toward the input turf (res=[moved] dir=[sd] step=[stepped] loc=[get_turf(box)] dest=[input] dens=[input.density] anchored=[box.anchored] on=[onit])")
 		return
 	if(get_turf(box) != input)
 		fail("the box did not land on the input turf: [get_turf(box)]")
@@ -398,3 +401,6 @@
 		return
 	for(var/turf/T in range(radius, base))
 		T.ChangeTurf(/turf/simulated/floor)
+		for(var/atom/movable/AM in T)
+			if(AM.density)
+				qdel(AM)
