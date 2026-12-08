@@ -516,20 +516,30 @@
 			explore_target = edge
 			explore_target_time = world.time
 	if(edge)
-		brain.set_intent(new /datum/npc_intent("explore", edge, "head for the rock field"))
-		brain.actor.walk_to_turf(edge)
-		if(stopped())
+		if(brain.memory.is_blacklisted(edge))
+			edge = null
+		else
+			brain.set_intent(new /datum/npc_intent("explore", edge, "head for the rock field"))
+			var/walked = brain.actor.walk_to_turf(edge)
+			if(!walked && !stopped())
+				// A face that cannot be walked to (across space, behind the hull) is a dead
+				// end: drop the cache and remember it so the next think re-scans/escalates.
+				brain.memory.note_unreachable(edge)
+				explore_target = null
+			if(stopped())
+				return
+			brain.clear_intent()
 			return
-		brain.clear_intent()
-		return
 
 	// No rock anywhere in range. Do not hop around the surface (that walked the unit into
 	// an empty asteroid pocket and stalled it): widen the search for a real rock face, then
 	// go home and stand by if the asteroid around the outpost is exhausted.
 	var/turf/face = npc_find_rock_face_in_areas(outpost_z, get_turf(body), NPC_EXPLORE_WIDE_RADIUS)
-	if(face)
+	if(face && !brain.memory.is_blacklisted(face))
 		brain.set_intent(new /datum/npc_intent("explore", face, "head for rock elsewhere on the asteroid"))
-		brain.actor.travel_to(face, brain.access_key)
+		var/arrived = brain.actor.travel_to(face, brain.access_key)
+		if(!arrived && !stopped() && brain.actor.last_error && (findtext(brain.actor.last_error, "no route") || findtext(brain.actor.last_error, "no path")))
+			brain.memory.note_unreachable(face)
 		if(stopped())
 			return
 		brain.clear_intent()
