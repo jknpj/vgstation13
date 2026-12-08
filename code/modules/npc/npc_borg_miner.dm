@@ -577,8 +577,8 @@
 			// The box goes on the side the machine loads from. Maps also carry unloaders
 			// that face the asteroid surface (scenery or a chute); a box line sits on a
 			// built floor, so an input turf of space or raw asteroid is not a line.
-			var/turf/in = get_step(M, opposite_dirs[M.dir])
-			if(!in || istype(in, /turf/space) || istype(in, /turf/unsimulated))
+			var/turf/input_turf = get_step(M, opposite_dirs[M.dir])
+			if(!input_turf || istype(input_turf, /turf/space) || istype(input_turf, /turf/unsimulated))
 				continue
 			var/d = get_dist(M, P)
 			if(d < best_dist)
