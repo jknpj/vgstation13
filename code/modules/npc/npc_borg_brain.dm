@@ -46,6 +46,10 @@
 	var/dock_charge_seen = -1
 	/// TRUE once an admin was told the unit has no dock left.
 	var/dock_warned = FALSE
+	/// TRUE once the damage retreat was reported.
+	var/retreat_warned = FALSE
+	/// Subsystem fires handled, for the status verb and tests.
+	var/tick_count = 0
 	/// Ticks spent in the loop.
 	var/think_count = 0
 	/// Last failure line from the body layer.
@@ -85,8 +89,8 @@
 	body.npc_brain = src
 	body.register_event(/event/living_login, src, nameof(src::on_login()))
 	body.register_event(/event/death, src, nameof(src::on_death()))
-	spawn(rand(0, NPC_STAGGER_TICKS))
-		loop()
+	// The subsystem owns the tick: no per-unit sleep loop.
+	SSnpc_units.units |= src
 	return TRUE
 
 /datum/npc_borg_brain/proc/on_login(mob/user)
@@ -100,6 +104,11 @@
 		return
 	halted = TRUE
 	halt_reason = reason
+	SSnpc_units.units -= src
+	if(actor)
+		actor.stop_walk()
+	if(SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.release_all(src)
 	if(body && !body.gcDestroyed)
 		body.unregister_event(/event/living_login, src, nameof(src::on_login()))
 		body.unregister_event(/event/death, src, nameof(src::on_death()))
@@ -107,15 +116,68 @@
 	if(body && !body.gcDestroyed)
 		to_chat(body, "<span class='notice'>Autonomous controller disengaged ([reason]).</span>")
 
-/datum/npc_borg_brain/proc/loop()
-	while(!halted)
-		sleep(NPC_THINK_TICKS)
-		if(halted)
-			break
+/// TRUE when a hostile is in view or the chassis is below the damage retreat threshold.
+/datum/npc_borg_brain/proc/should_retreat()
+	if(!body)
+		return FALSE
+	if(body.health < body.maxHealth * NPC_RETREAT_HEALTH)
+		return TRUE
+	for(var/mob/living/simple_animal/hostile/H in view(NPC_VIEW_RANGE, body))
+		if(H.stat == DEAD)
+			continue
+		return TRUE
+	return FALSE
+
+/// Retreat toward the job's safe turf (the outpost dock for the miner) and stand by there
+/// while the threat lasts. No fighting; the damage case tells admins once.
+/datum/npc_borg_brain/proc/do_retreat()
+	if(!job)
+		return
+	var/turf/R = job.retreat_turf()
+	if(!R)
+		return
+	if(get_turf(body) != R)
+		actor.travel_to(R, access_key)
+		return
+	if(body.health < body.maxHealth * NPC_RETREAT_HEALTH && !retreat_warned)
+		retreat_warned = TRUE
+		message_admins("[NPC_TRACE_PREFIX] unit [body.name] is damaged ([body.health]/[body.maxHealth]) and standing by at ([R.x],[R.y],[R.z]).")
+
+/// One subsystem fire for this unit: incremental movement, the dig guard, the retreat
+/// rules, then one job step. Never sleeps.
+/datum/npc_borg_brain/proc/tick()
+	tick_count++
+	actor.in_tick = TRUE
+	if(!halted)
 		if(!body || body.gcDestroyed)
 			halt("chassis gone")
-			break
-		think()
+		else if(body.client)
+			halt("client joined; handing over the shell")
+		else if(body.emagged)
+			halt("chassis emagged")
+		else if(body.stat == DEAD)
+			halt("chassis destroyed")
+		else if(!body.get_cell())
+			halt("chassis has no power cell")
+		else if(body.lockdown || !body.canmove)
+		{
+			// Lockdown backoff: no work, no spam.
+		}
+		else if(actor.walking)
+			actor.step_path(NPC_STEPS_PER_TICK)
+		else if(actor.digging)
+		{
+			// A spawned dig owns the body until it finishes.
+		}
+		else if(should_retreat())
+			do_retreat()
+		else if(ticker && ticker.current_state != GAME_STATE_PLAYING)
+		{
+			// Round not running.
+		}
+		else
+			think()
+	actor.in_tick = FALSE
 
 /datum/npc_borg_brain/proc/think()
 	if(halted)

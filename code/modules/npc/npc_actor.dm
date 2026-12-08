@@ -38,6 +38,14 @@
 	var/turf/path_exclude_goal = null
 	/// Exclusion attempts spent on the current goal.
 	var/path_exclude_tries = 0
+	/// TRUE while following `path` across subsystem fires.
+	var/walking = FALSE
+	/// TRUE while a spawned dig owns the body.
+	var/digging = FALSE
+	/// TRUE while the brain is inside its subsystem tick (plan-only movement).
+	var/in_tick = FALSE
+	/// REALTIMEOFDAY deadline for the incremental walk.
+	var/walk_deadline = 0
 
 /datum/npc_actor/New(var/mob/living/silicon/robot/npc_unit/new_body)
 	if(new_body)
@@ -105,6 +113,8 @@
 			owner:memory:note_unreachable(target)
 		return fail("no path to [target] at ([target.x],[target.y],[target.z])")
 	path = new_path
+	if(in_tick)
+		return begin_path(new_path)
 	return walk_path(timeout)
 
 /// Walks until standing exactly on the given turf.
@@ -131,6 +141,8 @@
 				owner:memory:note_unreachable(T)
 			return fail("no path to turf ([T.x],[T.y],[T.z])")
 	path = new_path
+	if(in_tick)
+		return begin_path(new_path)
 	return walk_path(timeout)
 
 /// Follows the engine pathfinder for one long route (deploy). The route is returned by
@@ -139,6 +151,8 @@
 	if(!length(new_path))
 		return fail("no long path")
 	path = new_path
+	if(in_tick)
+		return begin_path(new_path)
 	return walk_path(timeout)
 
 /// Walks to an atom, using the engine pathfinder when it is far away and the local A*
@@ -155,6 +169,11 @@
 	if(get_turf(body) == T)
 		return TRUE
 	if(get_dist(body, T) > NPC_LONG_PATH_DISTANCE && access_key)
+		// Inside a subsystem tick, never block on an engine search: queue it and let the
+		// subsystem serve it within budget, then walk incrementally.
+		if(in_tick)
+			SSnpc_units.queue_path(src, T, access_key)
+			return FALSE
 		// The engine search ignores Cross() rules (plastic flaps, windows), so validate the
 		// route with the body's own crossing. One search per gate window: a blocked tile is
 		// remembered for the next think, when the gate is free again.
@@ -189,6 +208,54 @@
 
 /// One tile per tick. Deterministic and cheap. Re-checks `usable()` every step, so a
 /// client taking the chassis over, an emag or a despawn stops the walk at the next tick.
+/datum/npc_actor/proc/begin_path(var/list/new_path)
+	path = new_path
+	walking = TRUE
+	walk_deadline = REALTIMEOFDAY + NPC_WALK_TIMEOUT
+	last_error = "-"
+	return FALSE // still walking; the caller acts again when it arrives
+
+/datum/npc_actor/proc/stop_walk()
+	path = list()
+	walking = FALSE
+
+/// Advances an incremental walk by up to `steps` tiles, without sleeping. Called by the
+/// subsystem once per fire; the job runs only when the walk is finished.
+/datum/npc_actor/proc/step_path(var/steps = NPC_STEPS_PER_TICK)
+	if(!walking)
+		return TRUE
+	if(!usable())
+		stop_walk()
+		return FALSE
+	if(REALTIMEOFDAY > walk_deadline)
+		var/remaining = length(path)
+		stop_walk()
+		return fail("walk timed out: [remaining] tiles still to go")
+	var/moved = 0
+	while(length(path) && moved < steps)
+		if(!usable())
+			stop_walk()
+			return FALSE
+		var/turf/next_turf = path[1]
+		if(istype(next_turf, /turf/space))
+			stop_walk()
+			return fail("refusing to step into space")
+		if(get_turf(body) == next_turf)
+			path.Cut(1, 2)
+			continue
+		body.glide_size = WORLD_ICON_SIZE / step_ticks
+		if(!step_to(body, next_turf) && !clear_obstacle(next_turf) && !step_to(body, next_turf))
+			stop_walk()
+			return fail("path blocked at ([next_turf.x],[next_turf.y],[next_turf.z]) by [npc_dense_atom(next_turf)]")
+		path.Cut(1, 2)
+		moved++
+	if(!length(path))
+		walking = FALSE
+		return TRUE
+	return FALSE
+
+/// One tile per tick. Deterministic and cheap. Used by direct (test) calls; the subsystem
+/// uses begin_path/step_path.
 /datum/npc_actor/proc/walk_path(var/timeout = null)
 	if(!timeout)
 		timeout = NPC_WALK_TIMEOUT
@@ -347,6 +414,17 @@
 	Bumped()` calls `attackby(R.module_active, R)` when the active module is a pickaxe,
 	and `attackby()` runs its own `do_after` (client-safe).
 */
+
+/// Spawns the blocking dig so the subsystem tick is not held by do_after. The guard stops
+/// a second dig while one runs; bump_mine re-checks usable() after every block.
+/datum/npc_actor/proc/start_dig(var/turf/rock)
+	if(digging)
+		return FALSE
+	digging = TRUE
+	spawn(0)
+		bump_mine(rock)
+		digging = FALSE
+	return TRUE
 
 /datum/npc_actor/proc/bump_mine(var/turf/rock)
 	if(!usable() || !rock)

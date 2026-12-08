@@ -27,6 +27,14 @@
 #define NPC_LONG_PATH_BUDGET 500
 /// Re-searches allowed when an engine route crosses an atom the body cannot cross.
 #define NPC_PATH_EXCLUDES 3
+/// Tiles an incremental walk moves per subsystem fire.
+#define NPC_STEPS_PER_TICK 2
+/// Engine path searches the NPC subsystem serves per fire.
+#define NPC_PATHS_PER_FIRE 1
+/// Ticks between job-controller latejoin scans in the dispatcher.
+#define NPC_LATEJOIN_CHECK 300
+/// Health fraction below which the unit retreats to its dock and stands by.
+#define NPC_RETREAT_HEALTH 0.5
 /// Longest walk command before the actor gives up and re-plans.
 #define NPC_WALK_TIMEOUT 120 SECONDS
 /// Reach used for adjacency checks.
@@ -110,42 +118,22 @@ var/global/list/npc_units = list()
 var/global/list/npc_docks = list()
 /// Most recently deployed unit, for the spawn proc's callers and the unit tests.
 var/global/mob/living/silicon/robot/npc_unit/npc_last_spawned = null
-/// ore_box -> npc_unit: boxes are claimed by one unit so two units never fight over one.
-var/global/list/npc_claimed_boxes = list()
 
-/// TRUE when the box belongs to another live unit.
-/proc/npc_box_taken(var/obj/structure/ore_box/B, var/mob/claimant)
-	npc_prune_claims()
-	if(!B)
-		return TRUE
-	var/mob/owner = npc_claimed_boxes[B]
-	if(!owner || owner == claimant)
+/// Claim helpers kept for the miner code, backed by the shared dispatcher (one claim table
+/// for every atom: boxes, rock faces, docks, later patients and machines).
+/proc/npc_box_taken(var/atom/A, var/datum/claimant)
+	if(!SSnpc_units || !SSnpc_units.dispatcher)
 		return FALSE
-	if(owner.gcDestroyed)
-		npc_claimed_boxes -= B
-		return FALSE
-	return TRUE
+	return SSnpc_units.dispatcher.taken(A, claimant)
 
-/// Drops claims whose box or unit no longer exists. The box has no hook in our module, so
-/// stale entries are pruned whenever claims are read or written.
+/proc/npc_claim_box(var/atom/A, var/datum/claimant)
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.claim(A, claimant)
+
+/proc/npc_release_box(var/atom/A, var/datum/claimant)
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.release(A, claimant)
+
 /proc/npc_prune_claims()
-	for(var/obj/structure/ore_box/B in npc_claimed_boxes)
-		var/mob/owner = npc_claimed_boxes[B]
-		if(!B || B.gcDestroyed || !owner || owner.gcDestroyed)
-			npc_claimed_boxes -= B
-
-/proc/npc_claim_box(var/obj/structure/ore_box/B, var/mob/claimant)
-	if(!B || !claimant)
-		return
-	npc_prune_claims()
-	// Drop any earlier claim this unit held.
-	for(var/obj/structure/ore_box/old in npc_claimed_boxes)
-		if(npc_claimed_boxes[old] == claimant)
-			npc_claimed_boxes -= old
-	npc_claimed_boxes[B] = claimant
-
-/proc/npc_release_box(var/obj/structure/ore_box/B, var/mob/claimant)
-	if(!B)
-		return
-	if(npc_claimed_boxes[B] == claimant)
-		npc_claimed_boxes -= B
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.prune()

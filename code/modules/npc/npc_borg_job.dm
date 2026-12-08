@@ -60,6 +60,10 @@
 /datum/npc_borg_job/proc/deploy_check(var/turf/T)
 	return "no job configured"
 
+/// The turf a threatened or damaged unit retreats to, or null.
+/datum/npc_borg_job/proc/retreat_turf()
+	return body ? get_turf(body) : null
+
 /// The z-level of the job's home station, for dock replacement.
 /datum/npc_borg_job/proc/home_z()
 	return body ? body.z : 0

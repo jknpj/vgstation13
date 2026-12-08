@@ -145,6 +145,14 @@
 		var/datum/npc_borg_brain/B = U.npc_brain
 		dat += "<tr><td>[U.name]</td><td>[B && B.job ? B.job.trace_job() : "-"]</td><td>[B && B.job ? B.job.trace_phase() : "-"]</td><td>[round(U.get_cell_charge_fraction() * NPC_PERCENT)]%</td><td>([U.x],[U.y],[U.z])</td></tr>"
 	dat += "</table>"
+	if(SSnpc_units)
+		var/datum/npc_dispatcher/D = SSnpc_units.dispatcher
+		dat += "<br>Subsystem: [SSnpc_units.last_fire_ms]ms, path queue [SSnpc_units.path_queue.len], claims [D ? length(D.claims) : 0]"
+		var/list/needs = D ? D.department_needs() : null
+		if(length(needs))
+			dat += "<br>Unfilled jobs:"
+			for(var/job_title in needs)
+				dat += " [job_title] x[needs[job_title]]"
 	popup.set_content(jointext(dat, ""))
 	popup.open()
 

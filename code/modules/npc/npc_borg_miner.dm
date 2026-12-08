@@ -427,6 +427,9 @@
 			break
 		if(M.busy || brain.memory.is_blacklisted(M))
 			continue
+		// Two units never dig the same face: the dispatcher's claim table is shared.
+		if(SSnpc_units && SSnpc_units.dispatcher && SSnpc_units.dispatcher.taken(M, brain))
+			continue
 		// Gibtonite reads as an ore deposit on the scanner and refuses the drill: never a
 		// dig target, and never an aim point for a tunnel.
 		if(istype(M, /turf/unsimulated/mineral/gibtonite))
@@ -472,11 +475,13 @@
 		return
 
 	last_rock = rock
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.claim(rock, brain)
 	brain.set_intent(new /datum/npc_intent("mine", rock, "mine rock at ([rock.x],[rock.y])"))
 	var/rock_x = rock.x
 	var/rock_y = rock.y
 	var/rock_z = rock.z
-	var/mined_ok = brain.actor.bump_mine(rock)
+	var/mined_ok = brain.actor.start_dig(rock)
 	if(stopped())
 		return
 	if(mined_ok)
@@ -566,16 +571,8 @@
 /datum/npc_borg_job/miner/proc/line_switch()
 	if(line_switch_cache && !line_switch_cache.gcDestroyed)
 		return line_switch_cache
-	if(!endpoint)
-		return null
-	var/obj/machinery/conveyor/C = locate() in get_step(endpoint, endpoint.dir)
-	if(!C || !C.id_tag)
-		return null
-	for(var/obj/machinery/conveyor_switch/S in range(NPC_LINE_SWITCH_RADIUS, endpoint))
-		if(!S.gcDestroyed && S.id_tag == C.id_tag)
-			line_switch_cache = S
-			return S
-	return null
+	line_switch_cache = npc_find_line_switch(endpoint)
+	return line_switch_cache
 
 /// A belt left switched off at roundstart never reaches the processor. Upstream's
 /// attack_hand cycles 0 -> +1 -> 0 (or -1 first when last_pos is negative), so only
@@ -775,6 +772,10 @@
 /datum/npc_borg_job/miner/home_z()
 	return station_z ? station_z : (body ? body.z : 0)
 
+/// A threatened unit falls back to the outpost dock (the same place it boards from).
+/datum/npc_borg_job/miner/retreat_turf()
+	return outpost_dock_turf || outpost_turf || station_dock_turf
+
 /datum/npc_borg_job/miner/route_to_recharge()
 	if(!resolve())
 		return
@@ -798,6 +799,19 @@
 				if(T.z != z || !npc_turf_free(T))
 					continue
 				return T
+	return null
+
+/// The switch that actually controls the conveyor at the unloading machine's output,
+/// matched by id (one place for the job and the dispatcher cache).
+/proc/npc_find_line_switch(var/obj/machinery/mineral/unloading_machine/M)
+	if(!M)
+		return null
+	var/obj/machinery/conveyor/C = locate() in get_step(M, M.dir)
+	if(!C || !C.id_tag)
+		return null
+	for(var/obj/machinery/conveyor_switch/S in range(NPC_LINE_SWITCH_RADIUS, M))
+		if(!S.gcDestroyed && S.id_tag == C.id_tag)
+			return S
 	return null
 
 /// The map's ore processing line: an unloading machine next to a processing unit, on the
