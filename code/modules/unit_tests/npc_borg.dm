@@ -610,3 +610,78 @@
 		sleep(2)
 	qdel(flaps)
 	qdel(U)
+
+/// An empty asteroid pocket bordered by space must not trap the unit: it widens the search
+/// to a real rock face elsewhere in the mine areas and never steps into space.
+/datum/unit_test/npc_borg_space_pocket_leaves/start()
+	var/turf/C = npc_test_spot(0, 0)
+	npc_test_clear(C, 3)
+	if(!C)
+		fail("no test turf")
+		return
+	var/area/mine/explored/A = new()
+	areas += A
+	C.ChangeTurf(/turf/unsimulated/floor/asteroid)
+	C.set_area(A)
+	var/turf/prev = C
+	for(var/i = 1 to 46)
+		var/turf/N = get_step(prev, EAST)
+		N.ChangeTurf(/turf/unsimulated/floor/asteroid)
+		N.set_area(A)
+		prev = N
+	var/turf/rock = get_step(prev, EAST)
+	rock.ChangeTurf(/turf/unsimulated/mineral)
+	// Space on the pocket's other sides: no rock within NPC_ROCK_SCAN_RADIUS.
+	for(var/dir in list(NORTH, SOUTH, WEST))
+		var/turf/S = get_step(C, dir)
+		if(S)
+			S.ChangeTurf(/turf/space)
+
+	var/mob/living/silicon/robot/npc_unit/U = new(C)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_borg_job/miner/J = B.job
+	J.outpost_z = U.z
+
+	if(npc_can_step(U, C, get_step(C, WEST)))
+		fail("the unit would step into space")
+		return
+	var/start_dist = get_dist(U, rock)
+	var/turf/face = npc_find_rock_face_in_areas(U.z, get_turf(U), NPC_EXPLORE_WIDE_RADIUS)
+	if(!face)
+		fail("the wide search found no rock face beyond the pocket")
+		return
+	if(get_dist(U, face) >= start_dist)
+		fail("the rock face is not beyond the pocket ([face], start [start_dist])")
+	J.explore_asteroid()
+	if(istype(get_turf(U), /turf/space))
+		fail("the unit stepped into space")
+	areas -= A
+	qdel(U)
+
+/// A rock that touches space and a simulated floor seals the outpost and is never mined.
+/datum/unit_test/npc_borg_outpost_seal_not_mined/start()
+	var/turf/base = npc_test_spot(0, 0)
+	npc_test_clear(base, 2)
+	var/turf/rock = get_step(base, NORTH)
+	var/turf/airless = get_step(rock, NORTH)
+	var/turf/floor_t = get_step(rock, EAST)
+	if(!base || !rock || !airless || !floor_t)
+		fail("no test turfs")
+		return
+	rock.ChangeTurf(/turf/unsimulated/mineral)
+	airless.ChangeTurf(/turf/space)
+	floor_t.ChangeTurf(/turf/simulated/floor)
+	if(!npc_rock_seals_outpost(rock))
+		fail("a rock between space and a simulated floor was not treated as sealing")
+		return
+	var/mob/living/silicon/robot/npc_unit/U = new(base)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_borg_job/miner/J = B.job
+	J.outpost_z = U.z
+	if(J.find_rock() == rock)
+		fail("the sealing rock was selected as a dig target")
+	qdel(U)

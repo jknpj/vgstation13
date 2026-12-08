@@ -207,6 +207,10 @@
 			return FALSE
 
 		var/turf/next_turf = path[1]
+		if(istype(next_turf, /turf/space))
+			path = list()
+			last_walk_ms += (REALTIMEOFDAY - walk_start) * NPC_TICK_TO_MS
+			return fail("refusing to step into space")
 		if(get_turf(body) == next_turf)
 			path.Cut(1, 2)
 			continue

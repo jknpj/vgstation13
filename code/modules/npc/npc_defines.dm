@@ -52,6 +52,8 @@
 #define NPC_ASTEROID_RADIUS 20
 /// Radius searched for the edge of the unmined rock field when no rock is in view.
 #define NPC_ROCK_SCAN_RADIUS 40
+/// Widest walk the unit makes to find rock elsewhere on the asteroid before standing by.
+#define NPC_EXPLORE_WIDE_RADIUS 120
 /// How long the tunnel-aim target is reused before the bounded scan is redone.
 #define NPC_ROCK_CACHE_TICKS 100
 /// Ore units a satchel load carries before the unit returns to unload. Ore stacks merge

@@ -84,6 +84,8 @@
 	var/haul_last_dist = 99
 	/// Ticks the box has failed to get closer to the line.
 	var/haul_stall_ticks = 0
+	/// TRUE once the asteroid around the outpost had no reachable rock left.
+	var/area_exhausted = FALSE
 
 /datum/npc_borg_job/miner/Destroy()
 	npc_release_box(ore_box, body)
@@ -361,6 +363,9 @@
 /// over when the cell is still low.
 /datum/npc_borg_job/miner/proc/step_at_station()
 	if(at_station_dock())
+		// The asteroid around the outpost is mined out: stand by at the dock, do not wander.
+		if(area_exhausted)
+			brain.halt("mining area exhausted")
 		return
 	if(station_dock_turf)
 		brain.actor.travel_to(station_dock_turf, brain.access_key)
@@ -426,6 +431,9 @@
 		// dig target, and never an aim point for a tunnel.
 		if(istype(M, /turf/unsimulated/mineral/gibtonite))
 			brain.memory.note_unreachable(M)
+			continue
+		// Never dig the rock that seals the outpost's pressurised floor from space.
+		if(npc_rock_seals_outpost(M))
 			continue
 		if(!npc_standable_near(M))
 			continue
@@ -515,18 +523,26 @@
 		brain.clear_intent()
 		return
 
-	// No rock anywhere in range: hop around the surface without a world sweep.
-	var/list/candidates = list()
-	for(var/turf/T in view(NPC_VIEW_RANGE, body))
-		if(!istype(get_area(T), /area/mine/explored) && !istype(get_area(T), /area/mine/unexplored))
-			continue
-		if(!npc_turf_free(T) || brain.memory.is_blacklisted(T))
-			continue
-		candidates += T
-	if(!length(candidates))
+	// No rock anywhere in range. Do not hop around the surface (that walked the unit into
+	// an empty asteroid pocket and stalled it): widen the search for a real rock face, then
+	// go home and stand by if the asteroid around the outpost is exhausted.
+	var/turf/face = npc_find_rock_face_in_areas(outpost_z, get_turf(body), NPC_EXPLORE_WIDE_RADIUS)
+	if(face)
+		brain.set_intent(new /datum/npc_intent("explore", face, "head for rock elsewhere on the asteroid"))
+		brain.actor.travel_to(face, brain.access_key)
+		if(stopped())
+			return
+		brain.clear_intent()
 		return
-	var/turf/next = pick(candidates)
-	brain.actor.walk_to_turf(next)
+
+	if(!area_exhausted)
+		area_exhausted = TRUE
+		message_admins("[NPC_TRACE_PREFIX] unit [body ? body.name : "?"] found no reachable rock near the outpost; returning to stand by.")
+	// Unload what the satchel carries, then go home; step_at_station halts at the dock.
+	if(satchel_amount() > 0)
+		phase = MINER_PHASE_UNLOAD
+		return
+	phase = MINER_PHASE_TO_STATION
 
 /*
 	Unloading at the map's processing line.
@@ -890,6 +906,45 @@
 			continue
 		return N
 	return null
+
+/// TRUE when removing this rock would open the outpost's pressurised floor to space: the
+/// rock touches space on one side and a simulated floor (the outpost interior) on another.
+/// Simple, named, and never map-specific.
+/proc/npc_rock_seals_outpost(var/turf/unsimulated/mineral/M)
+	if(!M)
+		return FALSE
+	var/space_side = FALSE
+	var/floor_side = FALSE
+	for(var/dir in cardinal)
+		var/turf/N = get_step(M, dir)
+		if(!N)
+			continue
+		if(istype(N, /turf/space))
+			space_side = TRUE
+		else if(istype(N, /turf/simulated/floor))
+			floor_side = TRUE
+	return space_side && floor_side
+
+/// A walkable tile beside a mineral face in the mine areas, nearest to `from` within
+/// `radius`. Used when the local view has no rock left; the empty asteroid floor is not a
+/// target, only an actual rock face is.
+/proc/npc_find_rock_face_in_areas(var/z, var/turf/from, var/radius)
+	if(!from)
+		return null
+	var/turf/best
+	for(var/area/mine/A in areas)
+		for(var/turf/T in A.contents)
+			if(T.z != z || !istype(T, /turf/unsimulated/mineral))
+				continue
+			var/turf/N = npc_standable_near(T)
+			if(!N || istype(N, /turf/space))
+				continue
+			var/d = get_dist(from, N)
+			if(d > radius)
+				continue
+			if(!best || d < get_dist(from, best))
+				best = N
+	return best
 
 /// The first walkable non-rock turf that touches rock, nearest first. The map marks the
 /// unmined field as rock turfs; the unit walks to the edge of that field and digs in.
