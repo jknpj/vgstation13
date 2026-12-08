@@ -511,7 +511,7 @@
 	if(istype(explore_target, /turf/unsimulated/mineral) && !explore_target.gcDestroyed && world.time - explore_target_time <= NPC_ROCK_CACHE_TICKS)
 		edge = explore_target
 	else
-		edge = npc_find_rock_edge(get_turf(body), NPC_ROCK_SCAN_RADIUS)
+		edge = npc_find_rock_edge(get_turf(body), NPC_ROCK_SCAN_RADIUS, brain.memory)
 		if(istype(edge, /turf/unsimulated/mineral))
 			explore_target = edge
 			explore_target_time = world.time
@@ -534,7 +534,7 @@
 	// No rock anywhere in range. Do not hop around the surface (that walked the unit into
 	// an empty asteroid pocket and stalled it): widen the search for a real rock face, then
 	// go home and stand by if the asteroid around the outpost is exhausted.
-	var/turf/face = npc_find_rock_face_in_areas(outpost_z, get_turf(body), NPC_EXPLORE_WIDE_RADIUS)
+	var/turf/face = npc_find_rock_face_in_areas(outpost_z, get_turf(body), NPC_EXPLORE_WIDE_RADIUS, brain.memory)
 	if(face && !brain.memory.is_blacklisted(face))
 		brain.set_intent(new /datum/npc_intent("explore", face, "head for rock elsewhere on the asteroid"))
 		var/arrived = brain.actor.travel_to(face, brain.access_key)
@@ -938,7 +938,7 @@
 /// A walkable tile beside a mineral face in the mine areas, nearest to `from` within
 /// `radius`. Used when the local view has no rock left; the empty asteroid floor is not a
 /// target, only an actual rock face is.
-/proc/npc_find_rock_face_in_areas(var/z, var/turf/from, var/radius)
+/proc/npc_find_rock_face_in_areas(var/z, var/turf/from, var/radius, var/datum/npc_memory/memory = null)
 	if(!from)
 		return null
 	var/turf/best
@@ -949,6 +949,8 @@
 			var/turf/N = npc_standable_near(T)
 			if(!N || istype(N, /turf/space))
 				continue
+			if(memory && memory.is_blacklisted(N))
+				continue
 			var/d = get_dist(from, N)
 			if(d > radius)
 				continue
@@ -958,7 +960,7 @@
 
 /// The first walkable non-rock turf that touches rock, nearest first. The map marks the
 /// unmined field as rock turfs; the unit walks to the edge of that field and digs in.
-/proc/npc_find_rock_edge(var/turf/around, var/radius)
+/proc/npc_find_rock_edge(var/turf/around, var/radius, var/datum/npc_memory/memory = null)
 	if(!around)
 		return null
 	var/turf/best
@@ -968,6 +970,8 @@
 		for(var/dir in cardinal)
 			var/turf/N = get_step(T, dir)
 			if(!N || N.density || istype(N, /turf/space) || !npc_turf_free(N))
+				continue
+			if(memory && memory.is_blacklisted(N))
 				continue
 			if(!best || get_dist(around, N) < get_dist(around, best))
 				best = N

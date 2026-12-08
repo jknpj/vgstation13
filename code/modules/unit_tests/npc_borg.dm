@@ -685,3 +685,30 @@
 	if(J.find_rock() == rock)
 		fail("the sealing rock was selected as a dig target")
 	qdel(U)
+
+/// The rock scan must skip blacklisted faces instead of returning the same nearest one,
+/// which made the unit declare the asteroid exhausted.
+/datum/unit_test/npc_borg_rock_scan_skips_blacklisted/start()
+	var/turf/base = npc_test_spot(0, 0)
+	npc_test_clear(base, 4)
+	var/turf/near_n = get_step(base, EAST)
+	var/turf/near_rock = get_step(near_n, EAST)
+	var/turf/far_n = get_step(near_rock, EAST)
+	var/turf/far_rock = get_step(far_n, EAST)
+	if(!base || !near_rock || !far_rock)
+		fail("no test turfs")
+		return
+	near_rock.ChangeTurf(/turf/unsimulated/mineral)
+	far_rock.ChangeTurf(/turf/unsimulated/mineral)
+	var/datum/npc_memory/mem = new /datum/npc_memory()
+	var/turf/first = npc_find_rock_edge(base, 5, mem)
+	if(!first)
+		fail("the scan found no rock face")
+		return
+	mem.note_unreachable(first)
+	var/turf/second = npc_find_rock_edge(base, 5, mem)
+	if(!second)
+		fail("the scan found no second face after blacklisting the first")
+	else if(second == first)
+		fail("the scan returned the blacklisted face again")
+	qdel(mem)
