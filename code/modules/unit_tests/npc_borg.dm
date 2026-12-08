@@ -217,8 +217,8 @@
 /// bare step(). `move_box` is the proc under test: first call grabs, second drags.
 /datum/unit_test/npc_borg_box_drag_onto_line/start()
 	var/turf/input = run_loc_bottom_left
-	var/turf/stage = get_step(input, EAST)
-	var/turf/here = get_step(stage, EAST)
+	var/turf/stage = get_step(input, NORTH)
+	var/turf/here = get_step(stage, NORTH)
 	if(!input || !stage || !here)
 		fail("no test turfs")
 		return
@@ -238,6 +238,18 @@
 	if(U.pulling != box)
 		fail("the unit did not take hold of the box (pulling=[U.pulling])")
 		return
+	if(!U.canmove)
+		fail("test unit cannot move")
+	if(U.restrained())
+		fail("test unit is restrained")
+	if(!U.has_hand_check())
+		fail("test unit has no hand check")
+	if(!box.can_be_pulled(U))
+		fail("box cannot be pulled")
+	if(!U.Adjacent(box))
+		fail("box is not adjacent")
+	if(!U.Process_Spacemove(,1))
+		fail("spacemove refused")
 	var/before_x = box.x
 	assert_eq(J.move_box(input), TRUE)
 	if(box.x == before_x)
@@ -252,8 +264,8 @@
 /// a reverse-positioned switch must end forward.
 /datum/unit_test/npc_borg_line_switch_forward/start()
 	var/turf/T = run_loc_bottom_left
-	var/turf/conveyor_turf = get_step(T, EAST)
-	var/turf/switch_turf = get_step(T, WEST)
+	var/turf/conveyor_turf = get_step(T, NORTH)
+	var/turf/switch_turf = get_step(conveyor_turf, NORTH)
 	if(!T || !conveyor_turf || !switch_turf)
 		fail("no test turfs")
 		return
@@ -262,7 +274,7 @@
 	switch_turf.ChangeTurf(/turf/simulated/floor)
 
 	var/obj/machinery/mineral/unloading_machine/M = new(T)
-	M.dir = EAST
+	M.dir = NORTH
 	var/obj/machinery/conveyor/C = new(conveyor_turf)
 	C.id_tag = "testline"
 	var/obj/machinery/conveyor_switch/S = new(switch_turf)
@@ -300,10 +312,10 @@
 		return
 	T.ChangeTurf(/turf/simulated/floor)
 	var/obj/machinery/mineral/unloading_machine/M = new(T)
-	M.dir = EAST
-	var/turf/input = get_step(M, WEST)
+	M.dir = SOUTH
+	var/turf/input = get_step(M, NORTH)
 	for(var/dir in cardinal)
-		if(dir == EAST)
+		if(dir == SOUTH)
 			continue // the machine itself is on that side
 		var/turf/N = get_step(input, dir)
 		if(N)
@@ -311,7 +323,7 @@
 	if(npc_line_stage_turf(M))
 		fail("a sealed input was accepted as a box line")
 		return
-	var/turf/open = get_step(input, WEST)
+	var/turf/open = get_step(input, NORTH)
 	if(open)
 		open.ChangeTurf(/turf/simulated/floor)
 		if(!npc_line_stage_turf(M))
