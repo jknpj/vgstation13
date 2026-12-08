@@ -387,7 +387,7 @@
 /// some maps; a box cannot be stepped there even after ChangeTurf, which made the drag
 /// tests fail for the wrong reason.
 /proc/npc_test_spot(var/dx = 0, var/dy = 0)
-	var/turf/base = locate(round((run_loc_bottom_left.x + run_loc_top_right.x) / 2), round((run_loc_bottom_left.y + run_loc_top_right.y) / 2), 1)
+	var/turf/base = locate(round(world.maxx / 2), round(world.maxy / 2), 1)
 	if(!base)
 		return null
 	return locate(base.x + dx, base.y + dy, base.z)
