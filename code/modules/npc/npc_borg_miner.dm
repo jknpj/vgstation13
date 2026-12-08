@@ -55,8 +55,30 @@
 	var/unload_wait = 0
 	/// Last reported setup problem, to avoid log spam.
 	var/last_setup_error = null
+	/// Cached conveyor switch that drives the line, once matched by id.
+	var/obj/machinery/conveyor_switch/line_switch_cache = null
+	/// Clicks spent trying to put the line switch in the forward position.
+	var/switch_tries = 0
+	/// TRUE once an admin was told the line has no usable switch.
+	var/switch_warned = FALSE
+	/// Consecutive failures to move the ore box.
+	var/pull_failures = 0
+	/// TRUE once an admin was told a box could not be moved.
+	var/pull_warned = FALSE
+	/// Ticks until the shell may call the shuttle again after a call that did nothing.
+	var/shuttle_backoff_until = 0
+	/// Failed shuttle callbacks on this trip.
+	var/shuttle_failures = 0
+	/// Cached boarding turf and the z it was found on.
+	var/turf/shuttle_board_turf = null
+	var/shuttle_board_z = 0
+	/// Cached outpost dock turf (beside the outpost port).
+	var/turf/outpost_dock_turf = null	/// Cached tunnel-aim rock and when the bounded scan produced it.
+	var/turf/rock_target = null
+	var/rock_target_time = 0
 
 /datum/npc_borg_job/miner/Destroy()
+	npc_release_box(ore_box, body)
 	station_port = null
 	outpost_port = null
 	endpoint = null
@@ -65,6 +87,10 @@
 	consoles = null
 	ore_box = null
 	last_rock = null
+	line_switch_cache = null
+	shuttle_board_turf = null
+	outpost_dock_turf = null
+	rock_target = null
 	return ..()
 
 /datum/npc_borg_job/miner/trace_job()
@@ -77,15 +103,19 @@
 	Resolution.
 */
 
-/// Finds the two mining ports, the outpost floor, the processing line and the station
-/// dock turf. Returns TRUE when the job can run.
-/datum/npc_borg_job/miner/proc/resolve()
-	if(resolved)
-		return station_port && outpost_port && outpost_turf && endpoint && station_dock_turf
-	resolved = TRUE
+/// The areas a mining outpost's floor can be in.
+/proc/npc_outpost_areas()
+	return list(/area/mine/production, /area/mine/living_quarters, /area/mine/eva)
+
+/// Resolves the two mining destinations into station_port/outpost_port. Shared by the
+/// deploy check and the running job so both agree on what "the station" and "the outpost"
+/// mean.
+/datum/npc_borg_job/miner/proc/find_ports()
 	var/datum/shuttle/mining/S = mining_shuttle
 	if(!S)
 		return FALSE
+	station_port = null
+	outpost_port = null
 	for(var/obj/docking_port/destination/D in S.docking_ports)
 		if(findtext(D.areaname, "outpost"))
 			outpost_port = D
@@ -95,11 +125,23 @@
 		station_z = station_port.z
 	if(outpost_port)
 		outpost_z = outpost_port.z
+	return station_port && outpost_port
+
+/// Finds the two mining ports, the outpost floor, the processing line and the station
+/// dock turf. Returns TRUE when the job can run.
+/datum/npc_borg_job/miner/proc/resolve()
+	if(resolved)
+		return station_port && outpost_port && outpost_turf && endpoint && station_dock_turf
+	resolved = TRUE
+	if(!find_ports())
+		return FALSE
 	if(outpost_z)
-		outpost_turf = npc_find_walkable_turf_in_areas(list(/area/mine/production, /area/mine/living_quarters, /area/mine/eva), outpost_z)
+		outpost_turf = npc_find_walkable_turf_in_areas(npc_outpost_areas(), outpost_z)
 		endpoint = npc_find_processing_endpoint(outpost_z)
 		if(endpoint)
 			endpoint_turf = npc_unloader_input_turf(endpoint)
+	if(outpost_port)
+		outpost_dock_turf = npc_turf_near_port(outpost_port)
 	if(station_port)
 		station_dock_turf = npc_turf_near_port(station_port)
 	return station_port && outpost_port && outpost_turf && endpoint && station_dock_turf
@@ -110,30 +152,30 @@
 	var/datum/shuttle/mining/S = mining_shuttle
 	if(!S)
 		return "no mining shuttle on this map"
-	var/obj/docking_port/destination/station = null
-	var/obj/docking_port/destination/outpost = null
-	for(var/obj/docking_port/destination/D in S.docking_ports)
-		if(findtext(D.areaname, "outpost"))
-			outpost = D
-		else
-			station = D
-	if(!station)
+	if(!find_ports())
 		return "no station-side mining docking port on this map"
-	if(!outpost)
-		return "no outpost-side mining docking port on this map"
-	if(T.z != station.z)
-		return "unit must deploy on the station z-level ([station.z]); this turf is z[T.z]"
-	if(!npc_find_walkable_turf_in_areas(list(/area/mine/production, /area/mine/living_quarters, /area/mine/eva), outpost.z))
+	if(T.z != station_z)
+		return "unit must deploy on the station z-level ([station_z]); this turf is z[T.z]"
+	var/turf/outpost_floor = npc_find_walkable_turf_in_areas(npc_outpost_areas(), outpost_z)
+	if(!outpost_floor)
 		return "no walkable outpost floor on this map"
-	if(!npc_find_processing_endpoint(outpost.z))
+	var/obj/machinery/mineral/unloading_machine/line = npc_find_processing_endpoint(outpost_z)
+	if(!line)
 		return "no ore processing line (unloading machine next to a processor) on this map"
-	if(!npc_find_ore_box_near(npc_find_walkable_turf_in_areas(list(/area/mine/production, /area/mine/living_quarters, /area/mine/eva), outpost.z), outpost.z))
+	// A box reaches the line by being dragged: the input needs a free side for the box,
+	// and room beside that side for the unit. A sealed input is refused here, not at the
+	// line after a full dig.
+	if(!npc_line_stage_turf(line))
+		return "the processing line's input cannot be reached by a pulled ore box"
+	if(!npc_find_ore_box_near(outpost_floor, outpost_z))
 		return "no ore box on the outpost z-level"
-	if(!npc_turf_near_port(station))
+	if(!npc_turf_near_port(station_port))
 		return "no walkable turf beside the station mining dock"
 	return null
 
 /datum/npc_borg_job/miner/work()
+	if(brain.halted || !brain.actor || !body || body.gcDestroyed)
+		return
 	if(!resolve())
 		if(last_setup_error != "unresolved")
 			last_setup_error = "unresolved"
@@ -159,10 +201,13 @@
 /datum/npc_borg_job/miner/proc/crew_on_shuttle()
 	return mining_shuttle && mining_shuttle.has_area(get_area(body))
 
-/// A free walkable turf of the shuttle on the body's z-level.
+/// A free walkable turf of the shuttle on the body's z-level. Cached per z until the body
+/// leaves that z (the shuttle does not move between two thinks of the same boarding step).
 /datum/npc_borg_job/miner/proc/shuttle_turf()
 	if(!mining_shuttle)
 		return null
+	if(shuttle_board_turf && shuttle_board_z == body.z && !shuttle_board_turf.gcDestroyed)
+		return shuttle_board_turf
 	var/turf/best
 	for(var/area/A in mining_shuttle.linked_areas)
 		for(var/turf/T in A.contents)
@@ -170,6 +215,8 @@
 				continue
 			if(!best || get_dist(body, T) < get_dist(body, best))
 				best = T
+	shuttle_board_turf = best
+	shuttle_board_z = body.z
 	return best
 
 /// The mining console the unit would use now: aboard the shuttle that is the one inside
@@ -190,7 +237,9 @@
 			best = C
 	return best
 
-/// The same calls the console UI makes: pick a port, call try_move.
+/// The same calls the console UI makes: pick a port, call try_move. `try_move` returns
+/// nothing, so success is "the shuttle is now travelling"; a call that leaves it docked is
+/// reported and backed off instead of retried every think.
 /datum/npc_borg_job/miner/proc/call_shuttle(var/obj/docking_port/destination/target)
 	if(!mining_shuttle || !target)
 		return FALSE
@@ -198,6 +247,8 @@
 		return FALSE // already moving
 	if(mining_shuttle.current_port == target)
 		return TRUE
+	if(world.time < shuttle_backoff_until)
+		return FALSE
 	var/obj/machinery/computer/shuttle_control/mining/C = shuttle_console()
 	if(!C)
 		brain.actor.fail("no shuttle console in reach on this side")
@@ -213,6 +264,14 @@
 		return FALSE
 	C.selected_port = target
 	C.try_move(body)
+	if(!mining_shuttle.destination_port)
+		shuttle_failures++
+		shuttle_backoff_until = world.time + NPC_SHUTTLE_WAIT * NPC_THINK_TICKS
+		if(shuttle_failures >= NPC_SHUTTLE_FAIL_LIMIT)
+			shuttle_failures = 0
+			brain.actor.fail("the shuttle console did not dispatch the shuttle")
+		return FALSE
+	shuttle_failures = 0
 	return TRUE
 
 /// Rides toward the outpost. Returns TRUE once the body stands at the outpost side.
@@ -221,8 +280,7 @@
 		if(mining_shuttle.destination_port)
 			return FALSE // in transit
 		if(mining_shuttle.current_port == outpost_port)
-			var/turf/off = npc_turf_near_port(outpost_port)
-			return off && brain.actor.walk_to_turf(off)
+			return npc_turf_near_port(outpost_port) && brain.actor.walk_to_turf(outpost_dock_turf)
 		call_shuttle(outpost_port)
 		return FALSE
 	if(body.z == outpost_z)
@@ -261,9 +319,8 @@
 		call_shuttle(outpost_port)
 		return FALSE
 	if(!at_outpost_dock())
-		var/turf/prep = npc_turf_near_port(outpost_port)
-		if(prep)
-			brain.actor.walk_to_turf(prep)
+		if(outpost_dock_turf)
+			brain.actor.walk_to_turf(outpost_dock_turf)
 		return FALSE
 	var/turf/board = shuttle_turf()
 	if(!board)
@@ -276,8 +333,7 @@
 	return station_dock_turf && get_dist(body, station_dock_turf) <= NPC_REACH
 
 /datum/npc_borg_job/miner/proc/at_outpost_dock()
-	var/turf/prep = npc_turf_near_port(outpost_port)
-	return prep && get_dist(body, prep) <= NPC_REACH
+	return outpost_dock_turf && get_dist(body, outpost_dock_turf) <= NPC_REACH
 
 /datum/npc_borg_job/miner/proc/step_to_outpost()
 	if(ride_to_outpost())
@@ -364,7 +420,10 @@
 			ore = M
 	if(ore || !length(faces))
 		return ore
-	var/turf/unsimulated/mineral/target = npc_find_ore_rock_near(get_turf(body), NPC_ROCK_SCAN_RADIUS)
+	if(!rock_target || rock_target.gcDestroyed || world.time - rock_target_time > NPC_ROCK_CACHE_TICKS)
+		rock_target = npc_find_ore_rock_near(get_turf(body), NPC_ROCK_SCAN_RADIUS)
+		rock_target_time = world.time
+	var/turf/unsimulated/mineral/target = rock_target
 	if(!target)
 		return faces[1]
 	var/turf/unsimulated/mineral/toward = faces[1]
@@ -406,7 +465,7 @@
 
 /// No rock in view: step outside the outpost, or wander the surface once out there.
 /datum/npc_borg_job/miner/proc/explore_asteroid()
-	if(istype(get_area(body), /area/mine/production) || istype(get_area(body), /area/mine/living_quarters) || istype(get_area(body), /area/mine/eva))
+	if(npc_turf_in_outpost(get_turf(body)))
 		var/turf/outside = npc_find_asteroid_exit(outpost_turf, NPC_ASTEROID_RADIUS)
 		if(!outside)
 			brain.actor.fail("no asteroid exit reachable from the outpost")
@@ -417,8 +476,15 @@
 		return
 
 	// Outside, but nothing in sight: head for the edge of the unmined field (rock turfs)
-	// and dig in. A cleared asteroid is large; random hops never leave it.
-	var/turf/edge = npc_find_rock_edge(get_turf(body), NPC_ROCK_SCAN_RADIUS)
+	// and dig in. A cleared asteroid is large; random hops never leave it. The bounded
+	// scan is reused for a while: the field edge does not move between two thinks.
+	var/turf/edge
+	if(world.time - rock_target_time <= NPC_ROCK_CACHE_TICKS)
+		edge = rock_target
+	else
+		edge = npc_find_rock_edge(get_turf(body), NPC_ROCK_SCAN_RADIUS)
+		rock_target = edge
+		rock_target_time = world.time
 	if(edge)
 		brain.set_intent(new /datum/npc_intent("explore", edge, "head for the rock field"))
 		brain.actor.walk_to_turf(edge)
@@ -442,25 +508,96 @@
 	Unloading at the map's processing line.
 */
 
-/// The line's control switch, if the map put one beside the unloading machine.
+/// The switch that actually controls the conveyor at the unloading machine's output.
+///
+/// Matching by id, not by "nearest switch": a map can carry several conveyor switches in
+/// the same wing, and flipping the wrong one leaves the line dead while the unit believes
+/// it is running. Cached once matched.
 /datum/npc_borg_job/miner/proc/line_switch()
+	if(line_switch_cache && !line_switch_cache.gcDestroyed)
+		return line_switch_cache
+	if(!endpoint)
+		return null
+	var/obj/machinery/conveyor/C = locate() in get_step(endpoint, endpoint.dir)
+	if(!C || !C.id_tag)
+		return null
 	for(var/obj/machinery/conveyor_switch/S in range(NPC_LINE_SWITCH_RADIUS, endpoint))
-		if(!S.gcDestroyed)
+		if(!S.gcDestroyed && S.id_tag == C.id_tag)
+			line_switch_cache = S
 			return S
 	return null
 
-/// A belt left switched off at roundstart never reaches the processor: flip the switch the
-/// same way a hand does (`attack_hand` does not need a client and is the whole UI here).
-/// Returns TRUE when the line is already running.
+/// The tile a box can be staged on beside the line's input: the free side a pulled box
+/// approaches from. Returns null when the input is sealed and no box can ever reach it.
+/datum/npc_borg_job/miner/proc/line_stage_turf()
+	return npc_line_stage_turf(endpoint)
+
+
+/// A belt left switched off at roundstart never reaches the processor. Upstream's
+/// attack_hand cycles 0 -> +1 -> 0 (or -1 first when last_pos is negative), so only
+/// position 1 is the forward line; click until it is, with a named cap.
+/// Returns TRUE when the line is running forward (or the map has no switch to operate).
 /datum/npc_borg_job/miner/proc/ensure_line_on()
 	var/obj/machinery/conveyor_switch/S = line_switch()
-	if(!S || S.position != 0)
+	if(!S)
+		if(!switch_warned)
+			switch_warned = TRUE
+			brain.actor.fail("no conveyor switch controls the processing line")
+		return TRUE
+	if(S.position == 1)
+		switch_tries = 0
 		return TRUE
 	if(get_dist(body, S) > NPC_REACH)
 		brain.actor.approach(S)
 		return FALSE
+	if(switch_tries >= NPC_LINE_SWITCH_TRIES)
+		switch_tries = 0
+		brain.actor.fail("the line's conveyor switch will not stay forward (position [S.position])")
+		return TRUE
 	S.attack_hand(body)
-	return S.position != 0
+	switch_tries++
+	return S.position == 1
+
+/// Drags the box one cardinal step toward `dest`. This is the player action: `Move_Pulled`
+/// is what `/client/MouseDrop` calls, and it steps an unanchored movable with the game's
+/// own checks (`mob_movement.dm:571`). A bare `step()` could move anchored or locked boxes.
+/datum/npc_borg_job/miner/proc/move_box(var/turf/dest)
+	if(!ore_box || ore_box.gcDestroyed || !dest)
+		return FALSE
+	if(body.pulling != ore_box)
+		body.start_pulling(ore_box)
+		if(body.pulling != ore_box)
+			return box_pull_failed("the unit cannot get a grip on the ore box")
+		return FALSE
+	if(!body.Adjacent(ore_box))
+		return FALSE
+	var/turf/box_turf = get_turf(ore_box)
+	if(!box_turf || box_turf == dest)
+		return TRUE
+	var/dir = npc_cardinal_toward(box_turf, dest)
+	if(!dir)
+		return FALSE
+	var/old_x = ore_box.x
+	var/old_y = ore_box.y
+	body.Move_Pulled(get_step(box_turf, dir), ore_box)
+	if(ore_box.x == old_x && ore_box.y == old_y)
+		return box_pull_failed("the ore box will not move")
+	pull_failures = 0
+	return TRUE
+
+/// Counts consecutive failures to move a box. At the cap the unit tells an admin once and
+/// gives the load up instead of grinding against an immovable box forever.
+/datum/npc_borg_job/miner/proc/box_pull_failed(var/message)
+	pull_failures++
+	if(pull_failures < NPC_PULL_FAIL_LIMIT)
+		return brain.actor.fail(message)
+	pull_failures = 0
+	if(!pull_warned)
+		pull_warned = TRUE
+		message_admins("[NPC_TRACE_PREFIX] unit [body ? body.name : "?"] cannot move an ore box onto the line at ([endpoint_turf ? "[endpoint_turf.x],[endpoint_turf.y],[endpoint_turf.z]" : "?"]); resuming mining.")
+	brain.actor.fail("[message]; giving this load up")
+	phase = MINER_PHASE_MINE
+	return FALSE
 
 /datum/npc_borg_job/miner/proc/step_unload()
 	if(body.z != outpost_z)
@@ -469,22 +606,19 @@
 	if(!ensure_line_on())
 		return
 	if(!ore_box || ore_box.gcDestroyed)
-		ore_box = npc_find_ore_box_near(outpost_turf, outpost_z)
+		ore_box = npc_find_ore_box_near(outpost_turf, outpost_z, body)
 		if(!ore_box)
 			brain.actor.fail("no ore box on the outpost z-level")
 			return
+		npc_claim_box(ore_box, body)
 
-	// Get the box onto the line's input turf. It stays there between loads. The unit must
-	// never stand on the input turf: on Box it is a one-tile alcove, and a mob parked
-	// there blocks both the box and itself.
+	// Get the box onto the line's input turf. It stays there between loads. Boxes move the
+	// way a player moves one: pull it and walk the drag (Move_Pulled is the proc the mouse
+	// drag uses), never a bare step().
 	var/turf/box_turf = get_turf(ore_box)
 	if(box_turf != endpoint_turf)
 		if(get_turf(body) == endpoint_turf)
-			var/turf/away = npc_find_free_step(endpoint_turf, box_turf)
-			if(away)
-				brain.actor.walk_to_turf(away)
-			else
-				brain.actor.fail("the line input is a dead end; cannot step off it")
+			brain.actor.fail("the unit is standing on the line input; it cannot be used")
 			return
 		if(get_dist(body, ore_box) > NPC_REACH)
 			var/turf/beside = npc_find_side_turf(box_turf, endpoint_turf)
@@ -493,45 +627,7 @@
 			else
 				brain.actor.approach(ore_box)
 			return
-		if(get_dist(box_turf, endpoint_turf) <= 1)
-			if(body.pulling)
-				body.stop_pulling()
-				return
-			step(ore_box, get_dir(box_turf, endpoint_turf))
-			return
-		if(get_dist(box_turf, endpoint_turf) <= NPC_BOX_PUSH_DISTANCE)
-			// Last couple of tiles: stand behind the box and step it in. Pulling cannot
-			// place it here (the unit would have to stand on the input turf).
-			if(body.pulling)
-				body.stop_pulling()
-				return
-			var/turf/behind = get_step(box_turf, opposite_dirs[get_dir(box_turf, endpoint_turf)])
-			if(!behind || behind == endpoint_turf)
-				brain.actor.fail("no turf behind the box to push from")
-				return
-			if(get_turf(body) != behind)
-				if(!npc_turf_free(behind))
-					brain.actor.fail("no free turf behind the box to push from")
-					return
-				brain.actor.walk_to_turf(behind)
-				return
-			step(ore_box, get_dir(box_turf, endpoint_turf))
-			return
-		// Further out: pull it to the free side of the line and let the last drag put the
-		// box on the input turf. Never walk onto the input itself: on Box it is a one-tile
-		// alcove and a unit parked there seals both the box and itself.
-		if(body.pulling != ore_box)
-			body.start_pulling(ore_box)
-			return
-		var/turf/pull_to = npc_find_side_turf(endpoint_turf, box_turf)
-		if(!pull_to)
-			brain.actor.fail("the processing line has no free side to pull a box to")
-			return
-		if(get_turf(body) != pull_to)
-			brain.actor.walk_to_turf(pull_to)
-			return
-		if(get_dist(box_turf, endpoint_turf) <= 1)
-			step(ore_box, get_dir(box_turf, endpoint_turf))
+		move_box(endpoint_turf)
 		return
 
 	// Box at the line: empty the satchel into it.
@@ -624,9 +720,10 @@
 		return null
 	return get_step(M, opposite_dirs[M.dir])
 
-/// Nearest ore box within reach of the outpost floor. Boxes riding the mining shuttle are
-/// shuttle cargo: they leave with it, so they are never the outpost's box.
-/proc/npc_find_ore_box_near(var/turf/around, var/z)
+/// Nearest ore box within reach of the outpost floor that no other unit has claimed.
+/// Boxes riding the mining shuttle are shuttle cargo: they leave with it, so they are
+/// never the outpost's box.
+/proc/npc_find_ore_box_near(var/turf/around, var/z, var/mob/claimant = null)
 	if(!around)
 		return null
 	var/obj/structure/ore_box/best = null
@@ -634,6 +731,8 @@
 		if(B.z != z)
 			continue
 		if(istype(get_area(B), /area/shuttle))
+			continue
+		if(npc_box_taken(B, claimant))
 			continue
 		if(!best || get_dist(around, B) < get_dist(around, best))
 			best = B
@@ -648,7 +747,7 @@
 	if(!base)
 		return null
 	var/turf/best
-	for(var/turf/T in range(8, base))
+	for(var/turf/T in range(NPC_PORT_SEARCH_RADIUS, base))
 		if(T.z != base.z || T == base)
 			continue
 		if(istype(get_area(T), /area/shuttle))
@@ -678,20 +777,39 @@
 			best = M
 	return best
 
-/// A free cardinal step from T that is not `avoid`; a tile next to the box is preferred.
-/proc/npc_find_free_step(var/turf/T, var/turf/avoid)
+/// TRUE when the turf is inside a mining outpost wing.
+/proc/npc_turf_in_outpost(var/turf/T)
 	if(!T)
+		return FALSE
+	var/area/A = get_area(T)
+	return istype(A, /area/mine/production) || istype(A, /area/mine/living_quarters) || istype(A, /area/mine/eva)
+
+/// The tile a box can be staged on beside the line's input, and the tile the unit stands
+/// on to drag it the last step. Null when the input is sealed.
+/proc/npc_line_stage_turf(var/obj/machinery/mineral/unloading_machine/M)
+	if(!M)
 		return null
-	var/turf/fallback
-	for(var/dir in cardinal)
-		var/turf/N = get_step(T, dir)
-		if(!N || N == avoid || !npc_turf_free(N))
-			continue
-		if(avoid && get_dist(N, avoid) <= 1)
-			return N
-		if(!fallback)
-			fallback = N
-	return fallback
+	var/turf/input = npc_unloader_input_turf(M)
+	var/turf/stage = npc_find_side_turf(input, null)
+	if(!stage)
+		return null
+	if(!npc_find_side_turf(stage, input))
+		return null
+	return stage
+
+/// One cardinal step from `from` toward `to`; 0 when they are already aligned/equal.
+/proc/npc_cardinal_toward(var/turf/from, var/turf/to)
+	if(!from || !to || from.z != to.z)
+		return 0
+	if(from.x == to.x && from.y == to.y)
+		return 0
+	if(from.x == to.x)
+		return (to.y > from.y) ? NORTH : SOUTH
+	if(from.y == to.y)
+		return (to.x > from.x) ? EAST : WEST
+	if(abs(to.x - from.x) >= abs(to.y - from.y))
+		return (to.x > from.x) ? EAST : WEST
+	return (to.y > from.y) ? NORTH : SOUTH
 
 /// A free cardinal tile beside `around`, never `avoid`. Used to stand next to a box without
 /// occupying the tile the box is destined for.

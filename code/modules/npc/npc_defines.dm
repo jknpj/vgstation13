@@ -32,23 +32,35 @@
 /// Walk distance above which the engine pathfinder is tried first (the deploy route and
 /// the walk back to the dock cross the station).
 #define NPC_LONG_PATH_DISTANCE 24
+/// One decisecond in milliseconds: the engine timer unit (REALTIMEOFDAY) is deciseconds.
+#define NPC_TICK_TO_MS 100
 /// Radius around an ore processor where its unloading machine is looked for.
 #define NPC_LINE_RADIUS 16
 /// Radius around the line's unloading machine where its conveyor switch is looked for.
 #define NPC_LINE_SWITCH_RADIUS 8
+/// Clicks of the line's conveyor switch before the unit gives up on the forward position.
+#define NPC_LINE_SWITCH_TRIES 4
 /// Radius of the local search for an ore box at the outpost.
 #define NPC_ORE_BOX_RADIUS 20
-/// Distance from the line at which the unit stops pulling and pushes the box in.
-#define NPC_BOX_PUSH_DISTANCE 2
+/// Consecutive failures to move a box before the unit gives the load up and says so.
+#define NPC_PULL_FAIL_LIMIT 3
 /// Radius around the outpost where the asteroid surface is looked for.
 #define NPC_ASTEROID_RADIUS 20
 /// Radius searched for the edge of the unmined rock field when no rock is in view.
 #define NPC_ROCK_SCAN_RADIUS 40
+/// How long the tunnel-aim target is reused before the bounded scan is redone.
+#define NPC_ROCK_CACHE_TICKS 100
 /// Ore units a satchel load carries before the unit returns to unload. Ore stacks merge
 /// inside the bag, so the entry count is not a usable "full" test.
 #define NPC_SATCHEL_FULL_AMOUNT 100
 /// Radius to look for an existing NPC recharge dock when attaching a unit.
 #define NPC_DOCK_ATTACH_RADIUS 8
+/// Radius to widen the dock search to when the four sides of a spawn are occupied.
+#define NPC_DOCK_WIDE_RADIUS 2
+/// Radius around a docking port where a walkable dock-side turf is looked for.
+#define NPC_PORT_SEARCH_RADIUS 8
+/// Percent conversion for admin readouts.
+#define NPC_PERCENT 100
 /// Fraction of cell charge below which the unit returns to its dock.
 #define NPC_RECHARGE_FRACTION 0.25
 /// Fraction of cell charge at which the unit leaves the dock and resumes work.
@@ -56,28 +68,26 @@
 /// Charge the unit keeps in reserve: above the game's low-power cutoff
 /// (ROBOT_LOW_POWER) so the game never strips the modules on its own.
 #define NPC_CELL_RESERVE 250
+/// Time a unit may sit in a dock that is not charging it before it leaves and reports it.
+#define NPC_DOCK_POWER_TIMEOUT 30 SECONDS
 /// Ticks to wait for the ore box to empty on an unloading machine.
 #define NPC_UNLOAD_WAIT 10
-/// Ticks to wait for a shuttle to finish moving before checking again.
+/// Ticks to wait before re-calling a shuttle that did not start moving.
 #define NPC_SHUTTLE_WAIT 5
-/// Failed attempts on one objective before it is abandoned for this cycle.
-#define NPC_INTENT_TRIES 3
+/// Failed shuttle callbacks before the unit reports the console and gives up this trip.
+#define NPC_SHUTTLE_FAIL_LIMIT 3
 /// Misses on one object before it is blacklisted.
-#define NPC_MISS_LIMIT 3
-/// How long a blacklisted object stays out of consideration (deciseconds).
 #define NPC_BLACKLIST_TIME 3000
-/// Accumulated damage that marks a turf as dangerous.
-#define NPC_DANGER_THRESHOLD 25
-/// Ticks without a turf change before the unit counts as wedged.
-#define NPC_STUCK_TIME 300
+/// Entries the visited set may hold before the oldest half is dropped.
+#define NPC_VISITED_LIMIT 256
 /// Deciseconds to suppress a repeated failure log line.
 #define NPC_FAILURE_LOG_COOLDOWN 300
 /// Budget for the path part of a think, in milliseconds. Exceeding it is logged.
 #define NPC_PATH_BUDGET_MS 50
-/// Budget for a whole think (decision and local actions), in milliseconds.
+/// Budget for the decision (non-walking) part of a think, in milliseconds.
 #define NPC_THINK_BUDGET_MS 200
-/// Structured trace line per think. Flip to 0 for production.
-#define NPC_TRACE_ENABLED 1
+/// Structured trace line per think. Off in production; budget violations log regardless.
+#define NPC_TRACE_ENABLED 0
 #define NPC_TRACE_PREFIX "NPCTRACE"
 /// Charge station subtype used by units (additive; the base station is untouched).
 #define NPC_DOCK_TYPE /obj/machinery/recharge_station/npc_dock
@@ -88,3 +98,32 @@
 var/global/list/npc_units = list()
 /// Most recently deployed unit, for the spawn proc's callers and the unit tests.
 var/global/mob/living/silicon/robot/npc_unit/npc_last_spawned = null
+/// ore_box -> npc_unit: boxes are claimed by one unit so two units never fight over one.
+var/global/list/npc_claimed_boxes = list()
+
+/// TRUE when the box belongs to another live unit.
+/proc/npc_box_taken(var/obj/structure/ore_box/B, var/mob/claimant)
+	if(!B)
+		return TRUE
+	var/mob/owner = npc_claimed_boxes[B]
+	if(!owner || owner == claimant)
+		return FALSE
+	if(owner.gcDestroyed)
+		npc_claimed_boxes -= B
+		return FALSE
+	return TRUE
+
+/proc/npc_claim_box(var/obj/structure/ore_box/B, var/mob/claimant)
+	if(!B || !claimant)
+		return
+	// Drop any earlier claim this unit held.
+	for(var/obj/structure/ore_box/old in npc_claimed_boxes)
+		if(npc_claimed_boxes[old] == claimant)
+			npc_claimed_boxes -= old
+	npc_claimed_boxes[B] = claimant
+
+/proc/npc_release_box(var/obj/structure/ore_box/B, var/mob/claimant)
+	if(!B)
+		return
+	if(npc_claimed_boxes[B] == claimant)
+		npc_claimed_boxes -= B

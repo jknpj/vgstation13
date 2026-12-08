@@ -78,23 +78,20 @@
 	for(var/obj/machinery/recharge_station/npc_dock/D in range(NPC_DOCK_ATTACH_RADIUS, T))
 		if(!D.gcDestroyed)
 			return D
-	for(var/dir in cardinal)
-		var/turf/spot = get_step(T, dir)
-		if(!spot || !npc_turf_free(spot))
-			continue
-		var/obj/machinery/recharge_station/npc_dock/D = new NPC_DOCK_TYPE(spot)
-		D.prepare()
-		D.spawned_by_npc = TRUE
-		return D
-	// Cornered spawn: widen the search instead of leaving the unit without a dock.
-	for(var/turf/spot in range(2, T))
-		if(!npc_turf_free(spot))
-			continue
-		var/obj/machinery/recharge_station/npc_dock/D = new NPC_DOCK_TYPE(spot)
-		D.prepare()
-		D.spawned_by_npc = TRUE
-		return D
+	// The four sides first, then a wider ring: a cornered spawn still gets a dock.
+	for(var/radius in list(NPC_REACH, NPC_DOCK_WIDE_RADIUS))
+		for(var/turf/spot in range(radius, T))
+			if(!npc_turf_free(spot))
+				continue
+			return npc_build_dock(spot)
 	return null
+
+/// Builds and prepares a dock on a free turf.
+/proc/npc_build_dock(var/turf/spot)
+	var/obj/machinery/recharge_station/npc_dock/D = new NPC_DOCK_TYPE(spot)
+	D.prepare()
+	D.spawned_by_npc = TRUE
+	return D
 
 /*
 	Admin verbs. Registered in code/modules/admin/admin_verbs.dm.
@@ -146,7 +143,7 @@
 	var/list/dat = list("<table><tr><th>Unit</th><th>Job</th><th>Phase</th><th>Cell</th><th>Location</th></tr>")
 	for(var/mob/living/silicon/robot/npc_unit/U in npc_units)
 		var/datum/npc_borg_brain/B = U.npc_brain
-		dat += "<tr><td>[U.name]</td><td>[B && B.job ? B.job.trace_job() : "-"]</td><td>[B && B.job ? B.job.trace_phase() : "-"]</td><td>[round(U.get_cell_charge_fraction() * 100)]%</td><td>([U.x],[U.y],[U.z])</td></tr>"
+		dat += "<tr><td>[U.name]</td><td>[B && B.job ? B.job.trace_job() : "-"]</td><td>[B && B.job ? B.job.trace_phase() : "-"]</td><td>[round(U.get_cell_charge_fraction() * NPC_PERCENT)]%</td><td>([U.x],[U.y],[U.z])</td></tr>"
 	dat += "</table>"
 	popup.set_content(jointext(dat, ""))
 	popup.open()
@@ -160,7 +157,6 @@
 	var/turf/T = get_turf(src.mob)
 	if(!T)
 		return
-	var/obj/machinery/recharge_station/npc_dock/D = new NPC_DOCK_TYPE(T)
-	D.prepare()
+	var/obj/machinery/recharge_station/npc_dock/D = npc_build_dock(T)
 	message_admins("[key_name(src)] built an NPC recharge dock on ([T.x],[T.y],[T.z]).")
 	log_admin("[key_name(src)] built an NPC recharge dock on ([T.x],[T.y],[T.z]).")
