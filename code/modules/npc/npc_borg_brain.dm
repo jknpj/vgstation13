@@ -15,8 +15,9 @@
 	Laws: the chassis is a normal silicon (lawset, AI link, lockdown, emag) and is affected
 	by every silicon control exactly like a player borg. This brain does **not** read law
 	content: its job policy is fixed (do the job, never attack crew, stop on emag). The AI
-	cannot task it remotely; a lockdown or an unconscious chassis makes the brain back off
-	without retrying, and an emag halts it.
+	cannot task it remotely; while the AI (or any other controller) drives the chassis the
+	brain backs off, a lockdown or an unconscious chassis makes it back off without
+	retrying, and an emag halts it.
 */
 
 /datum/npc_borg_brain
@@ -133,9 +134,9 @@
 	if(!body.get_cell())
 		halt("chassis has no power cell")
 		return
-	// Lockdown (robotics console) leaves a conscious borg that cannot move. Back off
-	// quietly: no actor calls, no repeated failure lines.
-	if(body.lockdown || !body.canmove)
+	// Lockdown (robotics console), a remote controller (an AI driving the chassis, the same
+	// way it drives any borg) or an immobile chassis: back off quietly, no retries.
+	if(body.lockdown || !body.canmove || length(body.control_object))
 		return
 	// Stunned, paralysed or knocked down: the game is in charge, wait it out.
 	if(body.stat != CONSCIOUS)
