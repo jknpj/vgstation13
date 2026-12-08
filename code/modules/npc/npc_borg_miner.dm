@@ -558,9 +558,11 @@
 	switch_tries++
 	return S.position == 1
 
-/// Drags the box one cardinal step toward `dest`. This is the player action: `Move_Pulled`
-/// is what `/client/MouseDrop` calls, and it steps an unanchored movable with the game's
-/// own checks (`mob_movement.dm:571`). A bare `step()` could move anchored or locked boxes.
+/// Drags the box one step along a real route toward `dest`. This is the player action:
+/// `Move_Pulled` is what `/client/MouseDrop` calls, and it steps an unanchored movable with
+/// the game's own checks (`mob_movement.dm:571`). A bare `step()` could move anchored or
+/// locked boxes. The route comes from the unit's own A* so the box goes around walls
+/// instead of into them.
 /datum/npc_borg_job/miner/proc/move_box(var/turf/dest)
 	if(!ore_box || ore_box.gcDestroyed || !dest)
 		return FALSE
@@ -574,13 +576,15 @@
 	var/turf/box_turf = get_turf(ore_box)
 	if(!box_turf || box_turf == dest)
 		return TRUE
-	var/dir = npc_cardinal_toward(box_turf, dest)
-	if(!dir)
-		return FALSE
-	var/old_x = ore_box.x
-	var/old_y = ore_box.y
-	body.Move_Pulled(get_step(box_turf, dir), ore_box)
-	if(ore_box.x == old_x && ore_box.y == old_y)
+	var/list/box_path = npc_find_path(ore_box, dest, NPC_PATH_NODE_LIMIT, body)
+	if(!length(box_path))
+		return box_pull_failed("no route for the ore box to the line")
+	var/turf/next_turf = box_path[1]
+	var/dir = get_dir(box_turf, next_turf)
+	if(!dir || (dir & (dir - 1)))
+		return FALSE // only cardinal drags; diagonal steps cut corners
+	body.Move_Pulled(next_turf, ore_box)
+	if(get_turf(ore_box) == box_turf)
 		return box_pull_failed("the ore box will not move")
 	pull_failures = 0
 	return TRUE

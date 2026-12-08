@@ -43,7 +43,7 @@ var/global/npc_path_gate_last = -1000
 
 /// Cardinal A* from the mover's turf to the goal turf. Returns a list of turfs (excluding
 /// the start) or null.
-/proc/npc_find_path(var/mob/living/mover, var/turf/goal, var/max_nodes = NPC_PATH_NODE_LIMIT)
+/proc/npc_find_path(var/atom/movable/mover, var/turf/goal, var/max_nodes = NPC_PATH_NODE_LIMIT, var/mob/opener = null)
 	if(!mover || !goal || !isturf(mover.loc))
 		return null
 
@@ -77,7 +77,7 @@ var/global/npc_path_gate_last = -1000
 		open -= current
 
 		for(var/turf/next in NPC_NEIGHBOUR(current))
-			if(!npc_can_step(mover, current, next))
+			if(!npc_can_step(mover, current, next, opener))
 				continue
 			var/tentative = cost[current] + 1
 			if(!isnull(cost[next]) && tentative >= cost[next])
@@ -147,7 +147,7 @@ var/global/npc_path_gate_last = -1000
 	return TRUE
 
 /// Can the mover walk from one turf to the adjacent one?
-/proc/npc_can_step(var/mob/living/mover, var/turf/origin, var/turf/dest)
+/proc/npc_can_step(var/atom/movable/mover, var/turf/origin, var/turf/dest, var/mob/opener = null)
 	if(!dest || dest.density)
 		return FALSE
 	if(istype(dest, /turf/space))
@@ -166,7 +166,7 @@ var/global/npc_path_gate_last = -1000
 			var/obj/machinery/door/D = A
 			// A door with no access requirement opens for anyone; one that asks for an ID
 			// has to accept this unit before it can be part of a route.
-			if(!D.requiresID() || D.allowed(mover))
+			if(!D.requiresID() || D.allowed(mover) || (opener && D.allowed(opener)))
 				continue
 			return FALSE
 		return FALSE
