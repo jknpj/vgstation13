@@ -798,18 +798,18 @@
 	return stage
 
 /// One cardinal step from `from` toward `to`; 0 when they are already aligned/equal.
-/proc/npc_cardinal_toward(var/turf/from, var/turf/to)
-	if(!from || !to || from.z != to.z)
+/proc/npc_cardinal_toward(var/turf/start, var/turf/goal)
+	if(!start || !goal || start.z != goal.z)
 		return 0
-	if(from.x == to.x && from.y == to.y)
+	if(start.x == goal.x && start.y == goal.y)
 		return 0
-	if(from.x == to.x)
-		return (to.y > from.y) ? NORTH : SOUTH
-	if(from.y == to.y)
-		return (to.x > from.x) ? EAST : WEST
-	if(abs(to.x - from.x) >= abs(to.y - from.y))
-		return (to.x > from.x) ? EAST : WEST
-	return (to.y > from.y) ? NORTH : SOUTH
+	if(start.x == goal.x)
+		return (goal.y > start.y) ? NORTH : SOUTH
+	if(start.y == goal.y)
+		return (goal.x > start.x) ? EAST : WEST
+	if(abs(goal.x - start.x) >= abs(goal.y - start.y))
+		return (goal.x > start.x) ? EAST : WEST
+	return (goal.y > start.y) ? NORTH : SOUTH
 
 /// A free cardinal tile beside `around`, never `avoid`. Used to stand next to a box without
 /// occupying the tile the box is destined for.
