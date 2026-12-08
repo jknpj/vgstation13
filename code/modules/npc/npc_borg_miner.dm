@@ -1,0 +1,585 @@
+/*
+	NPC miner job.
+
+	Loop, as the map actually is: the asteroid and the outpost share a z-level, so mining
+	is a walk. The shuttle only connects the station (deploy / recharge) to the outpost.
+
+	  spawn on the station -> shuttle -> outpost
+	  -> walk out of the outpost -> mine -> satchel full
+	  -> back to the outpost -> ore box on the processing line -> box empties
+	  -> (cell low) shuttle to the station -> dock -> recharge -> shuttle back
+
+	The delivery endpoint is the map's own ore processing line: an unloading machine next
+	to a processing unit on the mining z-level. No upstream map has one on the station, so
+	"deliver where cargo processes ore" means the outpost line on every map checked.
+
+	The unit refuses to deploy when the map has no mining shuttle, no outpost floor, no
+	processing line, or no ore box to load.
+*/
+
+#define MINER_PHASE_TO_OUTPOST "to outpost"
+#define MINER_PHASE_MINE "mining"
+#define MINER_PHASE_UNLOAD "unloading"
+#define MINER_PHASE_TO_STATION "to station"
+#define MINER_PHASE_STATION "at station"
+
+/datum/npc_borg_job/miner
+	/// Station-side destination port.
+	var/obj/docking_port/destination/station_port = null
+	/// Outpost-side destination port.
+	var/obj/docking_port/destination/outpost_port = null
+	/// Z-level of each end.
+	var/station_z = 0
+	var/outpost_z = 0
+	/// A free turf in the outpost production wing.
+	var/turf/outpost_turf = null
+	/// The map's ore processing line: an unloading machine fed into a processor.
+	var/obj/machinery/mineral/unloading_machine/endpoint = null
+	/// The turf that unloading machine pulls from.
+	var/turf/endpoint_turf = null
+	/// A free turf beside the station docking port.
+	var/turf/station_dock_turf = null
+	/// Cached mining consoles (there are a handful, and they do not move).
+	var/list/consoles = null
+	/// The ore box this unit uses at the line.
+	var/obj/structure/ore_box/ore_box = null
+	/// Last seen rock, for the trace.
+	var/turf/last_rock = null
+	/// Current phase.
+	var/phase = MINER_PHASE_TO_OUTPOST
+	/// Resolved at first think.
+	var/resolved = FALSE
+	/// Failure counters so a broken cycle does not loop silently.
+	var/failures = 0
+	/// Ticks spent waiting for the box to empty.
+	var/unload_wait = 0
+	/// Last reported setup problem, to avoid log spam.
+	var/last_setup_error = null
+
+/datum/npc_borg_job/miner/Destroy()
+	station_port = null
+	outpost_port = null
+	endpoint = null
+	endpoint_turf = null
+	station_dock_turf = null
+	consoles = null
+	ore_box = null
+	last_rock = null
+	return ..()
+
+/datum/npc_borg_job/miner/trace_job()
+	return "miner"
+
+/datum/npc_borg_job/miner/trace_phase()
+	return phase
+
+/*
+	Resolution.
+*/
+
+/// Finds the two mining ports, the outpost floor, the processing line and the station
+/// dock turf. Returns TRUE when the job can run.
+/datum/npc_borg_job/miner/proc/resolve()
+	if(resolved)
+		return station_port && outpost_port && outpost_turf && endpoint && station_dock_turf
+	resolved = TRUE
+	var/datum/shuttle/mining/S = mining_shuttle
+	if(!S)
+		return FALSE
+	for(var/obj/docking_port/destination/D in S.docking_ports)
+		if(findtext(D.areaname, "outpost"))
+			outpost_port = D
+		else
+			station_port = D
+	if(station_port)
+		station_z = station_port.z
+	if(outpost_port)
+		outpost_z = outpost_port.z
+	if(outpost_z)
+		outpost_turf = npc_find_walkable_turf_in_areas(list(/area/mine/production, /area/mine/living_quarters, /area/mine/eva), outpost_z)
+		endpoint = npc_find_processing_endpoint(outpost_z)
+		if(endpoint)
+			endpoint_turf = npc_unloader_input_turf(endpoint)
+	if(station_port)
+		station_dock_turf = npc_turf_near_port(station_port)
+	return station_port && outpost_port && outpost_turf && endpoint && station_dock_turf
+
+/datum/npc_borg_job/miner/deploy_check(var/turf/T)
+	if(!T)
+		return "no spawn turf"
+	var/datum/shuttle/mining/S = mining_shuttle
+	if(!S)
+		return "no mining shuttle on this map"
+	var/obj/docking_port/destination/station = null
+	var/obj/docking_port/destination/outpost = null
+	for(var/obj/docking_port/destination/D in S.docking_ports)
+		if(findtext(D.areaname, "outpost"))
+			outpost = D
+		else
+			station = D
+	if(!station)
+		return "no station-side mining docking port on this map"
+	if(!outpost)
+		return "no outpost-side mining docking port on this map"
+	if(T.z != station.z)
+		return "unit must deploy on the station z-level ([station.z]); this turf is z[T.z]"
+	if(!npc_find_walkable_turf_in_areas(list(/area/mine/production, /area/mine/living_quarters, /area/mine/eva), outpost.z))
+		return "no walkable outpost floor on this map"
+	if(!npc_find_processing_endpoint(outpost.z))
+		return "no ore processing line (unloading machine next to a processor) on this map"
+	if(!npc_find_ore_box_near(npc_find_walkable_turf_in_areas(list(/area/mine/production, /area/mine/living_quarters, /area/mine/eva), outpost.z), outpost.z))
+		return "no ore box on the outpost z-level"
+	if(!npc_turf_near_port(station))
+		return "no walkable turf beside the station mining dock"
+	return null
+
+/datum/npc_borg_job/miner/work()
+	if(!resolve())
+		if(last_setup_error != "unresolved")
+			last_setup_error = "unresolved"
+			brain.actor.fail("the mining loop cannot be resolved on this map")
+		return
+	switch(phase)
+		if(MINER_PHASE_TO_OUTPOST)
+			step_to_outpost()
+		if(MINER_PHASE_MINE)
+			step_mine()
+		if(MINER_PHASE_UNLOAD)
+			step_unload()
+		if(MINER_PHASE_TO_STATION)
+			step_to_station()
+		if(MINER_PHASE_STATION)
+			step_at_station()
+
+/*
+	Station <-> outpost.
+*/
+
+/// TRUE when the body stands on a shuttle turfs.
+/datum/npc_borg_job/miner/proc/crew_on_shuttle()
+	return mining_shuttle && mining_shuttle.has_area(get_area(body))
+
+/// A free walkable turf of the shuttle on the body's z-level.
+/datum/npc_borg_job/miner/proc/shuttle_turf()
+	if(!mining_shuttle)
+		return null
+	var/turf/best
+	for(var/area/A in mining_shuttle.linked_areas)
+		for(var/turf/T in A.contents)
+			if(T.z != body.z || !npc_turf_free(T))
+				continue
+			if(!best || get_dist(body, T) < get_dist(body, best))
+				best = T
+	return best
+
+/// The mining console the unit would use now: aboard the shuttle that is the one inside
+/// it, on foot that is the one at the dock.
+/datum/npc_borg_job/miner/proc/shuttle_console()
+	if(!consoles)
+		consoles = list()
+		for(var/obj/machinery/computer/shuttle_control/mining/C in machines)
+			consoles += C
+	var/aboard = crew_on_shuttle()
+	var/obj/machinery/computer/shuttle_control/mining/best = null
+	for(var/obj/machinery/computer/shuttle_control/mining/C in consoles)
+		if(C.gcDestroyed || C.z != body.z)
+			continue
+		if(istype(get_area(C), /area/shuttle) != aboard)
+			continue
+		if(!best || get_dist(body, C) < get_dist(body, best))
+			best = C
+	return best
+
+/// The same calls the console UI makes: pick a port, call try_move.
+/datum/npc_borg_job/miner/proc/call_shuttle(var/obj/docking_port/destination/target)
+	if(!mining_shuttle || !target)
+		return FALSE
+	if(mining_shuttle.destination_port)
+		return FALSE // already moving
+	if(mining_shuttle.current_port == target)
+		return TRUE
+	var/obj/machinery/computer/shuttle_control/mining/C = shuttle_console()
+	if(!C)
+		brain.actor.fail("no shuttle console in reach on this side")
+		return FALSE
+	if(get_dist(body, C) > NPC_REACH)
+		brain.actor.approach(C)
+		return FALSE
+	if(!C.allow_silicons)
+		brain.actor.fail("this console refuses silicons")
+		return FALSE
+	if(!C.allowed(body))
+		brain.actor.fail("no access to the shuttle console")
+		return FALSE
+	C.selected_port = target
+	C.try_move(body)
+	return TRUE
+
+/// Rides toward the outpost. Returns TRUE once the body stands at the outpost side.
+/datum/npc_borg_job/miner/proc/ride_to_outpost()
+	if(crew_on_shuttle())
+		if(mining_shuttle.destination_port)
+			return FALSE // in transit
+		if(mining_shuttle.current_port == outpost_port)
+			var/turf/off = npc_turf_near_port(outpost_port)
+			return off && brain.actor.walk_to_turf(off)
+		call_shuttle(outpost_port)
+		return FALSE
+	if(body.z == outpost_z)
+		return TRUE
+	if(body.z != station_z)
+		brain.actor.fail("unit is on z[body.z], not the station ([station_z]) or outpost ([outpost_z])")
+		return FALSE
+	if(mining_shuttle.current_port != station_port)
+		call_shuttle(station_port)
+		return FALSE
+	if(!at_station_dock())
+		brain.actor.walk_to_turf(station_dock_turf)
+		return FALSE
+	var/turf/board = shuttle_turf()
+	if(!board)
+		brain.actor.fail("no free turf inside the shuttle")
+		return FALSE
+	brain.actor.walk_to_turf(board)
+	return FALSE
+
+/// Rides toward the station dock. Returns TRUE once the body is on the station z.
+/datum/npc_borg_job/miner/proc/ride_to_station()
+	if(crew_on_shuttle())
+		if(mining_shuttle.destination_port)
+			return FALSE
+		if(mining_shuttle.current_port == station_port)
+			return brain.actor.walk_to_turf(station_dock_turf) && body.z == station_z
+		call_shuttle(station_port)
+		return FALSE
+	if(body.z == station_z)
+		return TRUE
+	if(body.z != outpost_z)
+		brain.actor.fail("unit is on z[body.z], not the outpost ([outpost_z]) or station ([station_z])")
+		return FALSE
+	if(mining_shuttle.current_port != outpost_port)
+		call_shuttle(outpost_port)
+		return FALSE
+	if(!at_outpost_dock())
+		var/turf/prep = npc_turf_near_port(outpost_port)
+		if(prep)
+			brain.actor.walk_to_turf(prep)
+		return FALSE
+	var/turf/board = shuttle_turf()
+	if(!board)
+		brain.actor.fail("no free turf inside the shuttle")
+		return FALSE
+	brain.actor.walk_to_turf(board)
+	return FALSE
+
+/datum/npc_borg_job/miner/proc/at_station_dock()
+	return station_dock_turf && get_dist(body, station_dock_turf) <= NPC_REACH
+
+/datum/npc_borg_job/miner/proc/at_outpost_dock()
+	var/turf/prep = npc_turf_near_port(outpost_port)
+	return prep && get_dist(body, prep) <= NPC_REACH
+
+/datum/npc_borg_job/miner/proc/step_to_outpost()
+	if(ride_to_outpost())
+		release_ore_box()
+		phase = MINER_PHASE_MINE
+
+/datum/npc_borg_job/miner/proc/step_to_station()
+	if(ride_to_station())
+		phase = MINER_PHASE_STATION
+
+/// At the station: walk to the dock area and let the brain's recharge interrupt take
+/// over when the cell is still low.
+/datum/npc_borg_job/miner/proc/step_at_station()
+	if(at_station_dock())
+		return
+	if(station_dock_turf)
+		brain.actor.walk_to_turf(station_dock_turf)
+
+/*
+	Mining.
+*/
+
+/datum/npc_borg_job/miner/proc/bag()
+	var/obj/item/weapon/storage/bag/ore/auto/B = brain.actor.module_item(/obj/item/weapon/storage/bag/ore/auto)
+	return B
+
+/datum/npc_borg_job/miner/proc/drill()
+	var/obj/item/weapon/pickaxe/P = brain.actor.module_item(/obj/item/weapon/pickaxe)
+	return P
+
+/// Activates the drill and the ore satchel without touching the HUD, and turns the
+/// automatic loader on so ore is collected on the move.
+/datum/npc_borg_job/miner/proc/ensure_gear()
+	var/obj/item/weapon/storage/bag/ore/auto/B = bag()
+	var/obj/item/weapon/pickaxe/P = drill()
+	if(!B || !P)
+		brain.actor.fail("the supply module is missing its drill or ore satchel")
+		return FALSE
+	if(!brain.actor.module_active(P))
+		brain.actor.activate_module(P)
+	if(!brain.actor.module_active(B))
+		brain.actor.activate_module(B)
+	if(!B.handling)
+		B.attack_self(body)
+	if(body.module_active != P)
+		brain.actor.select_module(P)
+	return body.module_active == P
+
+/// Full satchel: every storage slot is taken.
+/datum/npc_borg_job/miner/proc/satchel_full()
+	var/obj/item/weapon/storage/bag/ore/auto/B = bag()
+	return B && (length(B.contents) >= B.storage_slots)
+
+/// Nearest visible rock with ore in it.
+/datum/npc_borg_job/miner/proc/find_rock()
+	var/turf/unsimulated/mineral/best
+	for(var/turf/unsimulated/mineral/M in view(NPC_VIEW_RANGE, body))
+		if(M.busy || !M.GetScanState())
+			continue
+		if(brain.memory.is_blacklisted(M))
+			continue
+		if(!npc_standable_near(M))
+			continue
+		if(!best || get_dist(body, M) < get_dist(body, best))
+			best = M
+	return best
+
+/datum/npc_borg_job/miner/proc/step_mine()
+	if(body.z != outpost_z)
+		phase = MINER_PHASE_TO_OUTPOST
+		return
+	if(!ensure_gear())
+		return
+	if(satchel_full())
+		phase = MINER_PHASE_UNLOAD
+		return
+
+	var/turf/rock = find_rock()
+	if(!rock)
+		explore_asteroid()
+		return
+
+	last_rock = rock
+	brain.set_intent(new /datum/npc_intent("mine", rock, "mine rock at ([rock.x],[rock.y])"))
+	var/rock_x = rock.x
+	var/rock_y = rock.y
+	var/rock_z = rock.z
+	if(brain.actor.bump_mine(rock))
+		// The satchel collects on movement, but the unit may not be able to step onto the
+		// newly dug tile (a crowd, a wall of ore). Ask the loader to collect from the
+		// tile directly: it is the same proc the move event uses.
+		var/obj/item/weapon/storage/bag/ore/auto/B = bag()
+		var/turf/mined = locate(rock_x, rock_y, rock_z)
+		if(B && mined)
+			B.auto_collect(mined)
+		brain.memory.note_visited(get_turf(body))
+		brain.clear_intent()
+
+/// No rock in view: step outside the outpost, or wander the surface once out there.
+/datum/npc_borg_job/miner/proc/explore_asteroid()
+	if(istype(get_area(body), /area/mine/production) || istype(get_area(body), /area/mine/living_quarters) || istype(get_area(body), /area/mine/eva))
+		var/turf/outside = npc_find_asteroid_turf(outpost_turf, NPC_ASTEROID_RADIUS)
+		if(!outside)
+			brain.actor.fail("no asteroid surface reachable from the outpost")
+			return
+		brain.set_intent(new /datum/npc_intent("explore", outside, "walk out to the asteroid"))
+		brain.actor.walk_to_turf(outside)
+		brain.clear_intent()
+		return
+
+	// Outside, but nothing in sight: hop around the surface without a world sweep.
+	var/list/candidates = list()
+	for(var/turf/T in view(NPC_VIEW_RANGE, body))
+		if(!istype(get_area(T), /area/mine/explored) && !istype(get_area(T), /area/mine/unexplored))
+			continue
+		if(!npc_turf_free(T) || brain.memory.is_blacklisted(T))
+			continue
+		candidates += T
+	if(!length(candidates))
+		return
+	var/turf/next = pick(candidates)
+	brain.actor.walk_to_turf(next)
+
+/*
+	Unloading at the map's processing line.
+*/
+
+/datum/npc_borg_job/miner/proc/step_unload()
+	if(body.z != outpost_z)
+		phase = MINER_PHASE_TO_OUTPOST
+		return
+	if(!ore_box || ore_box.gcDestroyed)
+		ore_box = npc_find_ore_box_near(outpost_turf, outpost_z)
+		if(!ore_box)
+			brain.actor.fail("no ore box on the outpost z-level")
+			return
+
+	// Get the box onto the line's input turf. It stays there between loads.
+	if(get_turf(ore_box) != endpoint_turf)
+		if(get_dist(body, ore_box) > NPC_REACH)
+			brain.actor.approach(ore_box)
+			return
+		if(body.pulling != ore_box)
+			body.start_pulling(ore_box)
+			return
+		var/turf/stand = npc_standable_near(endpoint_turf)
+		if(!stand)
+			brain.actor.fail("the processing line has no walkable side")
+			return
+		if(get_turf(body) != stand)
+			brain.actor.walk_to_turf(stand)
+			return
+		var/dir = get_dir(ore_box, endpoint_turf)
+		if(dir)
+			step(ore_box, dir)
+		return
+
+	// Box at the line: empty the satchel into it.
+	if(body.pulling)
+		body.stop_pulling()
+	var/obj/item/weapon/storage/bag/ore/auto/B = bag()
+	if(B && length(B.contents))
+		stash_into_box(ore_box)
+		return
+
+	// Wait for the unloading machine to empty the box.
+	if(length(ore_box.stored_ores))
+		unload_wait++
+		if(unload_wait >= NPC_UNLOAD_WAIT)
+			unload_wait = 0
+			brain.actor.fail("the ore box did not empty at the line")
+		return
+	unload_wait = 0
+	failures = 0
+	phase = pick_next_phase()
+
+/datum/npc_borg_job/miner/proc/pick_next_phase()
+	if(brain.should_recharge())
+		return MINER_PHASE_TO_STATION
+	return MINER_PHASE_MINE
+
+/datum/npc_borg_job/miner/proc/release_ore_box()
+	if(body.pulling)
+		body.stop_pulling()
+
+/*
+	Recharge routing (called by the brain while the cell is low).
+*/
+
+/datum/npc_borg_job/miner/at_recharge_area()
+	return body && station_z && body.z == station_z
+
+/datum/npc_borg_job/miner/route_to_recharge()
+	if(!resolve())
+		return
+	ride_to_station()
+
+/datum/npc_borg_job/miner/on_recharged()
+	failures = 0
+	phase = MINER_PHASE_TO_OUTPOST
+
+/*
+	Map helpers. Type-based, never coordinate-based.
+*/
+
+/// A free walkable turf in the first matching area type that has one on this z.
+/proc/npc_find_walkable_turf_in_areas(var/list/area_types, var/z)
+	for(var/area_type in area_types)
+		for(var/area/A in areas)
+			if(!istype(A, area_type))
+				continue
+			for(var/turf/T in A.contents)
+				if(T.z != z || !npc_turf_free(T))
+					continue
+				return T
+	return null
+
+/// The map's ore processing line: an unloading machine next to a processing unit, on the
+/// mining z-level. Nearest pair wins when a map has more than one line.
+/proc/npc_find_processing_endpoint(var/z)
+	var/obj/machinery/mineral/unloading_machine/best = null
+	var/best_dist = NPC_LINE_RADIUS + 1
+	for(var/obj/machinery/mineral/processing_unit/P in machines)
+		if(P.gcDestroyed || P.z != z)
+			continue
+		for(var/obj/machinery/mineral/unloading_machine/M in range(NPC_LINE_RADIUS, P))
+			if(M.gcDestroyed)
+				continue
+			var/d = get_dist(M, P)
+			if(d < best_dist)
+				best_dist = d
+				best = M
+	return best
+
+/// The turf an unloading machine pulls ore boxes from (see `process()`).
+/proc/npc_unloader_input_turf(var/obj/machinery/mineral/unloading_machine/M)
+	if(!M)
+		return null
+	return get_step(M, opposite_dirs[M.dir])
+
+/// Nearest ore box within reach of the outpost floor.
+/proc/npc_find_ore_box_near(var/turf/around, var/z)
+	if(!around)
+		return null
+	var/obj/structure/ore_box/best = null
+	for(var/obj/structure/ore_box/B in range(NPC_ORE_BOX_RADIUS, around))
+		if(B.z != z)
+			continue
+		if(!best || get_dist(around, B) < get_dist(around, best))
+			best = B
+	return best
+
+/// A walkable turf beside a docking port, outside the shuttle, never the asteroid surface
+/// (which is vacuum for a crewmember, and where the port tile itself is a closed airlock).
+/proc/npc_turf_near_port(var/obj/docking_port/destination/D)
+	if(!D)
+		return null
+	var/turf/base = get_turf(D)
+	if(!base)
+		return null
+	var/turf/best
+	for(var/turf/T in range(8, base))
+		if(T.z != base.z || T == base)
+			continue
+		if(istype(get_area(T), /area/shuttle))
+			continue
+		if(istype(get_area(T), /area/mine/explored) || istype(get_area(T), /area/mine/unexplored))
+			continue
+		if(istype(T, /turf/space))
+			continue
+		if(!npc_turf_free(T))
+			continue
+		if(!best || get_dist(base, T) < get_dist(base, best))
+			best = T
+	return best || npc_standable_near(base)
+
+/// A walkable turf of the asteroid surface near a reference turf.
+/proc/npc_find_asteroid_turf(var/turf/around, var/radius)
+	if(!around)
+		return null
+	for(var/turf/T in range(radius, around))
+		if(!istype(get_area(T), /area/mine/explored) && !istype(get_area(T), /area/mine/unexplored))
+			continue
+		if(!npc_turf_free(T))
+			continue
+		return T
+	return null
+
+
+
+/// Empties the satchel into an ore box with the same two operations the box's own
+/// attackby() uses. It is written here because that proc dereferences `usr` (the client
+/// global), which is null on a server-side call.
+/datum/npc_borg_job/miner/proc/stash_into_box(var/obj/structure/ore_box/box)
+	var/obj/item/weapon/storage/bag/ore/auto/B = bag()
+	if(!box || !B)
+		return FALSE
+	var/moved = FALSE
+	for(var/obj/item/stack/ore/O in B.contents.Copy())
+		if(!box.try_add_ore(O))
+			continue
+		B.remove_from_storage(O, get_turf(box))
+		qdel(O)
+		moved = TRUE
+	return moved

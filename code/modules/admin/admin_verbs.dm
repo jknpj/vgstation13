@@ -94,7 +94,11 @@ var/list/admin_verbs_admin = list(
 	/client/proc/toggle_admin_examine,
 	/client/proc/beasts_panel,	/* Lists all forgotten beasts generated, along with their characteristics */
 	/client/proc/show_heatmaps,
-	/datum/admins/proc/procedural_generation_panel
+	/datum/admins/proc/procedural_generation_panel,
+	/client/proc/npc_borg_spawn,		/*deploys an autonomous mining unit (NPC units, phase 1)*/
+	/client/proc/npc_borg_despawn,
+	/client/proc/npc_borg_status,
+	/client/proc/npc_borg_spawn_dock
 )
 var/list/admin_verbs_ban = list(
 	/client/proc/unban_panel,

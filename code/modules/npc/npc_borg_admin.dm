@@ -1,0 +1,147 @@
+/*
+	NPC unit deployment: the admin verbs and the two procs behind them.
+
+	Phase 1 is admin-only on purpose: no auto-spawn, no config switch. A wrong deployment
+	is one verb away from being removed instead of being a balance surprise.
+
+	The unit is a normal cyborg with no MMI. The spawn proc:
+	- refuses (with a reason shown to the admin) when the map cannot run the job;
+	- installs the job's module;
+	- attaches a recharge dock (an existing one nearby, otherwise a new one beside the
+	  spawn turf, because map placement is out of scope for this PR);
+	- starts the brain.
+*/
+
+/// Deploys a unit. Returns null on success, or the refusal reason.
+/proc/npc_borg_spawn_unit(var/turf/T, var/job_type = /datum/npc_borg_job/miner, var/skip_deploy_check = FALSE)
+	if(!T)
+		return "no spawn turf"
+	var/datum/npc_borg_job/probe = new job_type(null)
+	var/reason = skip_deploy_check ? null : probe.deploy_check(T)
+	qdel(probe)
+	if(reason)
+		return reason
+
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	if(!U.module)
+		qdel(U)
+		return "could not install the supply module"
+	U.updateicon()
+
+	U.npc_dock = npc_ensure_dock(T)
+	var/datum/npc_borg_brain/B = new(U, job_type)
+	U.npc_brain = B
+	npc_units += U
+	npc_last_spawned = U
+	if(!B.start())
+		npc_units -= U
+		npc_last_spawned = null
+		qdel(U)
+		return "could not start the controller"
+	return null
+
+/// Stops and removes a unit.
+/proc/npc_borg_despawn_unit(var/mob/living/silicon/robot/npc_unit/U)
+	if(!U || U.gcDestroyed)
+		return FALSE
+	npc_units -= U
+	if(npc_last_spawned == U)
+		npc_last_spawned = null
+	U.stop_brain()
+	qdel(U)
+	return TRUE
+
+/// Finds an existing dock nearby, otherwise builds one on a free turf beside the unit.
+/proc/npc_ensure_dock(var/turf/T)
+	if(!T)
+		return null
+	for(var/obj/machinery/recharge_station/npc_dock/D in range(NPC_DOCK_ATTACH_RADIUS, T))
+		if(!D.gcDestroyed)
+			return D
+	for(var/dir in cardinal)
+		var/turf/spot = get_step(T, dir)
+		if(!spot || !npc_turf_free(spot))
+			continue
+		var/obj/machinery/recharge_station/npc_dock/D = new NPC_DOCK_TYPE(spot)
+		D.prepare()
+		D.spawned_by_npc = TRUE
+		return D
+	// Cornered spawn: widen the search instead of leaving the unit without a dock.
+	for(var/turf/spot in range(2, T))
+		if(!npc_turf_free(spot))
+			continue
+		var/obj/machinery/recharge_station/npc_dock/D = new NPC_DOCK_TYPE(spot)
+		D.prepare()
+		D.spawned_by_npc = TRUE
+		return D
+	return null
+
+/*
+	Admin verbs. Registered in code/modules/admin/admin_verbs.dm.
+*/
+
+/client/proc/npc_borg_spawn()
+	set name = "Spawn NPC Miner Unit"
+	set category = "Admin"
+	set desc = "Deploys an autonomous mining chassis on your turf. It refuses maps with no mining loop."
+	if(!check_rights(R_ADMIN))
+		return
+	var/turf/T = get_turf(src.mob)
+	var/reason = npc_borg_spawn_unit(T, /datum/npc_borg_job/miner)
+	if(reason)
+		to_chat(src, "<span class='warning'>Deployment refused: [reason]</span>")
+		log_admin("[key_name(src)] tried to spawn an NPC miner unit and was refused: [reason]")
+		return
+	message_admins("[key_name(src)] deployed an NPC mining unit on ([T.x],[T.y],[T.z]).")
+	log_admin("[key_name(src)] deployed an NPC mining unit on ([T.x],[T.y],[T.z]).")
+
+/client/proc/npc_borg_despawn()
+	set name = "Despawn NPC Unit"
+	set category = "Admin"
+	set desc = "Stops and removes an NPC unit."
+	if(!check_rights(R_ADMIN))
+		return
+	if(!length(npc_units))
+		to_chat(src, "<span class='warning'>There are no NPC units in the world.</span>")
+		return
+	var/mob/living/silicon/robot/npc_unit/target = npc_units[1]
+	if(length(npc_units) > 1)
+		target = input(src, "Which unit?", "NPC units") as null|anything in npc_units
+	if(!target || target.gcDestroyed)
+		return
+	message_admins("[key_name(src)] removed the NPC unit [target.name].")
+	log_admin("[key_name(src)] removed the NPC unit [target.name].")
+	npc_borg_despawn_unit(target)
+
+/client/proc/npc_borg_status()
+	set name = "List NPC Units"
+	set category = "Admin"
+	set desc = "Lists live NPC units, their job, phase and cell."
+	if(!check_rights(R_ADMIN))
+		return
+	if(!length(npc_units))
+		to_chat(src, "<span class='notice'>No NPC units are live.</span>")
+		return
+	var/datum/browser/popup = new(src, "npc_units", "NPC Units", 520, 320)
+	var/list/dat = list("<table><tr><th>Unit</th><th>Job</th><th>Phase</th><th>Cell</th><th>Location</th></tr>")
+	for(var/mob/living/silicon/robot/npc_unit/U in npc_units)
+		var/datum/npc_borg_brain/B = U.npc_brain
+		dat += "<tr><td>[U.name]</td><td>[B && B.job ? B.job.trace_job() : "-"]</td><td>[B && B.job ? B.job.trace_phase() : "-"]</td><td>[round(U.get_cell_charge_fraction() * 100)]%</td><td>([U.x],[U.y],[U.z])</td></tr>"
+	dat += "</table>"
+	popup.set_content(jointext(dat, ""))
+	popup.open()
+
+/client/proc/npc_borg_spawn_dock()
+	set name = "Spawn NPC Recharge Dock"
+	set category = "Admin"
+	set desc = "Builds an autonomous unit dock on your turf."
+	if(!check_rights(R_ADMIN))
+		return
+	var/turf/T = get_turf(src.mob)
+	if(!T)
+		return
+	var/obj/machinery/recharge_station/npc_dock/D = new NPC_DOCK_TYPE(T)
+	D.prepare()
+	message_admins("[key_name(src)] built an NPC recharge dock on ([T.x],[T.y],[T.z]).")
+	log_admin("[key_name(src)] built an NPC recharge dock on ([T.x],[T.y],[T.z]).")

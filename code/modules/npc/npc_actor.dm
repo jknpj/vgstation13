@@ -1,0 +1,359 @@
+/*
+	NPC actor: the body API for a borg.
+
+	This layer only moves the chassis and uses its modules the way a player would. It
+	decides nothing; the brain above it does.
+
+	Client-less rules this file exists to respect:
+
+	- `robot/activate_module()` and `uneq_active()` write the HUD (`inv1`, `hud_used`),
+	  which cannot exist without a client. `activate_module()` is reimplemented here
+	  without the screen bookkeeping.
+	- `robot/ClickOn()` dereferences `client.buildmode`. Item use here calls the same
+	  preattack/attackby/afterattack chain with an explicit user instead.
+	- Mining is the game's own `Bumped()` path: walking into rock with a drill active runs
+	  `attackby()` and its `do_after`, which is client-safe.
+*/
+
+/datum/npc_actor
+	/// The chassis this actor drives.
+	var/mob/living/silicon/robot/npc_unit/body
+	/// The brain that owns this actor.
+	var/owner // /datum/npc_borg_brain (declared later; kept untyped to allow the cycle)
+	/// Current path, from the next tile to the destination.
+	var/list/path = list()
+	/// Why the last command failed.
+	var/last_error = "-"
+	/// Ticks per tile. Two glides like someone walking; one looks like sliding.
+	var/step_ticks = NPC_STEP_TICKS
+	/// Path searches used in the current think.
+	var/paths_this_think = 0
+	/// Wall time of the last path search, in milliseconds (trace field `pms`).
+	var/last_path_ms = 0
+
+/datum/npc_actor/New(var/mob/living/silicon/robot/npc_unit/new_body)
+	if(new_body)
+		body = new_body
+	..()
+
+/datum/npc_actor/Destroy()
+	body = null
+	owner = null
+	path = null
+	return ..()
+
+/datum/npc_actor/proc/fail(var/message)
+	last_error = message
+	if(owner)
+		owner:actor_failed(src, message)
+	return FALSE
+
+/datum/npc_actor/proc/usable()
+	if(!body || body.gcDestroyed)
+		return fail("body no longer exists")
+	if(body.stat != CONSCIOUS)
+		return fail("body is not conscious (stat [body.stat])")
+	if(!isturf(body.loc))
+		return fail("body is not on a turf ([body.loc])")
+	return TRUE
+
+/// Per-think budget. Local A* is paid by us, but one search per think keeps a crowd from
+/// doing a hundred searches at once.
+/datum/npc_actor/proc/path_allowed()
+	if(paths_this_think >= NPC_PATHS_PER_THINK)
+		return FALSE
+	paths_this_think++
+	return TRUE
+
+/*
+	Movement.
+*/
+
+/// Walks until ADJACENT to the target (what a player does before acting on it).
+/datum/npc_actor/proc/approach(var/atom/target, var/timeout = null)
+	if(!usable() || !target)
+		return FALSE
+	if(get_dist(body, target) <= NPC_REACH)
+		return TRUE
+	if(!path_allowed())
+		return fail("path budget spent for this think")
+
+	var/turf/goal = npc_standable_near(get_turf(target)) || get_turf(target)
+	var/start = REALTIMEOFDAY
+	var/list/new_path = npc_find_path(body, goal)
+	last_path_ms = (REALTIMEOFDAY - start) * 100
+	if(length(new_path) && target.density && length(new_path) > 1)
+		new_path.Cut(length(new_path), length(new_path) + 1) // stop beside a dense thing
+	if(!length(new_path))
+		if(owner && owner:memory)
+			owner:memory:note_unreachable(target)
+		return fail("no path to [target] at ([target.x],[target.y],[target.z])")
+	path = new_path
+	return walk_path(timeout)
+
+/// Walks until standing exactly on the given turf.
+/datum/npc_actor/proc/walk_to_turf(var/turf/T, var/timeout = null)
+	if(!usable() || !isturf(T))
+		return fail("walk_to_turf got a non-turf target: [T]")
+	if(get_turf(body) == T)
+		return TRUE
+	if(!path_allowed())
+		return fail("path budget spent for this think")
+
+	var/start = REALTIMEOFDAY
+	var/list/new_path = npc_find_path(body, T)
+	last_path_ms = (REALTIMEOFDAY - start) * 100
+
+	if(!length(new_path))
+		// A goal that is itself dense cannot be entered: walk beside it.
+		if(!npc_turf_walkable(T))
+			var/turf/beside = npc_standable_near(T)
+			if(beside && beside != T)
+				new_path = npc_find_path(body, beside)
+		if(!length(new_path))
+			if(owner && owner:memory)
+				owner:memory:note_unreachable(T)
+			return fail("no path to turf ([T.x],[T.y],[T.z])")
+	path = new_path
+	return walk_path(timeout)
+
+/// Follows the engine pathfinder for one long route (deploy). The route is returned by
+/// `npc_get_long_path`, which owns the global gate.
+/datum/npc_actor/proc/walk_long_path(var/list/new_path, var/timeout = null)
+	if(!length(new_path))
+		return fail("no long path")
+	path = new_path
+	return walk_path(timeout)
+
+/// Walks to an atom, using the engine pathfinder when it is far away and the local A*
+/// otherwise. `access_key` is the unit's synthetic ID, used only as a pathfinding key.
+/datum/npc_actor/proc/travel_to(var/atom/target, var/obj/item/weapon/card/id/access_key)
+	if(!usable() || !target)
+		return FALSE
+	var/turf/T = get_turf(target)
+	if(!T)
+		return fail("target has no turf: [target]")
+	if(T.density)
+		T = npc_standable_near(T) || T
+	if(get_turf(body) == T)
+		return TRUE
+	if(get_dist(body, T) > NPC_LONG_PATH_DISTANCE && access_key)
+		var/list/long = npc_get_long_path(body, T, access_key)
+		if(length(long))
+			last_path_ms = 0
+			return walk_long_path(long)
+	return walk_to_turf(T)
+
+/// One tile per tick. Deterministic and cheap.
+/datum/npc_actor/proc/walk_path(var/timeout = null)
+	if(!timeout)
+		timeout = NPC_WALK_TIMEOUT
+	var/deadline = REALTIMEOFDAY + timeout
+
+	while(length(path))
+		if(REALTIMEOFDAY > deadline)
+			var/remaining = length(path)
+			path = list()
+			return fail("walk timed out: [remaining] tiles still to go")
+		if(!usable())
+			return FALSE
+
+		var/turf/next_turf = path[1]
+		if(get_turf(body) == next_turf)
+			path.Cut(1, 2)
+			continue
+
+		body.glide_size = WORLD_ICON_SIZE / step_ticks
+
+		if(!step_to(body, next_turf) && !clear_obstacle(next_turf))
+			sleep(NPC_OBSTACLE_SETTLE)
+			if(!step_to(body, next_turf) && !clear_obstacle(next_turf))
+				return fail("path blocked at ([next_turf.x],[next_turf.y],[next_turf.z]) by [npc_dense_atom(next_turf)]")
+
+		sleep(step_ticks)
+
+	path = list()
+	return TRUE
+
+/// Opens a door the way a person does: bump, click, and force it open only if the unit
+/// has access. Returns TRUE when the turf is passable afterwards.
+/datum/npc_actor/proc/clear_obstacle(var/turf/T)
+	var/atom/blocker = npc_dense_atom(T)
+	if(!blocker)
+		return FALSE
+	if(ismob(blocker))
+		sleep(NPC_OBSTACLE_SETTLE)
+		return TRUE
+	if(!istype(blocker, /obj/machinery/door))
+		return FALSE
+
+	var/obj/machinery/door/D = blocker
+	if(!D.density)
+		return TRUE
+
+	D.Bumped(body)
+	sleep(NPC_OBSTACLE_SETTLE)
+
+	if(D.density && !D.operating)
+		D.attack_hand(body)
+		sleep(NPC_OBSTACLE_SETTLE)
+
+	if(D.density && D.allowed(body))
+		D.open()
+		sleep(NPC_OBSTACLE_SETTLE)
+
+	return !D.density
+
+/// The first dense mover on a turf, for error messages.
+/proc/npc_dense_atom(var/turf/T)
+	if(!T)
+		return null
+	if(T.density)
+		return T
+	for(var/atom/A in T)
+		if(A.density)
+			return A
+	return null
+
+/*
+	Modules. Same state transitions the game's activate_module() performs, minus the HUD.
+*/
+
+/// The first module item of the given type, active or not.
+/datum/npc_actor/proc/module_item(var/typepath)
+	if(!body || !body.module || !body.module.modules)
+		return null
+	for(var/obj/item/I in body.module.modules)
+		if(istype(I, typepath))
+			return I
+	return null
+
+/// Puts a module item in a slot and makes it the active one.
+/datum/npc_actor/proc/activate_module(var/obj/item/I)
+	if(!body || !I || !body.module)
+		return fail("no module to activate [I]")
+	if(body.activated(I))
+		return TRUE
+	if(!(locate(I) in body.module.modules))
+		return fail("[I] is not part of this module")
+
+	I.equipped(body)
+	I.mouse_opacity = initial(I.mouse_opacity)
+	if(!body.module_state_1)
+		body.module_state_1 = I
+	else if(!body.module_state_2)
+		body.module_state_2 = I
+	else if(!body.module_state_3)
+		body.module_state_3 = I
+	else
+		return fail("all module slots are in use")
+	I.forceMove(body)
+	body.updateicon()
+	return TRUE
+
+/// Makes an already-activated module the active hand.
+/datum/npc_actor/proc/select_module(var/obj/item/I)
+	if(!body || !I || !body.activated(I))
+		return fail("cannot select [I]")
+	body.module_active = I
+	return TRUE
+
+/// TRUE when the module item is activated (in a slot).
+/datum/npc_actor/proc/module_active(var/obj/item/I)
+	return body && I && body.activated(I)
+
+/*
+	Actions. Each mirrors the tail of the game's click path with an explicit user.
+*/
+
+/// Uses the active module item on a target: preattack -> attackby -> afterattack.
+/datum/npc_actor/proc/use_module_on(var/atom/target)
+	if(!usable() || !target)
+		return FALSE
+	if(get_dist(body, target) > NPC_REACH && !approach(target))
+		return FALSE
+	if(get_dist(body, target) > NPC_REACH)
+		return fail("stopped [get_dist(body, target)] tiles away from [target]")
+
+	var/obj/item/I = body.module_active
+	if(!I)
+		return fail("no active module to use on [target]")
+
+	if(I.preattack(target, body, TRUE))
+		return TRUE
+	if(target.attackby(I, body, null))
+		return TRUE
+	if(I && target)
+		I.afterattack(target, body, TRUE, null)
+	return TRUE
+
+/*
+	Mining. The game already handles a borg bumping rock: `/turf/unsimulated/mineral/
+	Bumped()` calls `attackby(R.module_active, R)` when the active module is a pickaxe,
+	and `attackby()` runs its own `do_after` (client-safe).
+*/
+
+/datum/npc_actor/proc/bump_mine(var/turf/rock)
+	if(!usable() || !rock)
+		return FALSE
+	if(!istype(rock, /turf/unsimulated/mineral))
+		return fail("not a rock: [rock]")
+	if(!istype(body.module_active, /obj/item/weapon/pickaxe))
+		return fail("no drill selected")
+	if(get_dist(body, rock) > NPC_REACH)
+		if(!approach(rock))
+			return FALSE
+	if(get_dist(body, rock) > NPC_REACH)
+		return fail("not next to the rock")
+
+	var/turf/before = get_turf(body)
+	body.glide_size = WORLD_ICON_SIZE / step_ticks
+	// The game's own bump handler: it calls attackby() with the active drill, and that
+	// runs the do_after. Client-driven bumps reach it through Move(); a server-side step
+	// does not, so the handler is called the way the engine would call it.
+	rock.Bumped(body)
+	sleep(NPC_OBSTACLE_SETTLE)
+
+	if(get_turf(body) == before && istype(rock, /turf/unsimulated/mineral) && rock.density)
+		// Someone else is digging (busy) or the drill is on its own cooldown. Not an
+		// error; the job tries again next think.
+		var/turf/unsimulated/mineral/M = rock
+		if(M.busy)
+			return TRUE
+		return fail("the rock did not give way")
+
+	// The rock is gone; the ore is on the turf that used to hold it. The move that broke
+	// it was already blocked, so step onto the new turf to let the auto satchel collect
+	// (it collects on /event/moved), and ask the loader directly as a fallback for when
+	// the unit cannot step in (a crowd, a wall of ore).
+	var/turf/after = locate(rock.x, rock.y, rock.z)
+	if(after)
+		if(get_turf(body) != after && npc_turf_free(after))
+			step_to(body, after)
+			sleep(NPC_OBSTACLE_SETTLE)
+		var/obj/item/weapon/storage/bag/ore/auto/B = module_item(/obj/item/weapon/storage/bag/ore/auto)
+		if(B)
+			B.auto_collect(after)
+	return TRUE
+
+/// Walks to a target turf and steps onto it if possible (for entering the dock).
+/datum/npc_actor/proc/enter_atom(var/atom/A)
+	if(!usable() || !A)
+		return FALSE
+	if(body.loc == A)
+		return TRUE
+	if(get_dist(body, A) > NPC_REACH)
+		var/key = owner ? owner:access_key : null
+		if(!travel_to(A, key))
+			return FALSE
+	if(get_dist(body, A) > NPC_REACH)
+		return fail("stopped [get_dist(body, A)] tiles away from [A]")
+	A.Bumped(body)
+	sleep(NPC_OBSTACLE_SETTLE)
+	return body.loc == A
+
+/datum/npc_actor/proc/say(var/message)
+	if(!body || body.gcDestroyed || !message)
+		return FALSE
+	body.say(message)
+	return TRUE
