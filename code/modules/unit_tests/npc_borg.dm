@@ -216,7 +216,8 @@
 /// A box beside the line reaches the input turf through the game's pull/drag chain, not a
 /// bare step(). `move_box` is the proc under test: first call grabs, second drags.
 /datum/unit_test/npc_borg_box_drag_onto_line/start()
-	var/turf/input = run_loc_bottom_left
+	var/turf/input = npc_test_spot(0, 0)
+	npc_test_clear(input, 2)
 	var/turf/stage = get_step(input, NORTH)
 	var/turf/here = get_step(stage, NORTH)
 	if(!input || !stage || !here)
@@ -266,7 +267,8 @@
 /// The line switch must be the one that drives the conveyor at the unloader's output, and
 /// a reverse-positioned switch must end forward.
 /datum/unit_test/npc_borg_line_switch_forward/start()
-	var/turf/T = run_loc_bottom_left
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 2)
 	var/turf/conveyor_turf = get_step(T, NORTH)
 	var/turf/switch_turf = get_step(conveyor_turf, NORTH)
 	if(!T || !conveyor_turf || !switch_turf)
@@ -309,7 +311,8 @@
 
 /// A sealed input is refused at the job level: a box could never be dragged in.
 /datum/unit_test/npc_borg_sealed_line_refused/start()
-	var/turf/T = run_loc_bottom_left
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 3)
 	if(!T)
 		fail("no test turf")
 		return
@@ -338,7 +341,8 @@
 
 /// Halting stops a walk at the next step; despawning mid-walk must not runtime.
 /datum/unit_test/npc_borg_halt_and_despawn_mid_walk/start()
-	var/turf/start = run_loc_bottom_left
+	var/turf/start = npc_test_spot(0, 0)
+	npc_test_clear(start, 10)
 	if(!start)
 		fail("no test turf")
 		return
@@ -378,3 +382,19 @@
 	if(npc_units.Find(U2))
 		fail("the despawned unit is still registered")
 	qdel(box)
+
+/// A turf near the middle of the test map. The bottom-left corner is a space border on
+/// some maps; a box cannot be stepped there even after ChangeTurf, which made the drag
+/// tests fail for the wrong reason.
+/proc/npc_test_spot(var/dx = 0, var/dy = 0)
+	var/turf/base = locate(round((run_loc_bottom_left.x + run_loc_top_right.x) / 2), round((run_loc_bottom_left.y + run_loc_top_right.y) / 2), 1)
+	if(!base)
+		return null
+	return locate(base.x + dx, base.y + dy, base.z)
+
+/// Floors a square around `base` so the test has room to walk and drag.
+/proc/npc_test_clear(var/turf/base, var/radius = 3)
+	if(!base)
+		return
+	for(var/turf/T in range(radius, base))
+		T.ChangeTurf(/turf/simulated/floor)
