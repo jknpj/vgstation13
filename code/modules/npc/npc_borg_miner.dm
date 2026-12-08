@@ -499,13 +499,21 @@
 				return
 			step(ore_box, get_dir(box_turf, endpoint_turf))
 			return
-		// Further out: pull it to the line, standing beside the box and never on the line.
+		// Further out: pull it to the free side of the line and let the last drag put the
+		// box on the input turf. Never walk onto the input itself: on Box it is a one-tile
+		// alcove and a unit parked there seals both the box and itself.
 		if(body.pulling != ore_box)
 			body.start_pulling(ore_box)
 			return
-		var/turf/beside = npc_find_side_turf(box_turf, endpoint_turf)
-		if(beside && get_turf(body) != beside)
-			brain.actor.walk_to_turf(beside)
+		var/turf/pull_to = npc_find_side_turf(endpoint_turf, box_turf)
+		if(!pull_to)
+			brain.actor.fail("the processing line has no free side to pull a box to")
+			return
+		if(get_turf(body) != pull_to)
+			brain.actor.walk_to_turf(pull_to)
+			return
+		if(get_dist(box_turf, endpoint_turf) <= 1)
+			step(ore_box, get_dir(box_turf, endpoint_turf))
 		return
 
 	// Box at the line: empty the satchel into it.
