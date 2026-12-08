@@ -583,6 +583,14 @@
 	var/dir = get_dir(box_turf, next_turf)
 	if(!dir || (dir & (dir - 1)))
 		return FALSE // only cardinal drags; diagonal steps cut corners
+	// A closed airlock blocks the box even though the unit may pass it. Open it first.
+	var/atom/blocker = npc_dense_atom(next_turf)
+	if(blocker && istype(blocker, /obj/machinery/door))
+		if(get_dist(body, blocker) > NPC_REACH)
+			brain.actor.approach(blocker)
+			return FALSE
+		brain.actor.clear_obstacle(next_turf)
+		return FALSE
 	body.Move_Pulled(next_turf, ore_box)
 	if(get_turf(ore_box) == box_turf)
 		return box_pull_failed("the ore box will not move")
