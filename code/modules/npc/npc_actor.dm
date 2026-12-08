@@ -319,7 +319,7 @@
 		// (`door.dm:115 Bumped -> bump_open -> allowed(user) -> open()`). `step_to` does
 		// not run that bump path, so `Move` is used, adjacent only.
 		body.Move(T)
-		sleep(NPC_OBSTACLE_SETTLE)
+		return !D.density
 	else
 		D.attack_hand(body)
 		sleep(NPC_OBSTACLE_SETTLE)
