@@ -78,8 +78,12 @@
 #define NPC_SHUTTLE_WAIT 5
 /// Failed shuttle callbacks before the unit reports the console and gives up this trip.
 #define NPC_SHUTTLE_FAIL_LIMIT 3
-/// Misses on one object before it is blacklisted.
+/// How long a blacklisted object stays out of consideration, in deciseconds (world.time).
 #define NPC_BLACKLIST_TIME 3000
+/// Thinks a box may fail to get closer to the line before the haul counts as blocked.
+#define NPC_HAUL_STALL_TICKS 10
+/// Rock faces examined per think when choosing a dig target; the rest wait for later.
+#define NPC_ROCK_FACES_PER_THINK 12
 /// Entries the visited set may hold before the oldest half is dropped.
 #define NPC_VISITED_LIMIT 256
 /// Deciseconds to suppress a repeated failure log line.

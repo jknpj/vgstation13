@@ -217,13 +217,14 @@
 /// bare step(). `move_box` is the proc under test: first call grabs, second drags.
 /datum/unit_test/npc_borg_box_drag_onto_line/start()
 	var/turf/input = npc_test_spot(0, 0)
-	npc_test_clear(input, 2)
+	npc_test_clear(input, 3)
 	var/turf/stage = get_step(input, NORTH)
-	var/turf/here = get_step(stage, NORTH)
-	if(!input || !stage || !here)
+	var/turf/here = get_step(input, EAST) // adjacent to the drag destination, like the player drag
+	var/turf/far = get_step(here, EAST)
+	if(!input || !stage || !here || !far)
 		fail("no test turfs")
 		return
-	for(var/turf/T in list(input, stage, here))
+	for(var/turf/T in list(input, stage, here, far))
 		T.ChangeTurf(/turf/simulated/floor)
 
 	var/mob/living/silicon/robot/npc_unit/U = new(here)
@@ -259,6 +260,26 @@
 	if(get_turf(box) != input)
 		fail("the box did not land on the input turf: [get_turf(box)]")
 
+	// A destination that is not adjacent to the unit is refused, exactly like
+	// CtrlMouseDropFrom (drag_drop.dm:79). The unit is adjacent to the box but two tiles
+	// from the destination, so the drag has to reposition first and must not move the box.
+	var/obj/structure/ore_box/box2 = new(here)
+	J.ore_box = box2
+	U.stop_pulling()
+	U.forceMove(far)
+	if(!U.Adjacent(box2))
+		fail("test setup: unit is not adjacent to the second box")
+		return
+	assert_eq(J.move_box(input), FALSE) // grab
+	assert_eq(J.move_box(input), FALSE) // not adjacent to the destination: no drag
+	if(get_turf(box2) != here)
+		fail("a non-adjacent drag moved the box")
+	// The player drag also refuses an incapacitated user (drag_drop.dm:79).
+	U.paralysis = 1
+	assert_eq(J.move_box(input), FALSE)
+	U.paralysis = 0
+
+	qdel(box2)
 	qdel(box)
 	qdel(U) // deletes the brain, actor and job
 
@@ -399,3 +420,38 @@
 		for(var/atom/movable/AM in T)
 			if(AM.density)
 				qdel(AM)
+
+/// A haul that cannot make progress is abandoned through the named failure cap, and the
+/// unit flags it for admins once.
+/datum/unit_test/npc_borg_blocked_haul_gives_up/start()
+	var/turf/input = npc_test_spot(0, 0)
+	npc_test_clear(input, 4)
+	var/turf/wall_turf = get_step(input, EAST)
+	var/turf/box_turf = get_step(wall_turf, EAST)
+	var/turf/here = get_step(box_turf, EAST)
+	if(!input || !wall_turf || !box_turf || !here)
+		fail("no test turfs")
+		return
+	wall_turf.ChangeTurf(/turf/simulated/floor)
+	box_turf.ChangeTurf(/turf/simulated/floor)
+	here.ChangeTurf(/turf/simulated/floor)
+
+	var/mob/living/silicon/robot/npc_unit/U = new(here)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_borg_job/miner/J = B.job
+	var/obj/structure/ore_box/box = new(box_turf)
+	box.anchored = TRUE // the drag must refuse an anchored box, every time
+	J.ore_box = box
+	J.endpoint_turf = input
+	J.outpost_z = U.z
+	J.phase = MINER_PHASE_UNLOAD
+
+	for(var/i = 0, i < NPC_PULL_FAIL_LIMIT + 4, i++)
+		J.step_unload()
+	if(J.phase != MINER_PHASE_MINE)
+		fail("a blocked haul did not give up (phase=[J.phase] failures=[J.pull_failures])")
+	if(!J.pull_warned)
+		fail("the unit did not flag the blocked haul to admins")
+	qdel(box)
+	qdel(U)

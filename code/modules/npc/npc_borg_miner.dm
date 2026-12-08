@@ -73,9 +73,17 @@
 	var/turf/shuttle_board_turf = null
 	var/shuttle_board_z = 0
 	/// Cached outpost dock turf (beside the outpost port).
-	var/turf/outpost_dock_turf = null	/// Cached tunnel-aim rock and when the bounded scan produced it.
-	var/turf/rock_target = null
-	var/rock_target_time = 0
+	var/turf/outpost_dock_turf = null
+	/// Cached ore-aim rock and when the bounded scan produced it.
+	var/turf/ore_target = null
+	var/ore_target_time = 0
+	/// Cached explore-edge rock and when the bounded scan produced it.
+	var/turf/explore_target = null
+	var/explore_target_time = 0
+	/// Closest the box has been to the line during this haul.
+	var/haul_last_dist = 99
+	/// Ticks the box has failed to get closer to the line.
+	var/haul_stall_ticks = 0
 
 /datum/npc_borg_job/miner/Destroy()
 	npc_release_box(ore_box, body)
@@ -90,7 +98,8 @@
 	line_switch_cache = null
 	shuttle_board_turf = null
 	outpost_dock_turf = null
-	rock_target = null
+	ore_target = null
+	explore_target = null
 	return ..()
 
 /datum/npc_borg_job/miner/trace_job()
@@ -403,7 +412,10 @@
 /datum/npc_borg_job/miner/proc/find_rock()
 	var/turf/unsimulated/mineral/ore
 	var/list/faces = list()
+	var/faces_checked = 0
 	for(var/turf/unsimulated/mineral/M in view(NPC_VIEW_RANGE, body))
+		if(++faces_checked > NPC_ROCK_FACES_PER_THINK)
+			break
 		if(M.busy || brain.memory.is_blacklisted(M))
 			continue
 		// Gibtonite reads as an ore deposit on the scanner and refuses the drill: never a
@@ -420,10 +432,10 @@
 			ore = M
 	if(ore || !length(faces))
 		return ore
-	if(!rock_target || rock_target.gcDestroyed || world.time - rock_target_time > NPC_ROCK_CACHE_TICKS)
-		rock_target = npc_find_ore_rock_near(get_turf(body), NPC_ROCK_SCAN_RADIUS)
-		rock_target_time = world.time
-	var/turf/unsimulated/mineral/target = rock_target
+	if(!istype(ore_target, /turf/unsimulated/mineral) || ore_target.gcDestroyed || world.time - ore_target_time > NPC_ROCK_CACHE_TICKS)
+		ore_target = npc_find_ore_rock_near(get_turf(body), NPC_ROCK_SCAN_RADIUS)
+		ore_target_time = world.time
+	var/turf/unsimulated/mineral/target = ore_target
 	if(!target)
 		return faces[1]
 	var/turf/unsimulated/mineral/toward = faces[1]
@@ -479,12 +491,13 @@
 	// and dig in. A cleared asteroid is large; random hops never leave it. The bounded
 	// scan is reused for a while: the field edge does not move between two thinks.
 	var/turf/edge
-	if(world.time - rock_target_time <= NPC_ROCK_CACHE_TICKS)
-		edge = rock_target
+	if(istype(explore_target, /turf/unsimulated/mineral) && !explore_target.gcDestroyed && world.time - explore_target_time <= NPC_ROCK_CACHE_TICKS)
+		edge = explore_target
 	else
 		edge = npc_find_rock_edge(get_turf(body), NPC_ROCK_SCAN_RADIUS)
-		rock_target = edge
-		rock_target_time = world.time
+		if(istype(edge, /turf/unsimulated/mineral))
+			explore_target = edge
+			explore_target_time = world.time
 	if(edge)
 		brain.set_intent(new /datum/npc_intent("explore", edge, "head for the rock field"))
 		brain.actor.walk_to_turf(edge)
@@ -583,6 +596,13 @@
 	var/dir = get_dir(box_turf, next_turf)
 	if(!dir || (dir & (dir - 1)))
 		return FALSE // only cardinal drags; diagonal steps cut corners
+	// The player drag (`CtrlMouseDropFrom`, drag_drop.dm:54-83) refuses unless the user is
+	// conscious and adjacent to the destination turf. Reposition first, then drag.
+	if(body.incapacitated() || !body.Adjacent(next_turf))
+		var/turf/spot = npc_find_side_turf(next_turf, box_turf)
+		if(spot && get_turf(body) != spot)
+			brain.actor.walk_to_turf(spot)
+		return FALSE
 	if(next_turf == get_turf(body))
 		// The path treats mobs as passable, but a box cannot be dragged into the unit's
 		// own square: step aside first (the drag may follow, and the next think re-paths).
@@ -590,11 +610,14 @@
 		if(aside)
 			brain.actor.walk_to_turf(aside)
 		return FALSE
-	// A closed airlock blocks the box even though the unit may pass it. A silicon opens a
-	// door from its field of view, so this is a click, not a walk to the door.
+	// A closed airlock blocks the box. A borg's click on a door is `attack_hand`
+	// (cyborg.dm empty-hand -> attack_robot -> door.dm:189 attack_ai -> door.dm:196
+	// attack_hand), and it needs the door adjacent, like any borg click. No ranged open().
 	var/atom/blocker = npc_dense_atom(next_turf)
 	if(blocker && istype(blocker, /obj/machinery/door))
-		brain.actor.clear_obstacle(next_turf)
+		var/obj/machinery/door/D = blocker
+		if(D.density)
+			D.attack_hand(body)
 		return FALSE
 	body.Move_Pulled(next_turf, ore_box)
 	if(get_turf(ore_box) == box_turf)
@@ -627,6 +650,8 @@
 		if(!ore_box)
 			brain.actor.fail("no ore box on the outpost z-level")
 			return
+		haul_last_dist = 99
+		haul_stall_ticks = 0
 		npc_claim_box(ore_box, body)
 
 	// Get the box onto the line's input turf. It stays there between loads. Boxes move the
@@ -634,6 +659,20 @@
 	// drag uses), never a bare step().
 	var/turf/box_turf = get_turf(ore_box)
 	if(box_turf != endpoint_turf)
+		// Progress watchdog: a box that does not get closer within NPC_HAUL_STALL_TICKS
+		// goes through the same failure cap as a refused drag, so a blocked haul ends in
+		// an admin message instead of an endless orbit.
+		var/box_dist = get_dist(box_turf, endpoint_turf)
+		if(box_dist < haul_last_dist)
+			haul_last_dist = box_dist
+			haul_stall_ticks = 0
+		else
+			haul_stall_ticks++
+		if(haul_stall_ticks > NPC_HAUL_STALL_TICKS)
+			haul_stall_ticks = 0
+			haul_last_dist = 99
+			box_pull_failed("the ore box stopped making progress")
+			return
 		if(get_dist(body, ore_box) > NPC_REACH)
 			var/turf/beside = npc_find_side_turf(box_turf, endpoint_turf)
 			if(beside)
