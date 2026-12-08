@@ -34,6 +34,8 @@
 #define NPC_LONG_PATH_DISTANCE 24
 /// Radius around an ore processor where its unloading machine is looked for.
 #define NPC_LINE_RADIUS 16
+/// Radius around the line's unloading machine where its conveyor switch is looked for.
+#define NPC_LINE_SWITCH_RADIUS 8
 /// Radius of the local search for an ore box at the outpost.
 #define NPC_ORE_BOX_RADIUS 20
 /// Radius around the outpost where the asteroid surface is looked for.

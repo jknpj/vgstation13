@@ -442,9 +442,31 @@
 	Unloading at the map's processing line.
 */
 
+/// The line's control switch, if the map put one beside the unloading machine.
+/datum/npc_borg_job/miner/proc/line_switch()
+	for(var/obj/machinery/conveyor_switch/S in range(NPC_LINE_SWITCH_RADIUS, endpoint))
+		if(!S.gcDestroyed)
+			return S
+	return null
+
+/// A belt left switched off at roundstart never reaches the processor: flip the switch the
+/// same way a hand does (`attack_hand` does not need a client and is the whole UI here).
+/// Returns TRUE when the line is already running.
+/datum/npc_borg_job/miner/proc/ensure_line_on()
+	var/obj/machinery/conveyor_switch/S = line_switch()
+	if(!S || S.position != 0)
+		return TRUE
+	if(get_dist(body, S) > NPC_REACH)
+		brain.actor.approach(S)
+		return FALSE
+	S.attack_hand(body)
+	return S.position != 0
+
 /datum/npc_borg_job/miner/proc/step_unload()
 	if(body.z != outpost_z)
 		phase = MINER_PHASE_TO_OUTPOST
+		return
+	if(!ensure_line_on())
 		return
 	if(!ore_box || ore_box.gcDestroyed)
 		ore_box = npc_find_ore_box_near(outpost_turf, outpost_z)
@@ -453,23 +475,31 @@
 			return
 
 	// Get the box onto the line's input turf. It stays there between loads.
-	if(get_turf(ore_box) != endpoint_turf)
+	var/turf/box_turf = get_turf(ore_box)
+	if(box_turf != endpoint_turf)
 		if(get_dist(body, ore_box) > NPC_REACH)
 			brain.actor.approach(ore_box)
 			return
 		if(body.pulling != ore_box)
 			body.start_pulling(ore_box)
 			return
+		if(box_turf && get_dist(box_turf, endpoint_turf) <= 1)
+			if(get_turf(body) == endpoint_turf)
+				// The unit is standing on the line: step off and let the pull drag the
+				// box onto the tile the unit vacates. A box cannot be pushed into a mob.
+				var/turf/away = npc_find_free_step(endpoint_turf, box_turf)
+				if(!away)
+					brain.actor.fail("no free turf beside the line input to pull the box from")
+					return
+				brain.actor.walk_to_turf(away)
+				return
+			var/step_dir = get_dir(box_turf, endpoint_turf)
+			if(step_dir)
+				step(ore_box, step_dir)
+			return
 		var/turf/stand = npc_standable_near(endpoint_turf)
-		if(!stand)
-			brain.actor.fail("the processing line has no walkable side")
-			return
-		if(get_turf(body) != stand)
+		if(stand && get_turf(body) != stand)
 			brain.actor.walk_to_turf(stand)
-			return
-		var/dir = get_dir(ore_box, endpoint_turf)
-		if(dir)
-			step(ore_box, dir)
 		return
 
 	// Box at the line: empty the satchel into it.
@@ -533,7 +563,8 @@
 	return null
 
 /// The map's ore processing line: an unloading machine next to a processing unit, on the
-/// mining z-level. Nearest pair wins when a map has more than one line.
+/// mining z-level, that loads boxes from a built floor. Nearest pair wins when a map has
+/// more than one line.
 /proc/npc_find_processing_endpoint(var/z)
 	var/obj/machinery/mineral/unloading_machine/best = null
 	var/best_dist = NPC_LINE_RADIUS + 1
@@ -542,6 +573,12 @@
 			continue
 		for(var/obj/machinery/mineral/unloading_machine/M in range(NPC_LINE_RADIUS, P))
 			if(M.gcDestroyed)
+				continue
+			// The box goes on the side the machine loads from. Maps also carry unloaders
+			// that face the asteroid surface (scenery or a chute); a box line sits on a
+			// built floor, so an input turf of space or raw asteroid is not a line.
+			var/turf/in = get_step(M, opposite_dirs[M.dir])
+			if(!in || istype(in, /turf/space) || istype(in, /turf/unsimulated))
 				continue
 			var/d = get_dist(M, P)
 			if(d < best_dist)
@@ -605,6 +642,20 @@
 		if(!best || get_dist(around, M) < get_dist(around, best))
 			best = M
 	return best
+
+/// A free cardinal step from T that stays adjacent to `avoid` (so a pulled box follows),
+/// and is not `avoid` itself. Used to vacate the line tile without losing the box.
+/proc/npc_find_free_step(var/turf/T, var/turf/avoid)
+	if(!T)
+		return null
+	for(var/dir in cardinal)
+		var/turf/N = get_step(T, dir)
+		if(!N || N == avoid || !npc_turf_free(N))
+			continue
+		if(avoid && get_dist(N, avoid) > 1)
+			continue
+		return N
+	return null
 
 /// The first walkable non-rock turf that touches rock, nearest first. The map marks the
 /// unmined field as rock turfs; the unit walks to the edge of that field and digs in.
