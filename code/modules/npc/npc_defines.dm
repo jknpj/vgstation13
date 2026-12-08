@@ -40,6 +40,9 @@
 #define NPC_ASTEROID_RADIUS 20
 /// Radius searched for the edge of the unmined rock field when no rock is in view.
 #define NPC_ROCK_SCAN_RADIUS 40
+/// Ore units a satchel load carries before the unit returns to unload. Ore stacks merge
+/// inside the bag, so the entry count is not a usable "full" test.
+#define NPC_SATCHEL_FULL_AMOUNT 100
 /// Radius to look for an existing NPC recharge dock when attaching a unit.
 #define NPC_DOCK_ATTACH_RADIUS 8
 /// Fraction of cell charge below which the unit returns to its dock.

@@ -326,28 +326,47 @@
 		brain.actor.select_module(P)
 	return body.module_active == P
 
-/// Full satchel: every storage slot is taken.
-/datum/npc_borg_job/miner/proc/satchel_full()
+/// Ore units in the satchel. Ore stacks merge by type inside the bag, so the number of
+/// entries stops growing long before the load is worth unloading.
+/datum/npc_borg_job/miner/proc/satchel_amount()
 	var/obj/item/weapon/storage/bag/ore/auto/B = bag()
-	return B && (length(B.contents) >= B.storage_slots)
+	if(!B)
+		return 0
+	var/total = 0
+	for(var/obj/item/stack/ore/O in B.contents)
+		total += O.amount
+	return total
 
-/// Nearest visible rock, preferring one with ore in it. Plain rock is the fallback: a
-/// miner tunnels through it to reach the ore field.
+/// Full load: enough ore that a trip to the line pays for itself.
+/datum/npc_borg_job/miner/proc/satchel_full()
+	return satchel_amount() >= NPC_SATCHEL_FULL_AMOUNT
+
+/// Nearest visible rock the unit can reach. An ore face wins; plain rock is the fallback,
+/// and among plain faces it takes the one that moves the unit toward the nearest ore turf
+/// in a bounded scan: a miner tunnels at the vein, not at random.
 /datum/npc_borg_job/miner/proc/find_rock()
-	var/turf/unsimulated/mineral/best
-	var/turf/unsimulated/mineral/plain
+	var/turf/unsimulated/mineral/ore
+	var/list/faces = list()
 	for(var/turf/unsimulated/mineral/M in view(NPC_VIEW_RANGE, body))
 		if(M.busy || brain.memory.is_blacklisted(M))
 			continue
 		if(!npc_standable_near(M))
 			continue
+		faces += M
 		if(!M.GetScanState())
-			if(!plain)
-				plain = M
 			continue
-		if(!best || get_dist(body, M) < get_dist(body, best))
-			best = M
-	return best || plain
+		if(!ore || get_dist(body, M) < get_dist(body, ore))
+			ore = M
+	if(ore || !length(faces))
+		return ore
+	var/turf/unsimulated/mineral/target = npc_find_ore_rock_near(get_turf(body), NPC_ROCK_SCAN_RADIUS)
+	if(!target)
+		return faces[1]
+	var/turf/unsimulated/mineral/toward = faces[1]
+	for(var/turf/unsimulated/mineral/M in faces)
+		if(get_dist(M, target) < get_dist(toward, target))
+			toward = M
+	return toward
 
 /datum/npc_borg_job/miner/proc/step_mine()
 	if(body.z != outpost_z)
@@ -566,6 +585,19 @@
 		if(!best || get_dist(base, T) < get_dist(base, best))
 			best = T
 	return best || npc_standable_near(base)
+
+/// The nearest ore-bearing rock in a bounded scan. Used to aim a tunnel; it is not a
+/// walk target (the rock field is solid, so the way to it is dug, not walked).
+/proc/npc_find_ore_rock_near(var/turf/around, var/radius)
+	if(!around)
+		return null
+	var/turf/unsimulated/mineral/best
+	for(var/turf/unsimulated/mineral/M in range(radius, around))
+		if(M.busy || !M.GetScanState())
+			continue
+		if(!best || get_dist(around, M) < get_dist(around, best))
+			best = M
+	return best
 
 /// The first walkable non-rock turf that touches rock, nearest first. The map marks the
 /// unmined field as rock turfs; the unit walks to the edge of that field and digs in.
