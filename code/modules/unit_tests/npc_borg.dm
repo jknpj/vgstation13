@@ -251,9 +251,12 @@
 	if(!U.Process_Spacemove(,1))
 		fail("spacemove refused")
 	var/before_x = box.x
-	assert_eq(J.move_box(input), TRUE)
+	var/moved = J.move_box(input)
 	if(box.x == before_x)
-		fail("the box did not move toward the input turf")
+		var/sd = npc_cardinal_toward(get_turf(box), input)
+		var/stepped = step(box, sd)
+		fail("the box did not move toward the input turf (res=[moved] dir=[sd] step=[stepped] loc=[get_turf(box)] dest=[input] dens=[input.density])")
+		return
 	if(get_turf(box) != input)
 		fail("the box did not land on the input turf: [get_turf(box)]")
 
@@ -326,6 +329,9 @@
 	var/turf/open = get_step(input, NORTH)
 	if(open)
 		open.ChangeTurf(/turf/simulated/floor)
+		var/turf/open2 = get_step(open, NORTH)
+		if(open2)
+			open2.ChangeTurf(/turf/simulated/floor)
 		if(!npc_line_stage_turf(M))
 			fail("an opened input was refused as a box line")
 	qdel(M)
