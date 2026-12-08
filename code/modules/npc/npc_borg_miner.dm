@@ -730,7 +730,9 @@
 		if(!pull_to)
 			pull_to = npc_standable_near(endpoint_turf)
 		if(pull_to && get_turf(body) != pull_to)
-			brain.actor.walk_to_turf(pull_to)
+			// A station-length haul is longer than the local A* budget (250 nodes): use the
+			// engine route; the box follows the walk.
+			brain.actor.travel_to(pull_to, brain.access_key)
 		return
 
 	// Box at the line: empty the satchel into it.
