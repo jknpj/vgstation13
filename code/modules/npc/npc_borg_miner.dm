@@ -598,13 +598,16 @@
 		return null
 	return get_step(M, opposite_dirs[M.dir])
 
-/// Nearest ore box within reach of the outpost floor.
+/// Nearest ore box within reach of the outpost floor. Boxes riding the mining shuttle are
+/// shuttle cargo: they leave with it, so they are never the outpost's box.
 /proc/npc_find_ore_box_near(var/turf/around, var/z)
 	if(!around)
 		return null
 	var/obj/structure/ore_box/best = null
 	for(var/obj/structure/ore_box/B in range(NPC_ORE_BOX_RADIUS, around))
 		if(B.z != z)
+			continue
+		if(istype(get_area(B), /area/shuttle))
 			continue
 		if(!best || get_dist(around, B) < get_dist(around, best))
 			best = B
