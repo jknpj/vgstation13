@@ -280,7 +280,7 @@
 		if(mining_shuttle.destination_port)
 			return FALSE // in transit
 		if(mining_shuttle.current_port == outpost_port)
-			return npc_turf_near_port(outpost_port) && brain.actor.walk_to_turf(outpost_dock_turf)
+			return outpost_dock_turf && brain.actor.travel_to(outpost_dock_turf, brain.access_key) && body.z == outpost_z
 		call_shuttle(outpost_port)
 		return FALSE
 	if(body.z == outpost_z)
@@ -320,7 +320,7 @@
 		return FALSE
 	if(!at_outpost_dock())
 		if(outpost_dock_turf)
-			brain.actor.walk_to_turf(outpost_dock_turf)
+			brain.actor.travel_to(outpost_dock_turf, brain.access_key)
 		return FALSE
 	var/turf/board = shuttle_turf()
 	if(!board)
