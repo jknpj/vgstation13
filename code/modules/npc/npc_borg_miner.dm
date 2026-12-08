@@ -629,9 +629,6 @@
 	// drag uses), never a bare step().
 	var/turf/box_turf = get_turf(ore_box)
 	if(box_turf != endpoint_turf)
-		if(get_turf(body) == endpoint_turf)
-			brain.actor.fail("the unit is standing on the line input; it cannot be used")
-			return
 		if(get_dist(body, ore_box) > NPC_REACH)
 			var/turf/beside = npc_find_side_turf(box_turf, endpoint_turf)
 			if(beside)
@@ -639,7 +636,21 @@
 			else
 				brain.actor.approach(ore_box)
 			return
-		move_box(endpoint_turf)
+		if(get_dist(box_turf, endpoint_turf) <= NPC_BOX_PUSH_DISTANCE)
+			// Last couple of tiles: the mouse-drag the client uses, so the box can enter a
+			// dead-end input the unit cannot stand on.
+			move_box(endpoint_turf)
+			return
+		// Long haul: pull it by walking to the free side of the line. The walk opens the
+		// outpost airlocks and the engine drags the box along behind (living.dm:735).
+		if(body.pulling != ore_box)
+			body.start_pulling(ore_box)
+			return
+		var/turf/pull_to = npc_find_side_turf(endpoint_turf, box_turf)
+		if(!pull_to)
+			pull_to = npc_standable_near(endpoint_turf)
+		if(pull_to && get_turf(body) != pull_to)
+			brain.actor.walk_to_turf(pull_to)
 		return
 
 	// Box at the line: empty the satchel into it.
