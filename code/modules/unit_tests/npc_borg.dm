@@ -251,15 +251,10 @@
 		fail("box is not adjacent")
 	if(!U.Process_Spacemove(,1))
 		fail("spacemove refused")
-	var/before_x = box.x
+	var/turf/before_turf = get_turf(box)
 	var/moved = J.move_box(input)
-	if(box.x == before_x)
-		var/sd = npc_cardinal_toward(get_turf(box), input)
-		var/stepped = step(box, sd)
-		var/list/onit = list()
-		for(var/atom/A in input)
-			onit += "[A.type]:[A.density] "
-		fail("the box did not move toward the input turf (res=[moved] dir=[sd] step=[stepped] loc=[get_turf(box)] dest=[input] dens=[input.density] anchored=[box.anchored] on=[onit])")
+	if(get_turf(box) == before_turf)
+		fail("the box did not move toward the input turf (res=[moved] loc=[before_turf] dest=[input])")
 		return
 	if(get_turf(box) != input)
 		fail("the box did not land on the input turf: [get_turf(box)]")
