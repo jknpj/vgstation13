@@ -30,6 +30,8 @@
 	var/paths_this_think = 0
 	/// Wall time of the last path search, in milliseconds (trace field `pms`).
 	var/last_path_ms = 0
+	/// Wall time spent walking in the current think, in milliseconds (trace field `wait`).
+	var/last_walk_ms = 0
 
 /datum/npc_actor/New(var/mob/living/silicon/robot/npc_unit/new_body)
 	if(new_body)
@@ -51,6 +53,14 @@
 /datum/npc_actor/proc/usable()
 	if(!body || body.gcDestroyed)
 		return fail("body no longer exists")
+	// A halted brain owns nothing: no log, no movement, no item use.
+	if(owner && owner:halted)
+		last_error = "brain halted"
+		return FALSE
+	if(body.client)
+		return fail("a client took the chassis over")
+	if(body.emagged)
+		return fail("chassis emagged")
 	if(body.stat != CONSCIOUS)
 		return fail("body is not conscious (stat [body.stat])")
 	if(!isturf(body.loc))
@@ -81,7 +91,7 @@
 	var/turf/goal = npc_standable_near(get_turf(target)) || get_turf(target)
 	var/start = REALTIMEOFDAY
 	var/list/new_path = npc_find_path(body, goal)
-	last_path_ms = (REALTIMEOFDAY - start) * 100
+	last_path_ms = (REALTIMEOFDAY - start) * NPC_TICK_TO_MS
 	if(length(new_path) && target.density && length(new_path) > 1)
 		new_path.Cut(length(new_path), length(new_path) + 1) // stop beside a dense thing
 	if(!length(new_path))
@@ -102,7 +112,7 @@
 
 	var/start = REALTIMEOFDAY
 	var/list/new_path = npc_find_path(body, T)
-	last_path_ms = (REALTIMEOFDAY - start) * 100
+	last_path_ms = (REALTIMEOFDAY - start) * NPC_TICK_TO_MS
 
 	if(!length(new_path))
 		// A goal that is itself dense cannot be entered: walk beside it.
@@ -139,24 +149,35 @@
 	if(get_turf(body) == T)
 		return TRUE
 	if(get_dist(body, T) > NPC_LONG_PATH_DISTANCE && access_key)
-		var/list/long = npc_get_long_path(body, T, access_key)
-		if(length(long))
-			last_path_ms = 0
-			return walk_long_path(long)
+		var/long = npc_get_long_path(body, T, access_key)
+		if(islist(long))
+			if(length(long))
+				last_path_ms = 0
+				return walk_long_path(long)
+			return fail("no route to ([T.x],[T.y],[T.z])")
+		// The engine search window is taken by another unit: wait for the next think
+		// instead of spending a doomed local A* on a station-length route.
+		last_error = "waiting for a free engine path search"
+		return FALSE
 	return walk_to_turf(T)
 
-/// One tile per tick. Deterministic and cheap.
+/// One tile per tick. Deterministic and cheap. Re-checks `usable()` every step, so a
+/// client taking the chassis over, an emag or a despawn stops the walk at the next tick.
 /datum/npc_actor/proc/walk_path(var/timeout = null)
 	if(!timeout)
 		timeout = NPC_WALK_TIMEOUT
 	var/deadline = REALTIMEOFDAY + timeout
+	var/walk_start = REALTIMEOFDAY
 
 	while(length(path))
 		if(REALTIMEOFDAY > deadline)
 			var/remaining = length(path)
 			path = list()
+			last_walk_ms += (REALTIMEOFDAY - walk_start) * NPC_TICK_TO_MS
 			return fail("walk timed out: [remaining] tiles still to go")
 		if(!usable())
+			path = list()
+			last_walk_ms += (REALTIMEOFDAY - walk_start) * NPC_TICK_TO_MS
 			return FALSE
 
 		var/turf/next_turf = path[1]
@@ -169,11 +190,13 @@
 		if(!step_to(body, next_turf) && !clear_obstacle(next_turf))
 			sleep(NPC_OBSTACLE_SETTLE)
 			if(!step_to(body, next_turf) && !clear_obstacle(next_turf))
+				last_walk_ms += (REALTIMEOFDAY - walk_start) * NPC_TICK_TO_MS
 				return fail("path blocked at ([next_turf.x],[next_turf.y],[next_turf.z]) by [npc_dense_atom(next_turf)]")
 
 		sleep(step_ticks)
 
 	path = list()
+	last_walk_ms += (REALTIMEOFDAY - walk_start) * NPC_TICK_TO_MS
 	return TRUE
 
 /// Opens a door the way a person does: bump, click, and force it open only if the unit

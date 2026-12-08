@@ -11,6 +11,12 @@
 	- a client logs into the chassis (the player keeps the shell; the brain stands down);
 	- the chassis is emagged (this brain does not simulate a rogue unit);
 	- the chassis dies.
+
+	Laws: the chassis is a normal silicon (lawset, AI link, lockdown, emag) and is affected
+	by every silicon control exactly like a player borg. This brain does **not** read law
+	content: its job policy is fixed (do the job, never attack crew, stop on emag). The AI
+	cannot task it remotely; a lockdown or an unconscious chassis makes the brain back off
+	without retrying, and an emag halts it.
 */
 
 /datum/npc_borg_brain
@@ -30,6 +36,14 @@
 	var/halt_reason = null
 	/// Wall time of the last think, in milliseconds (trace field `ms`).
 	var/last_think_ms = 0
+	/// Decision time of the last think: total minus walking (`cpu` in the trace).
+	var/last_cpu_ms = 0
+	/// world.time before which a budget violation is not logged again.
+	var/budget_log_until = 0
+	/// world.time the dock was first seen not charging, 0 while it charges.
+	var/dock_stall_since = 0
+	/// Charge fraction seen in the previous dock think.
+	var/dock_charge_seen = -1
 	/// Ticks spent in the loop.
 	var/think_count = 0
 	/// Last failure line from the body layer.
@@ -104,6 +118,9 @@
 /datum/npc_borg_brain/proc/think()
 	if(halted)
 		return
+	if(!body || body.gcDestroyed)
+		halt("chassis gone")
+		return
 	if(body.client)
 		halt("client joined; handing over the shell")
 		return
@@ -112,6 +129,13 @@
 		return
 	if(body.stat == DEAD)
 		halt("chassis destroyed")
+		return
+	if(!body.get_cell())
+		halt("chassis has no power cell")
+		return
+	// Lockdown (robotics console) leaves a conscious borg that cannot move. Back off
+	// quietly: no actor calls, no repeated failure lines.
+	if(body.lockdown || !body.canmove)
 		return
 	// Stunned, paralysed or knocked down: the game is in charge, wait it out.
 	if(body.stat != CONSCIOUS)
@@ -122,6 +146,7 @@
 	var/t0 = REALTIMEOFDAY
 	actor.paths_this_think = 0
 	actor.last_path_ms = 0
+	actor.last_walk_ms = 0
 	think_count++
 
 	if(should_recharge())
@@ -129,7 +154,11 @@
 	else if(job)
 		job.work()
 
-	last_think_ms = (REALTIMEOFDAY - t0) * 100
+	// A blocking walk may have handed the chassis over, the round may have stopped the
+	// brain, or a despawn may have deleted it: do not touch the body afterwards.
+	if(halted || !body || body.gcDestroyed)
+		return
+	last_think_ms = (REALTIMEOFDAY - t0) * NPC_TICK_TO_MS
 	trace()
 
 /datum/npc_borg_brain/proc/should_recharge()
@@ -139,26 +168,53 @@
 	// the charge crosses the entry threshold and the unit is never let out.
 	if(body.npc_dock && body.loc == body.npc_dock)
 		return TRUE
-	if(!body.get_cell())
+	var/obj/item/weapon/cell/C = body.get_cell()
+	if(!C)
 		return FALSE
 	if(!body.npc_dock || body.npc_dock.gcDestroyed)
-		return FALSE
-	return body.get_cell_charge_fraction() <= NPC_RECHARGE_FRACTION
+		// The dock was deleted: find or build a replacement before the cell is empty.
+		body.npc_dock = npc_ensure_dock(get_turf(body))
+		if(!body.npc_dock)
+			halt("no recharge dock available")
+			return FALSE
+	return body.get_cell_charge_fraction() <= NPC_RECHARGE_FRACTION || C.charge <= NPC_CELL_RESERVE
 
 /datum/npc_borg_brain/proc/do_recharge()
 	if(!job)
 		return
+	if(!body.npc_dock || body.npc_dock.gcDestroyed)
+		body.npc_dock = npc_ensure_dock(get_turf(body))
+		if(!body.npc_dock)
+			halt("no recharge dock available")
+			return
 	if(body.loc == body.npc_dock)
-		if(body.get_cell_charge_fraction() >= NPC_RECHARGED_FRACTION)
+		var/charge = body.get_cell_charge_fraction()
+		if(charge >= NPC_RECHARGED_FRACTION)
+			dock_stall_since = 0
 			body.npc_dock.go_out()
 			job.on_recharged()
+			return
+		// A dock with no power keeps the unit but charges nothing: leave and say so
+		// instead of sitting in it until the round ends.
+		if(charge != dock_charge_seen)
+			dock_charge_seen = charge
+			dock_stall_since = 0
+		else if(!dock_stall_since)
+			dock_stall_since = world.time
+		else if(world.time - dock_stall_since > NPC_DOCK_POWER_TIMEOUT)
+			dock_stall_since = 0
+			body.npc_dock.go_out()
+			dock_charge_seen = -1
+			message_admins("[NPC_TRACE_PREFIX] unit [body.name] left a dock that is not charging it; check the dock's power.")
+			actor.fail("the recharge dock is not charging the unit")
 		return
+	dock_stall_since = 0
 	if(!job.at_recharge_area())
 		job.route_to_recharge()
 		return
 	if(!actor.usable())
 		return
-	if(!actor.enter_atom(body.npc_dock) && !actor.last_error)
+	if(!actor.enter_atom(body.npc_dock) && !halted && !actor.last_error)
 		actor.fail("could not enter the dock")
 	return
 
@@ -172,10 +228,18 @@
 	log_game("[NPC_TRACE_PREFIX] unit [body ? body.name : "?"] failure: [message]")
 
 /datum/npc_borg_brain/proc/trace()
-	if(!NPC_TRACE_ENABLED || !body || body.gcDestroyed)
+	if(!body || body.gcDestroyed)
 		return
+	last_cpu_ms = max(0, last_think_ms - actor.last_walk_ms)
+	// Budgets are enforced on every think, trace or not; the line is rate-limited so a
+	// slow unit cannot spam the round log.
+	if((last_cpu_ms > NPC_THINK_BUDGET_MS || actor.last_path_ms > NPC_PATH_BUDGET_MS) && world.time >= budget_log_until)
+		budget_log_until = world.time + NPC_FAILURE_LOG_COOLDOWN
+		log_game("[NPC_TRACE_PREFIX] budget: unit=[body.name] cpu=[last_cpu_ms]ms path=[actor.last_path_ms]ms wait=[actor.last_walk_ms]ms")
+#if NPC_TRACE_ENABLED
 	var/turf/T = get_turf(body)
-	log_game("[NPC_TRACE_PREFIX] unit=[body.name] job=[job ? job.trace_job() : "-"] at=[T ? "([T.x],[T.y],[T.z])" : "nowhere"] cell=[body.get_cell_charge_fraction()] phase=[job ? job.trace_phase() : "-"] goal=\"[intent ? intent.label : "-"]\" last_error=\"[last_error]\" ms=[last_think_ms] pms=[actor.last_path_ms] thinks=[think_count]")
+	log_game("[NPC_TRACE_PREFIX] unit=[body.name] job=[job ? job.trace_job() : "-"] at=[T ? "([T.x],[T.y],[T.z])" : "nowhere"] cell=[body.get_cell_charge_fraction()] phase=[job ? job.trace_phase() : "-"] goal=\"[intent ? intent.label : "-"]\" last_error=\"[last_error]\" cpu=[last_cpu_ms] wait=[actor.last_walk_ms] pms=[actor.last_path_ms] thinks=[think_count]")
+#endif
 
 /// Convenience used by the job to announce a state change in the trace.
 /datum/npc_borg_brain/proc/set_intent(var/datum/npc_intent/new_intent)

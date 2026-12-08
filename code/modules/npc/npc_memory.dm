@@ -3,7 +3,7 @@
 
 	- Objects that could not be reached (or kept failing) are blacklisted for a while, so a
 	  unit does not retry the same dead end every think.
-	- Turfs that hurt the unit are remembered, so a patrol does not walk back into them.
+	- Turfs the unit has already worked are remembered so exploration does not loop.
 
 	Keys are the atoms themselves. Entries are dropped when the atom is gone or the time
 	expires, so the lists stay small in a round.
@@ -14,13 +14,10 @@
 	var/list/blacklist = list()
 	/// turf -> world.time of the last visit
 	var/list/visited = list()
-	/// turf -> accumulated damage suffered there
-	var/list/danger = list()
 
 /datum/npc_memory/Destroy()
 	blacklist = null
 	visited = null
-	danger = null
 	return ..()
 
 /datum/npc_memory/proc/is_blacklisted(var/atom/A)
@@ -46,20 +43,12 @@
 	if(!T)
 		return
 	visited[T] = world.time
-
-/datum/npc_memory/proc/note_damage(var/turf/T, var/amount)
-	if(!T || amount <= 0)
-		return
-	danger[T] = (danger[T] || 0) + amount
-
-/datum/npc_memory/proc/is_dangerous(var/turf/T)
-	if(!T)
-		return FALSE
-	var/damage = danger[T]
-	if(!damage)
-		return FALSE
-	// Danger fades: a turf that hurt someone ten minutes ago is not condemned forever.
-	if(world.time - (visited[T] || 0) > NPC_BLACKLIST_TIME)
-		danger -= T
-		return FALSE
-	return damage >= NPC_DANGER_THRESHOLD
+	// The set is only a "do not explore back here" hint; old entries are not worth the
+	// list growth on a multi-hour round.
+	if(length(visited) > NPC_VISITED_LIMIT)
+		var/drop = round(length(visited) / 2)
+		var/i = 0
+		for(var/turf/old in visited)
+			visited -= old
+			if(++i >= drop)
+				break

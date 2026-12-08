@@ -87,6 +87,7 @@
 	if(!length(B.contents))
 		fail("the ore satchel collected nothing after the dig (handling=[B.handling] body=[get_turf(U)] after=[after.type] ore_on_after=[locate(/obj/item/stack/ore) in after] bag_loc=[B.loc] slots=[length(U.get_all_slots())] active=[U.module_active])")
 	after.ChangeTurf(/turf/simulated/floor)
+	qdel(U)
 
 /datum/unit_test/npc_borg_satchel_collects/start()
 	var/turf/T = run_loc_bottom_left
@@ -112,6 +113,7 @@
 	step_to(U, T2)
 	if(!length(B.contents))
 		fail("the automatic ore loader did not collect the ore on the move")
+	qdel(U)
 
 /datum/unit_test/npc_borg_dock_charges_unit/start()
 	var/turf/T = run_loc_bottom_left
@@ -151,6 +153,9 @@
 	assert_eq(S.occupant, U)
 	S.process_occupant()
 	assert_eq(S.occupant, null)
+	qdel(S)
+	qdel(D)
+	qdel(U)
 
 /datum/unit_test/npc_borg_brain_halts_on_login/start()
 	var/turf/T = run_loc_bottom_left
@@ -169,11 +174,13 @@
 	INVOKE_EVENT(U, /event/living_login, "user" = U)
 	assert_eq(B.halted, TRUE)
 
-/datum/unit_test/npc_borg_deploy_refusal/start()
+/datum/unit_test/npc_borg_deploy_refuses_without_mining_ports/start()
 	var/datum/npc_borg_job/miner/J = new(null)
 	var/reason = J.deploy_check(run_loc_bottom_left)
 	if(!reason)
-		fail("deploy_check accepted a map with no mining loop")
+		fail("deploy_check accepted a map with no mining ports")
+	if(findtext(reason, "docking port") == 0)
+		fail("deploy_check refused for the wrong reason: [reason]")
 	qdel(J)
 
 /datum/unit_test/npc_borg_recharge_threshold/start()
@@ -202,3 +209,153 @@
 	assert_eq(J.pick_next_phase(), MINER_PHASE_MINE)
 	qdel(J)
 
+// ---------------------------------------------------------------------------
+// Review round: box drag, line switch, halt/despawn, sealed line.
+// ---------------------------------------------------------------------------
+
+/// A box beside the line reaches the input turf through the game's pull/drag chain, not a
+/// bare step(). `move_box` is the proc under test: first call grabs, second drags.
+/datum/unit_test/npc_borg_box_drag_onto_line/start()
+	var/turf/input = run_loc_bottom_left
+	var/turf/stage = get_step(input, EAST)
+	var/turf/here = get_step(stage, EAST)
+	if(!input || !stage || !here)
+		fail("no test turfs")
+		return
+	for(var/turf/T in list(input, stage, here))
+		T.ChangeTurf(/turf/simulated/floor)
+
+	var/mob/living/silicon/robot/npc_unit/U = new(here)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_borg_job/miner/J = B.job
+	var/obj/structure/ore_box/box = new(stage)
+	J.ore_box = box
+	J.endpoint_turf = input
+
+	assert_eq(J.move_box(input), FALSE) // grab, do not move yet
+	if(U.pulling != box)
+		fail("the unit did not take hold of the box (pulling=[U.pulling])")
+		return
+	var/before_x = box.x
+	assert_eq(J.move_box(input), TRUE)
+	if(box.x == before_x)
+		fail("the box did not move toward the input turf")
+	if(get_turf(box) != input)
+		fail("the box did not land on the input turf: [get_turf(box)]")
+
+	qdel(box)
+	qdel(U) // deletes the brain, actor and job
+
+/// The line switch must be the one that drives the conveyor at the unloader's output, and
+/// a reverse-positioned switch must end forward.
+/datum/unit_test/npc_borg_line_switch_forward/start()
+	var/turf/T = run_loc_bottom_left
+	var/turf/conveyor_turf = get_step(T, EAST)
+	var/turf/switch_turf = get_step(T, WEST)
+	if(!T || !conveyor_turf || !switch_turf)
+		fail("no test turfs")
+		return
+	T.ChangeTurf(/turf/simulated/floor)
+	conveyor_turf.ChangeTurf(/turf/simulated/floor)
+	switch_turf.ChangeTurf(/turf/simulated/floor)
+
+	var/obj/machinery/mineral/unloading_machine/M = new(T)
+	M.dir = EAST
+	var/obj/machinery/conveyor/C = new(conveyor_turf)
+	C.id_tag = "testline"
+	var/obj/machinery/conveyor_switch/S = new(switch_turf)
+	S.id_tag = "testline"
+	S.convdir = 0
+	S.position = -1 // reverse start
+	S.last_pos = -1
+
+	var/mob/living/silicon/robot/npc_unit/U = new(switch_turf)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_borg_job/miner/J = B.job
+	J.endpoint = M
+	J.endpoint_turf = get_step(M, WEST)
+
+	if(J.line_switch() != S)
+		fail("line_switch() did not match the switch by conveyor id")
+		return
+	for(var/i = 0, i < NPC_LINE_SWITCH_TRIES + 1, i++)
+		if(J.ensure_line_on())
+			break
+	if(S.position != 1)
+		fail("the switch did not end forward (position=[S.position])")
+
+	qdel(S)
+	qdel(C)
+	qdel(M)
+	qdel(U)
+
+/// A sealed input is refused at the job level: a box could never be dragged in.
+/datum/unit_test/npc_borg_sealed_line_refused/start()
+	var/turf/T = run_loc_bottom_left
+	if(!T)
+		fail("no test turf")
+		return
+	T.ChangeTurf(/turf/simulated/floor)
+	var/obj/machinery/mineral/unloading_machine/M = new(T)
+	M.dir = EAST
+	var/turf/input = get_step(M, WEST)
+	for(var/dir in cardinal)
+		if(dir == EAST)
+			continue // the machine itself is on that side
+		var/turf/N = get_step(input, dir)
+		if(N)
+			N.ChangeTurf(/turf/simulated/wall)
+	if(npc_line_stage_turf(M))
+		fail("a sealed input was accepted as a box line")
+		return
+	var/turf/open = get_step(input, WEST)
+	if(open)
+		open.ChangeTurf(/turf/simulated/floor)
+		if(!npc_line_stage_turf(M))
+			fail("an opened input was refused as a box line")
+	qdel(M)
+
+/// Halting stops a walk at the next step; despawning mid-walk must not runtime.
+/datum/unit_test/npc_borg_halt_and_despawn_mid_walk/start()
+	var/turf/start = run_loc_bottom_left
+	if(!start)
+		fail("no test turf")
+		return
+	var/turf/mid = start
+	var/turf/far = start
+	for(var/i = 1 to 8)
+		mid = get_step(mid, EAST)
+		mid.ChangeTurf(/turf/simulated/floor)
+	far = mid
+	start.ChangeTurf(/turf/simulated/floor)
+
+	var/mob/living/silicon/robot/npc_unit/U = new(start)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	spawn(0)
+		B.actor.walk_to_turf(far)
+	sleep(3)
+	B.halted = TRUE
+	sleep(10)
+	if(get_turf(U) == far)
+		fail("the walk kept going after the brain halted")
+		return
+	qdel(U)
+
+	var/obj/structure/ore_box/box = new(start)
+	var/mob/living/silicon/robot/npc_unit/U2 = new(mid)
+	var/datum/npc_borg_brain/B2 = new(U2, /datum/npc_borg_job/miner)
+	U2.npc_brain = B2
+	B2.job.ore_box = box
+	spawn(0)
+		B2.job.move_box(far)
+	sleep(2)
+	npc_borg_despawn_unit(U2)
+	sleep(8)
+	if(npc_units.Find(U2))
+		fail("the despawned unit is still registered")
+	qdel(box)

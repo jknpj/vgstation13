@@ -24,13 +24,19 @@ var/global/npc_path_gate_last = -1000
 	npc_path_gate_last = world.time
 	return TRUE
 
-/// One engine path search for a long route. Returns a list of turfs, or null when the
-/// gate is closed or no route exists.
+/// Non-consuming check: a caller that finds the gate closed must not fall back to a long
+/// local A* (it would fail and blacklist a reachable target); it retries next think.
+/proc/npc_path_gate_ready()
+	return world.time >= npc_path_gate_last + NPC_PATH_GATE_TICKS
+
+/// One engine path search for a long route. Returns a list of turfs, "gate" when another
+/// unit holds the search window (retry later), or null when the engine found no route.
 /proc/npc_get_long_path(var/mob/living/mover, var/turf/goal, var/obj/item/weapon/card/id/access_key)
 	if(!mover || !goal || !access_key || !isturf(mover.loc))
 		return null
-	if(!npc_path_gate_open())
-		return null
+	if(!npc_path_gate_ready())
+		return "gate"
+	npc_path_gate_last = world.time
 	return get_walkable_path_to(mover, goal, max_distance = NPC_LONG_PATH_BUDGET, id = access_key, simulated_only = TRUE)
 
 #define NPC_NEIGHBOUR(c) list(get_step(c, NORTH), get_step(c, SOUTH), get_step(c, EAST), get_step(c, WEST))
