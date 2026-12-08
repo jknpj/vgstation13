@@ -15,6 +15,8 @@
 /// Deploys a unit. Returns null on success, or the refusal reason.
 /proc/npc_borg_spawn_unit(var/turf/T, var/job_type = /datum/npc_borg_job/miner, var/skip_deploy_check = FALSE)
 	if(!T)
+		T = npc_find_deploy_turf()
+	if(!T)
 		return "no spawn turf"
 	var/datum/npc_borg_job/probe = new job_type(null)
 	var/reason = skip_deploy_check ? null : probe.deploy_check(T)
@@ -51,6 +53,23 @@
 	U.stop_brain()
 	qdel(U)
 	return TRUE
+
+/// Where a unit is deployed when no turf is given: the "Cyborg" roundstart landmark,
+/// otherwise the robotics floor. The cyborg job has no dedicated spawn type on every map,
+/// so both are tried.
+/proc/npc_find_deploy_turf()
+	for(var/obj/effect/landmark/start/S in landmarks_list)
+		if(S.name == "Cyborg")
+			var/turf/T = npc_standable_near(get_turf(S))
+			if(T)
+				return T
+	for(var/area/A in areas)
+		if(!istype(A, /area/science/robotics))
+			continue
+		for(var/turf/T in A.contents)
+			if(npc_turf_free(T))
+				return T
+	return null
 
 /// Finds an existing dock nearby, otherwise builds one on a free turf beside the unit.
 /proc/npc_ensure_dock(var/turf/T)
