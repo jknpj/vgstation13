@@ -474,33 +474,38 @@
 			brain.actor.fail("no ore box on the outpost z-level")
 			return
 
-	// Get the box onto the line's input turf. It stays there between loads.
+	// Get the box onto the line's input turf. It stays there between loads. The unit must
+	// never stand on the input turf: on Box it is a one-tile alcove, and a mob parked
+	// there blocks both the box and itself.
 	var/turf/box_turf = get_turf(ore_box)
 	if(box_turf != endpoint_turf)
-		if(box_turf && get_dist(box_turf, endpoint_turf) <= 1)
-			// One step out. `step()` moves the box by itself; the only thing that can
-			// block it is the unit standing on the line tile.
-			if(get_turf(body) == endpoint_turf || body.pulling)
-				if(body.pulling)
-					body.stop_pulling()
-					return
-				var/turf/away = npc_find_free_step(endpoint_turf, box_turf)
-				if(!away)
-					brain.actor.fail("no free turf beside the line input to step off")
-					return
+		if(get_turf(body) == endpoint_turf)
+			var/turf/away = npc_find_free_step(endpoint_turf, box_turf)
+			if(away)
 				brain.actor.walk_to_turf(away)
+			else
+				brain.actor.fail("the line input is a dead end; cannot step off it")
+			return
+		if(get_dist(body, ore_box) > NPC_REACH)
+			var/turf/beside = npc_find_side_turf(box_turf, endpoint_turf)
+			if(beside)
+				brain.actor.walk_to_turf(beside)
+			else
+				brain.actor.approach(ore_box)
+			return
+		if(get_dist(box_turf, endpoint_turf) <= 1)
+			if(body.pulling)
+				body.stop_pulling()
 				return
 			step(ore_box, get_dir(box_turf, endpoint_turf))
 			return
-		if(get_dist(body, ore_box) > NPC_REACH)
-			brain.actor.approach(ore_box)
-			return
+		// Further out: pull it to the line, standing beside the box and never on the line.
 		if(body.pulling != ore_box)
 			body.start_pulling(ore_box)
 			return
-		var/turf/stand = npc_standable_near(endpoint_turf)
-		if(stand && get_turf(body) != stand)
-			brain.actor.walk_to_turf(stand)
+		var/turf/beside = npc_find_side_turf(box_turf, endpoint_turf)
+		if(beside && get_turf(body) != beside)
+			brain.actor.walk_to_turf(beside)
 		return
 
 	// Box at the line: empty the satchel into it.
@@ -658,6 +663,18 @@
 		if(!fallback)
 			fallback = N
 	return fallback
+
+/// A free cardinal tile beside `around`, never `avoid`. Used to stand next to a box without
+/// occupying the tile the box is destined for.
+/proc/npc_find_side_turf(var/turf/around, var/turf/avoid)
+	if(!around)
+		return null
+	for(var/dir in cardinal)
+		var/turf/N = get_step(around, dir)
+		if(!N || N == avoid || !npc_turf_free(N))
+			continue
+		return N
+	return null
 
 /// The first walkable non-rock turf that touches rock, nearest first. The map marks the
 /// unmined field as rock turfs; the unit walks to the edge of that field and digs in.
