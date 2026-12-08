@@ -499,6 +499,24 @@
 				return
 			step(ore_box, get_dir(box_turf, endpoint_turf))
 			return
+		if(get_dist(box_turf, endpoint_turf) <= NPC_BOX_PUSH_DISTANCE)
+			// Last couple of tiles: stand behind the box and step it in. Pulling cannot
+			// place it here (the unit would have to stand on the input turf).
+			if(body.pulling)
+				body.stop_pulling()
+				return
+			var/turf/behind = get_step(box_turf, opposite_dirs[get_dir(box_turf, endpoint_turf)])
+			if(!behind || behind == endpoint_turf)
+				brain.actor.fail("no turf behind the box to push from")
+				return
+			if(get_turf(body) != behind)
+				if(!npc_turf_free(behind))
+					brain.actor.fail("no free turf behind the box to push from")
+					return
+				brain.actor.walk_to_turf(behind)
+				return
+			step(ore_box, get_dir(box_turf, endpoint_turf))
+			return
 		// Further out: pull it to the free side of the line and let the last drag put the
 		// box on the input turf. Never walk onto the input itself: on Box it is a one-tile
 		// alcove and a unit parked there seals both the box and itself.

@@ -38,6 +38,8 @@
 #define NPC_LINE_SWITCH_RADIUS 8
 /// Radius of the local search for an ore box at the outpost.
 #define NPC_ORE_BOX_RADIUS 20
+/// Distance from the line at which the unit stops pulling and pushes the box in.
+#define NPC_BOX_PUSH_DISTANCE 2
 /// Radius around the outpost where the asteroid surface is looked for.
 #define NPC_ASTEROID_RADIUS 20
 /// Radius searched for the edge of the unmined rock field when no rock is in view.
