@@ -133,7 +133,13 @@
 	trace()
 
 /datum/npc_borg_brain/proc/should_recharge()
-	if(!body || !body.get_cell())
+	if(!body)
+		return FALSE
+	// Inside the dock, stay in the recharge branch until it releases the unit; otherwise
+	// the charge crosses the entry threshold and the unit is never let out.
+	if(body.npc_dock && body.loc == body.npc_dock)
+		return TRUE
+	if(!body.get_cell())
 		return FALSE
 	if(!body.npc_dock || body.npc_dock.gcDestroyed)
 		return FALSE
