@@ -234,7 +234,7 @@
 		call_shuttle(station_port)
 		return FALSE
 	if(!at_station_dock())
-		brain.actor.walk_to_turf(station_dock_turf)
+		brain.actor.travel_to(station_dock_turf, brain.access_key)
 		return FALSE
 	var/turf/board = shuttle_turf()
 	if(!board)
@@ -249,7 +249,7 @@
 		if(mining_shuttle.destination_port)
 			return FALSE
 		if(mining_shuttle.current_port == station_port)
-			return brain.actor.walk_to_turf(station_dock_turf) && body.z == station_z
+			return brain.actor.travel_to(station_dock_turf, brain.access_key) && body.z == station_z
 		call_shuttle(station_port)
 		return FALSE
 	if(body.z == station_z)
@@ -294,7 +294,7 @@
 	if(at_station_dock())
 		return
 	if(station_dock_turf)
-		brain.actor.walk_to_turf(station_dock_turf)
+		brain.actor.travel_to(station_dock_turf, brain.access_key)
 
 /*
 	Mining.
@@ -331,19 +331,23 @@
 	var/obj/item/weapon/storage/bag/ore/auto/B = bag()
 	return B && (length(B.contents) >= B.storage_slots)
 
-/// Nearest visible rock with ore in it.
+/// Nearest visible rock, preferring one with ore in it. Plain rock is the fallback: a
+/// miner tunnels through it to reach the ore field.
 /datum/npc_borg_job/miner/proc/find_rock()
 	var/turf/unsimulated/mineral/best
+	var/turf/unsimulated/mineral/plain
 	for(var/turf/unsimulated/mineral/M in view(NPC_VIEW_RANGE, body))
-		if(M.busy || !M.GetScanState())
-			continue
-		if(brain.memory.is_blacklisted(M))
+		if(M.busy || brain.memory.is_blacklisted(M))
 			continue
 		if(!npc_standable_near(M))
 			continue
+		if(!M.GetScanState())
+			if(!plain)
+				plain = M
+			continue
 		if(!best || get_dist(body, M) < get_dist(body, best))
 			best = M
-	return best
+	return best || plain
 
 /datum/npc_borg_job/miner/proc/step_mine()
 	if(body.z != outpost_z)
@@ -379,16 +383,25 @@
 /// No rock in view: step outside the outpost, or wander the surface once out there.
 /datum/npc_borg_job/miner/proc/explore_asteroid()
 	if(istype(get_area(body), /area/mine/production) || istype(get_area(body), /area/mine/living_quarters) || istype(get_area(body), /area/mine/eva))
-		var/turf/outside = npc_find_asteroid_turf(outpost_turf, NPC_ASTEROID_RADIUS)
+		var/turf/outside = npc_find_asteroid_exit(outpost_turf, NPC_ASTEROID_RADIUS)
 		if(!outside)
-			brain.actor.fail("no asteroid surface reachable from the outpost")
+			brain.actor.fail("no asteroid exit reachable from the outpost")
 			return
 		brain.set_intent(new /datum/npc_intent("explore", outside, "walk out to the asteroid"))
 		brain.actor.walk_to_turf(outside)
 		brain.clear_intent()
 		return
 
-	// Outside, but nothing in sight: hop around the surface without a world sweep.
+	// Outside, but nothing in sight: head for the edge of the unmined field (rock turfs)
+	// and dig in. A cleared asteroid is large; random hops never leave it.
+	var/turf/edge = npc_find_rock_edge(get_turf(body), NPC_ROCK_SCAN_RADIUS)
+	if(edge)
+		brain.set_intent(new /datum/npc_intent("explore", edge, "head for the rock field"))
+		brain.actor.walk_to_turf(edge)
+		brain.clear_intent()
+		return
+
+	// No rock anywhere in range: hop around the surface without a world sweep.
 	var/list/candidates = list()
 	for(var/turf/T in view(NPC_VIEW_RANGE, body))
 		if(!istype(get_area(T), /area/mine/explored) && !istype(get_area(T), /area/mine/unexplored))
@@ -554,19 +567,42 @@
 			best = T
 	return best || npc_standable_near(base)
 
-/// A walkable turf of the asteroid surface near a reference turf.
-/proc/npc_find_asteroid_turf(var/turf/around, var/radius)
+/// The first walkable non-rock turf that touches rock, nearest first. The map marks the
+/// unmined field as rock turfs; the unit walks to the edge of that field and digs in.
+/proc/npc_find_rock_edge(var/turf/around, var/radius)
+	if(!around)
+		return null
+	var/turf/best
+	for(var/turf/T in range(radius, around))
+		if(!istype(T, /turf/unsimulated/mineral))
+			continue
+		for(var/dir in cardinal)
+			var/turf/N = get_step(T, dir)
+			if(!N || N.density || istype(N, /turf/space) || !npc_turf_free(N))
+				continue
+			if(!best || get_dist(around, N) < get_dist(around, best))
+				best = N
+			break
+	return best
+
+/// The first walkable asteroid turf that shares an edge with the outpost interior: the
+/// far side of an exterior door. This is a real exit, unlike "nearest explored turf",
+/// which can sit across the outpost's hull with no route to it.
+/proc/npc_find_asteroid_exit(var/turf/around, var/radius)
 	if(!around)
 		return null
 	for(var/turf/T in range(radius, around))
-		if(!istype(get_area(T), /area/mine/explored) && !istype(get_area(T), /area/mine/unexplored))
+		var/area/A = get_area(T)
+		if(!istype(A, /area/mine/production) && !istype(A, /area/mine/living_quarters) && !istype(A, /area/mine/eva))
 			continue
-		if(!npc_turf_free(T))
-			continue
-		return T
+		for(var/dir in cardinal)
+			var/turf/N = get_step(T, dir)
+			if(!N || N.density)
+				continue
+			var/area/NA = get_area(N)
+			if(istype(NA, /area/mine/explored) || istype(NA, /area/mine/unexplored))
+				return N
 	return null
-
-
 
 /// Empties the satchel into an ore box with the same two operations the box's own
 /// attackby() uses. It is written here because that proc dereferences `usr` (the client

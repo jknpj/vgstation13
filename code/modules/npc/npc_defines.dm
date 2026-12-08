@@ -26,7 +26,7 @@
 /// Step budget for one engine path search (the deploy route across the station).
 #define NPC_LONG_PATH_BUDGET 500
 /// Longest walk command before the actor gives up and re-plans.
-#define NPC_WALK_TIMEOUT 60 SECONDS
+#define NPC_WALK_TIMEOUT 120 SECONDS
 /// Reach used for adjacency checks.
 #define NPC_REACH 1
 /// Walk distance above which the engine pathfinder is tried first (the deploy route and
@@ -38,6 +38,8 @@
 #define NPC_ORE_BOX_RADIUS 20
 /// Radius around the outpost where the asteroid surface is looked for.
 #define NPC_ASTEROID_RADIUS 20
+/// Radius searched for the edge of the unmined rock field when no rock is in view.
+#define NPC_ROCK_SCAN_RADIUS 40
 /// Radius to look for an existing NPC recharge dock when attaching a unit.
 #define NPC_DOCK_ATTACH_RADIUS 8
 /// Fraction of cell charge below which the unit returns to its dock.
