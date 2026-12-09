@@ -71,22 +71,27 @@ var/datum/subsystem/npc_units/SSnpc_units
 		B.tick()
 
 /// Queues one engine path search for an actor. The queue serializes every unit's long
-/// routes; one search per fire bounds the engine pool wait.
+/// routes; one search per fire bounds the engine pool wait. Returns FALSE when the actor
+/// has already given up on this goal.
 /datum/subsystem/npc_units/proc/queue_path(var/datum/npc_actor/A, var/turf/goal, var/obj/item/weapon/card/id/key)
 	if(!A || !goal || !key)
 		return FALSE
+	if(A.path_queue_given_up(goal))
+		return FALSE
 	for(var/list/entry in path_queue)
 		if(entry[1] == A)
-			entry[2] = goal
+			if(entry[2] != goal)
+				entry[2] = goal
+				entry[4] = 0
 			return TRUE
-	path_queue += list(list(A, goal, key))
+	path_queue += list(list(A, goal, key, 0))
 	return TRUE
 
-/// Appends one well-formed queue entry: list(A, goal, key). Never append the scalars.
-/datum/subsystem/npc_units/proc/requeue_path(var/datum/npc_actor/A, var/turf/goal, var/obj/item/weapon/card/id/key)
+/// Appends one well-formed queue entry: list(A, goal, key, tries). Never append scalars.
+/datum/subsystem/npc_units/proc/requeue_path(var/datum/npc_actor/A, var/turf/goal, var/obj/item/weapon/card/id/key, var/tries = 0)
 	if(!A || !goal || !key)
 		return
-	path_queue += list(list(A, goal, key))
+	path_queue += list(list(A, goal, key, tries))
 
 /// Serves up to `n` path requests this fire. A "busy" engine pool requeues the entry
 /// instead of sleeping; a halted/deleted actor is dropped. Null-guards run again after
@@ -106,13 +111,14 @@ var/datum/subsystem/npc_units/SSnpc_units
 		var/slot = SSpathfinder.mobs.getfree(A.body)
 		if(!slot)
 			path_queue.Cut(1, 2)
-			requeue_path(A, entry[2], entry[3])
+			requeue_path(A, entry[2], entry[3], entry[4])
 			break
 		SSpathfinder.mobs.found(slot)
 		path_queue.Cut(1, 2)
 		served++
 		var/turf/goal = entry[2]
 		var/obj/item/weapon/card/id/key = entry[3]
+		var/tries = entry[4]
 		var/list/path = npc_get_long_path(A.body, goal, key, A.path_exclude_turf)
 		// The engine search may have yielded.
 		if(!A || !A.body || A.body.gcDestroyed || (A.owner && A.owner:halted))
@@ -121,22 +127,28 @@ var/datum/subsystem/npc_units/SSnpc_units
 			// The engine search ignores Cross() rules: validate here, exactly as the
 			// non-tick branch does, and re-search with the blocking turf excluded.
 			var/turf/blocked = npc_path_blocked_turf(A.body, path)
+			#if UNIT_TESTS_ENABLED
+			if(!blocked && A.force_path_reject)
+				blocked = goal
+			#endif
 			if(blocked)
 				A.last_error = "engine route crosses [blocked]"
 				A.path_exclude_turf = blocked
 				A.path_exclude_goal = goal
 				A.path_exclude_tries++
-				if(A.path_exclude_tries <= NPC_PATH_EXCLUDES)
-					requeue_path(A, goal, key)
+				tries++
+				if(tries <= NPC_PATH_QUEUE_RETRIES && A.path_exclude_tries <= NPC_PATH_EXCLUDES)
+					requeue_path(A, goal, key, tries)
 				else
 					A.path_exclude_turf = null
 					A.path_exclude_tries = 0
-					A.last_error = "no crossable engine route to ([goal.x],[goal.y],[goal.z])"
+					A.path_queue_failed(goal)
 				continue
 			A.begin_path(path)
 		else
 			A.last_error = "no engine route to ([goal.x],[goal.y],[goal.z])"
 			A.last_path_ms = 0
+			A.path_queue_failed(goal)
 
 /*
 	Dispatcher.

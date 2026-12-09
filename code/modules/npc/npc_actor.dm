@@ -54,6 +54,23 @@
 	var/dig_cancel = FALSE
 	/// The turf of the live retreat path, so the brain steps instead of re-planning.
 	var/turf/retreat_goal
+	/// Goal of the current path, for re-planning around a failed step.
+	var/turf/path_goal
+	/// The next step that failed and how many consecutive fires it has failed.
+	var/turf/failed_step
+	var/failed_step_tries = 0
+	/// Re-plans spent on the current path after blocked steps.
+	var/step_repaths = 0
+	/// A goal abandoned after repeated blocked steps, with the retry window.
+	var/turf/abandoned_goal
+	var/abandoned_until = 0
+	/// An engine-queue goal that exhausted its retries, with the retry window.
+	var/turf/queue_giveup_goal
+	var/queue_giveup_until = 0
+	#if UNIT_TESTS_ENABLED
+	/// Test seam: treat every queued engine result as rejected by the body's crossing.
+	var/force_path_reject = FALSE
+	#endif
 
 /datum/npc_actor/New(var/mob/living/silicon/robot/npc_unit/new_body)
 	if(new_body)
@@ -103,6 +120,20 @@
 */
 
 /// Walks until ADJACENT to the target (what a player does before acting on it).
+/datum/npc_actor/proc/step_off_door()
+	// A door on the source tile makes some path searches (the engine's border check) and
+	// BYOND's step_to() refuse to leave. Step onto a free neighbour first, like a player.
+	var/turf/here = get_turf(body)
+	if(!npc_turf_has_door(here))
+		return FALSE
+	for(var/dir in cardinal)
+		var/turf/N = get_step(here, dir)
+		if(!N || npc_turf_has_door(N) || !npc_turf_walkable(N))
+			continue
+		if(body.Move(N) && get_turf(body) == N)
+			return TRUE
+	return FALSE
+
 /datum/npc_actor/proc/approach(var/atom/target, var/timeout = null)
 	if(!usable() || !target)
 		return FALSE
@@ -135,6 +166,9 @@
 /datum/npc_actor/proc/walk_to_turf(var/turf/T, var/timeout = null, var/allow_engine = TRUE)
 	if(!usable() || !isturf(T))
 		return fail("walk_to_turf got a non-turf target: [T]")
+	step_off_door()
+	if(goal_abandoned(T))
+		return fail("goal ([T.x],[T.y],[T.z]) was abandoned after repeated failures", NPC_FAIL_NO_ROUTE)
 	if(get_turf(body) == T)
 		return TRUE
 	if(!path_allowed())
@@ -178,39 +212,43 @@
 /datum/npc_actor/proc/travel_to(var/atom/target, var/obj/item/weapon/card/id/access_key)
 	if(!usable() || !target)
 		return FALSE
+	step_off_door()
 	var/turf/T = get_turf(target)
 	if(!T)
 		return fail("target has no turf: [target]")
 	// A machine (the dock is one) makes its own turf unpathable: route to the tile beside it.
 	if(target.density || T.density)
 		T = npc_standable_near(T) || T
+	if(goal_abandoned(T))
+		return fail("goal ([T.x],[T.y],[T.z]) was abandoned after repeated failures", NPC_FAIL_NO_ROUTE)
 	if(get_turf(body) == T)
 		return TRUE
-	var/long = get_dist(body, T) > NPC_LONG_PATH_DISTANCE
 	if(in_tick)
-		// Cheap local try first, then the queued engine search: a straight-line distance
-		// near the outpost can still be a 50-step route around the hull.
-		if(!long)
-			walk_to_turf(T)
-			if(walking)
-				return FALSE
-		SSnpc_units.queue_path(src, T, access_key)
+		// Local first, always: a straight long route is still within the local budget, and
+		// the local search starts correctly on a door tile, unlike the engine border check.
+		walk_to_turf(T, null, FALSE)
+		if(walking)
+			return FALSE
+		if(goal_abandoned(T) || path_queue_given_up(T))
+			return fail("no route to ([T.x],[T.y],[T.z]) after repeated failures", NPC_FAIL_NO_ROUTE)
+		if(!SSnpc_units.queue_path(src, T, access_key))
+			return fail("no engine path key for ([T.x],[T.y],[T.z])", NPC_FAIL_NO_ROUTE)
 		last_error = "engine path queued"
 		return FALSE
 	// Outside a tick: local try, then the blocking engine search.
-	if(!long && walk_to_turf(T))
+	if(walk_to_turf(T, null, FALSE))
 		return TRUE
 	if(access_key)
 		// The engine search ignores Cross() rules (plastic flaps, windows), so validate the
-		// route with the body's own crossing. One search per gate window: a blocked tile is
-		// remembered for the next think, when the gate is free again.
+		// route with the body's own crossing.
 		if(path_exclude_goal != T)
 			path_exclude_goal = T
 			path_exclude_turf = null
 			path_exclude_tries = 0
 		var/engine_path = npc_get_long_path(body, T, access_key, path_exclude_turf)
 		if(!islist(engine_path))
-			last_error = "waiting for a free engine path search"
+			last_error = "no engine route to ([T.x],[T.y],[T.z])"
+			last_error_code = NPC_FAIL_NO_ROUTE
 			return FALSE
 		if(length(engine_path))
 			var/turf/blocked = npc_path_blocked_turf(body, engine_path)
@@ -239,9 +277,47 @@
 	path = new_path
 	walking = TRUE
 	walk_deadline = REALTIMEOFDAY + NPC_WALK_TIMEOUT
+	path_goal = length(new_path) ? new_path[length(new_path)] : null
+	failed_step = null
+	failed_step_tries = 0
+	step_repaths = 0
 	last_error = "-"
 	last_error_code = null
 	return FALSE // still walking; the caller acts again when it arrives
+
+/// TRUE when a goal was given up after repeated failures and is still in its retry window.
+/datum/npc_actor/proc/goal_abandoned(var/turf/goal)
+	if(!goal)
+		return FALSE
+	if(abandoned_goal == goal && world.time < abandoned_until)
+		return TRUE
+	if(queue_giveup_goal == goal && world.time < queue_giveup_until)
+		return TRUE
+	return FALSE
+
+/// Gives up on a goal for a named window and remembers it as a dead end.
+/datum/npc_actor/proc/abandon_goal(var/turf/goal, var/reason = null)
+	if(goal)
+		abandoned_goal = goal
+		abandoned_until = world.time + NPC_GOAL_ABANDON_TIME
+		last_error = reason ? reason : "goal ([goal.x],[goal.y],[goal.z]) abandoned after repeated blocked steps"
+		last_error_code = NPC_FAIL_NO_ROUTE
+		if(owner && owner:memory)
+			owner:memory:note_unreachable(goal)
+	stop_walk()
+
+/// TRUE when the engine queue gave up on this goal and the retry window has not passed.
+/datum/npc_actor/proc/path_queue_given_up(var/turf/goal)
+	if(!goal || queue_giveup_goal != goal)
+		return FALSE
+	return world.time < queue_giveup_until
+
+/// Called by the subsystem when an engine route exhausted its retry cap.
+/datum/npc_actor/proc/path_queue_failed(var/turf/goal)
+	queue_giveup_goal = goal
+	queue_giveup_until = world.time + NPC_PATH_QUEUE_BACKOFF
+	last_error = "engine route to ([goal.x],[goal.y],[goal.z]) abandoned"
+	last_error_code = NPC_FAIL_NO_ROUTE
 
 /datum/npc_actor/proc/stop_walk()
 	path = list()
@@ -285,27 +361,50 @@
 					return fail("an obstacle did not clear at ([next_turf.x],[next_turf.y],[next_turf.z])")
 				break
 			if(!cleared)
-				stop_walk()
-				return fail("path blocked at ([next_turf.x],[next_turf.y],[next_turf.z]) by [blocker]")
-			if(get_turf(body) != next_turf)
-				obstacle_wait++
-				if(obstacle_wait > NPC_OBSTACLE_WAIT_LIMIT)
-					obstacle_wait = 0
-					stop_walk()
-					return fail("an obstacle did not clear at ([next_turf.x],[next_turf.y],[next_turf.z])")
-				break
-		if(!step_to(body, next_turf))
-			stop_walk()
-			return fail("a step did not land on ([next_turf.x],[next_turf.y],[next_turf.z])")
-		if(get_turf(body) != next_turf)
-			stop_walk()
-			return fail("a step did not land on ([next_turf.x],[next_turf.y],[next_turf.z])")
+				step_failed(next_turf)
+				return FALSE
+			if(get_turf(body) == next_turf)
+				obstacle_wait = 0
+				path.Cut(1, 2)
+				moved++
+				continue
+		// `Move`, not `step_to`: step_to() refuses to move a mob whose *source* tile is
+		// dense (a door or a rock that appeared under it), which is exactly the frozen
+		// case. Move() is the player's step and still performs the engine bump.
+		if(!body.Move(next_turf) || get_turf(body) != next_turf)
+			step_failed(next_turf)
+			return FALSE // wait a fire, re-path, or abandon; never spin on one tile
 		obstacle_wait = 0
+		failed_step = null
+		failed_step_tries = 0
 		path.Cut(1, 2)
 		moved++
 	if(!length(path))
 		walking = FALSE
 		return TRUE
+	return FALSE
+
+/// Handles a step that did not land: retry a named number of fires, then re-path with the
+/// tile excluded, then abandon the goal. No sleeping and no endless retry of one tile.
+/datum/npc_actor/proc/step_failed(var/turf/blocked_turf)
+	if(!blocked_turf)
+		return FALSE
+	if(blocked_turf == failed_step)
+		failed_step_tries++
+	else
+		failed_step = blocked_turf
+		failed_step_tries = 1
+	if(failed_step_tries < NPC_STEP_RETRY_EXCLUDE)
+		return FALSE
+	failed_step = null
+	failed_step_tries = 0
+	step_repaths++
+	if(step_repaths <= NPC_STEP_REPATH_LIMIT)
+		var/list/fresh = npc_find_path(body, path_goal, NPC_PATH_NODE_LIMIT, null, TRUE, blocked_turf)
+		if(length(fresh))
+			path = fresh
+			return FALSE
+	abandon_goal(path_goal, "step blocked at ([blocked_turf.x],[blocked_turf.y],[blocked_turf.z]) by [npc_blocking_atom(blocked_turf, body)]; goal abandoned")
 	return FALSE
 
 /// Drives the same incremental walk to completion outside a subsystem tick. Used by the
@@ -481,6 +580,8 @@
 /datum/npc_actor/proc/bump_mine(var/turf/rock)
 	if(!usable() || !rock)
 		return FALSE
+	// The dig runs in its own spawned proc, outside the brain's think budget.
+	paths_this_think = 0
 	if(!istype(rock, /turf/unsimulated/mineral))
 		return fail("not a rock: [rock]")
 	if(!istype(body.module_active, /obj/item/weapon/pickaxe))
@@ -519,17 +620,24 @@
 			owner:memory:note_unreachable(rock)
 		return fail("the rock did not give way")
 
-	// The rock is gone; the ore is on the turf that used to hold it. The move that broke
-	// it was already blocked, so step onto the new turf to let the auto satchel collect
-	// (it collects on /event/moved), and ask the loader directly as a fallback for when
-	// the unit cannot step in (a crowd, a wall of ore).
+	// The rock is gone; the ore is on the turf that used to hold it. A player borg can
+	// gather a neighbouring turf with the satchel itself, so do not step onto it: stay on
+	// this tile, gather all ore on the cleared turf, and fill the pulled box.
 	var/turf/after = locate(rock.x, rock.y, rock.z)
 	if(after)
-		if(get_turf(body) != after && npc_turf_free(after))
-			step_to(body, after)
-			sleep(NPC_OBSTACLE_SETTLE)
 		var/obj/item/weapon/storage/bag/ore/auto/B = module_item(/obj/item/weapon/storage/bag/ore/auto)
-		if(B)
+		if(B && npc_in_reach(body, after))
+			// The satchel's own adjacent-turf use (storage.dm:739): collection_mode gathers
+			// every insertable item on the turf in one call. Select it like a player would,
+			// then put the drill back.
+			if(body.module_active != B)
+				body.module_active = B
+			B.preattack(after, body, TRUE)
+			B.auto_fill(body) // bags.dm:191: the pulled box receives the bag's ore
+			var/obj/item/weapon/pickaxe/P = module_item(/obj/item/weapon/pickaxe)
+			if(P)
+				body.module_active = P
+		else if(B)
 			B.auto_collect(after)
 	return TRUE
 

@@ -55,6 +55,8 @@
 	var/failures = 0
 	/// Ticks spent waiting for the box to empty.
 	var/unload_wait = 0
+	/// Fires spent waiting for another unit's box to leave the input.
+	var/line_busy_waits = 0
 	/// Empty-waits that timed out on this line, before it is marked bad.
 	var/unload_timeouts = 0
 	/// Last reported setup problem, to avoid log spam.
@@ -202,7 +204,7 @@
 	if(!resolve())
 		// No line this attempt: mine anyway until the satchel is full, then stand by at the
 		// outpost dock (one admin message) and retry resolve on the retry timer.
-		if(satchel_amount() >= NPC_SATCHEL_FULL_AMOUNT)
+		if(box_full() || satchel_full())
 			if(outpost_dock_turf)
 				brain.actor.travel_to(outpost_dock_turf, brain.access_key)
 			if(last_setup_error != "standby")
@@ -425,7 +427,7 @@
 	if(!brain.actor.module_active(B))
 		brain.actor.activate_module(B)
 	if(!B.handling)
-		B.attack_self(body)
+		B.toggle_hold(body) // register /event/moved so auto-collect and auto-fill run
 	if(body.module_active != P)
 		brain.actor.select_module(P)
 	return body.module_active == P
@@ -441,15 +443,49 @@
 		total += O.amount
 	return total
 
+/// Ore units in the pulled box.
+/datum/npc_borg_job/miner/proc/box_amount()
+	if(!ore_box || ore_box.gcDestroyed)
+		return 0
+	var/total = 0
+	for(var/ore_id in ore_box.stored_ores)
+		total += ore_box.stored_ores[ore_id]
+	return total
+
+/// A pulled box that holds enough ore to pay for the haul.
+/datum/npc_borg_job/miner/proc/box_full()
+	return box_amount() >= NPC_BOX_FULL_AMOUNT
+
+/// Gets the unit's claimed box and keeps it in hand, so the satchel's auto-fill has a
+/// target while tunnelling. The box follows the walk (living.dm:735).
+/datum/npc_borg_job/miner/proc/ensure_mining_box()
+	if(!ore_box || ore_box.gcDestroyed)
+		ore_box = npc_find_ore_box_near(outpost_turf, outpost_z, brain)
+		if(!ore_box)
+			brain.actor.fail("no ore box on the outpost z-level")
+			return FALSE
+		npc_claim_box(ore_box, brain)
+		haul_last_dist = NPC_UNREACHABLE_DISTANCE
+		haul_stall_ticks = 0
+	if(body.pulling == ore_box)
+		return TRUE
+	if(!npc_in_reach(body, ore_box))
+		brain.actor.travel_to(ore_box, brain.access_key)
+		return FALSE
+	body.start_pulling(ore_box)
+	return body.pulling == ore_box
+
 /// Full load: enough ore that a trip to the line pays for itself.
 /datum/npc_borg_job/miner/proc/satchel_full()
 	return satchel_amount() >= NPC_SATCHEL_FULL_AMOUNT
 
-/// Nearest visible rock the unit can reach. An ore face wins; plain rock is the fallback,
-/// and among plain faces it takes the one that moves the unit toward the nearest ore turf
-/// in a bounded scan: a miner tunnels at the vein, not at random.
+/// Nearest visible rock the unit can reach. An adjacent face wins unless another adjacent
+/// face is ore: from one standing tile the unit digs the faces around it before moving.
+/// Far ore is the fallback, aimed at the nearest ore turf in a bounded scan.
 /datum/npc_borg_job/miner/proc/find_rock()
 	var/turf/unsimulated/mineral/ore
+	var/turf/unsimulated/mineral/adjacent_ore
+	var/turf/unsimulated/mineral/adjacent_plain
 	var/list/faces = list()
 	var/faces_checked = 0
 	for(var/turf/unsimulated/mineral/M in view(NPC_VIEW_RANGE, body))
@@ -471,10 +507,21 @@
 		if(!npc_standable_near(M))
 			continue
 		faces += M
-		if(!M.GetScanState())
+		var/scanned = M.GetScanState()
+		if(npc_in_reach(body, M))
+			if(scanned && !adjacent_ore)
+				adjacent_ore = M
+			else if(!scanned && !adjacent_plain)
+				adjacent_plain = M
+		if(!scanned)
 			continue
 		if(!ore || get_dist(body, M) < get_dist(body, ore))
 			ore = M
+	// From here, keep chaining the faces in reach without an approach walk.
+	if(adjacent_ore)
+		return adjacent_ore
+	if(adjacent_plain)
+		return adjacent_plain
 	if(ore || !length(faces))
 		return ore
 	if(!istype(ore_target, /turf/unsimulated/mineral) || ore_target.gcDestroyed || world.time - ore_target_time > NPC_ROCK_CACHE_TICKS)
@@ -495,7 +542,9 @@
 		return
 	if(!ensure_gear())
 		return
-	if(satchel_full())
+	if(!ensure_mining_box())
+		return
+	if(box_full())
 		phase = MINER_PHASE_UNLOAD
 		return
 
@@ -508,20 +557,10 @@
 	if(SSnpc_units && SSnpc_units.dispatcher)
 		SSnpc_units.dispatcher.claim(rock, brain)
 	brain.set_intent(new /datum/npc_intent("mine", rock, "mine rock at ([rock.x],[rock.y])"))
-	var/rock_x = rock.x
-	var/rock_y = rock.y
-	var/rock_z = rock.z
 	var/mined_ok = brain.actor.start_dig(rock)
 	if(stopped())
 		return
 	if(mined_ok)
-		// The satchel collects on movement, but the unit may not be able to step onto the
-		// newly dug tile (a crowd, a wall of ore). Ask the loader to collect from the
-		// tile directly: it is the same proc the move event uses.
-		var/obj/item/weapon/storage/bag/ore/auto/B = bag()
-		var/turf/mined = locate(rock_x, rock_y, rock_z)
-		if(B && mined)
-			B.auto_collect(mined)
 		brain.clear_intent()
 
 /// No rock in view: step outside the outpost, or wander the surface once out there.
@@ -583,7 +622,7 @@
 		area_exhausted = TRUE
 		message_admins("[NPC_TRACE_PREFIX] unit [body ? body.name : "?"] found no reachable rock near the outpost; returning to stand by.")
 	// Unload what the satchel carries, then go home; step_at_station halts at the dock.
-	if(satchel_amount() > 0)
+	if(box_amount() > 0 || satchel_amount() > 0)
 		phase = MINER_PHASE_UNLOAD
 		return
 	phase = MINER_PHASE_TO_STATION
@@ -740,23 +779,16 @@
 	if(body.z != outpost_z)
 		phase = MINER_PHASE_TO_OUTPOST
 		return
-	// Another unit's box already owns the line: empty our satchel into it, the way a
-	// player unloads into the box on the machine (claimed per fire so two units never
-	// stash into the same box simultaneously).
+	// Another unit's box on the input blocks ours: wait for it to leave, then haul. No
+	// shared stash: each unit fills only its own pulled box through auto-fill.
 	var/obj/structure/ore_box/line_box = endpoint_turf ? (locate(/obj/structure/ore_box) in endpoint_turf) : null
 	if(line_box && line_box != ore_box)
-		if(SSnpc_units && SSnpc_units.dispatcher)
-			if(SSnpc_units.dispatcher.taken(endpoint_turf, brain))
-				return
-			SSnpc_units.dispatcher.claim(endpoint_turf, brain)
-		var/stashed = stash_at(line_box)
-		if(SSnpc_units && SSnpc_units.dispatcher)
-			SSnpc_units.dispatcher.release(endpoint_turf, brain)
-		if(!stashed)
-			return
-		// Either the load is in the line box or there was nothing to unload: advance.
-		phase = pick_next_phase()
+		line_busy_waits++
+		if(line_busy_waits >= NPC_LINE_BUSY_WAITS)
+			line_busy_waits = 0
+			mark_endpoint_bad("the line input stayed occupied")
 		return
+	line_busy_waits = 0
 	if(!ore_box || ore_box.gcDestroyed)
 		ore_box = npc_find_ore_box_near(outpost_turf, outpost_z, brain)
 		if(!ore_box)
@@ -808,8 +840,6 @@
 		if(!pull_to)
 			pull_to = npc_standable_near(endpoint_turf)
 		if(pull_to && get_turf(body) != pull_to)
-			// A station-length haul is longer than the local A* budget (250 nodes): use the
-			// engine route; the box follows the walk.
 			brain.actor.travel_to(pull_to, brain.access_key)
 		return
 
@@ -821,8 +851,9 @@
 		return
 	var/obj/item/weapon/storage/bag/ore/auto/B = bag()
 	if(B && length(B.contents))
-		stash_at(ore_box)
-		return
+		// Adjacent fallback only: with auto-fill this is what the last move left behind.
+		if(!stash_at(ore_box))
+			return
 
 	// Wait for the unloading machine to empty the box.
 	if(length(ore_box.stored_ores))
@@ -839,9 +870,9 @@
 	failures = 0
 	phase = pick_next_phase()
 
-/// Walks to the box when needed and empties the satchel into it. TRUE when the stash
-/// happened (or there was nothing to stash), FALSE when it walked or waited this fire.
-/// One reach test for every stash: a player walks to the box before unloading.
+/// Adjacent fallback: empties the satchel into a box the unit is already touching. The
+/// walk-over auto-fill is the main path; this never walks to a distant box (no remote
+/// stash). TRUE when the stash happened (or there was nothing to stash).
 /datum/npc_borg_job/miner/proc/stash_at(var/obj/structure/ore_box/box)
 	if(!box || box.gcDestroyed)
 		return FALSE
@@ -849,7 +880,6 @@
 	if(!B || !length(B.contents))
 		return TRUE
 	if(!npc_in_reach(body, box))
-		brain.actor.travel_to(box, brain.access_key)
 		return FALSE
 	stash_into_box(box)
 	return TRUE
@@ -1031,6 +1061,14 @@
 /proc/npc_raw_asteroid(var/turf/T)
 	return istype(T, /turf/unsimulated/floor/asteroid) || istype(T, /turf/unsimulated/mineral)
 
+/// TRUE when a door occupies the turf (a borg starting on one cannot be routed from it).
+/proc/npc_turf_has_door(var/turf/T)
+	if(!T)
+		return FALSE
+	for(var/obj/machinery/door/D in T)
+		return TRUE
+	return FALSE
+
 /// One reach test for every stash: a player walks to the box before unloading.
 /proc/npc_in_reach(var/mob/body, var/atom/A)
 	return body && A && body.Adjacent(A)
@@ -1107,11 +1145,14 @@
 			continue
 		if(istype(T, /turf/space))
 			continue
-		if(!npc_turf_free(T))
+		if(!npc_turf_walkable(T) || npc_turf_has_door(T))
 			continue
 		if(!best || get_dist(base, T) < get_dist(base, best))
 			best = T
-	return best || npc_standable_near(base)
+	if(best)
+		return best
+	var/turf/fallback = npc_standable_near(base)
+	return (fallback && !npc_turf_has_door(fallback)) ? fallback : null
 
 /// The nearest ore-bearing rock in a bounded scan. Used to aim a tunnel; it is not a
 /// walk target (the rock field is solid, so the way to it is dug, not walked).
@@ -1247,7 +1288,7 @@
 			continue
 		for(var/dir in cardinal)
 			var/turf/N = get_step(T, dir)
-			if(!N || N.density)
+			if(!N || N.density || npc_turf_has_door(N))
 				continue
 			var/area/NA = get_area(N)
 			if(istype(NA, /area/mine/explored) || istype(NA, /area/mine/unexplored))

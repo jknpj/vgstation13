@@ -48,8 +48,7 @@
 #define NPC_WALK_TIMEOUT 120 SECONDS
 /// Reach used for adjacency checks.
 #define NPC_REACH 1
-/// Walk distance above which the engine pathfinder is tried first (the deploy route and
-/// the walk back to the dock cross the station).
+/// Reserved for deploy-scale checks; long routes are tried locally first now.
 #define NPC_LONG_PATH_DISTANCE 24
 /// One decisecond in milliseconds: the engine timer unit (REALTIMEOFDAY) is deciseconds.
 #define NPC_TICK_TO_MS 100
@@ -78,6 +77,10 @@
 /// Ore units a satchel load carries before the unit returns to unload. Ore stacks merge
 /// inside the bag, so the entry count is not a usable "full" test.
 #define NPC_SATCHEL_FULL_AMOUNT 100
+/// Ore units in the pulled box that trigger the haul to the line.
+#define NPC_BOX_FULL_AMOUNT 100
+/// Haul waits before an input held by another unit's box is treated as a bad line.
+#define NPC_LINE_BUSY_WAITS 30
 /// Radius to look for an existing NPC recharge dock when attaching a unit.
 #define NPC_DOCK_ATTACH_RADIUS 8
 /// Radius of the first dock search ring beside a spawn.
@@ -92,6 +95,16 @@
 #define NPC_CLAIM_PRUNE_TICKS 100
 /// Consecutive obstacle waits allowed before the walk reports the tile blocked.
 #define NPC_OBSTACLE_WAIT_LIMIT 5
+/// Failed fires on the same step before the tile is excluded and the path re-planned.
+#define NPC_STEP_RETRY_EXCLUDE 3
+/// Re-plans allowed on one path before the goal is abandoned.
+#define NPC_STEP_REPATH_LIMIT 2
+/// Deciseconds a goal abandoned after blocked steps is not retried.
+#define NPC_GOAL_ABANDON_TIME 600
+/// Engine-queue retries for a route rejected by the body's own crossing rules.
+#define NPC_PATH_QUEUE_RETRIES 3
+/// Deciseconds an actor will not re-queue a goal whose engine route was abandoned.
+#define NPC_PATH_QUEUE_BACKOFF 300
 /// Fraction of cell charge below which the unit returns to its dock.
 #define NPC_RECHARGE_FRACTION 0.25
 /// Fraction of cell charge at which the unit leaves the dock and resumes work.

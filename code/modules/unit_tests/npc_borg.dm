@@ -432,8 +432,7 @@
 	for(var/turf/T in range(radius, base))
 		T.ChangeTurf(/turf/simulated/floor)
 		for(var/atom/movable/AM in T)
-			if(AM.density)
-				qdel(AM)
+			qdel(AM)
 
 /// Changes a fixture turf and remembers its type+area (first touch only) so a test that
 /// needs a different turf can restore the block exactly.
@@ -894,8 +893,9 @@
 	var/datum/npc_actor/A = B.actor
 	A.in_tick = TRUE
 	A.approach(target)
-	if(!length(SSnpc_units.path_queue))
-		fail("a long approach did not queue an engine path (last_error=[A.last_error])")
+	// The local search is tried first even for a long route; a clear 30-tile line walks.
+	if(!A.walking && !length(SSnpc_units.path_queue))
+		fail("a long approach neither walked nor queued (last_error=[A.last_error])")
 	qdel(target)
 	qdel(U)
 
@@ -940,7 +940,8 @@
 	var/datum/npc_actor/A = new /datum/npc_actor(U)
 	A.in_tick = TRUE
 	A.begin_path(list(flap_t))
-	A.step_path(1)
+	for(var/i = 1 to NPC_STEP_RETRY_EXCLUDE + 2)
+		A.step_path(1)
 	if(!A.last_error || findtext(A.last_error, "lastic") == 0)
 		fail("the blocked walk did not name the plastic flaps (last_error=[A.last_error])")
 	qdel(flaps)
@@ -988,7 +989,7 @@
 		fail("requeue_path produced [length(SSnpc_units.path_queue)] entries instead of 2")
 		return
 	for(var/list/entry in SSnpc_units.path_queue)
-		if(!islist(entry) || length(entry) != 3)
+		if(!islist(entry) || length(entry) != 4)
 			fail("a queue entry is malformed: [entry]")
 			return
 	SSnpc_units.path_queue = list()
@@ -1102,45 +1103,44 @@
 
 /// Two units, one box already on the input: the second empties its satchel into that box
 /// (the player action) and both loads end in the same ore box.
-/datum/unit_test/npc_borg_shared_line_input/start()
+/// A shared input is a wait, not a shared stash: the unit keeps its ore and marks the
+/// line bad after the named cap instead of filling another unit's box.
+/datum/unit_test/npc_borg_line_input_busy/start()
 	var/turf/input = npc_test_spot(0, 0)
 	npc_test_clear(input, 3)
 	var/obj/structure/ore_box/line_box = new(input)
-	var/mob/living/silicon/robot/npc_unit/U1 = new(get_step(input, WEST))
-	var/mob/living/silicon/robot/npc_unit/U2 = new(get_step(input, SOUTH))
-	U1.pick_module(SUPPLY_MODULE)
+	var/turf/m_t = get_step(input, SOUTH)
+	var/obj/machinery/mineral/unloading_machine/M = new(m_t)
+	M.dir = SOUTH
+	var/mob/living/silicon/robot/npc_unit/U2 = new(get_step(input, EAST))
 	U2.pick_module(SUPPLY_MODULE)
-	var/datum/npc_borg_brain/B1 = new(U1, /datum/npc_borg_job/miner)
 	var/datum/npc_borg_brain/B2 = new(U2, /datum/npc_borg_job/miner)
-	U1.npc_brain = B1
 	U2.npc_brain = B2
-	var/datum/npc_borg_job/miner/J1 = B1.job
 	var/datum/npc_borg_job/miner/J2 = B2.job
-	J1.endpoint_turf = input
 	J2.endpoint_turf = input
-	J1.outpost_z = U1.z
+	J2.endpoint = M
 	J2.outpost_z = U2.z
 	J2.ore_box = null
-	npc_claim_box(line_box, U1)
-	// Unit 2 carries ore.
 	var/obj/item/weapon/storage/bag/ore/auto/B = J2.bag()
-	B.attack_self(U2)
+	B.toggle_hold(U2)
 	var/obj/item/stack/ore/iron/O = new(get_turf(U2))
 	O.amount = 5
 	B.auto_collect(get_turf(U2))
 	if(!length(B.contents))
 		fail("test setup: unit 2 collected nothing")
+		qdel(U2)
 		return
-	J2.step_unload()
-	if(length(B.contents))
-		fail("unit 2 kept its ore instead of stashing into the line box")
-	if(!length(line_box.stored_ores))
-		fail("the line box received nothing from unit 2")
-	if(J2.phase == MINER_PHASE_UNLOAD)
-		fail("unit 2 stayed in unloading after emptying into the line box")
-	qdel(line_box)
-	qdel(U1)
+	for(var/i = 1 to NPC_LINE_BUSY_WAITS)
+		J2.step_unload()
+	if(!length(B.contents))
+		fail("the unit stashed into another unit's box")
+	if(length(line_box.stored_ores))
+		fail("the shared line box received ore")
+	if(J2.endpoint)
+		fail("a permanently busy input stayed selected")
 	qdel(U2)
+	qdel(line_box)
+	qdel(M)
 
 /// Among valid mining-line unloaders, the endpoint is chosen by the shortest walking route,
 /// not `machines` order; a failed endpoint is skipped for the round.
@@ -1731,3 +1731,279 @@
 	SSnpc_units.refresh_scheduling()
 	if(length(saved) && !SSnpc_units.can_fire)
 		fail("the subsystem did not resume when a brain was registered")
+
+/// A unit standing on an airlock tile can still route to a target beyond it: the actor
+/// steps off the door before planning, and long local routes are tried before the engine.
+/datum/unit_test/npc_borg_door_tile_route/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 4)
+	// A long clear corridor, so a local walk must start from the door tile and succeed.
+	var/turf/far = T
+	for(var/i = 1 to 28)
+		far = get_step(far, EAST)
+		far.ChangeTurf(/turf/simulated/floor)
+	var/obj/machinery/door/airlock/D = new(T)
+	D.density = 0 // the external airlock is open when the unit stands on it
+	D.opacity = 0
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/obj/item/weapon/card/id/key = new(null)
+	key.access = get_all_accesses()
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	var/arrived = A.travel_to(far, key)
+	if(!arrived || get_turf(U) != far)
+		fail("a unit on a door tile could not route past it ([get_turf(U)] vs [far], last_error=[A.last_error])")
+		qdel(key)
+		qdel(U)
+		return
+	if(npc_turf_has_door(get_turf(U)))
+		fail("the unit ended on another door tile")
+	qdel(key)
+	qdel(U)
+
+/// The engine queue gives up after a named retry cap instead of requeueing forever.
+/datum/unit_test/npc_borg_queue_retry_cap/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 3)
+	var/turf/goal = get_step(get_step(T, EAST), EAST)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/obj/item/weapon/card/id/key = new(null)
+	key.access = get_all_accesses()
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	// Deterministic test seam: every engine result is treated as rejected by the body.
+	A.force_path_reject = TRUE
+	SSnpc_units.path_queue = list()
+	SSnpc_units.queue_path(A, goal, key)
+	if(!length(SSnpc_units.path_queue))
+		fail("test setup: the path was not queued")
+		qdel(key)
+		qdel(U)
+		return
+	var/old_state = SSnpc_units.state
+	SSnpc_units.state = SS_RUNNING
+	var/guard = 0
+	while(length(SSnpc_units.path_queue) && guard < 20)
+		guard++
+		SSnpc_units.serve_path_queue(1)
+	SSnpc_units.state = old_state
+	if(length(SSnpc_units.path_queue))
+		fail("the rejected engine route stayed queued forever (len=[length(SSnpc_units.path_queue)] error=[A.last_error])")
+	if(!A.path_queue_given_up(goal))
+		fail("the actor did not give up a rejected engine route (walking=[A.walking] err=[A.last_error] goal=[A.queue_giveup_goal] until=[A.queue_giveup_until] time=[world.time])")
+	qdel(key)
+	qdel(U)
+
+/// A permanently blocked next step re-routes around it (or abandons the goal).
+/datum/unit_test/npc_borg_blocked_step_reroutes/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 4)
+	var/turf/goal = get_step(get_step(get_step(T, EAST), EAST), EAST)
+	var/turf/blocked = get_step(T, EAST)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	A.in_tick = TRUE
+	// A deliberately stale path straight through the tile that becomes blocked.
+	A.begin_path(list(blocked, get_step(blocked, EAST), goal))
+	new /obj/structure/closet(blocked) // a dense, non-door blocker that appears after planning
+	var/guard = 0
+	while(A.walking && guard < 12)
+		guard++
+		A.step_path(NPC_STEPS_PER_TICK)
+	if(!A.walking && get_turf(U) != goal && A.last_error_code != NPC_FAIL_NO_ROUTE)
+		fail("a blocked step neither re-routed nor abandoned the goal ([get_turf(U)] vs [goal], walking=[A.walking] err=[A.last_error] code=[A.last_error_code] reps=[A.step_repaths] tries=[A.failed_step_tries])")
+	if(get_turf(U) != goal && get_turf(U) != T && A.last_error_code != NPC_FAIL_NO_ROUTE)
+		fail("the unit wandered without resolving the blocked step")
+	qdel(U)
+
+/// An adjacent rock face is mined without an approach walk, so faces chain.
+/datum/unit_test/npc_borg_adjacent_face_chain/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 4)
+	var/turf/face1 = get_step(T, EAST)
+	var/turf/face2 = get_step(T, NORTH)
+	face1.ChangeTurf(/turf/unsimulated/mineral)
+	face2.ChangeTurf(/turf/unsimulated/mineral)
+	// A far ore rock must not beat the adjacent plain faces.
+	var/turf/far = get_step(get_step(get_step(T, WEST), WEST), NORTH)
+	far.ChangeTurf(/turf/unsimulated/mineral)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_borg_job/miner/J = B.job
+	var/turf/pick = J.find_rock()
+	if(!pick || !npc_in_reach(U, pick))
+		fail("the miner did not pick an adjacent rock face ([pick])")
+		qdel(U)
+		return
+	pick.ChangeTurf(/turf/simulated/floor)
+	var/turf/next = J.find_rock()
+	if(!next || !npc_in_reach(U, next))
+		fail("the miner stopped chaining adjacent faces ([next])")
+	qdel(U)
+
+/// The satchel auto-collects on the move and auto-fills a pulled box: no stash call.
+/datum/unit_test/npc_borg_pulled_box_autofill/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 3)
+	var/turf/spawn_t = get_step(T, EAST)
+	var/turf/next = get_step(spawn_t, EAST)
+	var/obj/structure/ore_box/box = new(T)
+	var/mob/living/silicon/robot/npc_unit/U = new(spawn_t)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_borg_job/miner/J = B.job
+	J.ore_box = box
+	if(!J.ensure_gear())
+		fail("test setup: the gear did not activate")
+		qdel(U)
+		return
+	var/obj/item/weapon/storage/bag/ore/auto/Bag = J.bag()
+	if(!Bag.handling)
+		fail("test setup: auto handling is off")
+		qdel(U)
+		return
+	if(!(locate(Bag) in U.get_all_slots()))
+		fail("test setup: the bag is not in a module slot")
+		qdel(U)
+		return
+	var/obj/item/stack/ore/iron/O = new(next)
+	O.amount = 5
+	if(!body_start_pull(U, box))
+		fail("test setup: the unit could not pull the box")
+		qdel(U)
+		return
+	if(!U.Move(next) || get_turf(U) != next)
+		fail("test setup: the unit did not step onto the ore tile")
+		qdel(U)
+		return
+	if(length(Bag.contents))
+		fail("the bag still holds ore after a move (auto-collect did not run)")
+	if(J.box_amount() < 5)
+		fail("the pulled box did not receive the auto-collected ore (box=[J.box_amount()] ore_turf=[get_turf(O)] bag_turf=[get_turf(Bag)] pulling=[U.pulling] handling=[Bag.handling])")
+	qdel(U)
+	qdel(box)
+
+/// The pulled box follows the unit into the tunnel.
+/datum/unit_test/npc_borg_box_follows_tunnel/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 3)
+	var/turf/spawn_t = get_step(T, EAST)
+	var/turf/next = get_step(spawn_t, EAST)
+	var/obj/structure/ore_box/box = new(T)
+	var/mob/living/silicon/robot/npc_unit/U = new(spawn_t)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	if(!body_start_pull(U, box))
+		fail("test setup: the unit could not pull the box")
+		qdel(U)
+		return
+	U.Move(next)
+	if(get_turf(U) != next)
+		fail("the unit did not step into the tunnel")
+	if(get_turf(box) != spawn_t)
+		fail("the box did not follow into the tunnel ([get_turf(box)] vs [spawn_t])")
+	qdel(U)
+	qdel(box)
+
+/// A full box turns the next mining think into the haul to the line.
+/datum/unit_test/npc_borg_box_threshold_hauls/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 3)
+	var/obj/structure/ore_box/box = new(get_step(T, WEST))
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_borg_job/miner/J = B.job
+	J.outpost_z = U.z
+	J.ore_box = box
+	box.stored_ores["iron"] = NPC_BOX_FULL_AMOUNT
+	J.step_mine()
+	if(J.phase != MINER_PHASE_UNLOAD)
+		fail("a full box did not trigger the haul ([J.phase])")
+	qdel(U)
+	qdel(box)
+
+/// No remote stash: a distant box never receives the satchel's ore.
+/datum/unit_test/npc_borg_no_remote_stash/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 4)
+	var/turf/far = get_step(get_step(T, WEST), WEST)
+	var/obj/structure/ore_box/box = new(far)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_borg_job/miner/J = B.job
+	var/obj/item/weapon/storage/bag/ore/auto/Bag = J.bag()
+	var/obj/item/stack/ore/iron/O = new(T)
+	O.amount = 5
+	Bag.auto_collect(T)
+	if(!length(Bag.contents))
+		fail("test setup: nothing collected")
+		qdel(U)
+		return
+	var/turf/before = get_turf(U)
+	J.stash_at(box)
+	if(get_turf(U) != before)
+		fail("the unit walked to a distant box to stash")
+	if(length(box.stored_ores))
+		fail("a distant box received a remote stash")
+	if(!length(Bag.contents))
+		fail("the distant stash consumed the bag's ore")
+	qdel(U)
+	qdel(box)
+
+/// From one tile the miner digs adjacent faces in a row, without moving, and the ore ends
+/// in the pulled box.
+/datum/unit_test/npc_borg_adjacent_dig_chain/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 4)
+	var/turf/east_rock = get_step(T, EAST)
+	var/turf/north_rock = get_step(T, NORTH)
+	for(var/turf/R in list(east_rock, north_rock))
+		R.ChangeTurf(/turf/unsimulated/mineral)
+		var/turf/unsimulated/mineral/M = R
+		M.mineral = new /mineral/iron
+		M.mineral.spread = FALSE
+		M.minimum_mine_time = 0
+		M.busy = FALSE
+		M.last_act = 0
+	var/obj/structure/ore_box/box = new(get_step(T, WEST))
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_borg_job/miner/J = B.job
+	J.outpost_z = U.z
+	J.ore_box = box
+	if(!J.ensure_gear() || !body_start_pull(U, box))
+		fail("test setup: the gear or the pull failed")
+		qdel(U)
+		return
+	J.step_mine()
+	sleep(50)
+	if(get_turf(U) != T)
+		fail("the unit moved while digging adjacent faces ([get_turf(U)] vs [T])")
+	if(istype(locate(east_rock.x,east_rock.y,east_rock.z), /turf/unsimulated/mineral) && istype(locate(north_rock.x,north_rock.y,north_rock.z), /turf/unsimulated/mineral))
+		fail("neither adjacent face was dug")
+	J.step_mine()
+	sleep(50)
+	if(istype(locate(east_rock.x,east_rock.y,east_rock.z), /turf/unsimulated/mineral) || istype(locate(north_rock.x,north_rock.y,north_rock.z), /turf/unsimulated/mineral))
+		fail("the second adjacent face was not dug from the same tile")
+	if(J.box_amount() <= 0)
+		fail("the ore from the adjacent faces did not reach the pulled box")
+	qdel(U)
+	qdel(box)
+
+/// Starts a pull only when the unit is beside the box (helper for the box tests).
+/proc/body_start_pull(var/mob/living/silicon/robot/npc_unit/U, var/obj/structure/ore_box/box)
+	if(!U || !box)
+		return FALSE
+	if(!U.Adjacent(box))
+		return FALSE
+	U.start_pulling(box)
+	return U.pulling == box
