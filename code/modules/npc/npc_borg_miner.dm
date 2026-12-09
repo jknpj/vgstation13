@@ -49,6 +49,8 @@
 	var/phase = MINER_PHASE_TO_OUTPOST
 	/// Resolved at first think.
 	var/resolved = FALSE
+	/// world.time before which a failed resolve is not retried.
+	var/next_resolve_time = 0
 	/// Failure counters so a broken cycle does not loop silently.
 	var/failures = 0
 	/// Ticks spent waiting for the box to empty.
@@ -143,9 +145,12 @@
 /// Finds the two mining ports, the outpost floor, the processing line and the station
 /// dock turf. Returns TRUE when the job can run.
 /datum/npc_borg_job/miner/proc/resolve()
-	if(resolved)
-		return station_port && outpost_port && outpost_turf && endpoint && station_dock_turf
+	if(resolved && endpoint && station_port && outpost_port && outpost_turf && station_dock_turf)
+		return TRUE
+	if(resolved && world.time < next_resolve_time)
+		return FALSE
 	resolved = TRUE
+	next_resolve_time = world.time + NPC_ENDPOINT_RETRY
 	if(!find_ports())
 		return FALSE
 	if(outpost_z)
@@ -190,7 +195,14 @@
 	if(brain.halted || !brain.actor || !body || body.gcDestroyed)
 		return
 	if(!resolve())
-		if(last_setup_error != "unresolved")
+		// No line this attempt: keep mining if there is room, and stand by at the dock when
+		// the satchel is full instead of returning forever with nowhere to go.
+		if(satchel_amount() >= NPC_SATCHEL_FULL_AMOUNT && outpost_dock_turf)
+			brain.actor.travel_to(outpost_dock_turf, brain.access_key)
+			if(last_setup_error != "standby")
+				last_setup_error = "standby"
+				message_admins("[NPC_TRACE_PREFIX] unit [body ? body.name : "?"] has a full satchel and no working line; standing by at the outpost dock.")
+		else if(last_setup_error != "unresolved")
 			last_setup_error = "unresolved"
 			brain.actor.fail("the mining loop cannot be resolved on this map")
 		return
@@ -678,7 +690,7 @@
 	pull_failures = 0
 	if(endpoint && SSnpc_units && SSnpc_units.dispatcher)
 		// Delivery failed on this endpoint: mark it bad for the round and try another line.
-		SSnpc_units.dispatcher.bad_endpoints[endpoint] = TRUE
+		SSnpc_units.dispatcher.bad_endpoints[endpoint] = world.time + NPC_ENDPOINT_BAD_TIME
 		if(!endpoint_fail_warned)
 			endpoint_fail_warned = TRUE
 			message_admins("[NPC_TRACE_PREFIX] unit [body ? body.name : "?"] could not deliver to the line at ([endpoint_turf ? "[endpoint_turf.x],[endpoint_turf.y]" : "?"]); trying another line.")
@@ -820,8 +832,13 @@
 	return outpost_dock_turf || outpost_turf || station_dock_turf
 
 /datum/npc_borg_job/miner/route_to_recharge()
-	if(!resolve())
-		return
+	// A low cell beats an unresolved line: navigate to the dock regardless.
+	if(!station_port)
+		find_ports()
+	if(station_port && !station_dock_turf)
+		station_dock_turf = npc_turf_near_port(station_port)
+	if(outpost_port && !outpost_dock_turf)
+		outpost_dock_turf = npc_turf_near_port(outpost_port)
 	ride_to_station()
 
 /datum/npc_borg_job/miner/on_recharged()
@@ -870,7 +887,7 @@
 		for(var/obj/machinery/mineral/unloading_machine/M in range(NPC_LINE_RADIUS, P))
 			if(M.gcDestroyed || (!any_area && !istype(get_area(M), /area/mine)))
 				continue
-			if(SSnpc_units && SSnpc_units.dispatcher && SSnpc_units.dispatcher.bad_endpoints[M])
+			if(SSnpc_units && SSnpc_units.dispatcher && SSnpc_units.dispatcher.bad_endpoints[M] > world.time)
 				continue
 			// The box goes on the side the machine loads from, and a player must be able to
 			// drag a box onto that tile: there has to be a standing tile the player is
@@ -879,7 +896,7 @@
 			var/turf/input_turf = get_step(M, opposite_dirs[M.dir])
 			if(!input_turf || istype(input_turf, /turf/space))
 				continue
-			if(!npc_find_adjacent_turf(input_turf, null, null, null))
+			if(!npc_input_usable(input_turf))
 				continue
 			// Deterministic choice: shortest walking route from the outpost to the box
 			// input, then coordinates as a stable tie-break (never `machines` order).
@@ -902,13 +919,42 @@
 	if(!from || !goal)
 		return 99999
 	var/obj/item/probe = new /obj/item(from)
-	var/obj/item/weapon/card/id/key = new(null)
-	key.access = get_all_accesses()
-	var/list/p = get_walkable_path_to(probe, goal, max_distance = NPC_LONG_PATH_BUDGET, id = key, simulated_only = TRUE)
+	// A local A* only: get_walkable_path_to() stoplags, and this runs inside the subsystem
+	// fire. The bounded local search is enough to rank line candidates.
+	var/list/p = npc_find_path(probe, goal)
 	var/len = length(p) ? length(p) : 99999
-	qdel(key)
 	qdel(probe)
 	return len
+
+/// TRUE when a box can legally be delivered to this input: there is a cardinal staging
+/// tile S for the box, and a standing tile U (not S, not the input) that is Adjacent() to
+/// the input under the corner rule with S dense. Mirrors /turf/Adjacent (adjacent.dm:36-72)
+/// without moving anything.
+/proc/npc_input_usable(var/turf/input)
+	if(!input)
+		return FALSE
+	for(var/sdir in cardinal)
+		var/turf/S = get_step(input, sdir)
+		if(!S || !npc_turf_free(S))
+			continue
+		for(var/udir in cardinal)
+			var/turf/U = get_step(input, udir)
+			if(!U || U == S || U == input || !npc_turf_free(U))
+				continue
+			if(udir & (udir - 1))
+				// Diagonal U: at least one of the two orthogonal tiles must be passable.
+				// The staging tile S is where the box sits: treat it as dense.
+				var/passable = FALSE
+				for(var/d in list(udir & 3, udir & 12))
+					var/turf/T = get_step(input, d)
+					if(!T || T == S || T.density || !npc_turf_free(T))
+						continue
+					passable = TRUE
+					break
+				if(!passable)
+					continue
+			return TRUE
+	return FALSE
 
 /// The turf an unloading machine pulls ore boxes from (see `process()`).
 /proc/npc_unloader_input_turf(var/obj/machinery/mineral/unloading_machine/M)

@@ -1134,7 +1134,7 @@
 	var/obj/machinery/mineral/unloading_machine/pick = npc_find_processing_endpoint(base.z, base)
 	if(pick != M1)
 		fail("the endpoint choice did not prefer the shorter walking route ([pick] vs [M1])")
-	SSnpc_units.dispatcher.bad_endpoints[M1] = TRUE
+	SSnpc_units.dispatcher.bad_endpoints[M1] = world.time + 1000
 	if(npc_find_processing_endpoint(base.z, base) != M2)
 		fail("failover did not pick the other endpoint")
 	SSnpc_units.dispatcher.allow_any_line_area = FALSE
@@ -1143,3 +1143,45 @@
 	qdel(M2)
 	qdel(P1)
 	qdel(P2)
+
+/// The Box-shaped dead end has no staging+standing pair once the box is dense on the only
+/// side tile; an open input next to it is still valid.
+/datum/unit_test/npc_borg_input_usable_geometry/start()
+	var/turf/input = npc_test_spot(0, 0)
+	npc_test_clear(input, 3)
+	var/turf/n = get_step(input, NORTH)
+	var/turf/s = get_step(input, SOUTH)
+	n.ChangeTurf(/turf/simulated/wall)
+	s.ChangeTurf(/turf/simulated/wall)
+	new /obj/machinery/mineral/unloading_machine(get_step(input, EAST))
+	new /obj/structure/ore_box(get_step(input, WEST))
+	if(npc_input_usable(input))
+		fail("the Box dead end was accepted as a box input")
+	var/turf/open = get_step(get_step(input, WEST), WEST)
+	npc_test_clear(open, 2)
+	if(!npc_input_usable(open))
+		fail("an open input was rejected as a box input")
+
+/// A bad-endpoint mark expires instead of wedging the unit forever.
+/datum/unit_test/npc_borg_endpoint_expiry/start()
+	var/turf/base = npc_test_spot(0, 0)
+	npc_test_clear(base, 5)
+	SSnpc_units.dispatcher.allow_any_line_area = TRUE
+	var/turf/m_t = get_step(base, EAST)
+	var/obj/machinery/mineral/unloading_machine/M = new(m_t)
+	M.dir = EAST
+	var/obj/machinery/mineral/processing_unit/P = new(get_step(m_t, NORTH))
+	if(npc_find_processing_endpoint(base.z, base) != M)
+		SSnpc_units.dispatcher.allow_any_line_area = FALSE
+		fail("test setup: the fixture line was not found")
+		return
+	SSnpc_units.dispatcher.bad_endpoints[M] = world.time - 1
+	if(npc_find_processing_endpoint(base.z, base) != M)
+		fail("an expired bad-endpoint mark still excluded the line")
+	SSnpc_units.dispatcher.bad_endpoints[M] = world.time + 1000
+	if(npc_find_processing_endpoint(base.z, base))
+		fail("an active bad-endpoint mark did not exclude the line")
+	SSnpc_units.dispatcher.bad_endpoints = list()
+	SSnpc_units.dispatcher.allow_any_line_area = FALSE
+	qdel(M)
+	qdel(P)
