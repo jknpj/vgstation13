@@ -44,6 +44,8 @@
 	var/walking = FALSE
 	/// TRUE while a spawned dig owns the body.
 	var/digging = FALSE
+	/// Outcome of the last finished dig, read once through `api_dig_result()`.
+	var/dig_result = NPC_DIG_NONE
 	/// A path request refused for budget in an earlier think; it is served first next time.
 	var/starved_goal = null
 	/// TRUE while the brain is inside its subsystem tick (plan-only movement).
@@ -341,6 +343,9 @@
 		var/remaining = length(path)
 		stop_walk()
 		return fail("walk timed out: [remaining] tiles still to go")
+	// A stun is a wait, not a blocked step: the walk resumes when it wears off.
+	if(body.incapacitated())
+		return FALSE
 	var/moved = 0
 	while(length(path) && moved < steps)
 		if(!usable())
@@ -353,7 +358,6 @@
 		if(get_turf(body) == next_turf)
 			path.Cut(1, 2)
 			continue
-		body.glide_size = WORLD_ICON_SIZE / step_ticks
 		// Clear a blocking atom BEFORE stepping: a failed step can delay the next Move, so the
 		// bump would be swallowed. A clearing obstacle waits one fire (no sleep in the tick).
 		var/atom/blocker = npc_blocking_atom(next_turf, body)
@@ -376,11 +380,8 @@
 				continue
 		// `Move`, not `step_to`: step_to() refuses to move a mob whose *source* tile is
 		// dense (a door or a rock that appeared under it), which is exactly the frozen
-		// case. Move() is the player's step and still performs the engine bump. A client's
-		// step runs with `usr` = the mob, and game code reads it (an electrified airlock
-		// shocks a bump only when `usr` is not a silicon, `airlock.dm:378`).
-		usr = body
-		if(!body.Move(next_turf) || get_turf(body) != next_turf)
+		// case. Move() is the player's step and still performs the engine bump.
+		if(!api_step(next_turf))
 			step_failed(next_turf)
 			return FALSE // wait a fire, re-path, or abandon; never spin on one tile
 		obstacle_wait = 0
@@ -461,12 +462,12 @@
 	if(istype(D, /obj/machinery/door/airlock))
 		// The real player path for a borg: Move into the airlock, which performs the bump
 		// (`door.dm:115 Bumped -> bump_open -> allowed(user) -> open()`).
-		usr = body
-		body.Move(T)
+		api_step(T)
 		if(D.density && !D.operating)
+			usr = body
 			D.Bumped(body) // adjacent bump: the handler the engine calls when a step is blocked
 		return !D.density || D.operating
-	D.attack_hand(body)
+	api_act(D)
 	return NPC_OBSTACLE_WAIT
 
 /// The first atom on a turf that refuses this body: a dense atom, or a non-dense atom whose
@@ -540,136 +541,6 @@
 /// TRUE when the module item is activated (in a slot).
 /datum/npc_actor/proc/module_active(var/obj/item/I)
 	return body && I && body.activated(I)
-
-/*
-	Actions. Each mirrors the tail of the game's click path with an explicit user.
-*/
-
-/// Uses the active module item on a target: preattack -> attackby -> afterattack.
-/datum/npc_actor/proc/use_module_on(var/atom/target)
-	if(!usable() || !target)
-		return FALSE
-	if(!npc_in_reach(body, target) && !approach(target))
-		return FALSE
-	if(!npc_in_reach(body, target))
-		return fail("stopped [get_dist(body, target)] tiles away from [target]")
-
-	var/obj/item/I = body.module_active
-	if(!I)
-		return fail("no active module to use on [target]")
-
-	if(I.preattack(target, body, TRUE))
-		return TRUE
-	if(target.attackby(I, body, null))
-		return TRUE
-	if(I && target)
-		I.afterattack(target, body, TRUE, null)
-	return TRUE
-
-/*
-	Mining. The game already handles a borg bumping rock: `/turf/unsimulated/mineral/
-	Bumped()` calls `attackby(R.module_active, R)` when the active module is a pickaxe,
-	and `attackby()` runs its own `do_after` (client-safe).
-*/
-
-/// Spawns the blocking dig so the subsystem tick is not held by do_after. The guard stops
-/// a second dig while one runs; bump_mine re-checks usable() after every block.
-/datum/npc_actor/proc/start_dig(var/turf/rock)
-	if(digging)
-		return FALSE
-	digging = TRUE
-	spawn(0)
-		bump_mine(rock)
-		// Release the face when the dig ends, success or abort: a claim is per dig, not
-		// per unit for the round. `rock` may already have been replaced by floor.
-		if(owner && SSnpc_units && SSnpc_units.dispatcher)
-			SSnpc_units.dispatcher.release(rock, owner)
-		digging = FALSE
-	return TRUE
-
-/datum/npc_actor/proc/bump_mine(var/turf/rock)
-	if(!usable() || !rock)
-		return FALSE
-	// The dig runs in its own spawned proc, outside the brain's think budget.
-	paths_this_think = 0
-	if(!istype(rock, /turf/unsimulated/mineral))
-		return fail("not a rock: [rock]")
-	if(!istype(body.module_active, /obj/item/weapon/pickaxe))
-		return fail("no drill selected")
-	if(!npc_in_reach(body, rock))
-		if(!approach(rock))
-			return FALSE
-	if(!npc_in_reach(body, rock))
-		return fail("not next to the rock")
-
-	var/turf/before = get_turf(body)
-	body.glide_size = WORLD_ICON_SIZE / step_ticks
-	// The game's own bump handler: it calls attackby() with the active drill, and that
-	// runs the do_after. Client-driven bumps reach it through Move(); a server-side step
-	// does not, so the handler is called the way the engine would call it.
-	rock.Bumped(body)
-	sleep(NPC_OBSTACLE_SETTLE)
-	if(dig_cancel)
-	{
-		dig_cancel = FALSE
-		return FALSE
-	}
-	// A halt, takeover or despawn during the dig must stop the action here.
-	if(!usable())
-		return FALSE
-
-	if(get_turf(body) == before && istype(rock, /turf/unsimulated/mineral) && rock.density)
-		// Someone else is digging (busy) or the drill is on its own cooldown. Not an
-		// error; the job tries again next think.
-		var/turf/unsimulated/mineral/M = rock
-		if(M.busy)
-			return TRUE
-		// A face that refuses the drill (gibtonite is the game's own example) is a dead
-		// end: remember it so the brain stops selecting it every think.
-		if(owner && owner:memory)
-			owner:memory:note_unreachable(rock)
-		return fail("the rock did not give way")
-
-	// The rock is gone; the ore is on the turf that used to hold it. A player borg can
-	// gather a neighbouring turf with the satchel itself, so do not step onto it: stay on
-	// this tile, gather all ore on the cleared turf, and fill the pulled box.
-	var/turf/after = locate(rock.x, rock.y, rock.z)
-	if(after)
-		var/obj/item/weapon/storage/bag/ore/auto/B = module_item(/obj/item/weapon/storage/bag/ore/auto)
-		if(B && npc_in_reach(body, after))
-			// The satchel's own adjacent-turf use (storage.dm:739): collection_mode gathers
-			// every insertable item on the turf in one call. Select it like a player would,
-			// then put the drill back.
-			if(body.module_active != B)
-				body.module_active = B
-			B.preattack(after, body, TRUE)
-			B.auto_fill(body) // bags.dm:191: the pulled box receives the bag's ore
-			var/obj/item/weapon/pickaxe/P = module_item(/obj/item/weapon/pickaxe)
-			if(P)
-				body.module_active = P
-		else if(B)
-			B.auto_collect(after)
-	return TRUE
-
-/// Steps into an atom (the recharge dock). Uses the engine bump a player's step uses:
-/// `Move` onto the dock's turf; never a hand-called `Bumped`, never a sleep.
-/datum/npc_actor/proc/enter_atom(var/atom/A)
-	if(!usable() || !A)
-		return FALSE
-	if(body.loc == A)
-		return TRUE
-	if(!npc_in_reach(body, A))
-		var/key = owner ? owner:access_key : null
-		if(!travel_to(A, key))
-			return FALSE
-		if(!usable())
-			return FALSE
-	if(!npc_in_reach(body, A))
-		return fail("stopped [get_dist(body, A)] tiles away from [A]")
-	var/turf/spot = get_turf(A)
-	if(spot)
-		body.Move(spot) // the engine bump the player's step uses; the dock's Bumped boards it
-	return body.loc == A
 
 /datum/npc_actor/proc/say(var/message)
 	if(!body || body.gcDestroyed || !message)

@@ -78,7 +78,10 @@
 	B.attack_self(U)
 	assert_eq(B.handling, TRUE)
 
-	A.bump_mine(M)
+	if(!A.api_dig(M))
+		fail("api_dig refused: [A.last_error]")
+		return
+	sleep(30) // the dig is a do_after: 15 ticks for the borg drill
 
 	var/turf/after = locate(R.x, R.y, R.z)
 	if(!after)
@@ -86,6 +89,7 @@
 		return
 	if(istype(after, /turf/unsimulated/mineral) && after.density)
 		fail("the drill did not break the rock through the Bumped path")
+	A.api_step(after) // the walk-over is what collects the ore
 	if(!length(B.contents))
 		fail("the ore satchel collected nothing after the dig (handling=[B.handling] body=[get_turf(U)] after=[after.type] ore_on_after=[locate(/obj/item/stack/ore) in after] bag_loc=[B.loc] slots=[length(U.get_all_slots())] active=[U.module_active])")
 	after.ChangeTurf(/turf/simulated/floor)
@@ -204,86 +208,49 @@
 	C.charge = C.maxcharge
 	assert_eq(B.should_recharge(), FALSE)
 
-	var/datum/npc_borg_job/miner/J = new(B)
-	C.charge = 0
-	assert_eq(J.pick_next_phase(), MINER_PHASE_TO_STATION)
-	C.charge = C.maxcharge
-	assert_eq(J.pick_next_phase(), MINER_PHASE_MINE)
-	qdel(J)
 
 // ---------------------------------------------------------------------------
 // Review round: box drag, line switch, halt/despawn, sealed line.
 // ---------------------------------------------------------------------------
 
-/// A box beside the line reaches the input turf through the game's pull/drag chain, not a
-/// bare step(). `move_box` is the proc under test: first call grabs, second drags.
-/datum/unit_test/npc_borg_box_drag_onto_line/start()
+/// Pull and drag are the player's inputs with the player's gates: take hold only beside
+/// the box and never toggle it off; drag only onto a tile beside the user, never stunned.
+/datum/unit_test/npc_borg_api_pull_and_drag/start()
 	var/turf/input = npc_test_spot(0, 0)
 	npc_test_clear(input, 3)
 	var/turf/stage = get_step(input, NORTH)
-	var/turf/here = get_step(input, EAST) // adjacent to the drag destination, like the player drag
+	var/turf/here = get_step(input, EAST)
 	var/turf/far = get_step(here, EAST)
-	if(!input || !stage || !here || !far)
-		fail("no test turfs")
-		return
-	for(var/turf/T in list(input, stage, here, far))
-		T.ChangeTurf(/turf/simulated/floor)
-
-	var/mob/living/silicon/robot/npc_unit/U = new(here)
-	U.pick_module(SUPPLY_MODULE)
-	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
-	U.npc_brain = B
-	var/datum/npc_borg_job/miner/J = B.job
+	var/mob/living/silicon/robot/npc_unit/U = new(far)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
 	var/obj/structure/ore_box/box = new(stage)
-	J.ore_box = box
-	J.endpoint_turf = input
-
-	assert_eq(J.move_box(input), FALSE) // grab, do not move yet
-	if(U.pulling != box)
-		fail("the unit did not take hold of the box (pulling=[U.pulling])")
-		return
-	if(!U.canmove)
-		fail("test unit cannot move")
-	if(U.restrained())
-		fail("test unit is restrained")
-	if(!U.has_hand_check())
-		fail("test unit has no hand check")
-	if(!box.can_be_pulled(U))
-		fail("box cannot be pulled")
-	if(!U.Adjacent(box))
-		fail("box is not adjacent")
-	if(!U.Process_Spacemove(,1))
-		fail("spacemove refused")
-	var/turf/before_turf = get_turf(box)
-	var/moved = J.move_box(input)
-	if(get_turf(box) == before_turf)
-		fail("the box did not move toward the input turf (res=[moved] loc=[before_turf] dest=[input])")
-		return
-	if(get_turf(box) != input)
-		fail("the box did not land on the input turf: [get_turf(box)]")
-
-	// A destination that is not adjacent to the unit is refused, exactly like
-	// CtrlMouseDropFrom (drag_drop.dm:79). The unit is adjacent to the box but two tiles
-	// from the destination, so the drag has to reposition first and must not move the box.
-	var/obj/structure/ore_box/box2 = new(here)
-	J.ore_box = box2
-	U.stop_pulling()
+	assert_eq(A.api_pull(box), FALSE) // two tiles away
+	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	assert_eq(U.pulling, null)
+	U.forceMove(here)
+	assert_eq(A.api_pull(box), TRUE)
+	assert_eq(U.pulling, box)
+	assert_eq(A.api_pull(box), TRUE) // pulling it again must not toggle it off (mob.dm:1027)
+	assert_eq(U.pulling, box)
+	// Drag: the destination is beside the unit, the box is beside the unit.
+	assert_eq(A.api_drag(box, input), TRUE)
+	assert_eq(get_turf(box), input)
+	// A destination that is not beside the user is refused, like CtrlMouseDropFrom (drag_drop.dm:80).
 	U.forceMove(far)
-	if(!U.Adjacent(box2))
-		fail("test setup: unit is not adjacent to the second box")
-		return
-	assert_eq(J.move_box(input), FALSE) // grab
-	assert_eq(J.move_box(input), FALSE) // not adjacent to the destination: no drag
-	if(get_turf(box2) != here)
-		fail("a non-adjacent drag moved the box")
-	// The player drag also refuses an incapacitated user (drag_drop.dm:79).
+	var/turf/away = get_step(input, WEST)
+	assert_eq(A.api_drag(box, away), FALSE)
+	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	assert_eq(get_turf(box), input)
+	// So is an incapacitated user.
+	U.forceMove(here)
 	U.paralysis = 1
-	assert_eq(J.move_box(input), FALSE)
+	assert_eq(A.api_drag(box, stage), FALSE)
+	assert_eq(get_turf(box), input)
 	U.paralysis = 0
-
-	qdel(box2)
+	assert_eq(A.api_release(), TRUE)
+	assert_eq(U.pulling, null)
 	qdel(box)
-	qdel(U) // deletes the brain, actor and job
+	qdel(U)
 
 /// The line switch must be the one that drives the conveyor at the unloader's output, and
 /// a reverse-positioned switch must end forward.
@@ -399,20 +366,16 @@
 		return
 	qdel(U)
 
-	var/obj/structure/ore_box/box = new(start)
 	var/mob/living/silicon/robot/npc_unit/U2 = new(mid)
 	var/datum/npc_borg_brain/B2 = new(U2, /datum/npc_borg_job/miner)
 	U2.npc_brain = B2
-	var/datum/npc_borg_job/miner/J2 = B2.job
-	J2.ore_box = box
 	spawn(0)
-		J2.move_box(far)
+		B2.actor.api_walk_to(start, FALSE)
 	sleep(2)
 	npc_borg_despawn_unit(U2)
 	sleep(8)
 	if(npc_units.Find(U2))
 		fail("the despawned unit is still registered")
-	qdel(box)
 
 /// The NPC fixture block: a reserved patch of empty space away from the map's station
 /// (and the turret test). Not the exact map centre: tests here ChangeTurf and clear
@@ -458,40 +421,26 @@
 	if(remove_area)
 		areas -= remove_area
 
-/// A haul that cannot make progress is abandoned through the named failure cap, and the
-/// unit flags it for admins once.
+/// A box the unit cannot take hold of (anchored: the pull refuses it every time) is given
+/// up after the named cap, flagged to admins once, and another box is looked for.
 /datum/unit_test/npc_borg_blocked_haul_gives_up/start()
-	var/turf/input = npc_test_spot(0, 0)
-	npc_test_clear(input, 4)
-	var/turf/wall_turf = get_step(input, EAST)
-	var/turf/box_turf = get_step(wall_turf, EAST)
-	var/turf/here = get_step(box_turf, EAST)
-	if(!input || !wall_turf || !box_turf || !here)
-		fail("no test turfs")
-		return
-	wall_turf.ChangeTurf(/turf/simulated/floor)
-	box_turf.ChangeTurf(/turf/simulated/floor)
-	here.ChangeTurf(/turf/simulated/floor)
-
-	var/mob/living/silicon/robot/npc_unit/U = new(here)
-	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
-	U.npc_brain = B
-	var/datum/npc_borg_job/miner/J = B.job
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 4)
+	var/turf/box_turf = get_step(T, EAST)
 	var/obj/structure/ore_box/box = new(box_turf)
-	box.anchored = TRUE // the drag must refuse an anchored box, every time
+	box.anchored = TRUE
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_GET_BOX)
 	J.ore_box = box
-	J.endpoint_turf = input
-	J.outpost_z = U.z
-	J.phase = MINER_PHASE_UNLOAD
-
-	for(var/i = 0, i < NPC_PULL_FAIL_LIMIT + 4, i++)
-		J.step_unload()
-	if(J.phase != MINER_PHASE_MINE)
-		fail("a blocked haul did not give up (phase=[J.phase] failures=[J.pull_failures])")
-	if(!J.pull_warned)
-		fail("the unit did not flag the blocked haul to admins")
+	for(var/i = 0, i < NPC_PULL_FAIL_LIMIT + 1, i++)
+		J.work()
+	if(J.ore_box)
+		fail("the unit kept an anchored box it cannot pull")
+	if(!J.warned["nopull"])
+		fail("the unit did not flag the box it cannot pull to admins")
+	if(!J.brain.memory.is_blacklisted(box))
+		fail("the unmovable box was not remembered as a dead end")
 	qdel(box)
-	qdel(U)
+	qdel(J.body)
 
 /// Despawning during the real blocking dig (do_after inside attackby) must not runtime.
 /datum/unit_test/npc_borg_despawn_mid_dig/start()
@@ -515,8 +464,7 @@
 	var/obj/item/weapon/pickaxe/P = A.module_item(/obj/item/weapon/pickaxe)
 	A.activate_module(P)
 	A.select_module(P)
-	spawn(0)
-		A.bump_mine(M)
+	A.api_dig(M)
 	sleep(2)
 	npc_borg_despawn_unit(U)
 	sleep(8)
@@ -641,8 +589,8 @@
 	qdel(flaps)
 	qdel(U)
 
-/// An empty asteroid pocket bordered by space must not trap the unit: it widens the search
-/// to a real rock face elsewhere in the mine areas and never steps into space.
+/// An empty asteroid pocket bordered by space with no rock in reach is a mined-out area:
+/// the unit never steps into space, reports it once and stands by.
 /datum/unit_test/npc_borg_space_pocket_leaves/start()
 	var/turf/C = npc_test_spot(0, 0)
 	npc_test_clear(C, 3)
@@ -653,47 +601,20 @@
 	areas += A
 	var/list/record = list()
 	npc_test_make(C, /turf/unsimulated/floor/asteroid, A, record)
-	var/turf/prev = C
-	for(var/i = 1 to 46)
-		var/turf/N = get_step(prev, EAST)
-		npc_test_make(N, /turf/unsimulated/floor/asteroid, A, record)
-		prev = N
-	var/turf/rock = get_step(prev, EAST)
-	npc_test_make(rock, /turf/unsimulated/mineral, A, record)
-	// Space on the pocket's other sides: no rock within NPC_ROCK_SCAN_RADIUS.
-	for(var/dir in list(NORTH, SOUTH, WEST))
+	for(var/dir in list(NORTH, SOUTH, WEST, EAST))
 		var/turf/S = get_step(C, dir)
 		if(S)
 			npc_test_make(S, /turf/space, null, record)
-
-	var/mob/living/silicon/robot/npc_unit/U = new(C)
-	U.pick_module(SUPPLY_MODULE)
-	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
-	U.npc_brain = B
-	var/datum/npc_borg_job/miner/J = B.job
-	J.outpost_z = U.z
-
-	if(npc_can_step(U, C, get_step(C, WEST)))
-		npc_test_restore(record, A)
-		qdel(U)
-		fail("the unit would step into space")
-		return
-	var/turf/face = npc_find_rock_face_in_areas(U.z, get_turf(U), NPC_EXPLORE_WIDE_RADIUS)
-	if(!face)
-		npc_test_restore(record, A)
-		qdel(U)
-		fail("the wide search found no rock face beyond the pocket")
-		return
-	if(!face || get_area(face) == A)
-		npc_test_restore(record, A)
-		qdel(U)
-		fail("the wide search did not leave the pocket ([face])")
-		return
-	J.explore_asteroid()
-	if(istype(get_turf(U), /turf/space))
+	var/datum/npc_borg_job/miner/J = npc_test_miner(C, null, MINER_STATE_MINE)
+	J.explore()
+	if(istype(get_turf(J.body), /turf/space))
 		fail("the unit stepped into space")
+	if(!J.area_exhausted || J.state != MINER_STATE_STANDBY)
+		fail("a pocket with no rock was not reported as mined out (state=[J.state])")
+	if(!J.warned["exhausted"])
+		fail("the exhausted area was not reported to admins")
 	npc_test_restore(record, A)
-	qdel(U)
+	qdel(J.body)
 
 /// A rock that touches space and a simulated floor seals the outpost and is never mined.
 /datum/unit_test/npc_borg_outpost_seal_not_mined/start()
@@ -717,7 +638,7 @@
 	U.npc_brain = B
 	var/datum/npc_borg_job/miner/J = B.job
 	J.outpost_z = U.z
-	if(J.find_rock() == rock)
+	if(J.pick_face() == rock)
 		fail("the sealing rock was selected as a dig target")
 	qdel(U)
 
@@ -736,12 +657,12 @@
 	near_rock.ChangeTurf(/turf/unsimulated/mineral)
 	far_rock.ChangeTurf(/turf/unsimulated/mineral)
 	var/datum/npc_memory/mem = new /datum/npc_memory()
-	var/turf/first = npc_find_rock_edge(base, 5, mem)
+	var/turf/first = npc_find_rock_face_near(base, 5, mem)
 	if(!first)
 		fail("the scan found no rock face")
 		return
 	mem.note_unreachable(first)
-	var/turf/second = npc_find_rock_edge(base, 5, mem)
+	var/turf/second = npc_find_rock_face_near(base, 5, mem)
 	if(!second)
 		fail("the scan found no second face after blacklisting the first")
 	else if(second == first)
@@ -899,36 +820,25 @@
 	qdel(target)
 	qdel(U)
 
-/// The exact live geometry: box two tiles from the input, unit beside the box. The box
-/// must reach the input; no silent early exit.
+/// The box ends on the input by the unit walking onto the input and out the other side:
+/// the game's pull-follow leaves it on the input tile.
 /datum/unit_test/npc_borg_box_two_tiles/start()
 	var/turf/input = npc_test_spot(0, 0)
 	npc_test_clear(input, 4)
 	var/turf/stage = get_step(input, WEST)
-	var/turf/stage2 = get_step(stage, WEST)
-	var/turf/here = get_step(stage2, WEST)
-	if(!input || !stage || !here)
-		fail("no test turfs")
-		return
-	var/obj/structure/ore_box/box = new(stage2)
-	var/mob/living/silicon/robot/npc_unit/U = new(here)
-	U.pick_module(SUPPLY_MODULE)
-	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
-	U.npc_brain = B
-	var/datum/npc_borg_job/miner/J = B.job
-	J.ore_box = box
+	var/turf/here = get_step(stage, WEST)
+	var/obj/machinery/mineral/unloading_machine/M = new(get_step(input, SOUTH))
+	M.dir = SOUTH
+	var/datum/npc_borg_job/miner/J = npc_test_miner(here, stage, MINER_STATE_HAUL)
+	J.endpoint = M
 	J.endpoint_turf = input
-	var/datum/npc_actor/A = B.actor
-	A.in_tick = TRUE
-	for(var/i = 1 to 12)
-		if(get_turf(box) == input)
-			break
-		J.move_box(input)
-		A.step_path(NPC_STEPS_PER_TICK)
-	if(get_turf(box) != input)
-		fail("the box did not reach the input from two tiles ([get_turf(box)] last_error=[A.last_error])")
-	qdel(box)
-	qdel(U)
+	if(!npc_test_drive(J, 30, "box_on_input"))
+		fail("the box did not reach the input (box at [get_turf(J.ore_box)] state=[J.state] err=[J.brain.actor.last_error])")
+	if(J.state != MINER_STATE_DELIVER && J.state != MINER_STATE_HAUL)
+		fail("unexpected state [J.state]")
+	qdel(J.ore_box)
+	qdel(J.body)
+	qdel(M)
 
 /// A walk into plastic flaps is refused and reports the flap, not an empty blocker.
 /datum/unit_test/npc_borg_flap_reported/start()
@@ -1021,16 +931,14 @@
 	SSnpc_units.path_queue = list()
 	qdel(U)
 
-/// Metaclub-like: the switch is 5 tiles from the line. Once the box is on the input the
-/// unit must let go before walking there; the box stays put and the belt ends forward.
+/// With the box on the input the unit lets go before it walks to the switch, so the box
+/// stays on the line (Metaclub's switch is 5 tiles from the input).
 /datum/unit_test/npc_borg_switch_after_release/start()
 	var/turf/input = npc_test_spot(0, 0)
 	npc_test_clear(input, 6)
 	var/turf/m_t = get_step(input, NORTH)
 	var/turf/conv_t = get_step(m_t, EAST)
-	var/turf/switch_t = get_step(input, WEST)
-	switch_t = get_step(switch_t, WEST)
-	switch_t = get_step(switch_t, WEST)
+	var/turf/switch_t = get_step(get_step(get_step(input, WEST), WEST), WEST)
 	var/obj/machinery/mineral/unloading_machine/M = new(m_t)
 	M.dir = EAST
 	var/obj/machinery/conveyor/C = new(conv_t)
@@ -1038,19 +946,15 @@
 	var/obj/machinery/conveyor_switch/S = new(switch_t)
 	S.id_tag = "meta_line"
 	var/obj/structure/ore_box/box = new(input)
-	var/mob/living/silicon/robot/npc_unit/U = new(input)
-	U.pick_module(SUPPLY_MODULE)
-	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
-	U.npc_brain = B
-	var/datum/npc_borg_job/miner/J = B.job
+	var/datum/npc_borg_job/miner/J = npc_test_miner(get_step(input, SOUTH), null, MINER_STATE_DELIVER)
 	J.endpoint = M
 	J.endpoint_turf = input
 	J.ore_box = box
-	J.outpost_z = U.z
-	J.phase = MINER_PHASE_UNLOAD
-	U.start_pulling(box)
-	for(var/i = 1 to 3)
-		J.step_unload()
+	J.body.start_pulling(box)
+	for(var/i = 1 to 8)
+		if(S.position == 1)
+			break
+		J.work()
 	if(get_turf(box) != input)
 		fail("the box moved off the line while the unit walked to the switch: [get_turf(box)]")
 	if(S.position != 1)
@@ -1059,47 +963,23 @@
 	qdel(C)
 	qdel(M)
 	qdel(box)
-	qdel(U)
+	qdel(J.body)
 
-/// The Box dead-end alcove (window N, wall S, machine E, box W) has no tile a player can
-/// stand on and still be Adjacent() to the input: the endpoint picker must refuse it as a
-/// box line instead of letting the unit oscillate.
+/// The Box dead-end alcove (window N, wall S, machine E, box W) has one free side: a box
+/// cannot be walked on and out, and no tile beside the input lets a player drag it in.
+/// The line picker must refuse it instead of letting the unit oscillate.
 /datum/unit_test/npc_borg_box_alcove/start()
 	var/turf/input = npc_test_spot(0, 0)
 	npc_test_clear(input, 3)
-	var/turf/stage = get_step(input, WEST)
-	var/turf/stage2 = get_step(stage, WEST)
-	var/turf/here = get_step(stage2, WEST)
-	var/turf/n_t = get_step(input, NORTH)
-	var/turf/s_t = get_step(input, SOUTH)
-	var/turf/e_t = get_step(input, EAST)
-	n_t.ChangeTurf(/turf/simulated/wall)
-	s_t.ChangeTurf(/turf/simulated/wall)
-	new /obj/machinery/mineral/unloading_machine(e_t)
-	var/obj/structure/ore_box/box = new(stage2)
-	var/mob/living/silicon/robot/npc_unit/U = new(here)
-	U.pick_module(SUPPLY_MODULE)
-	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
-	U.npc_brain = B
-	var/datum/npc_borg_job/miner/J = B.job
-	J.ore_box = box
-	J.endpoint_turf = input
-	var/datum/npc_actor/A = B.actor
-	A.in_tick = TRUE
-	for(var/i = 1 to 40)
-		if(get_turf(box) == input)
-			break
-		if(A.walking)
-			A.step_path(NPC_STEPS_PER_TICK)
-		else
-			J.move_box(input)
-			A.step_path(NPC_STEPS_PER_TICK)
-	if(npc_find_adjacent_turf(input, null, null, null))
-		fail("the dead-end input was reported as draggable")
-	if(get_turf(box) == input)
-		fail("a box reached a dead-end input with no legal player drag")
-	qdel(box)
-	qdel(U)
+	get_step(input, NORTH).ChangeTurf(/turf/simulated/wall)
+	get_step(input, SOUTH).ChangeTurf(/turf/simulated/wall)
+	var/obj/machinery/mineral/unloading_machine/M = new(get_step(input, EAST))
+	M.dir = EAST
+	if(npc_input_haulable(input))
+		fail("the dead-end input was reported as haulable")
+	if(npc_line_stage_turf(M))
+		fail("the dead-end line was accepted for a box")
+	qdel(M)
 
 /// Two units, one box already on the input: the second empties its satchel into that box
 /// (the player action) and both loads end in the same ore box.
@@ -1130,8 +1010,9 @@
 		fail("test setup: unit 2 collected nothing")
 		qdel(U2)
 		return
+	J2.state = MINER_STATE_HAUL
 	for(var/i = 1 to NPC_LINE_BUSY_WAITS)
-		J2.step_unload()
+		J2.work()
 	if(!length(B.contents))
 		fail("the unit stashed into another unit's box")
 	if(length(line_box.stored_ores))
@@ -1163,9 +1044,9 @@
 	var/obj/machinery/mineral/unloading_machine/M1 = new(u1_t)
 	M1.dir = EAST
 	var/obj/machinery/mineral/processing_unit/P1 = new(get_step(u1_t, NORTH))
-	if(!npc_find_adjacent_turf(get_step(M1, WEST), null, null, null) || !npc_find_adjacent_turf(get_step(M2, WEST), null, null, null))
+	if(!npc_input_haulable(get_step(M1, WEST)) || !npc_input_haulable(get_step(M2, WEST)))
 		SSnpc_units.dispatcher.allow_any_line_area = FALSE
-		fail("test setup: inputs are not player-draggable")
+		fail("test setup: inputs are not haulable")
 		return
 	var/obj/machinery/mineral/unloading_machine/pick = npc_find_processing_endpoint(base.z, base)
 	if(pick != M1)
@@ -1301,55 +1182,21 @@
 	qdel(H)
 	qdel(U)
 
-/// With no endpoint, the unit still goes out and mines until full, then stands by.
+/// With no line the unit does not start a dig it cannot deliver: it stands by and retries
+/// on the timer.
 /datum/unit_test/npc_borg_no_line_still_mines/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 2)
-	var/mob/living/silicon/robot/npc_unit/U = new(T)
-	U.pick_module(SUPPLY_MODULE)
-	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
-	U.npc_brain = B
-	var/datum/npc_borg_job/miner/J = B.job
-	J.resolved = TRUE
-	J.endpoint = null
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_RESOLVE)
+	J.work() // no mining shuttle in the test world
+	assert_eq(J.state, MINER_STATE_STANDBY)
 	J.next_resolve_time = world.time + 1000
-	J.outpost_z = U.z
-	J.phase = MINER_PHASE_TO_OUTPOST
 	J.work()
-	if(J.phase != MINER_PHASE_MINE && J.phase != MINER_PHASE_TO_OUTPOST)
-		fail("an unresolved unit stopped working ([J.phase])")
-	qdel(U)
-
-/// Stashing requires reach: a unit away from the line box must not teleport ore into it.
-/datum/unit_test/npc_borg_stash_requires_reach/start()
-	var/turf/input = npc_test_spot(0, 0)
-	npc_test_clear(input, 4)
-	var/obj/structure/ore_box/line_box = new(input)
-	var/turf/far = get_step(input, WEST)
-	far = get_step(far, WEST)
-	far = get_step(far, WEST)
-	var/mob/living/silicon/robot/npc_unit/U = new(far)
-	U.pick_module(SUPPLY_MODULE)
-	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
-	U.npc_brain = B
-	var/datum/npc_borg_job/miner/J = B.job
-	J.endpoint_turf = input
-	J.outpost_z = U.z
-	J.ore_box = null
-	var/obj/item/weapon/storage/bag/ore/auto/Bag = J.bag()
-	var/obj/item/stack/ore/iron/O = new(get_turf(U))
-	O.amount = 5
-	Bag.auto_collect(get_turf(U))
-	if(!length(Bag.contents))
-		fail("test setup: nothing collected")
-		return
-	J.step_unload()
-	if(!length(Bag.contents))
-		fail("ore was stashed into a box the unit was not next to")
-	if(length(line_box.stored_ores))
-		fail("the remote line box received ore")
-	qdel(line_box)
-	qdel(U)
+	assert_eq(J.state, MINER_STATE_STANDBY) // timer not due
+	J.next_resolve_time = world.time - 1
+	J.work()
+	assert_eq(J.state, MINER_STATE_RESOLVE) // due: look again
+	qdel(J.body)
 
 /// A unit destroyed while holding a claim frees it (brain owner, halt releases).
 /datum/unit_test/npc_borg_claim_released_on_destroy/start()
@@ -1471,7 +1318,7 @@
 	var/obj/item/weapon/pickaxe/P = A.module_item(/obj/item/weapon/pickaxe)
 	A.activate_module(P)
 	A.select_module(P)
-	if(!A.start_dig(M))
+	if(!A.api_dig(M))
 		fail("test setup: the dig did not start")
 		return
 	// Let the spawned dig start its do_after so the retreat interrupts a live dig.
@@ -1558,7 +1405,7 @@
 		fail("test setup: the claim was not taken")
 		qdel(U)
 		return
-	A.start_dig(M)
+	A.api_dig(M)
 	sleep(5)
 	// Abort the same way a retreat does: move the body off the rock.
 	step(U, WEST)
@@ -1602,13 +1449,14 @@
 	J.ore_box = box
 	J.unload_wait = NPC_UNLOAD_WAIT - 1
 	J.unload_timeouts = NPC_UNLOAD_TIMEOUTS - 1
-	J.step_unload()
+	J.state = MINER_STATE_DELIVER
+	J.work()
 	if(J.endpoint)
 		fail("a line that never emptied the box stayed selected")
 	if(!SSnpc_units.dispatcher.endpoint_is_bad(M, B))
 		fail("the line was not marked bad for this unit")
-	if(J.phase != MINER_PHASE_MINE)
-		fail("the unit did not resume mining after the line timed out ([J.phase])")
+	if(J.state != MINER_STATE_MINE)
+		fail("the unit did not resume mining after the line timed out ([J.state])")
 	qdel(U)
 	qdel(M)
 
@@ -1815,32 +1663,31 @@
 		fail("the unit wandered without resolving the blocked step")
 	qdel(U)
 
-/// An adjacent rock face is mined without an approach walk, so faces chain.
+/// An ore face beside the unit is dug before any walk, and before a plain face beside it:
+/// from one standing tile the unit digs the ore around it first.
 /datum/unit_test/npc_borg_adjacent_face_chain/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 4)
-	var/turf/face1 = get_step(T, EAST)
-	var/turf/face2 = get_step(T, NORTH)
-	face1.ChangeTurf(/turf/unsimulated/mineral)
-	face2.ChangeTurf(/turf/unsimulated/mineral)
-	// A far ore rock must not beat the adjacent plain faces.
-	var/turf/far = get_step(get_step(get_step(T, WEST), WEST), NORTH)
-	far.ChangeTurf(/turf/unsimulated/mineral)
-	var/mob/living/silicon/robot/npc_unit/U = new(T)
-	U.pick_module(SUPPLY_MODULE)
-	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
-	U.npc_brain = B
-	var/datum/npc_borg_job/miner/J = B.job
-	var/turf/pick = J.find_rock()
-	if(!pick || !npc_in_reach(U, pick))
-		fail("the miner did not pick an adjacent rock face ([pick])")
-		qdel(U)
+	var/turf/plain = get_step(T, WEST)
+	var/turf/ore1 = get_step(T, EAST)
+	var/turf/ore2 = get_step(T, NORTH)
+	var/turf/far = get_step(get_step(get_step(T, SOUTH), SOUTH), SOUTH)
+	for(var/turf/R in list(plain, ore1, ore2, far))
+		R.ChangeTurf(/turf/unsimulated/mineral)
+	for(var/turf/unsimulated/mineral/M in list(ore1, ore2, far))
+		M.mineral = new /mineral/iron
+		M.mineral.spread = FALSE
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T)
+	var/turf/pick = J.pick_face()
+	if(!pick || pick == plain || !npc_in_reach(J.body, pick))
+		fail("the miner did not pick an adjacent ore face ([pick])")
+		qdel(J.body)
 		return
 	pick.ChangeTurf(/turf/simulated/floor)
-	var/turf/next = J.find_rock()
-	if(!next || !npc_in_reach(U, next))
-		fail("the miner stopped chaining adjacent faces ([next])")
-	qdel(U)
+	var/turf/next = J.pick_face()
+	if(!next || next == plain || !npc_in_reach(J.body, next))
+		fail("the miner stopped chaining adjacent ore faces ([next])")
+	qdel(J.body)
 
 /// The satchel auto-collects on the move and auto-fills a pulled box: no stash call.
 /datum/unit_test/npc_borg_pulled_box_autofill/start()
@@ -1908,57 +1755,64 @@
 	qdel(U)
 	qdel(box)
 
-/// A full box turns the next mining think into the haul to the line.
+/// A full load (satchel plus box) turns the next mining think into the haul to the line.
 /datum/unit_test/npc_borg_box_threshold_hauls/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 3)
-	var/obj/structure/ore_box/box = new(get_step(T, WEST))
-	var/mob/living/silicon/robot/npc_unit/U = new(T)
-	U.pick_module(SUPPLY_MODULE)
-	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
-	U.npc_brain = B
-	var/datum/npc_borg_job/miner/J = B.job
-	J.outpost_z = U.z
-	J.ore_box = box
-	box.stored_ores["iron"] = NPC_BOX_FULL_AMOUNT
-	J.step_mine()
-	if(J.phase != MINER_PHASE_UNLOAD)
-		fail("a full box did not trigger the haul ([J.phase])")
-	qdel(U)
-	qdel(box)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, get_step(T, WEST))
+	J.ore_box.stored_ores["iron"] = NPC_BOX_FULL_AMOUNT - 1
+	assert_eq(J.load_amount(), NPC_BOX_FULL_AMOUNT - 1)
+	var/obj/item/stack/ore/iron/O = new(T)
+	O.amount = 1
+	J.bag().auto_collect(T) // the last ore is still in the satchel: it counts
+	assert_eq(J.load_amount(), NPC_BOX_FULL_AMOUNT)
+	J.work()
+	if(J.state != MINER_STATE_HAUL)
+		fail("a full load did not trigger the haul ([J.state])")
+	qdel(J.ore_box)
+	qdel(J.body)
 
-/// No remote stash: a distant box never receives the satchel's ore.
+/// No remote stash: the satchel only empties into a box the unit is next to (`api_use_with`
+/// is a click, and a click needs reach).
 /datum/unit_test/npc_borg_no_remote_stash/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 4)
 	var/turf/far = get_step(get_step(T, WEST), WEST)
 	var/obj/structure/ore_box/box = new(far)
-	var/mob/living/silicon/robot/npc_unit/U = new(T)
-	U.pick_module(SUPPLY_MODULE)
-	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
-	U.npc_brain = B
-	var/datum/npc_borg_job/miner/J = B.job
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T)
+	var/datum/npc_actor/A = J.brain.actor
 	var/obj/item/weapon/storage/bag/ore/auto/Bag = J.bag()
 	var/obj/item/stack/ore/iron/O = new(T)
 	O.amount = 5
 	Bag.auto_collect(T)
 	if(!length(Bag.contents))
 		fail("test setup: nothing collected")
-		qdel(U)
+		qdel(J.body)
 		return
-	var/turf/before = get_turf(U)
-	J.stash_at(box)
-	if(get_turf(U) != before)
+	var/turf/before = get_turf(J.body)
+	assert_eq(A.api_use_with(Bag, box), FALSE)
+	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	if(get_turf(J.body) != before)
 		fail("the unit walked to a distant box to stash")
 	if(length(box.stored_ores))
 		fail("a distant box received a remote stash")
 	if(!length(Bag.contents))
 		fail("the distant stash consumed the bag's ore")
-	qdel(U)
+	// Beside the box the same click empties the satchel, and the previous module is back.
+	box.forceMove(get_step(T, EAST))
+	var/obj/item/previous = J.body.module_active
+	assert_eq(A.api_use_with(Bag, box), TRUE)
+	if(length(Bag.contents))
+		fail("the satchel was not emptied into the adjacent box")
+	if(box.stored_ores[/obj/item/stack/ore/iron] < 5)
+		fail("the box did not receive the ore")
+	assert_eq(J.body.module_active, previous)
+	qdel(J.body)
 	qdel(box)
 
-/// From one tile the miner digs adjacent faces in a row, without moving, and the ore ends
-/// in the pulled box.
+/// With two ore faces beside the unit, the first dig's ore is gathered with the satchel
+/// without moving; the last one is stepped onto, so the walk-over collects it and the box
+/// trails into the tile the unit left.
 /datum/unit_test/npc_borg_adjacent_dig_chain/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 4)
@@ -1972,32 +1826,68 @@
 		M.minimum_mine_time = 0
 		M.busy = FALSE
 		M.last_act = 0
-	var/obj/structure/ore_box/box = new(get_step(T, WEST))
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, get_step(T, WEST))
+	var/obj/structure/ore_box/box = J.ore_box
+	J.work()
+	sleep(30)
+	if(get_turf(J.body) != T)
+		fail("the unit moved after the first dig with another ore face beside it ([get_turf(J.body)] vs [T])")
+	var/dug = 0
+	for(var/turf/R in list(east_rock, north_rock))
+		if(!istype(R, /turf/unsimulated/mineral))
+			dug++
+	assert_eq(dug, 1)
+	if(!length(J.bag().contents))
+		fail("the first dig's ore was not gathered with the satchel")
+	J.work()
+	sleep(30)
+	for(var/turf/R in list(east_rock, north_rock))
+		if(istype(R, /turf/unsimulated/mineral))
+			fail("the second adjacent face was not dug from the same tile")
+	if(get_turf(J.body) == T)
+		fail("the unit did not step onto the last cleared tile")
+	if(J.box_amount() <= 0 || length(J.bag().contents))
+		fail("the ore did not end in the pulled box (box=[J.box_amount()] bag=[length(J.bag().contents)])")
+	if(J.body.pulling != box || get_turf(box) == get_turf(J.body))
+		fail("the box is not trailing the unit")
+	qdel(J.body)
+	qdel(box)
+
+/// A miner unit at `T` with the gear on, the outpost on its z-level and the job in `state`.
+/// With `box_t`, an ore box there is pulled (the unit must be beside it).
+/proc/npc_test_miner(var/turf/T, var/turf/box_t = null, var/state = MINER_STATE_MINE)
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	U.pick_module(SUPPLY_MODULE)
 	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
 	U.npc_brain = B
 	var/datum/npc_borg_job/miner/J = B.job
 	J.outpost_z = U.z
-	J.ore_box = box
-	if(!J.ensure_gear() || !body_start_pull(U, box))
-		fail("test setup: the gear or the pull failed")
-		qdel(U)
-		return
-	J.step_mine()
-	sleep(50)
-	if(get_turf(U) != T)
-		fail("the unit moved while digging adjacent faces ([get_turf(U)] vs [T])")
-	if(istype(locate(east_rock.x,east_rock.y,east_rock.z), /turf/unsimulated/mineral) && istype(locate(north_rock.x,north_rock.y,north_rock.z), /turf/unsimulated/mineral))
-		fail("neither adjacent face was dug")
-	J.step_mine()
-	sleep(50)
-	if(istype(locate(east_rock.x,east_rock.y,east_rock.z), /turf/unsimulated/mineral) || istype(locate(north_rock.x,north_rock.y,north_rock.z), /turf/unsimulated/mineral))
-		fail("the second adjacent face was not dug from the same tile")
-	if(J.box_amount() <= 0)
-		fail("the ore from the adjacent faces did not reach the pulled box")
-	qdel(U)
-	qdel(box)
+	J.ensure_gear()
+	J.state = state
+	if(box_t)
+		var/obj/structure/ore_box/box = new(box_t)
+		J.ore_box = box
+		body_start_pull(U, box)
+	return J
+
+/// Runs the brain's loop the way the subsystem does, without the MC: walk a live path,
+/// wait out a dig, otherwise work. Stops when `done` (a proc name on `J`) says so or after
+/// `fires` fires. Returns TRUE when it finished.
+/proc/npc_test_drive(var/datum/npc_borg_job/miner/J, var/fires, var/done, var/wait = 2)
+	var/datum/npc_actor/A = J.brain.actor
+	A.in_tick = TRUE
+	for(var/fire = 1 to fires)
+		if(call(J, done)())
+			A.in_tick = FALSE
+			return TRUE
+		A.paths_this_think = 0
+		if(A.walking)
+			A.step_path(NPC_STEPS_PER_TICK)
+		else if(!A.digging)
+			J.work()
+		sleep(wait)
+	A.in_tick = FALSE
+	return call(J, done)() ? TRUE : FALSE
 
 /// Starts a pull only when the unit is beside the box (helper for the box tests).
 /proc/body_start_pull(var/mob/living/silicon/robot/npc_unit/U, var/obj/structure/ore_box/box)
@@ -2169,3 +2059,559 @@
 	qdel(box)
 	qdel(U)
 	npc_test_restore(record, zone)
+
+
+// ---------------------------------------------------------------------------
+// The NPC action API: each action with the gate it enforces and its success path.
+// ---------------------------------------------------------------------------
+
+/// A thing whose `attack_hand` records who clicked it and what they held.
+/obj/structure/npc_act_probe
+	name = "act probe"
+	var/clicks = 0
+	var/mob/clicker = null
+	var/clicker_active = "unset"
+
+/obj/structure/npc_act_probe/attack_hand(mob/user)
+	clicks++
+	clicker = user
+	var/mob/living/silicon/robot/R = user
+	clicker_active = istype(R) ? R.module_active : "not a borg"
+
+/datum/unit_test/npc_borg_api_step/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 3)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	assert_eq(A.api_step(locate(T.x + 2, T.y, T.z)), FALSE) // not one tile away
+	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	assert_eq(get_turf(U), T)
+	U.paralysis = 1
+	assert_eq(A.api_step(get_step(T, EAST)), FALSE) // a stunned unit cannot step
+	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	U.paralysis = 0
+	assert_eq(A.api_step(get_step(T, EAST)), TRUE)
+	assert_eq(get_turf(U), get_step(T, EAST))
+	qdel(U)
+
+/datum/unit_test/npc_borg_api_walk/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 5)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	var/turf/goal = locate(T.x + 3, T.y + 1, T.z)
+	U.paralysis = 1
+	assert_eq(A.api_walk_to(goal, FALSE), FALSE)
+	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	assert_eq(get_turf(U), T)
+	U.paralysis = 0
+	assert_eq(A.api_walk_to(goal, FALSE), TRUE)
+	assert_eq(get_turf(U), goal)
+	var/obj/structure/ore_box/box = new(locate(T.x - 3, T.y, T.z))
+	A.paths_this_think = 0 // the brain resets the budget every think
+	assert_eq(A.api_walk_beside(box), TRUE)
+	if(!U.Adjacent(box))
+		fail("api_walk_beside did not stop beside the box")
+	qdel(box)
+	qdel(U)
+
+/datum/unit_test/npc_borg_api_use_gates/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 4)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T)
+	var/datum/npc_actor/A = J.brain.actor
+	var/obj/item/weapon/storage/bag/ore/auto/Bag = J.bag()
+	var/obj/structure/ore_box/near = new(get_step(T, EAST))
+	var/obj/structure/ore_box/far = new(locate(T.x + 3, T.y, T.z))
+	var/obj/item/stack/ore/iron/O = new(T)
+	O.amount = 3
+	Bag.auto_collect(T)
+	A.select_module(Bag)
+	assert_eq(A.api_use(far), FALSE) // out of reach (cyborg.dm:82)
+	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	if(!length(Bag.contents))
+		fail("a refused use still emptied the satchel")
+	J.body.module_active = null
+	assert_eq(A.api_use(near), FALSE) // nothing active
+	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	A.select_module(Bag)
+	J.body.paralysis = 1
+	assert_eq(A.api_use(near), FALSE) // a stunned unit cannot click
+	J.body.paralysis = 0
+	assert_eq(A.api_use(near), TRUE)
+	if(length(Bag.contents))
+		fail("the satchel was not emptied into the adjacent box by api_use")
+	qdel(near)
+	qdel(far)
+	qdel(J.body)
+
+/datum/unit_test/npc_borg_api_use_in_hand/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 2)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	var/obj/item/weapon/storage/bag/ore/auto/Bag = A.module_item(/obj/item/weapon/storage/bag/ore/auto)
+	assert_eq(A.api_use_in_hand(Bag), FALSE) // not in a slot yet
+	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	A.activate_module(Bag)
+	var/before = Bag.handling
+	assert_eq(A.api_use_in_hand(Bag), TRUE)
+	if(Bag.handling == before)
+		fail("clicking the satchel did not toggle its auto-loader")
+	qdel(U)
+
+/datum/unit_test/npc_borg_api_dig_gates/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 4)
+	var/turf/near_rock = get_step(T, EAST)
+	var/turf/far_rock = locate(T.x + 3, T.y, T.z)
+	near_rock.ChangeTurf(/turf/unsimulated/mineral)
+	far_rock.ChangeTurf(/turf/unsimulated/mineral)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T)
+	var/datum/npc_actor/A = J.brain.actor
+	assert_eq(A.api_dig(get_step(T, WEST)), FALSE) // not a rock
+	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	assert_eq(A.api_dig(far_rock), FALSE) // not next to it
+	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	J.body.module_active = null
+	assert_eq(A.api_dig(near_rock), FALSE) // no drill selected
+	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	if(A.digging)
+		fail("a refused dig left the actor digging")
+	near_rock.ChangeTurf(/turf/simulated/floor)
+	far_rock.ChangeTurf(/turf/simulated/floor)
+	qdel(J.body)
+
+/// The default `npc_act` is the empty-hand click, with the player's gates in front of it.
+/datum/unit_test/npc_borg_act_default_route/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 4)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T)
+	var/datum/npc_actor/A = J.brain.actor
+	var/obj/structure/npc_act_probe/near = new(get_step(T, EAST))
+	var/obj/structure/npc_act_probe/far = new(locate(T.x + 3, T.y, T.z))
+	assert_eq(J.body.module_active, J.drill()) // a drill is in hand before the act
+	assert_eq(A.api_act(near), NPC_ACT_DONE)
+	assert_eq(near.clicks, 1) // the proc a player's click reaches
+	assert_eq(near.clicker, J.body)
+	assert_eq(near.clicker_active, null) // with the empty hand
+	assert_eq(J.body.module_active, null)
+	assert_eq(A.api_act(far), NPC_ACT_REFUSED) // not adjacent
+	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	assert_eq(far.clicks, 0)
+	J.body.paralysis = 1
+	assert_eq(A.api_act(near), NPC_ACT_REFUSED) // incapacitated
+	assert_eq(near.clicks, 1)
+	J.body.paralysis = 0
+	// Not an NPC unit: refused, never clicked (a player cannot reach `npc_act`).
+	var/mob/living/silicon/robot/plain = new(get_step(T, NORTH))
+	assert_eq(near.npc_act(plain), NPC_ACT_REFUSED)
+	assert_eq(near.clicks, 1)
+	qdel(plain)
+	qdel(near)
+	qdel(far)
+	qdel(J.body)
+
+/// "forward" on a conveyor switch clicks until the belt runs forward, and refuses a one-way
+/// reverse switch.
+/datum/unit_test/npc_borg_act_switch/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 4)
+	var/obj/machinery/conveyor_switch/S = new(get_step(T, EAST))
+	S.id_tag = "act_a"
+	S.convdir = 0
+	S.position = -1 // reverse start: needs two clicks
+	S.last_pos = -1
+	var/obj/machinery/conveyor_switch/one_way = new(get_step(T, WEST))
+	one_way.id_tag = "act_b"
+	one_way.convdir = -1
+	one_way.position = 0
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	assert_eq(A.api_act(S, "forward"), NPC_ACT_DONE)
+	assert_eq(S.position, 1)
+	assert_eq(A.api_act(S, "forward"), NPC_ACT_DONE) // already forward: no click
+	assert_eq(S.position, 1)
+	assert_eq(A.api_act(one_way, "forward"), NPC_ACT_REFUSED)
+	assert_eq(A.last_error_code, NPC_FAIL_UNSUPPORTED)
+	if(one_way.position == 1)
+		fail("a one-way reverse switch reached forward")
+	// Out of reach: refused by the gate, the switch is not touched.
+	U.forceMove(locate(T.x, T.y + 3, T.z))
+	S.position = 0
+	assert_eq(A.api_act(S, "forward"), NPC_ACT_REFUSED)
+	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	assert_eq(S.position, 0)
+	qdel(S)
+	qdel(one_way)
+	qdel(U)
+
+/datum/unit_test/npc_borg_api_shuttle_send_gates/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 4)
+	var/obj/machinery/computer/shuttle_control/C = new(locate(T.x + 3, T.y, T.z))
+	var/obj/docking_port/destination/P = new(T)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.robot_access = get_all_accesses()
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	assert_eq(A.api_shuttle_send(C, P), FALSE) // out of reach
+	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	U.forceMove(get_step(C, WEST))
+	C.allow_silicons = 0
+	assert_eq(A.api_shuttle_send(C, P), FALSE) // the console refuses silicons
+	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	if(C.selected_port)
+		fail("a refused send still selected a port")
+	qdel(U)
+	qdel(P)
+	qdel(C)
+
+/datum/unit_test/npc_borg_api_enter/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 4)
+	var/obj/machinery/recharge_station/npc_dock/D = new(get_step(T, EAST))
+	D.prepare()
+	D.stat = 0 // the fixture block has no area power
+	var/mob/living/silicon/robot/npc_unit/U = new(locate(T.x - 2, T.y, T.z))
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	assert_eq(A.api_enter(D), FALSE) // two tiles away
+	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	U.forceMove(T)
+	assert_eq(A.api_enter(D), TRUE)
+	assert_eq(U.loc, D)
+	D.go_out()
+	qdel(U)
+	qdel(D)
+
+// ---------------------------------------------------------------------------
+// The miner state machine: one test per transition.
+// ---------------------------------------------------------------------------
+
+/datum/unit_test/npc_borg_state_gear/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 2)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_borg_job/miner/J = B.job
+	J.state = MINER_STATE_GEAR
+	J.work()
+	assert_eq(J.state, MINER_STATE_TO_OUTPOST)
+	assert_eq(U.module_active, J.drill())
+	assert_eq(J.bag().handling, TRUE)
+	assert_eq(U.activated(J.bag()), TRUE)
+	// A unit with no supply module cannot work: the brain stands down.
+	var/mob/living/silicon/robot/npc_unit/bare = new(T)
+	var/datum/npc_borg_brain/B2 = new(bare, /datum/npc_borg_job/miner)
+	bare.npc_brain = B2
+	B2.job:state = MINER_STATE_GEAR
+	B2.job:work()
+	assert_eq(B2.halted, TRUE)
+	qdel(bare)
+	qdel(U)
+
+/datum/unit_test/npc_borg_state_to_outpost/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 3)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, get_step(T, WEST), MINER_STATE_TO_OUTPOST)
+	assert_eq(J.body.pulling, J.ore_box)
+	J.work() // already on the outpost z-level: nothing to ride
+	assert_eq(J.state, MINER_STATE_GET_BOX)
+	assert_eq(J.body.pulling, null) // the box never rides a shuttle
+	qdel(J.ore_box)
+	qdel(J.body)
+
+/datum/unit_test/npc_borg_state_get_box/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 6)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_GET_BOX)
+	var/obj/structure/ore_box/box = new(locate(T.x + 4, T.y, T.z))
+	J.ore_box = box
+	if(!npc_test_drive(J, 30, "box_in_tow"))
+		fail("the unit did not get hold of the box (state=[J.state] err=[J.brain.actor.last_error])")
+	assert_eq(J.state, MINER_STATE_MINE)
+	// A box on the unit's own tile is not beside it: the unit lets go, steps off and takes
+	// hold again, so the box trails one tile behind.
+	box.forceMove(get_turf(J.body))
+	J.state = MINER_STATE_MINE
+	J.work()
+	assert_eq(J.state, MINER_STATE_GET_BOX)
+	if(!npc_test_drive(J, 10, "box_in_tow"))
+		fail("the unit did not recover a box on its own tile")
+	if(get_turf(box) == get_turf(J.body))
+		fail("the box still shares the unit's tile")
+	qdel(box)
+	qdel(J.body)
+
+/datum/unit_test/npc_borg_state_haul_to_deliver/start()
+	var/turf/input = npc_test_spot(0, 0)
+	npc_test_clear(input, 6)
+	var/turf/stage = locate(input.x - 4, input.y, input.z)
+	var/turf/here = locate(input.x - 3, input.y, input.z)
+	var/obj/machinery/mineral/unloading_machine/M = new(get_step(input, SOUTH))
+	M.dir = SOUTH
+	var/datum/npc_borg_job/miner/J = npc_test_miner(here, stage, MINER_STATE_HAUL)
+	J.endpoint = M
+	J.endpoint_turf = input
+	var/datum/npc_actor/A = J.brain.actor
+	A.in_tick = TRUE
+	for(var/fire = 1 to 40)
+		if(J.state == MINER_STATE_DELIVER)
+			break
+		A.paths_this_think = 0
+		if(A.walking)
+			A.step_path(NPC_STEPS_PER_TICK)
+		else
+			J.work()
+		var/turf/now = get_turf(J.body)
+		if(get_turf(J.ore_box) == now)
+			fail("the box shares the unit's tile at ([now.x],[now.y])")
+			break
+		if(J.body.pulling == J.ore_box && !J.body.Adjacent(J.ore_box))
+			fail("the box is not beside the unit at ([now.x],[now.y])")
+			break
+		sleep(1)
+	if(J.state != MINER_STATE_DELIVER || !J.box_on_input())
+		fail("the haul did not end with the box on the input (state=[J.state] box=[get_turf(J.ore_box)] err=[A.last_error])")
+	qdel(J.ore_box)
+	qdel(J.body)
+	qdel(M)
+
+/datum/unit_test/npc_borg_state_deliver_to_get_box/start()
+	var/turf/input = npc_test_spot(0, 0)
+	npc_test_clear(input, 4)
+	var/obj/machinery/mineral/unloading_machine/M = new(get_step(input, SOUTH))
+	M.dir = SOUTH
+	var/obj/structure/ore_box/box = new(input)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(get_step(input, NORTH), null, MINER_STATE_DELIVER)
+	J.endpoint = M
+	J.endpoint_turf = input
+	J.ore_box = box
+	box.stored_ores[/obj/item/stack/ore/iron] = 7
+	J.work()
+	assert_eq(J.state, MINER_STATE_DELIVER) // still full: wait for the unloader
+	M.process() // the unloading machine dumps a box on its input (machine_unloading.dm:70)
+	J.work()
+	assert_eq(J.state, MINER_STATE_GET_BOX) // emptied: take the box back and mine on
+	assert_eq(length(box.stored_ores), 0)
+	qdel(box)
+	qdel(M)
+	qdel(J.body)
+
+/// A one-way reverse switch can never run the belt forward: that line is dropped for this
+/// unit and mining resumes (the box is kept).
+/datum/unit_test/npc_borg_state_deliver_one_way_line_dropped/start()
+	var/turf/input = npc_test_spot(0, 0)
+	npc_test_clear(input, 5)
+	var/obj/machinery/mineral/unloading_machine/M = new(get_step(input, SOUTH))
+	M.dir = SOUTH
+	var/obj/machinery/conveyor/C = new(get_step(M, SOUTH))
+	C.id_tag = "oneway_line"
+	var/turf/switch_t = locate(input.x + 2, input.y, input.z)
+	var/obj/machinery/conveyor_switch/S = new(switch_t)
+	S.id_tag = "oneway_line"
+	S.convdir = -1
+	S.position = 0
+	var/obj/structure/ore_box/box = new(input)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(get_step(switch_t, NORTH), null, MINER_STATE_DELIVER)
+	J.endpoint = M
+	J.endpoint_turf = input
+	J.ore_box = box
+	J.work()
+	if(J.endpoint)
+		fail("a line whose switch cannot run forward stayed selected")
+	if(!SSnpc_units.dispatcher.endpoint_is_bad(M, J.brain))
+		fail("the one-way line was not marked bad for this unit")
+	assert_eq(J.state, MINER_STATE_MINE)
+	qdel(box)
+	qdel(S)
+	qdel(C)
+	qdel(M)
+	qdel(J.body)
+
+/datum/unit_test/npc_borg_state_standby_exhausted_halts/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 2)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_STANDBY)
+	J.station_z = T.z
+	J.station_dock_turf = T
+	J.area_exhausted = TRUE
+	J.work() // at the station dock with nothing left to mine
+	assert_eq(J.brain.halted, TRUE)
+	qdel(J.body)
+
+/datum/unit_test/npc_borg_state_recharge_round_trip/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 2)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T)
+	J.station_z = T.z // already on the station z-level: nothing to ride
+	J.route_to_recharge()
+	assert_eq(J.state, MINER_STATE_RECHARGE)
+	J.on_recharged()
+	assert_eq(J.state, MINER_STATE_GEAR)
+	qdel(J.body)
+
+// ---------------------------------------------------------------------------
+// Digging: failures, retries and the loop as a whole.
+// ---------------------------------------------------------------------------
+
+/// A stun-aborted dig leaves the rock free (mine_turfs.dm:394) and sends the unit to
+/// another face first.
+/datum/unit_test/npc_borg_failed_dig_tries_other_face/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 4)
+	var/turf/east_rock = get_step(T, EAST)
+	var/turf/north_rock = get_step(T, NORTH)
+	for(var/turf/R in list(east_rock, north_rock))
+		R.ChangeTurf(/turf/unsimulated/mineral)
+		var/turf/unsimulated/mineral/M = R
+		M.mineral = new /mineral/iron
+		M.mineral.spread = FALSE
+		M.minimum_mine_time = 0
+		M.busy = FALSE
+		M.last_act = 0
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, get_step(T, WEST))
+	var/turf/unsimulated/mineral/first = J.pick_face()
+	if(!J.brain.actor.api_dig(first))
+		fail("test setup: the dig did not start")
+		return
+	sleep(2)
+	J.body.Paralyse(5)
+	sleep(25)
+	J.body.paralysis = 0
+	if(first.busy)
+		fail("the aborted dig left the face busy")
+	if(!istype(locate(first.x, first.y, first.z), /turf/unsimulated/mineral))
+		fail("the stunned dig broke the rock")
+	assert_eq(J.dig_fails[first], 1)
+	var/turf/unsimulated/mineral/second = J.pick_face()
+	if(!second || second == first)
+		fail("the miner did not move to another face after a failed dig ([second])")
+	for(var/i = 1 to NPC_DIG_RETRIES)
+		J.dig_ended(first, FALSE, first)
+	if(!J.brain.memory.is_blacklisted(first))
+		fail("a face that keeps failing was not remembered as a dead end")
+	east_rock.ChangeTurf(/turf/simulated/floor)
+	north_rock.ChangeTurf(/turf/simulated/floor)
+	qdel(J.ore_box)
+	qdel(J.body)
+
+/// The whole loop in one test: dig the ore, fill the box, walk it onto the input, run the
+/// belt, let the unloader empty it, take the box back. The unloader's process is called by
+/// the test (machines do not tick here).
+/datum/unit_test/npc_borg_full_loop/start()
+	var/turf/base = npc_test_spot(0, 0)
+	npc_test_clear(base, 9)
+	var/turf/input = locate(base.x - 5, base.y + 3, base.z)
+	var/obj/machinery/mineral/unloading_machine/M = new(get_step(input, SOUTH))
+	M.dir = SOUTH
+	var/obj/machinery/conveyor/C = new(get_step(M, SOUTH))
+	C.id_tag = "loop_line"
+	var/obj/machinery/conveyor_switch/S = new(locate(input.x + 3, input.y, input.z))
+	S.id_tag = "loop_line"
+	S.convdir = 0
+	S.position = -1
+	S.last_pos = -1
+	var/turf/start = locate(base.x, base.y, base.z)
+	for(var/dx = 1 to 2)
+		var/turf/R = locate(start.x + dx, start.y, start.z)
+		R.ChangeTurf(/turf/unsimulated/mineral)
+		var/turf/unsimulated/mineral/MR = R
+		MR.mineral = new /mineral/iron
+		MR.mineral.spread = FALSE
+		MR.minimum_mine_time = 0
+		MR.busy = FALSE
+		MR.last_act = 0
+	var/datum/npc_borg_job/miner/J = npc_test_miner(start, locate(start.x - 1, start.y, start.z))
+	J.endpoint = M
+	J.endpoint_turf = input
+	J.ore_box.stored_ores[/obj/item/stack/ore/iron] = NPC_BOX_FULL_AMOUNT - 3 // one rock fills it
+	var/obj/structure/ore_box/box = J.ore_box
+	var/datum/npc_actor/A = J.brain.actor
+	A.in_tick = TRUE
+	var/hauled = FALSE
+	var/delivered = FALSE
+	for(var/fire = 1 to 120)
+		A.paths_this_think = 0
+		if(A.walking)
+			A.step_path(NPC_STEPS_PER_TICK)
+		else if(!A.digging)
+			J.work()
+		if(J.state == MINER_STATE_HAUL)
+			hauled = TRUE
+		if(J.state == MINER_STATE_DELIVER)
+			M.process()
+		if(hauled && J.state == MINER_STATE_GET_BOX && !length(box.stored_ores))
+			delivered = TRUE
+			break
+		sleep(NPC_THINK_WAIT)
+	A.in_tick = FALSE
+	if(!hauled)
+		fail("the loop never hauled (state=[J.state] load=[J.load_amount()] err=[A.last_error])")
+	if(!delivered)
+		fail("the box was not delivered and emptied (state=[J.state] box=[get_turf(box)] stored=[length(box.stored_ores)] err=[A.last_error])")
+	if(S.position != 1)
+		fail("the belt was not run forward (position [S.position])")
+	qdel(box)
+	qdel(S)
+	qdel(C)
+	qdel(M)
+	qdel(J.body)
+
+// Brief: a box of ore (100 ore = 20 iron rocks) in about 2.5 minutes, 7.5 seconds a rock,
+// counting the search and the walk. With the ore beside the unit the dig alone has to beat that.
+#define NPC_TEST_ROCK_BUDGET (7.5 SECONDS)
+
+/// Ore faces still standing at the listed coordinates.
+/proc/faces_left(var/list/coords)
+	var/left = 0
+	for(var/list/c in coords)
+		var/turf/T = locate(c[1], c[2], c[3])
+		if(istype(T, /turf/unsimulated/mineral))
+			left++
+	return left
+
+/// Digging a cluster of ore faces runs at the pace of the drill, not of the thinks.
+/datum/unit_test/npc_borg_dig_throughput/start()
+	var/turf/base = npc_test_spot(0, 0)
+	npc_test_clear(base, 8)
+	var/turf/start = base
+	var/list/coords = list()
+	for(var/dx = 1 to 3)
+		for(var/dy = -1 to 1)
+			var/turf/R = locate(start.x + dx, start.y + dy, start.z)
+			R.ChangeTurf(/turf/unsimulated/mineral)
+			var/turf/unsimulated/mineral/MR = R
+			MR.mineral = new /mineral/iron
+			MR.mineral.spread = FALSE
+			MR.minimum_mine_time = 0
+			MR.busy = FALSE
+			MR.last_act = 0
+			coords += list(list(MR.x, MR.y, MR.z))
+	var/datum/npc_borg_job/miner/J = npc_test_miner(start, locate(start.x - 1, start.y, start.z))
+	var/begin = world.time
+	var/datum/npc_actor/A = J.brain.actor
+	A.in_tick = TRUE
+	var/budget = length(coords) * NPC_TEST_ROCK_BUDGET
+	while(world.time - begin < budget && faces_left(coords))
+		A.paths_this_think = 0
+		if(A.walking)
+			A.step_path(NPC_STEPS_PER_TICK)
+		else if(!A.digging)
+			J.work()
+		sleep(NPC_THINK_WAIT)
+	A.in_tick = FALSE
+	var/left = faces_left(coords)
+	if(left)
+		fail("[left] of [length(coords)] ore faces still standing after [(world.time - begin) / 10] s: slower than the 7.5 s a rock the old loop managed")
+	else
+		world.log << "[NPC_TRACE_PREFIX] throughput: dug [length(coords)] ore faces in [(world.time - begin) / 10] s"
+	for(var/list/c in coords)
+		var/turf/leftover = locate(c[1], c[2], c[3])
+		if(istype(leftover, /turf/unsimulated/mineral))
+			leftover.ChangeTurf(/turf/simulated/floor)
+	qdel(J.ore_box)
+	qdel(J.body)

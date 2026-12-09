@@ -159,8 +159,6 @@ var/datum/subsystem/npc_units/SSnpc_units
 	var/list/claims = list()
 	/// key (string, includes z) -> list(value, world.time)
 	var/list/map_cache = list()
-	/// world.time before which the job/needs scan is not repeated.
-	var/next_needs_time = 0
 	/// world.time before which the latejoin scan is not repeated.
 	var/next_latejoin_time = 0
 	/// world.time before which the claim table is not re-pruned.

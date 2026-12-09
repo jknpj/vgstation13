@@ -7,6 +7,20 @@
 
 /// Structured failure code: the local search found no route (never parse last_error text).
 #define NPC_FAIL_NO_ROUTE "no route"
+/// Structured failure code: an action's player gate refused the call.
+#define NPC_FAIL_GATE "gate"
+/// Dig outcomes read through pi_dig_result(): the rock gave way, it did not, or none yet.
+#define NPC_DIG_DONE "done"
+#define NPC_DIG_FAILED "failed"
+#define NPC_DIG_NONE "none"
+/// `npc_act` results: the action finished, the object or a gate refused (the unit's
+/// `npc_act_reason` and `npc_act_code` say why), or the object is working and the call is
+/// repeated on a later think.
+#define NPC_ACT_DONE "done"
+#define NPC_ACT_REFUSED "refused"
+#define NPC_ACT_BUSY "busy"
+/// Structured refusal code: the object cannot do what was asked (never parse the reason text).
+#define NPC_FAIL_UNSUPPORTED "unsupported"
 /// Orthogonal components of a diagonal direction, for the Adjacent() corner rule.
 #define NPC_ORTHOGONALS_OF(d) list((d) & (NORTH|SOUTH), (d) & (EAST|WEST))
 
@@ -46,8 +60,6 @@
 #define NPC_THREAT_CLEAR_TICKS 100
 /// Longest walk command before the actor gives up and re-plans.
 #define NPC_WALK_TIMEOUT 120 SECONDS
-/// Reach used for adjacency checks.
-#define NPC_REACH 1
 /// Reserved for deploy-scale checks; long routes are tried locally first now.
 #define NPC_LONG_PATH_DISTANCE 24
 /// One decisecond in milliseconds: the engine timer unit (REALTIMEOFDAY) is deciseconds.
@@ -64,21 +76,23 @@
 #define NPC_ORE_BOX_RADIUS 20
 /// Consecutive failures to move a box before the unit gives the load up and says so.
 #define NPC_PULL_FAIL_LIMIT 3
-/// Distance from the line at which the mouse-drag replaces the walking pull.
-#define NPC_BOX_PUSH_DISTANCE 2
+
 /// Radius around the outpost where the asteroid surface is looked for.
 #define NPC_ASTEROID_RADIUS 20
 /// Radius searched for the edge of the unmined rock field when no rock is in view.
 #define NPC_ROCK_SCAN_RADIUS 40
-/// Widest walk the unit makes to find rock elsewhere on the asteroid before standing by.
-#define NPC_EXPLORE_WIDE_RADIUS 120
+
 /// How long the tunnel-aim target is reused before the bounded scan is redone.
 #define NPC_ROCK_CACHE_TICKS 100
-/// Ore units a satchel load carries before the unit returns to unload. Ore stacks merge
+/// Ore units (satchel plus pulled box) that trigger the haul to the line. Ore stacks merge
 /// inside the bag, so the entry count is not a usable "full" test.
-#define NPC_SATCHEL_FULL_AMOUNT 100
-/// Ore units in the pulled box that trigger the haul to the line.
 #define NPC_BOX_FULL_AMOUNT 100
+/// Free cardinal sides a line input needs: one to walk in over, one to walk out over.
+#define NPC_INPUT_MIN_SIDES 2
+/// Failed digs of one face before it is remembered as a dead end.
+#define NPC_DIG_RETRIES 3
+/// Deciseconds another face is preferred after a failed dig (a stun, a drill cooldown).
+#define NPC_DIG_SKIP_TIME 50
 /// Haul waits before an input held by another unit's box is treated as a bad line.
 #define NPC_LINE_BUSY_WAITS 30
 /// Radius to look for an existing NPC recharge dock when attaching a unit.

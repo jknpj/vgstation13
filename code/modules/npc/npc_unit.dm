@@ -11,8 +11,9 @@
 	var/npc_brain = null // /datum/npc_borg_brain (declared later; kept untyped to allow the cycle)
 	/// Recharge dock assigned at spawn.
 	var/obj/machinery/recharge_station/npc_dock/npc_dock = null
-	/// TRUE when the admin spawn proc created this unit (and owns its lifecycle).
-	var/npc_managed = TRUE
+	/// Why the last `npc_act` on an object was refused, and its structured code.
+	var/npc_act_reason = null
+	var/npc_act_code = null
 
 /mob/living/silicon/robot/npc_unit/examine(mob/user)
 	. = ..()

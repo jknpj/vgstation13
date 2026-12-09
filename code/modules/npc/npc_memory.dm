@@ -32,5 +32,3 @@
 		return
 	blacklist[A] = world.time + NPC_BLACKLIST_TIME
 
-/datum/npc_memory/proc/clear_blacklist(var/atom/A)
-	blacklist -= A

@@ -163,12 +163,12 @@
 		if(actor.walking)
 			actor.stop_walk() // interrupt a job walk for the retreat
 		actor.retreat_goal = R
-		actor.travel_to(R, access_key)
+		actor.api_walk_to(R)
 		if(!actor.walking && !npc_in_reach(body, R))
 			// Unreachable retreat: fall back to any standable turf here, else halt once.
 			var/turf/fallback = npc_standable_near(get_turf(body))
 			if(fallback && get_turf(body) != fallback)
-				actor.walk_to_turf(fallback)
+				actor.api_walk_to(fallback, FALSE)
 				return
 			if(!retreat_warned)
 				retreat_warned = TRUE
@@ -360,9 +360,10 @@
 		return
 	if(!actor.usable())
 		return
-	if(!actor.enter_atom(body.npc_dock) && !halted && !actor.last_error)
-		actor.fail("could not enter the dock")
-	return
+	if(!npc_in_reach(body, body.npc_dock))
+		actor.api_walk_to(body.npc_dock)
+		return
+	actor.api_enter(body.npc_dock)
 
 /// Called by the actor when a command fails. Rate-limits the round log so a stuck unit
 /// does not spam it.

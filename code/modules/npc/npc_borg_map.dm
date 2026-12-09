@@ -1,0 +1,343 @@
+/*
+	NPC miner: map knowledge.
+
+	Type-based lookups for the mining outpost: where the processing line is, which turf a
+	box must reach, which ore box is free, where to stand beside a docking port. Nothing here
+	moves a unit; it is read by the miner job (npc_borg_miner.dm) and by deploy checks.
+*/
+
+/// A free walkable turf in the first matching area type that has one on this z.
+/proc/npc_find_walkable_turf_in_areas(var/list/area_types, var/z)
+	for(var/area_type in area_types)
+		for(var/area/A in areas)
+			if(!istype(A, area_type))
+				continue
+			for(var/turf/T in A.contents)
+				if(T.z != z || !npc_turf_free(T))
+					continue
+				return T
+	return null
+
+/// The switch that actually controls the conveyor at the unloading machine's output,
+/// matched by id (one place for the job and the dispatcher cache).
+/proc/npc_find_line_switch(var/obj/machinery/mineral/unloading_machine/M)
+	if(!M)
+		return null
+	var/obj/machinery/conveyor/C = locate() in get_step(M, M.dir)
+	if(!C || !C.id_tag)
+		return null
+	for(var/obj/machinery/conveyor_switch/S in range(NPC_LINE_SWITCH_RADIUS, M))
+		if(!S.gcDestroyed && S.id_tag == C.id_tag)
+			return S
+	return null
+
+/// The map's ore processing line: an unloading machine next to a processing unit, on the
+/// mining z-level, that loads boxes from a built floor. Candidates are de-duplicated,
+/// ranked by straight-line distance from the outpost and only the nearest
+/// NPC_ENDPOINT_CANDIDATES get a walking-route measurement. The chosen line is cached per
+/// z (a deleted line is dropped by the cache).
+/proc/npc_find_processing_endpoint(var/z, var/turf/from = null, var/datum/claimant = null)
+	#if UNIT_TESTS_ENABLED
+	var/any_area = SSnpc_units && SSnpc_units.dispatcher && SSnpc_units.dispatcher.allow_any_line_area
+	#else
+	var/any_area = FALSE
+	#endif
+	var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
+	if(!any_area && D)
+		var/obj/machinery/mineral/unloading_machine/cached = D.cache_get("line", z)
+		if(cached && !cached.gcDestroyed && !D.endpoint_is_bad(cached, claimant))
+			var/turf/cached_input = get_step(cached, opposite_dirs[cached.dir])
+			if(cached_input && !istype(cached_input, /turf/space) && npc_input_haulable(cached_input))
+				return cached
+
+	var/list/candidates = list()
+	var/list/seen = list()
+	for(var/obj/machinery/mineral/processing_unit/P in machines)
+		if(P.gcDestroyed || P.z != z || (!any_area && !istype(get_area(P), /area/mine)))
+			continue
+		for(var/obj/machinery/mineral/unloading_machine/M in range(NPC_LINE_RADIUS, P))
+			if(seen[M])
+				continue
+			seen[M] = TRUE
+			if(M.gcDestroyed || (!any_area && !istype(get_area(M), /area/mine)))
+				continue
+			if(D && D.endpoint_is_bad(M, claimant))
+				continue
+			// The box goes on the side the machine loads from, and a player must be able to
+			// drag a box onto that tile (the box-aware `npc_input_usable`).
+			var/turf/input_turf = get_step(M, opposite_dirs[M.dir])
+			if(!input_turf || istype(input_turf, /turf/space) || !npc_input_haulable(input_turf))
+				continue
+			var/dist = from ? get_dist(from, input_turf) : 0
+			candidates += list(list(M, input_turf, dist))
+
+	if(!length(candidates))
+		return null
+
+	// Straight-line distance first, coordinates as the stable tie-break.
+	for(var/i = 1 to length(candidates) - 1)
+		var/best_i = i
+		for(var/j = i + 1 to length(candidates))
+			if(npc_endpoint_candidate_better(candidates[j], candidates[best_i]))
+				best_i = j
+		if(best_i != i)
+			var/list/tmp = candidates[i]
+			candidates[i] = candidates[best_i]
+			candidates[best_i] = tmp
+
+	// Only the nearest few get the non-sleeping walking-route measurement.
+	var/atom/opener = claimant ? claimant:body : null
+	var/obj/machinery/mineral/unloading_machine/best = null
+	var/best_len = NPC_UNREACHABLE_DISTANCE
+	var/limit = min(length(candidates), NPC_ENDPOINT_CANDIDATES)
+	for(var/i = 1 to limit)
+		var/list/cand = candidates[i]
+		var/obj/machinery/mineral/unloading_machine/M = cand[1]
+		var/len = npc_endpoint_path_length(from, cand[2], opener)
+		if(!best || len < best_len || (len == best_len && (M.x < best.x || (M.x == best.x && M.y < best.y))))
+			best = M
+			best_len = len
+	// If every near candidate is walled off, keep measuring until a reachable one is
+	// found; a line with no route must not win over a farther line that works.
+	if(best_len == NPC_UNREACHABLE_DISTANCE)
+		for(var/i = limit + 1 to length(candidates))
+			var/list/cand = candidates[i]
+			var/obj/machinery/mineral/unloading_machine/M = cand[1]
+			var/len = npc_endpoint_path_length(from, cand[2], opener)
+			if(len < best_len || (len == best_len && best && (M.x < best.x || (M.x == best.x && M.y < best.y))))
+				best = M
+				best_len = len
+			if(best_len != NPC_UNREACHABLE_DISTANCE)
+				break
+	if(best && !any_area && D)
+		D.cache_set("line", z, best)
+	return best
+
+/// Candidate order: nearer straight-line distance first, then west/north coordinates.
+/proc/npc_endpoint_candidate_better(var/list/a, var/list/b)
+	if(a[3] != b[3])
+		return a[3] < b[3]
+	var/obj/machinery/mineral/unloading_machine/A = a[1]
+	var/obj/machinery/mineral/unloading_machine/B = b[1]
+	if(A.x != B.x)
+		return A.x < B.x
+	return A.y < B.y
+
+/// Length of the walking route between two turfs, using a throwaway movable and the unit
+/// as the door opener. Non-sleeping (local A*), so it is safe inside the subsystem fire.
+/proc/npc_endpoint_path_length(var/turf/from, var/turf/goal, var/atom/opener = null)
+	if(!from || !goal)
+		return NPC_UNREACHABLE_DISTANCE
+	var/obj/item/probe = new /obj/item(from)
+	// A local A* only: get_walkable_path_to() stoplags, and this runs inside the subsystem
+	// fire. The bounded local search is enough to rank line candidates.
+	var/list/p = npc_find_path(probe, goal, NPC_ENDPOINT_NODES, opener)
+	var/len = length(p) ? length(p) : NPC_UNREACHABLE_DISTANCE
+	qdel(probe)
+	return len
+
+/// Raw asteroid and rock are not a built line; other unsimulated floors (airless walkways) are.
+/proc/npc_raw_asteroid(var/turf/T)
+	return istype(T, /turf/unsimulated/floor/asteroid) || istype(T, /turf/unsimulated/mineral)
+
+/// TRUE when a door occupies the turf (a borg starting on one cannot be routed from it).
+/proc/npc_turf_has_door(var/turf/T)
+	if(!T)
+		return FALSE
+	for(var/obj/machinery/door/D in T)
+		return TRUE
+	return FALSE
+
+/// One reach test for every stash: a player walks to the box before unloading.
+/proc/npc_in_reach(var/mob/body, var/atom/A)
+	return body && A && body.Adjacent(A)
+
+/// TRUE when a box can legally be delivered to this input: there is a cardinal staging
+/// tile S for the box, and a standing tile U (cardinal or diagonal, not S or the input)
+/// that is Adjacent() to the input under the corner rule with S treated dense. Mirrors
+/// /turf/Adjacent (adjacent.dm:36-72) without moving anything.
+/proc/npc_input_usable(var/turf/input)
+	if(!input || npc_raw_asteroid(input))
+		return FALSE
+	for(var/sdir in cardinal)
+		var/turf/S = get_step(input, sdir)
+		if(!S || npc_raw_asteroid(S) || !npc_turf_free(S))
+			continue
+		for(var/udir in alldirs)
+			var/turf/U = get_step(input, udir)
+			if(!U || U == S || U == input || !npc_turf_free(U))
+				continue
+			if(udir & (udir - 1))
+				// Diagonal U: at least one of the two orthogonal tiles must be passable.
+				// The staging tile S is where the box sits: treat it as dense.
+				var/passable = FALSE
+				for(var/d in NPC_ORTHOGONALS_OF(udir))
+					var/turf/T = get_step(input, d)
+					if(!T || T == S || T.density || !npc_turf_free(T))
+						continue
+					passable = TRUE
+					break
+				if(!passable)
+					continue
+			return TRUE
+	return FALSE
+
+/// The turf an unloading machine pulls ore boxes from (see `process()`).
+/proc/npc_unloader_input_turf(var/obj/machinery/mineral/unloading_machine/M)
+	if(!M)
+		return null
+	return get_step(M, opposite_dirs[M.dir])
+
+/// Nearest ore box within reach of the outpost floor that no other unit has claimed.
+/// Boxes riding the mining shuttle are shuttle cargo: they leave with it, so they are
+/// never the outpost's box.
+/proc/npc_find_ore_box_near(var/turf/around, var/z, var/datum/claimant = null)
+	if(!around)
+		return null
+	var/obj/structure/ore_box/best = null
+	for(var/obj/structure/ore_box/B in range(NPC_ORE_BOX_RADIUS, around))
+		if(B.z != z)
+			continue
+		if(istype(get_area(B), /area/shuttle))
+			continue
+		if(npc_box_taken(B, claimant))
+			continue
+		if(claimant && claimant:memory && claimant:memory:is_blacklisted(B))
+			continue
+		if(!best || get_dist(around, B) < get_dist(around, best))
+			best = B
+	return best
+
+/// A walkable turf beside a docking port, outside the shuttle, never the asteroid surface
+/// (which is vacuum for a crewmember, and where the port tile itself is a closed airlock).
+/proc/npc_turf_near_port(var/obj/docking_port/destination/D)
+	if(!D)
+		return null
+	var/turf/base = get_turf(D)
+	if(!base)
+		return null
+	var/turf/best
+	for(var/turf/T in range(NPC_PORT_SEARCH_RADIUS, base))
+		if(T.z != base.z || T == base)
+			continue
+		if(istype(get_area(T), /area/shuttle))
+			continue
+		if(istype(get_area(T), /area/mine/explored) || istype(get_area(T), /area/mine/unexplored))
+			continue
+		if(istype(T, /turf/space))
+			continue
+		if(!npc_turf_walkable(T) || npc_turf_has_door(T))
+			continue
+		if(!best || get_dist(base, T) < get_dist(base, best))
+			best = T
+	if(best)
+		return best
+	var/turf/fallback = npc_standable_near(base)
+	return (fallback && !npc_turf_has_door(fallback)) ? fallback : null
+
+/// TRUE when the turf is inside a mining outpost wing.
+/proc/npc_turf_in_outpost(var/turf/T)
+	if(!T)
+		return FALSE
+	var/area/A = get_area(T)
+	return istype(A, /area/mine/production) || istype(A, /area/mine/living_quarters) || istype(A, /area/mine/eva)
+
+/// The line's input turf when a box can be hauled onto it, or null when the input is sealed.
+/proc/npc_line_stage_turf(var/obj/machinery/mineral/unloading_machine/M)
+	if(!M)
+		return null
+	var/turf/input = npc_unloader_input_turf(M)
+	if(!npc_input_haulable(input))
+		return null
+	return input
+
+/// Free cardinal neighbours of a line input. The unit walks in over one and leaves over
+/// another, which drops the trailing box onto the input.
+/proc/npc_input_free_sides(var/turf/input)
+	var/sides = 0
+	for(var/dir in cardinal)
+		if(npc_turf_free(get_step(input, dir)))
+			sides++
+	return sides
+
+/// A box can be walked onto this input: a player could deliver to it (`npc_input_usable`)
+/// and the unit has a way in and a different way out.
+/proc/npc_input_haulable(var/turf/input)
+	return npc_input_usable(input) && npc_input_free_sides(input) >= NPC_INPUT_MIN_SIDES
+
+/// The tile the unit leaves a line input by: a free cardinal neighbour.
+/proc/npc_input_exit_turf(var/turf/input)
+	for(var/dir in cardinal)
+		var/turf/N = get_step(input, dir)
+		if(npc_turf_free(N))
+			return N
+	return null
+
+/// The nearest ore-bearing rock in a bounded scan. Used to aim a tunnel; it is not a
+/// walk target (the rock field is solid, so the way to it is dug, not walked).
+/proc/npc_find_ore_rock_near(var/turf/around, var/radius)
+	if(!around)
+		return null
+	var/turf/unsimulated/mineral/best
+	for(var/turf/unsimulated/mineral/M in range(radius, around))
+		if(M.busy || !M.GetScanState())
+			continue
+		if(istype(M, /turf/unsimulated/mineral/gibtonite))
+			continue
+		if(!best || get_dist(around, M) < get_dist(around, best))
+			best = M
+	return best
+
+/// The nearest rock face a unit can walk up to, in one bounded scan: the place to head for
+/// when no rock is in view.
+/proc/npc_find_rock_face_near(var/turf/around, var/radius, var/datum/npc_memory/memory = null)
+	if(!around)
+		return null
+	var/turf/unsimulated/mineral/best
+	for(var/turf/unsimulated/mineral/M in range(radius, around))
+		if(M.busy || istype(M, /turf/unsimulated/mineral/gibtonite) || npc_rock_seals_outpost(M))
+			continue
+		if(memory && memory.is_blacklisted(M))
+			continue
+		if(!npc_standable_near(M))
+			continue
+		if(!best || get_dist(around, M) < get_dist(around, best))
+			best = M
+	return best
+
+/// TRUE when removing this rock would open the outpost's pressurised floor to space: the
+/// rock touches space on one side and a simulated floor (the outpost interior) on another.
+/// Simple, named, and never map-specific.
+/proc/npc_rock_seals_outpost(var/turf/unsimulated/mineral/M)
+	if(!M)
+		return FALSE
+	var/space_side = FALSE
+	var/floor_side = FALSE
+	for(var/dir in cardinal)
+		var/turf/N = get_step(M, dir)
+		if(!N)
+			continue
+		if(istype(N, /turf/space))
+			space_side = TRUE
+		else if(istype(N, /turf/simulated/floor))
+			floor_side = TRUE
+	return space_side && floor_side
+
+/// The first walkable asteroid turf that shares an edge with the outpost interior: the
+/// far side of an exterior door. This is a real exit, unlike "nearest explored turf",
+/// which can sit across the outpost's hull with no route to it.
+/proc/npc_find_asteroid_exit(var/turf/around, var/radius)
+	if(!around)
+		return null
+	for(var/turf/T in range(radius, around))
+		var/area/A = get_area(T)
+		if(!istype(A, /area/mine/production) && !istype(A, /area/mine/living_quarters) && !istype(A, /area/mine/eva))
+			continue
+		for(var/dir in cardinal)
+			var/turf/N = get_step(T, dir)
+			if(!N || N.density || npc_turf_has_door(N))
+				continue
+			var/area/NA = get_area(N)
+			if(istype(NA, /area/mine/explored) || istype(NA, /area/mine/unexplored))
+				return N
+	return null
