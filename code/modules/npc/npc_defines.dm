@@ -88,6 +88,8 @@
 /// Ore units (satchel plus pulled box) that trigger the haul to the line. Ore stacks merge
 /// inside the bag, so the entry count is not a usable "full" test.
 #define NPC_BOX_FULL_AMOUNT 100
+/// Walkable cardinal neighbours a tile needs before a towed box can turn around on it.
+#define NPC_OPEN_GROUND_SIDES 3
 /// Free cardinal sides a line input needs: one to walk in over, one to walk out over.
 #define NPC_INPUT_MIN_SIDES 2
 /// Failed digs of one face before it is remembered as a dead end.

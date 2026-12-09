@@ -353,3 +353,19 @@
 		if(T && npc_turf_free(T) && get_dist(T, from) >= 2)
 			return T
 	return null
+
+/// Open ground: enough walkable cardinal neighbours that a unit can get past the box it tows.
+/// A one-tile passage (rock on both sides) is not; the box would block the only way back.
+/proc/npc_open_ground(var/turf/T)
+	if(!T)
+		return FALSE
+	var/n = 0
+	for(var/dir in cardinal)
+		var/turf/N = get_step(T, dir)
+		if(N && !N.density && !istype(N, /turf/unsimulated/mineral) && !istype(N, /turf/space))
+			n++
+	return n >= NPC_OPEN_GROUND_SIDES
+
+/// TRUE when the ore satchel has no free slot left (`storage_slots`, bags.dm:132).
+/proc/npc_satchel_full(var/obj/item/weapon/storage/bag/ore/B)
+	return B && length(B.contents) >= B.storage_slots

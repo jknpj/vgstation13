@@ -26,6 +26,7 @@
 #define MINER_STATE_TO_OUTPOST "to outpost"
 #define MINER_STATE_GET_BOX "getting a box"
 #define MINER_STATE_MINE "mining"
+#define MINER_STATE_DUMP "dumping"
 #define MINER_STATE_HAUL "hauling"
 #define MINER_STATE_DELIVER "delivering"
 #define MINER_STATE_RECHARGE "recharging"
@@ -83,6 +84,8 @@
 	var/unload_timeouts = 0
 	/// TRUE once no reachable rock is left around the unit.
 	var/area_exhausted = FALSE
+	/// The box was left on open ground while the unit mines a passage.
+	var/box_parked = FALSE
 
 /datum/npc_borg_job/miner/Destroy()
 	npc_release_box(ore_box, brain)
@@ -129,6 +132,8 @@
 			st_get_box()
 		if(MINER_STATE_MINE)
 			st_mine()
+		if(MINER_STATE_DUMP)
+			st_dump()
 		if(MINER_STATE_HAUL)
 			st_haul()
 		if(MINER_STATE_DELIVER)
@@ -295,10 +300,14 @@
 		return
 	if(body.module_active != P)
 		brain.actor.select_module(P) // an empty-hand click at the line deselected it
-	if(!box_in_tow())
+	if(!box_parked && !box_in_tow())
 		set_state(MINER_STATE_GET_BOX)
 		return
-	if(load_amount() >= NPC_BOX_FULL_AMOUNT)
+	if(box_parked)
+		if(npc_satchel_full(bag()) || load_amount() >= NPC_BOX_FULL_AMOUNT)
+			set_state(MINER_STATE_DUMP)
+			return
+	else if(load_amount() >= NPC_BOX_FULL_AMOUNT)
 		haul_box_turf = null
 		haul_stall = 0
 		set_state(MINER_STATE_HAUL)
@@ -310,9 +319,35 @@
 	if(!npc_in_reach(body, face))
 		brain.actor.api_walk_beside(face)
 		return
+	// Entering a one-tile passage: park the box here on open ground (a player leaves it at the
+	// tunnel mouth); the satchel carries the ore until it is emptied into the box.
+	if(!box_parked && body.pulling == ore_box && !npc_open_ground(face))
+		brain.actor.api_release()
+		box_parked = TRUE
 	npc_claim_box(face, brain)
 	brain.set_intent(new /datum/npc_intent("mine", face, "mine rock at ([face.x],[face.y])"))
 	brain.actor.api_dig(face)
+
+/// Walks back to the parked box, empties the satchel into it the way a player clicks the box
+/// with the satchel, and hauls once the box holds a full load.
+/datum/npc_borg_job/miner/proc/st_dump()
+	if(body.z != outpost_z)
+		set_state(MINER_STATE_TO_OUTPOST)
+		return
+	if(!ore_box || ore_box.gcDestroyed)
+		box_parked = FALSE
+		set_state(MINER_STATE_GET_BOX)
+		return
+	if(!npc_in_reach(body, ore_box))
+		brain.actor.api_walk_beside(ore_box)
+		return
+	if(satchel_amount() > 0)
+		brain.actor.api_use_with(bag(), ore_box)
+		return
+	if(box_amount() >= NPC_BOX_FULL_AMOUNT)
+		set_state(MINER_STATE_GET_BOX)
+		return
+	set_state(MINER_STATE_MINE)
 
 /// The box stands on the line's input tile.
 /datum/npc_borg_job/miner/proc/box_on_input()

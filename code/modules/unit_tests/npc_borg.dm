@@ -912,6 +912,82 @@
 	qdel(J.body)
 	qdel(M)
 
+/// Before a one-tile passage the box is parked on open ground and the satchel mines on.
+/datum/unit_test/npc_borg_box_parked_at_passage/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/turf/face_t = get_step(T, EAST)
+	var/turf/box_t = get_step(T, WEST)
+	var/list/rock_turfs = list(face_t, get_step(face_t, NORTH), get_step(face_t, SOUTH), get_step(face_t, EAST))
+	for(var/turf/R in rock_turfs)
+		if(!R)
+			fail("no test turfs")
+			return
+		R.ChangeTurf(/turf/unsimulated/mineral)
+		var/turf/unsimulated/mineral/M = R
+		M.busy = FALSE
+		M.last_act = 0
+		M.minimum_mine_time = 3 SECONDS
+		M.mineral = null // plain rock: only the east face below is an ore face
+	// The only ore face the unit may pick, and it is the mouth of a one-tile passage.
+	var/turf/unsimulated/mineral/face = face_t
+	face.mineral = new /mineral/iron
+	face.mineral.spread = FALSE
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, box_t, MINER_STATE_MINE)
+	var/obj/structure/ore_box/box = J.ore_box
+	if(J.body.pulling != box)
+		fail("test setup: the box is not being towed")
+		return
+	var/turf/box_before = get_turf(box)
+	J.st_mine()
+	if(J.body.pulling)
+		fail("the unit kept towing the box into a one-tile passage")
+	if(!J.box_parked)
+		fail("the box was not marked parked")
+	if(get_turf(box) != box_before)
+		fail("the parked box moved")
+	sleep(50) // let the corner dig the test also starts finish before the fixtures go
+	for(var/turf/R in rock_turfs)
+		R.ChangeTurf(/turf/simulated/floor)
+	qdel(box)
+	qdel(J.body)
+
+/// The satchel is emptied into the parked box, then the unit goes back to mining.
+/datum/unit_test/npc_borg_dump_into_parked_box/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 3)
+	var/obj/structure/ore_box/box = new(get_step(T, EAST))
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_DUMP)
+	J.ore_box = box
+	var/obj/item/weapon/storage/bag/ore/auto/B = J.bag()
+	if(!B)
+		fail("test setup: the unit has no ore satchel")
+		qdel(box)
+		qdel(J.body)
+		return
+	var/obj/item/stack/ore/iron/O = new(B)
+	O.amount = 15
+	var/before = J.box_amount()
+	for(var/i = 1 to 6)
+		J.st_dump()
+		sleep(1)
+		if(J.state != MINER_STATE_DUMP)
+			break
+	if(J.satchel_amount() != 0)
+		fail("the satchel was not emptied into the parked box")
+	if(J.box_amount() <= before)
+		fail("the ore never reached the box ([before] -> [J.box_amount()])")
+	if(J.state != MINER_STATE_MINE)
+		fail("the unit did not go back to mining after the dump ([J.state])")
+	qdel(box)
+	qdel(J.body)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)
