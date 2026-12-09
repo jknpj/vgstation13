@@ -256,7 +256,13 @@
 			brain.actor.api_release()
 			step_aside()
 			return
-		set_state(MINER_STATE_MINE)
+		box_parked = FALSE
+		if(load_amount() >= NPC_BOX_FULL_AMOUNT)
+			haul_box_turf = null
+			haul_stall = 0
+			set_state(MINER_STATE_HAUL)
+		else
+			set_state(MINER_STATE_MINE)
 		return
 	// The box is diagonal across two rock corners (a dug tunnel): dig one corner open,
 	// the way a player clears it, instead of walking off and leaving the box.
@@ -272,7 +278,13 @@
 		return
 	if(brain.actor.api_pull(ore_box))
 		pull_failures = 0
-		set_state(MINER_STATE_MINE)
+		box_parked = FALSE
+		if(load_amount() >= NPC_BOX_FULL_AMOUNT)
+			haul_box_turf = null
+			haul_stall = 0
+			set_state(MINER_STATE_HAUL)
+		else
+			set_state(MINER_STATE_MINE)
 		return
 	// A box that cannot be taken hold of (anchored, say) is given up for another.
 	if(++pull_failures >= NPC_PULL_FAIL_LIMIT)
@@ -612,6 +624,7 @@
 		var/turf/away = npc_step_away_from(body, endpoint_turf)
 		if(!away || !brain.actor.api_step(away))
 			return
+	box_parked = FALSE
 	set_state(MINER_STATE_GET_BOX)
 
 /// The switch that actually controls the conveyor at the unloading machine's output.

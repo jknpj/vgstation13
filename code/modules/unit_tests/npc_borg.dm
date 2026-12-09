@@ -988,6 +988,31 @@
 	qdel(box)
 	qdel(J.body)
 
+/// A parked box holding a full load is taken in hand and hauled, not mined past.
+/datum/unit_test/npc_borg_full_parked_box_hauls/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 3)
+	var/obj/structure/ore_box/box = new(get_step(T, EAST))
+	box.stored_ores[/obj/item/stack/ore/iron] = NPC_BOX_FULL_AMOUNT
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_DUMP)
+	J.ore_box = box
+	J.box_parked = TRUE
+	if(!J.body.Adjacent(box))
+		fail("test setup: the box is not beside the unit")
+	J.st_dump()
+	assert_eq(J.state, MINER_STATE_GET_BOX)
+	J.st_get_box()
+	assert_eq(J.state, MINER_STATE_HAUL)
+	if(J.body.pulling != box)
+		fail("the unit did not take hold of the full parked box")
+	if(J.box_parked)
+		fail("the box stayed marked parked after it was taken in hand")
+	qdel(box)
+	qdel(J.body)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)
