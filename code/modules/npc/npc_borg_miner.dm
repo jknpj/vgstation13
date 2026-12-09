@@ -195,16 +195,22 @@
 	if(brain.halted || !brain.actor || !body || body.gcDestroyed)
 		return
 	if(!resolve())
-		// No line this attempt: keep mining if there is room, and stand by at the dock when
-		// the satchel is full instead of returning forever with nowhere to go.
-		if(satchel_amount() >= NPC_SATCHEL_FULL_AMOUNT && outpost_dock_turf)
-			brain.actor.travel_to(outpost_dock_turf, brain.access_key)
+		// No line this attempt: mine anyway until the satchel is full, then stand by at the
+		// outpost dock (one admin message) and retry resolve on the retry timer.
+		if(satchel_amount() >= NPC_SATCHEL_FULL_AMOUNT)
+			if(outpost_dock_turf)
+				brain.actor.travel_to(outpost_dock_turf, brain.access_key)
 			if(last_setup_error != "standby")
 				last_setup_error = "standby"
 				message_admins("[NPC_TRACE_PREFIX] unit [body ? body.name : "?"] has a full satchel and no working line; standing by at the outpost dock.")
-		else if(last_setup_error != "unresolved")
-			last_setup_error = "unresolved"
-			brain.actor.fail("the mining loop cannot be resolved on this map")
+			return
+		// Keep working: go out and mine with the phases that do not need the line.
+		if(phase != MINER_PHASE_MINE && phase != MINER_PHASE_TO_OUTPOST)
+			phase = MINER_PHASE_MINE
+		if(phase == MINER_PHASE_TO_OUTPOST)
+			step_to_outpost()
+		else
+			step_mine()
 		return
 	switch(phase)
 		if(MINER_PHASE_TO_OUTPOST)
@@ -931,16 +937,20 @@
 	qdel(probe)
 	return len
 
+/// Raw asteroid and rock are not a built line; other unsimulated floors (airless walkways) are.
+/proc/npc_raw_asteroid(var/turf/T)
+	return istype(T, /turf/unsimulated/floor/asteroid) || istype(T, /turf/unsimulated/mineral)
+
 /// TRUE when a box can legally be delivered to this input: there is a cardinal staging
 /// tile S for the box, and a standing tile U (not S, not the input) that is Adjacent() to
 /// the input under the corner rule with S dense. Mirrors /turf/Adjacent (adjacent.dm:36-72)
 /// without moving anything.
 /proc/npc_input_usable(var/turf/input)
-	if(!input || !istype(input, /turf/simulated))
+	if(!input || npc_raw_asteroid(input))
 		return FALSE
 	for(var/sdir in cardinal)
 		var/turf/S = get_step(input, sdir)
-		if(!S || !istype(S, /turf/simulated) || !npc_turf_free(S))
+		if(!S || npc_raw_asteroid(S) || !npc_turf_free(S))
 			continue
 		for(var/udir in cardinal)
 			var/turf/U = get_step(input, udir)

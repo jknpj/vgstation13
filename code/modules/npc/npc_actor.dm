@@ -111,7 +111,7 @@
 
 	var/turf/goal = npc_standable_near(get_turf(target)) || get_turf(target)
 	var/start = REALTIMEOFDAY
-	var/list/new_path = npc_find_path(body, goal)
+	var/list/new_path = npc_find_path(body, goal, NPC_PATH_NODE_LIMIT, null, TRUE)
 	last_path_ms = (REALTIMEOFDAY - start) * NPC_TICK_TO_MS
 	if(length(new_path) && target.density && length(new_path) > 1)
 		new_path.Cut(length(new_path), length(new_path) + 1) // stop beside a dense thing
@@ -134,7 +134,7 @@
 		return fail("path budget spent for this think")
 
 	var/start = REALTIMEOFDAY
-	var/list/new_path = npc_find_path(body, T)
+	var/list/new_path = npc_find_path(body, T, NPC_PATH_NODE_LIMIT, null, TRUE)
 	last_path_ms = (REALTIMEOFDAY - start) * NPC_TICK_TO_MS
 
 	if(!length(new_path))

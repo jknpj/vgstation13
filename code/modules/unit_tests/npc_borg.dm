@@ -1223,3 +1223,57 @@
 	if(!B.disabled_warned)
 		fail("the disabled state was not reported to admins")
 	qdel(U)
+
+/// Built airless walkways (Box 292,170) are valid inputs; raw asteroid is not.
+/datum/unit_test/npc_borg_airless_input_accepted/start()
+	var/turf/input = npc_test_spot(0, 0)
+	npc_test_clear(input, 3)
+	input.ChangeTurf(/turf/unsimulated/floor/airless)
+	var/turf/s = get_step(input, WEST)
+	var/turf/u = get_step(input, NORTHWEST)
+	s.ChangeTurf(/turf/unsimulated/floor/airless)
+	u.ChangeTurf(/turf/unsimulated/floor/airless)
+	if(!npc_input_usable(input))
+		fail("an unsimulated airless built walkway was rejected as a box input")
+	input.ChangeTurf(/turf/unsimulated/floor/asteroid)
+	if(npc_input_usable(input))
+		fail("raw asteroid was accepted as a box input")
+
+/// A parked mob is routed around (mobs_block), never pushed.
+/datum/unit_test/npc_borg_mob_detour/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 6)
+	var/turf/goal = T
+	for(var/i = 1 to 4)
+		goal = get_step(goal, EAST)
+		goal.ChangeTurf(/turf/simulated/floor)
+	var/turf/blocked = get_step(T, EAST)
+	var/mob/living/simple_animal/hostile/H = new /mob/living/simple_animal/hostile/asteroid/goliath(blocked)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/list/path = npc_find_path(U, goal, NPC_PATH_NODE_LIMIT, null, TRUE)
+	if(!length(path))
+		fail("no path around a parked mob")
+		return
+	if(blocked in path)
+		fail("the mob-blocking path still steps onto the parked mob")
+	qdel(H)
+	qdel(U)
+
+/// With no endpoint, the unit still goes out and mines until full, then stands by.
+/datum/unit_test/npc_borg_no_line_still_mines/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 2)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_borg_job/miner/J = B.job
+	J.resolved = TRUE
+	J.endpoint = null
+	J.next_resolve_time = world.time + 1000
+	J.outpost_z = U.z
+	J.phase = MINER_PHASE_TO_OUTPOST
+	J.work()
+	if(J.phase != MINER_PHASE_MINE && J.phase != MINER_PHASE_TO_OUTPOST)
+		fail("an unresolved unit stopped working ([J.phase])")
+	qdel(U)

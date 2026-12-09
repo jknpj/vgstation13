@@ -56,7 +56,7 @@ var/global/npc_path_gate_last = -1000
 
 /// Cardinal A* from the mover's turf to the goal turf. Returns a list of turfs (excluding
 /// the start) or null.
-/proc/npc_find_path(var/atom/movable/mover, var/turf/goal, var/max_nodes = NPC_PATH_NODE_LIMIT, var/mob/opener = null)
+/proc/npc_find_path(var/atom/movable/mover, var/turf/goal, var/max_nodes = NPC_PATH_NODE_LIMIT, var/mob/opener = null, var/mobs_block = FALSE)
 	if(!mover || !goal || !isturf(mover.loc))
 		return null
 
@@ -90,7 +90,7 @@ var/global/npc_path_gate_last = -1000
 		open -= current
 
 		for(var/turf/next in NPC_NEIGHBOUR(current))
-			if(!npc_can_step(mover, current, next, opener))
+			if(!npc_can_step(mover, current, next, opener, mobs_block))
 				continue
 			var/tentative = cost[current] + 1
 			if(!isnull(cost[next]) && tentative >= cost[next])
@@ -160,7 +160,7 @@ var/global/npc_path_gate_last = -1000
 	return TRUE
 
 /// Can the mover walk from one turf to the adjacent one?
-/proc/npc_can_step(var/atom/movable/mover, var/turf/origin, var/turf/dest, var/mob/opener = null)
+/proc/npc_can_step(var/atom/movable/mover, var/turf/origin, var/turf/dest, var/mob/opener = null, var/mobs_block = FALSE)
 	if(!dest || dest.density)
 		return FALSE
 	if(istype(dest, /turf/space))
@@ -178,7 +178,9 @@ var/global/npc_path_gate_last = -1000
 			if(!ismob(A) && !A.Cross(mover, dest))
 				return FALSE
 			continue
-		if(ismob(A)) // people are not walls
+		if(ismob(A)) // people are not walls, unless the caller routes around them
+			if(mobs_block)
+				return FALSE
 			continue
 		if(istype(A, /obj/machinery/door))
 			var/obj/machinery/door/D = A
