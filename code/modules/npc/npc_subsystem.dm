@@ -124,6 +124,8 @@ var/datum/subsystem/npc_units/SSnpc_units
 	var/next_needs_time = 0
 	/// world.time before which the latejoin scan is not repeated.
 	var/next_latejoin_time = 0
+	/// Endpoints this round that failed to deliver and must not be chosen again.
+	var/list/bad_endpoints = list()
 	/// TRUE once a latejoin was reported this round.
 	var/latejoin_reported = FALSE
 

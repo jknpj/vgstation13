@@ -1100,6 +1100,47 @@
 		fail("unit 2 kept its ore instead of stashing into the line box")
 	if(!length(line_box.stored_ores))
 		fail("the line box received nothing from unit 2")
+	if(J2.phase == MINER_PHASE_UNLOAD)
+		fail("unit 2 stayed in unloading after emptying into the line box")
 	qdel(line_box)
 	qdel(U1)
 	qdel(U2)
+
+/// Among valid mining-line unloaders, the endpoint is chosen by the shortest walking route,
+/// not `machines` order; a failed endpoint is skipped for the round.
+/datum/unit_test/npc_borg_endpoint_choice_stable/start()
+	var/turf/base = npc_test_spot(0, 0)
+	npc_test_clear(base, 14)
+	var/area/orig_area = get_area(base)
+	var/area/mine/production/A = new()
+	areas += A
+	for(var/turf/T in range(9, base))
+		T.set_area(A)
+	var/turf/u2_t = base
+	for(var/i = 1 to 9)
+		u2_t = get_step(u2_t, EAST)
+	var/turf/u1_t = base
+	for(var/i = 1 to 3)
+		u1_t = get_step(u1_t, EAST)
+	// Create the farther endpoint first so `machines` order would pick it.
+	var/obj/machinery/mineral/unloading_machine/M2 = new(u2_t)
+	M2.dir = EAST
+	new /obj/machinery/mineral/processing_unit(get_step(u2_t, NORTH))
+	var/obj/machinery/mineral/unloading_machine/M1 = new(u1_t)
+	M1.dir = EAST
+	new /obj/machinery/mineral/processing_unit(get_step(u1_t, NORTH))
+	if(!npc_find_adjacent_turf(get_step(M1, WEST), null, null, null) || !npc_find_adjacent_turf(get_step(M2, WEST), null, null, null))
+		fail("test setup: inputs are not player-draggable")
+		return
+	var/obj/machinery/mineral/unloading_machine/pick = npc_find_processing_endpoint(base.z, base)
+	if(pick != M1)
+		fail("the endpoint choice did not prefer the shorter walking route ([pick] vs [M1])")
+		return
+	SSnpc_units.dispatcher.bad_endpoints[M1] = TRUE
+	if(npc_find_processing_endpoint(base.z, base) != M2)
+		fail("failover did not pick the other endpoint")
+	SSnpc_units.dispatcher.bad_endpoints = list()
+	for(var/turf/T in range(9, base))
+		T.set_area(orig_area)
+	// Keep the created area registered: turfs pointing at an unregistered area break
+	// unrelated tests that walk reas.

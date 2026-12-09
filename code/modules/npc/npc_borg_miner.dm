@@ -61,6 +61,8 @@
 	var/switch_tries = 0
 	/// TRUE once an admin was told the line has no usable switch.
 	var/switch_warned = FALSE
+	/// TRUE once an admin was told the endpoint failed and another line is tried.
+	var/endpoint_fail_warned = FALSE
 	/// Consecutive failures to move the ore box.
 	var/pull_failures = 0
 	/// TRUE once an admin was told a box could not be moved.
@@ -148,7 +150,7 @@
 		return FALSE
 	if(outpost_z)
 		outpost_turf = npc_find_walkable_turf_in_areas(npc_outpost_areas(), outpost_z)
-		endpoint = npc_find_processing_endpoint(outpost_z)
+		endpoint = npc_find_processing_endpoint(outpost_z, outpost_turf)
 		if(endpoint)
 			endpoint_turf = npc_unloader_input_turf(endpoint)
 	if(outpost_port)
@@ -170,7 +172,7 @@
 	var/turf/outpost_floor = npc_find_walkable_turf_in_areas(npc_outpost_areas(), outpost_z)
 	if(!outpost_floor)
 		return "no walkable outpost floor on this map"
-	var/obj/machinery/mineral/unloading_machine/line = npc_find_processing_endpoint(outpost_z)
+	var/obj/machinery/mineral/unloading_machine/line = npc_find_processing_endpoint(outpost_z, outpost_floor)
 	if(!line)
 		return "no ore processing line (unloading machine next to a processor) on this map"
 	// A box reaches the line by being dragged: the input needs a free side for the box,
@@ -674,6 +676,18 @@
 	if(pull_failures < NPC_PULL_FAIL_LIMIT)
 		return brain.actor.fail(message)
 	pull_failures = 0
+	if(endpoint && SSnpc_units && SSnpc_units.dispatcher)
+		// Delivery failed on this endpoint: mark it bad for the round and try another line.
+		SSnpc_units.dispatcher.bad_endpoints[endpoint] = TRUE
+		if(!endpoint_fail_warned)
+			endpoint_fail_warned = TRUE
+			message_admins("[NPC_TRACE_PREFIX] unit [body ? body.name : "?"] could not deliver to the line at ([endpoint_turf ? "[endpoint_turf.x],[endpoint_turf.y]" : "?"]); trying another line.")
+		resolved = FALSE
+		endpoint = null
+		endpoint_turf = null
+		line_switch_cache = null
+		phase = MINER_PHASE_UNLOAD
+		return FALSE
 	if(!pull_warned)
 		pull_warned = TRUE
 		message_admins("[NPC_TRACE_PREFIX] unit [body ? body.name : "?"] cannot move an ore box onto the line at ([endpoint_turf ? "[endpoint_turf.x],[endpoint_turf.y],[endpoint_turf.z]" : "?"]); resuming mining.")
@@ -699,6 +713,8 @@
 			stash_into_box(line_box)
 		if(SSnpc_units && SSnpc_units.dispatcher)
 			SSnpc_units.dispatcher.release(endpoint_turf, brain)
+		// Either the load is in the line box or there was nothing to unload: advance.
+		phase = pick_next_phase()
 		return
 	if(!ore_box || ore_box.gcDestroyed)
 		ore_box = npc_find_ore_box_near(outpost_turf, outpost_z, body)
@@ -844,14 +860,16 @@
 /// The map's ore processing line: an unloading machine next to a processing unit, on the
 /// mining z-level, that loads boxes from a built floor. Nearest pair wins when a map has
 /// more than one line.
-/proc/npc_find_processing_endpoint(var/z)
+/proc/npc_find_processing_endpoint(var/z, var/turf/from = null)
 	var/obj/machinery/mineral/unloading_machine/best = null
-	var/best_dist = NPC_LINE_RADIUS + 1
+	var/best_len = 99999
 	for(var/obj/machinery/mineral/processing_unit/P in machines)
-		if(P.gcDestroyed || P.z != z)
+		if(P.gcDestroyed || P.z != z || !istype(get_area(P), /area/mine))
 			continue
 		for(var/obj/machinery/mineral/unloading_machine/M in range(NPC_LINE_RADIUS, P))
-			if(M.gcDestroyed)
+			if(M.gcDestroyed || !istype(get_area(M), /area/mine))
+				continue
+			if(SSnpc_units && SSnpc_units.dispatcher && SSnpc_units.dispatcher.bad_endpoints[M])
 				continue
 			// The box goes on the side the machine loads from, and a player must be able to
 			// drag a box onto that tile: there has to be a standing tile the player is
@@ -862,11 +880,34 @@
 				continue
 			if(!npc_find_adjacent_turf(input_turf, null, null, null))
 				continue
-			var/d = get_dist(M, P)
-			if(d < best_dist)
-				best_dist = d
+			// Deterministic choice: shortest walking route from the outpost to the box
+			// input, then coordinates as a stable tie-break (never `machines` order).
+			var/len = npc_endpoint_path_length(from, npc_find_adjacent_turf(input_turf, null, null, null) || input_turf)
+			var/better = FALSE
+			if(!best)
+				better = TRUE
+			else if(len < best_len)
+				better = TRUE
+			else if(len == best_len && (M.x < best.x || (M.x == best.x && M.y < best.y)))
+				better = TRUE
+			if(better)
+				best_len = len
 				best = M
 	return best
+
+/// Length of the engine route between two turfs, using a throwaway movable and an
+/// all-access key. Used once per resolve to compare line candidates deterministically.
+/proc/npc_endpoint_path_length(var/turf/from, var/turf/goal)
+	if(!from || !goal)
+		return 99999
+	var/obj/item/probe = new /obj/item(from)
+	var/obj/item/weapon/card/id/key = new(null)
+	key.access = get_all_accesses()
+	var/list/p = get_walkable_path_to(probe, goal, max_distance = NPC_LONG_PATH_BUDGET, id = key, simulated_only = TRUE)
+	var/len = length(p) ? length(p) : 99999
+	qdel(key)
+	qdel(probe)
+	return len
 
 /// The turf an unloading machine pulls ore boxes from (see `process()`).
 /proc/npc_unloader_input_turf(var/obj/machinery/mineral/unloading_machine/M)
