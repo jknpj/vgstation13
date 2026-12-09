@@ -363,6 +363,16 @@
 		if(get_turf(body) == next_turf)
 			path.Cut(1, 2)
 			continue
+		// Another mob in the way (often a second unit on the same route) is a wait, not a
+		// blocked tile: only after the named wait does it count as a failed step.
+		var/mob/living/in_way = locate(/mob/living) in next_turf
+		if(in_way && in_way != body && in_way.density)
+			obstacle_wait++
+			if(obstacle_wait > NPC_OBSTACLE_WAIT_LIMIT)
+				obstacle_wait = 0
+				step_failed(next_turf)
+				return FALSE
+			break
 		// Clear a blocking atom BEFORE stepping: a failed step can delay the next Move, so the
 		// bump would be swallowed. A clearing obstacle waits one fire (no sleep in the tick).
 		var/atom/blocker = npc_blocking_atom(next_turf, body)
@@ -460,7 +470,7 @@
 
 	var/obj/machinery/door/D = blocker
 	if(D.operating)
-		return TRUE // opening or closing: the caller waits, it does not fail
+		return NPC_OBSTACLE_WAIT // opening or closing: wait for it, never count it as a failed step
 	if(!D.density)
 		return TRUE
 
@@ -471,7 +481,11 @@
 		if(D.density && !D.operating)
 			usr = body
 			D.Bumped(body) // adjacent bump: the handler the engine calls when a step is blocked
-		return !D.density || D.operating
+		if(!D.density)
+			return TRUE
+		if(D.operating)
+			return NPC_OBSTACLE_WAIT
+		return FALSE // bolted, unpowered or refused: a real block
 	api_click_empty(D)
 	return NPC_OBSTACLE_WAIT
 

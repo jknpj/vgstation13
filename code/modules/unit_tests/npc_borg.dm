@@ -1071,6 +1071,90 @@
 	north.ChangeTurf(/turf/simulated/floor)
 	qdel(U)
 
+/// A door that is still opening is a wait, not a failed step: bumping it must not consume the
+/// step retries that exclude the tile and abandon the goal.
+/datum/unit_test/npc_borg_opening_door_is_a_wait/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 3)
+	var/turf/door_t = get_step(T, EAST)
+	var/turf/far_t = get_step(door_t, EAST)
+	var/turf/side_n = get_step(door_t, NORTH)
+	var/turf/side_s = get_step(door_t, SOUTH)
+	if(!door_t || !far_t || !side_n || !side_s)
+		fail("no test turfs")
+		return
+	// Walls on both sides: the doorway is the only way through.
+	side_n.ChangeTurf(/turf/simulated/wall)
+	side_s.ChangeTurf(/turf/simulated/wall)
+	var/obj/machinery/door/airlock/door = new(door_t)
+	door.aiControlDisabled = 1
+	door.locked = 0
+	door.secondsMainPowerLost = 0
+	door.secondsBackupPowerLost = 0
+	door.stat = 0
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.robot_access = get_all_accesses()
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	A.begin_path(list(door_t, far_t))
+	if(!A.walking)
+		fail("test setup: the walk did not start")
+		return
+	door.operating = 1 // an airlock opening under the bump
+	A.step_path()
+	assert_eq(A.failed_step_tries, 0)
+	assert_eq(A.walking, TRUE)
+	// Let it finish opening, then the same walk goes through.
+	door.operating = 0
+	door.open()
+	var/waited = 0
+	while(door.density && waited < 80)
+		sleep(1)
+		waited++
+	if(door.density)
+		fail("the test door never opened")
+	else
+		A.step_path()
+		if(get_turf(U) != door_t && get_turf(U) != far_t)
+			fail("the unit did not walk through the open door ([get_turf(U)])")
+	side_n.ChangeTurf(/turf/simulated/floor)
+	side_s.ChangeTurf(/turf/simulated/floor)
+	qdel(door)
+	qdel(U)
+
+/// Another unit standing on the next tile is a wait, not a failed step.
+/datum/unit_test/npc_borg_mob_in_way_is_a_wait/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 3)
+	var/turf/nxt = get_step(T, EAST)
+	if(!nxt)
+		fail("no test turf")
+		return
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	var/mob/living/simple_animal/corgi/C = new(nxt)
+	if(!C.density)
+		fail("test setup: the mob is not dense")
+	A.begin_path(list(nxt))
+	if(!A.walking)
+		fail("test setup: the walk did not start")
+		return
+	for(var/i = 1 to NPC_OBSTACLE_WAIT_LIMIT)
+		A.step_path()
+	assert_eq(A.failed_step_tries, 0)
+	assert_eq(A.walking, TRUE)
+	C.forceMove(locate(T.x, T.y + 3, T.z))
+	A.step_path()
+	if(get_turf(U) != nxt)
+		fail("the unit did not advance once the mob moved ([get_turf(U)])")
+	qdel(C)
+	qdel(U)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)
