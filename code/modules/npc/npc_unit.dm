@@ -15,6 +15,18 @@
 	var/npc_act_reason = null
 	var/npc_act_code = null
 
+/// The gates a client-gated interaction would have checked. Returns a refusal reason, or null.
+/mob/living/silicon/robot/npc_unit/proc/npc_act_gate(var/atom/A)
+	if(client)
+		return "a client controls this unit"
+	if(incapacitated())
+		return "the unit is stunned or restrained"
+	if(lockdown)
+		return "the unit is locked down"
+	if(!Adjacent(A))
+		return "[A] is out of reach"
+	return null
+
 /mob/living/silicon/robot/npc_unit/examine(mob/user)
 	. = ..()
 	to_chat(user, "<span class='notice'>Its chassis carries an [NPC_UNIT_SERVICE_TAG] service tag. No crewmember is wired in.</span>")

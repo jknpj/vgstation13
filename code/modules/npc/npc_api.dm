@@ -31,9 +31,9 @@
 	api_pull           ctrl-click             `CtrlClick`               `Adjacent`; never toggles off
 	api_release        stop pulling           `stop_pulling`            -
 	api_drag           ctrl-drag onto a turf  `CtrlMouseDropFrom`       destination `Adjacent`
-	api_act            empty-hand click on a  `npc_act`                 its own gates (npc_act.dm)
-	                   machine, or a console
-	                   action (client-gated)
+	api_flip_switch    empty-hand click on a  `npc_act` (switch)        `npc_act_gate`, hand empty
+	                   conveyor switch
+	api_send_shuttle   console "send" (tgui)  `npc_act` (console)       `npc_act_gate`, silicons, access
 	api_enter          walk into a machine    `Move`, then `Bumped`     target `Adjacent`
 */
 
@@ -192,16 +192,25 @@
 	target.attack_robot(body)
 	return TRUE
 
-/// Asks a machine for what its client-gated path would do, through its `npc_act`
-/// (npc_act.dm): the empty-hand click, or a console action such as "send". The hand is
-/// emptied first, like `api_click_empty`. Returns NPC_ACT_DONE or NPC_ACT_REFUSED; a refusal
-/// puts the object's reason in `last_error` and its structured code in `last_error_code`.
-/datum/npc_actor/proc/api_act(var/atom/target, var/action = null, var/list/params = null)
-	if(!api_can_act() || !target)
+/// One click of a conveyor switch through its `npc_act` (npc_act.dm), hand emptied first like
+/// `api_click_empty`. Returns NPC_ACT_DONE or NPC_ACT_REFUSED; a refusal puts the reason in
+/// `last_error` and its code in `last_error_code`.
+/datum/npc_actor/proc/api_flip_switch(var/obj/machinery/conveyor_switch/S)
+	if(!api_can_act() || !S)
 		return NPC_ACT_REFUSED
 	usr = body
 	body.module_active = null
-	var/result = target.npc_act(body, action, params)
+	return act_result(S.npc_act(body))
+
+/// The console's "send" through its `npc_act` (npc_act.dm), hand emptied first. Same results.
+/datum/npc_actor/proc/api_send_shuttle(var/obj/machinery/computer/shuttle_control/C, var/obj/docking_port/destination/port)
+	if(!api_can_act() || !C)
+		return NPC_ACT_REFUSED
+	usr = body
+	body.module_active = null
+	return act_result(C.npc_act(body, port))
+
+/datum/npc_actor/proc/act_result(var/result)
 	if(result == NPC_ACT_REFUSED)
 		last_error = body.npc_act_reason
 		last_error_code = body.npc_act_code

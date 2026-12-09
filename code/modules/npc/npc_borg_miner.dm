@@ -582,7 +582,7 @@
 		return FALSE
 	// One `npc_act` is one click; the loop is the unit's decision, with a named cap.
 	for(var/click = 1 to NPC_LINE_SWITCH_TRIES)
-		if(brain.actor.api_act(S) != NPC_ACT_DONE)
+		if(brain.actor.api_flip_switch(S) != NPC_ACT_DONE)
 			return FALSE // a stun or a lockdown: ask again next think
 		if(S.position == 1)
 			return TRUE
@@ -714,7 +714,7 @@
 	if(!npc_in_reach(body, C))
 		brain.actor.api_walk_beside(C)
 		return FALSE
-	if(brain.actor.api_act(C, "send", list("port" = target)) != NPC_ACT_DONE)
+	if(brain.actor.api_send_shuttle(C, target) != NPC_ACT_DONE)
 		return FALSE
 	if(!mining_shuttle.destination_port)
 		shuttle_failures++

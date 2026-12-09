@@ -2065,19 +2065,6 @@
 // The NPC action API: each action with the gate it enforces and its success path.
 // ---------------------------------------------------------------------------
 
-/// A machine whose `attack_hand` records who clicked it and what they held.
-/obj/machinery/npc_act_probe
-	name = "act probe"
-	var/clicks = 0
-	var/mob/clicker = null
-	var/clicker_active = "unset"
-
-/obj/machinery/npc_act_probe/attack_hand(mob/user)
-	clicks++
-	clicker = user
-	var/mob/living/silicon/robot/R = user
-	clicker_active = istype(R) ? R.module_active : "not a borg"
-
 /// An ore box that records the modified-input procs a player's ctrl-click and ctrl-drag reach.
 /obj/structure/ore_box/npc_input_probe
 	var/ctrl_clicks = 0
@@ -2216,47 +2203,8 @@
 	far_rock.ChangeTurf(/turf/simulated/floor)
 	qdel(J.body)
 
-/// `npc_act` on a machine reaches the proc a player's empty-hand click reaches
-/// (`attack_hand`), behind the gates of the client-gated path; on anything else it refuses,
-/// because the game's own proc is open to a client-less mob there.
-/datum/unit_test/npc_borg_act_default_route/start()
-	var/turf/T = npc_test_spot(0, 0)
-	npc_test_clear(T, 4)
-	var/datum/npc_borg_job/miner/J = npc_test_miner(T)
-	var/datum/npc_actor/A = J.brain.actor
-	var/obj/machinery/npc_act_probe/near = new(get_step(T, EAST))
-	var/obj/machinery/npc_act_probe/far = new(locate(T.x + 3, T.y, T.z))
-	assert_eq(J.body.module_active, J.drill()) // a drill is in hand before the act
-	assert_eq(near.npc_act(J.body), NPC_ACT_REFUSED) // npc_act itself never empties the hand
-	assert_eq(near.clicks, 0)
-	assert_eq(A.api_act(near), NPC_ACT_DONE) // the API does, then asks
-	assert_eq(near.clicks, 1)
-	assert_eq(near.clicker, J.body)
-	assert_eq(near.clicker_active, null)
-	assert_eq(J.body.module_active, null)
-	assert_eq(A.api_act(far), NPC_ACT_REFUSED) // not adjacent
-	assert_eq(A.last_error_code, NPC_FAIL_GATE)
-	assert_eq(far.clicks, 0)
-	J.body.paralysis = 1
-	assert_eq(A.api_act(near), NPC_ACT_REFUSED) // incapacitated
-	assert_eq(near.clicks, 1)
-	J.body.paralysis = 0
-	// Not an NPC unit: refused, never clicked (a player cannot reach `npc_act`).
-	var/mob/living/silicon/robot/plain = new(get_step(T, NORTH))
-	assert_eq(near.npc_act(plain), NPC_ACT_REFUSED)
-	assert_eq(near.clicks, 1)
-	qdel(plain)
-	// No client-gated path on a plain object: nothing to bridge.
-	var/obj/structure/closet/box = new(get_step(T, WEST))
-	assert_eq(A.api_act(box), NPC_ACT_REFUSED)
-	assert_eq(A.last_error_code, NPC_FAIL_UNSUPPORTED)
-	qdel(box)
-	qdel(near)
-	qdel(far)
-	qdel(J.body)
-
 /// One `npc_act` is one click of a conveyor switch: the loop to "forward" is the job's, and
-/// it works through repeated `api_act` calls (`conveyor2.dm:519-545`).
+/// it works through repeated `api_flip_switch` calls (`conveyor2.dm:519-545`).
 /datum/unit_test/npc_borg_act_switch/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 4)
@@ -2268,14 +2216,25 @@
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	var/datum/npc_actor/A = new /datum/npc_actor(U)
 	U.module_active = null
-	assert_eq(S.npc_act(U), NPC_ACT_DONE)
+	assert_eq(A.api_flip_switch(S), NPC_ACT_DONE)
 	assert_eq(S.position, 0) // one call, one click: off, not forward
-	assert_eq(A.api_act(S), NPC_ACT_DONE)
+	assert_eq(A.api_flip_switch(S), NPC_ACT_DONE)
 	assert_eq(S.position, 1)
+	// A module in hand sends the click to attackby (cyborg.dm:87): npc_act refuses.
+	S.position = 0
+	U.module_active = U
+	assert_eq(S.npc_act(U), NPC_ACT_REFUSED)
+	U.module_active = null
+	assert_eq(S.position, 0)
+	// Not an NPC unit: refused, never clicked.
+	var/mob/living/silicon/robot/plain = new(get_step(T, NORTH))
+	assert_eq(S.npc_act(plain), NPC_ACT_REFUSED)
+	assert_eq(S.position, 0)
+	qdel(plain)
 	// Out of reach: refused by the gate, the switch is not touched.
 	U.forceMove(locate(T.x, T.y + 3, T.z))
 	S.position = 0
-	assert_eq(A.api_act(S), NPC_ACT_REFUSED)
+	assert_eq(A.api_flip_switch(S), NPC_ACT_REFUSED)
 	assert_eq(A.last_error_code, NPC_FAIL_GATE)
 	assert_eq(S.position, 0)
 	qdel(S)
@@ -2291,20 +2250,33 @@
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	U.robot_access = get_all_accesses()
 	var/datum/npc_actor/A = new /datum/npc_actor(U)
-	assert_eq(A.api_act(C, "send", list("port" = P)), NPC_ACT_REFUSED) // out of reach
+	assert_eq(A.api_send_shuttle(C, P), NPC_ACT_REFUSED) // out of reach
 	assert_eq(A.last_error_code, NPC_FAIL_GATE)
 	U.forceMove(get_step(C, WEST))
 	C.allow_silicons = 0
-	assert_eq(A.api_act(C, "send", list("port" = P)), NPC_ACT_REFUSED) // the console refuses silicons
+	assert_eq(A.api_send_shuttle(C, P), NPC_ACT_REFUSED) // the console refuses silicons
 	assert_eq(A.last_error_code, NPC_FAIL_GATE)
 	if(C.selected_port)
 		fail("a refused send still selected a port")
 	C.allow_silicons = 1
-	assert_eq(A.api_act(C, "send", list("port" = U)), NPC_ACT_REFUSED) // not a docking port
+	assert_eq(A.api_send_shuttle(C, U), NPC_ACT_REFUSED) // not a docking port
 	assert_eq(A.last_error_code, NPC_FAIL_UNSUPPORTED)
 	qdel(U)
 	qdel(P)
 	qdel(C)
+
+/// `npc_act` is declared only on the two client-gated types: not on doors or boxes.
+/datum/unit_test/npc_borg_npc_act_confined/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 2)
+	var/obj/machinery/door/airlock/door = new(T)
+	var/obj/structure/ore_box/box = new(get_step(T, EAST))
+	if(hascall(door, "npc_act"))
+		fail("airlocks have an npc_act")
+	if(hascall(box, "npc_act"))
+		fail("ore boxes have an npc_act")
+	qdel(door)
+	qdel(box)
 
 /datum/unit_test/npc_borg_api_enter/start()
 	var/turf/T = npc_test_spot(0, 0)
