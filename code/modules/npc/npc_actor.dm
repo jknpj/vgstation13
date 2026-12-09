@@ -50,6 +50,8 @@
 	var/door_wait = 0
 	/// Set by the brain when a retreat must abort the spawned dig.
 	var/dig_cancel = FALSE
+	/// The turf of the live retreat path, so the brain steps instead of re-planning.
+	var/turf/retreat_goal
 
 /datum/npc_actor/New(var/mob/living/silicon/robot/npc_unit/new_body)
 	if(new_body)

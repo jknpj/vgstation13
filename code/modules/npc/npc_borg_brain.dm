@@ -150,10 +150,13 @@
 		halt("no retreat turf")
 		return
 	if(get_turf(body) != R)
-		if(actor.walking)
+		if(actor.walking && actor.retreat_goal == R)
 			return // the tick steps it; never re-plan a live retreat path
+		if(actor.walking)
+			actor.stop_walk() // interrupt a job walk for the retreat
+		actor.retreat_goal = R
 		actor.travel_to(R, access_key)
-		if(!actor.walking && !get_dist(body, R) <= NPC_REACH)
+		if(!actor.walking && get_dist(body, R) > NPC_REACH)
 			// Unreachable retreat: fall back to any standable turf here, else halt once.
 			var/turf/fallback = npc_standable_near(get_turf(body))
 			if(fallback && get_turf(body) != fallback)
@@ -200,7 +203,13 @@
 			}
 			halt("disabled; needs repair at robotics")
 		}
-		// Retreat interrupts walking and digging: a hostile can arrive mid-action.
+		// A live retreat path is stepped BEFORE the threat is re-evaluated: otherwise
+		// do_retreat() would see `walking` every fire and never move the unit (B2).
+		else if(actor.walking && retreating)
+			actor.step_path(NPC_STEPS_PER_TICK)
+			if(!actor.walking)
+				actor.retreat_goal = null
+		// Retreat interrupts a job walk or dig: a hostile can arrive mid-action.
 		else if(should_retreat())
 			do_retreat()
 		else if(actor.walking)

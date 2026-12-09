@@ -1327,3 +1327,148 @@
 		fail("the claim survived the unit's destruction")
 	qdel(box)
 	qdel(U2)
+
+/// The retreat actually moves the unit toward its retreat turf over several ticks.
+/datum/unit_test/npc_borg_retreat_moves/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 6)
+	var/turf/far = T
+	for(var/i = 1 to 6)
+		far = get_step(far, EAST)
+		far.ChangeTurf(/turf/simulated/floor)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_borg_job/miner/J = B.job
+	J.outpost_z = U.z
+	J.outpost_dock_turf = far
+	U.health = U.maxHealth * 0.4
+	var/dist0 = get_dist(U, far)
+	for(var/i = 1 to 4)
+		B.tick()
+	if(get_dist(U, far) >= dist0)
+		fail("the retreat did not move the unit toward its retreat turf ([get_turf(U)] vs [far])")
+	qdel(U)
+
+/// Damage retreat hysteresis: clears only above NPC_RETREAT_RECOVER.
+/datum/unit_test/npc_borg_retreat_hysteresis/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 1)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	U.health = U.maxHealth * 0.4
+	if(!B.should_retreat())
+		fail("low health did not start a retreat")
+		return
+	U.health = U.maxHealth * 0.6
+	if(!B.should_retreat())
+		fail("the retreat cleared before NPC_RETREAT_RECOVER")
+	U.health = U.maxHealth * 0.8
+	if(B.should_retreat())
+		fail("the retreat did not clear above NPC_RETREAT_RECOVER")
+	qdel(U)
+
+/// Threat retreat clears after NPC_THREAT_CLEAR_TICKS with no hostile in view.
+/datum/unit_test/npc_borg_threat_hysteresis/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 1)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	B.threat_last_seen = world.time
+	if(!B.should_retreat())
+		fail("a recent threat did not trigger the retreat")
+	B.threat_last_seen = world.time - (NPC_THREAT_CLEAR_TICKS + 1)
+	B.retreating = TRUE
+	if(B.should_retreat())
+		fail("the threat retreat did not clear after NPC_THREAT_CLEAR_TICKS")
+	qdel(U)
+
+/// Approaching a rock lands on the side nearest the unit.
+/datum/unit_test/npc_borg_approach_near_side/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 3)
+	var/turf/rock_t = get_step(get_step(get_step(T, EAST), EAST), EAST)
+	rock_t.ChangeTurf(/turf/unsimulated/mineral)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	A.approach(rock_t)
+	if(get_dist(U, rock_t) != 1)
+		fail("the unit did not stop next to the rock ([get_dist(U, rock_t)] tiles)")
+		return
+	if(get_turf(U) != get_step(rock_t, WEST))
+		fail("the unit stopped on the far side of the rock ([get_turf(U)] vs [get_step(rock_t, WEST)])")
+	qdel(U)
+
+/// Cancelling a dig aborts the spawned dig without a second walker.
+/datum/unit_test/npc_borg_dig_cancel/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 3)
+	var/turf/rock_t = get_step(T, NORTH)
+	rock_t.ChangeTurf(/turf/unsimulated/mineral)
+	var/turf/unsimulated/mineral/M = rock_t
+	M.mineral = new /mineral/iron
+	M.mineral.spread = FALSE
+	M.minimum_mine_time = 3 SECONDS
+	M.busy = FALSE
+	M.last_act = 0
+	var/turf/retreat = get_step(T, WEST)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_borg_job/miner/J = B.job
+	J.outpost_z = U.z
+	J.outpost_dock_turf = retreat
+	U.health = U.maxHealth * 0.4
+	var/datum/npc_actor/A = B.actor
+	var/obj/item/weapon/pickaxe/P = A.module_item(/obj/item/weapon/pickaxe)
+	A.activate_module(P)
+	A.select_module(P)
+	if(!A.start_dig(M))
+		fail("test setup: the dig did not start")
+		return
+	// Let the spawned dig start its do_after so the retreat interrupts a live dig.
+	sleep(5)
+	// A retreat interrupts the spawned dig: the brain cancels it and steps off the rock.
+	B.tick() // cancel + plan the retreat
+	B.tick() // step the retreat path (the single walker moves the body)
+	if(get_turf(U) == T)
+		fail("the retreat did not move the unit off the rock")
+	sleep(50) // the rock's do_after notices the moved body and aborts
+	if(A.digging)
+		fail("the cancelled dig is still running")
+	if(!istype(M, /turf/unsimulated/mineral))
+		fail("the cancelled dig still broke the rock")
+	qdel(U)
+
+/// An unreachable retreat falls back to a standable turf and reports once.
+/datum/unit_test/npc_borg_retreat_unreachable/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 6)
+	var/turf/nowhere = T
+	for(var/i = 1 to 4)
+		nowhere = get_step(nowhere, EAST)
+	// A walkable turf enclosed by walls: `npc_standable_near` returns it, but no path does.
+	for(var/dir in cardinal)
+		var/turf/N = get_step(nowhere, dir)
+		if(N)
+			N.ChangeTurf(/turf/simulated/wall)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_borg_job/miner/J = B.job
+	J.outpost_z = U.z
+	J.outpost_dock_turf = nowhere
+	U.health = U.maxHealth * 0.4
+	B.tick()
+	if(!B.retreat_warned)
+		fail("an unreachable retreat was not reported")
+	for(var/turf/simulated/wall/W in range(1, nowhere))
+		W.ChangeTurf(/turf/simulated/floor)
+	qdel(U)
