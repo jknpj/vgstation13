@@ -2007,3 +2007,165 @@
 		return FALSE
 	U.start_pulling(box)
 	return U.pulling == box
+
+
+// ---------------------------------------------------------------------------
+// Rewrite round: behaviours the miner loop depends on. These use only game procs and the
+// actor's public movement, so they run against the code both before and after the rewrite.
+// ---------------------------------------------------------------------------
+
+/// The per-think path budget must never starve a goal forever: a unit that asks for two
+/// different routes in the same think (an unreachable one first) still gets the second one
+/// planned within a few thinks.
+/datum/unit_test/npc_borg_path_budget_not_starved/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 5)
+	var/turf/walled = get_step(get_step(get_step(T, NORTH), NORTH), NORTH)
+	for(var/dir in alldirs)
+		var/turf/N = get_step(walled, dir)
+		if(N)
+			N.ChangeTurf(/turf/simulated/wall)
+	walled.ChangeTurf(/turf/simulated/floor) // an island inside walls: no route to it
+	var/turf/reachable = get_step(get_step(T, EAST), EAST)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	A.in_tick = TRUE
+	var/planned = FALSE
+	for(var/fire = 1 to 4)
+		A.paths_this_think = 0 // what the brain does every fire
+		A.walk_to_turf(walled, null, FALSE)
+		A.walk_to_turf(reachable, null, FALSE)
+		if(A.walking)
+			planned = TRUE
+			break
+	if(!planned)
+		fail("the second route was never planned in 4 thinks: the budget starves it ([A.last_error])")
+	qdel(U)
+
+/// A dig aborted by a stun must not leave the rock `busy` (mine_turfs.dm:394): another dig
+/// has to be able to start afterwards.
+/datum/unit_test/npc_borg_stunned_dig_clears_busy/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 3)
+	var/turf/R = get_step(T, EAST)
+	R.ChangeTurf(/turf/unsimulated/mineral)
+	var/turf/unsimulated/mineral/M = R
+	M.mineral = new /mineral/iron
+	M.mineral.spread = FALSE
+	M.minimum_mine_time = 0
+	M.busy = FALSE
+	M.last_act = 0
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	var/obj/item/weapon/pickaxe/P = A.module_item(/obj/item/weapon/pickaxe)
+	A.activate_module(P)
+	A.select_module(P)
+	spawn(0)
+		M.Bumped(U)
+	sleep(2)
+	if(!M.busy)
+		fail("test setup: the dig did not start")
+	U.Paralyse(5) // aborts do_after_default_checks (unsorted.dm:632)
+	sleep(25)
+	if(M.busy)
+		fail("a stun-aborted dig left the rock busy")
+	if(!istype(locate(R.x, R.y, R.z), /turf/unsimulated/mineral))
+		fail("the stunned dig still broke the rock")
+	qdel(U)
+
+/// A walking puller drags the box one tile behind it, never onto its own tile, around
+/// turns too (living.dm:710-745).
+/datum/unit_test/npc_borg_pull_box_trails_one_behind/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 6)
+	var/turf/start = locate(T.x + 3, T.y, T.z)
+	var/turf/goal = locate(T.x + 6, T.y + 3, T.z)
+	var/obj/structure/ore_box/box = new(locate(T.x + 2, T.y, T.z))
+	var/mob/living/silicon/robot/npc_unit/U = new(start)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	if(!body_start_pull(U, box))
+		fail("test setup: the unit could not pull the box")
+		qdel(U)
+		qdel(box)
+		return
+	spawn(0)
+		A.walk_to_turf(goal)
+	for(var/sample = 1 to 80)
+		sleep(1)
+		if(get_turf(box) == get_turf(U))
+			fail("the pulled box shares the unit's tile at ([U.x],[U.y])")
+			break
+		if(U.pulling == box && !U.Adjacent(box))
+			fail("the pulled box is not beside the unit at ([U.x],[U.y]); box at ([box.x],[box.y])")
+			break
+		if(get_turf(U) == goal)
+			break
+	if(get_turf(U) != goal)
+		fail("the unit did not reach the goal ([get_turf(U)])")
+	else if(U.pulling != box || get_dist(box, U) != 1)
+		fail("the box is not trailing the unit at the goal (pulling=[U.pulling] dist=[get_dist(box, U)])")
+	qdel(U)
+	qdel(box)
+
+/// A door that records the `usr` its bump handler ran with.
+/obj/machinery/door/airlock/npc_usr_probe
+	var/probed = FALSE
+	var/probed_usr = null
+
+/obj/machinery/door/airlock/npc_usr_probe/bump_open(mob/living/user as mob)
+	probed = TRUE
+	probed_usr = usr
+	..()
+
+/// An electrified airlock shocks a bump only when `usr` is not a silicon (airlock.dm:378):
+/// a walking player borg is never shocked, because `usr` is the borg. The NPC unit has no
+/// client, so every action that bumps sets `usr` to the body; the probe door shows it.
+/datum/unit_test/npc_borg_electrified_airlock_no_shock/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 2)
+	var/turf/Dt = get_step(T, NORTH)
+	var/obj/machinery/door/airlock/npc_usr_probe/door = new(Dt)
+	door.locked = 0
+	door.secondsMainPowerLost = 0
+	door.secondsBackupPowerLost = 0
+	door.stat = 0
+	door.secondsElectrified = -1
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.robot_access = get_all_accesses()
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	A.clear_obstacle(Dt)
+	sleep(3)
+	if(!door.probed)
+		fail("the bump never reached the door")
+	else if(!issilicon(door.probed_usr))
+		fail("the bump ran with usr=[door.probed_usr]: an electrified door would shock the NPC unit")
+	if(door.justzap)
+		fail("the electrified airlock shocked the NPC unit")
+	qdel(door)
+	qdel(U)
+
+/// `Move_Pulled` needs Process_Spacemove (mob_movement.dm:584): it has to work on the
+/// asteroid surface the miner drags boxes over.
+/datum/unit_test/npc_borg_drag_works_on_asteroid/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 3)
+	var/list/record = list()
+	var/area/mine/explored/zone = new
+	for(var/turf/N in range(2, T))
+		npc_test_make(N, /turf/unsimulated/floor/asteroid, zone, record)
+	var/turf/box_turf = get_step(T, WEST)
+	var/turf/dest = get_step(box_turf, NORTH)
+	var/obj/structure/ore_box/box = new(box_turf)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	if(!body_start_pull(U, box))
+		fail("test setup: the unit could not pull the box on asteroid")
+	else
+		if(!U.Process_Spacemove(,1))
+			fail("Process_Spacemove refuses on the asteroid surface")
+		U.Move_Pulled(dest, box)
+		if(get_turf(box) != dest)
+			fail("Move_Pulled did not move the box on the asteroid ([get_turf(box)])")
+	qdel(box)
+	qdel(U)
+	npc_test_restore(record, zone)
