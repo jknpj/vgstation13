@@ -13,12 +13,13 @@
 #define NPC_DIG_DONE "done"
 #define NPC_DIG_FAILED "failed"
 #define NPC_DIG_NONE "none"
-/// `npc_act` results: the action finished, the object or a gate refused (the unit's
-/// `npc_act_reason` and `npc_act_code` say why), or the object is working and the call is
-/// repeated on a later think.
+/// `npc_act` results: the action finished, or the object or a gate refused it (the unit's
+/// `npc_act_reason` and `npc_act_code` say why).
 #define NPC_ACT_DONE "done"
 #define NPC_ACT_REFUSED "refused"
-#define NPC_ACT_BUSY "busy"
+/// What a ctrl-drag from the middle of a tile sends (`CtrlMouseDropFrom` reads `ctrl` and the
+/// icon offsets, `drag_drop.dm:16,62-64`).
+#define NPC_CTRL_DROP_PARAMS "ctrl=1;icon-x=[WORLD_ICON_SIZE / 2];icon-y=[WORLD_ICON_SIZE / 2]"
 /// Structured refusal code: the object cannot do what was asked (never parse the reason text).
 #define NPC_FAIL_UNSUPPORTED "unsupported"
 /// Orthogonal components of a diagonal direction, for the Adjacent() corner rule.

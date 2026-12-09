@@ -467,7 +467,7 @@
 			usr = body
 			D.Bumped(body) // adjacent bump: the handler the engine calls when a step is blocked
 		return !D.density || D.operating
-	api_act(D)
+	api_click_empty(D)
 	return NPC_OBSTACLE_WAIT
 
 /// The first atom on a turf that refuses this body: a dense atom, or a non-dense atom whose

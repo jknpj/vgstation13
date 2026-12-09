@@ -15,22 +15,26 @@
 	space-aware engine in npc_actor.dm and npc_path.dm. Gear (`activate_module`,
 	`select_module`) is in npc_actor.dm: it is the HUD-less equivalent of the module hotkeys.
 
-	Action -> player input -> gate enforced (every gate also needs `api_can_act()`):
+	Action -> the player input it mirrors -> the proc it calls -> the gate it enforces. Every
+	action first needs `api_can_act()` (`cyborg.dm:18`). A modified input goes to the proc that
+	input reaches in click.dm and drag_drop.dm; none of those procs needs a client, so they are
+	called directly. Only a client-gated path goes through `npc_act` (npc_act.dm).
 
-	api_step           a move key             one tile away
-	api_walk_to        repeated move keys     the engine's door, flaps and space rules
-	api_walk_beside    repeated move keys     stops when `Adjacent` to the target
-	api_use            click, item in hand    active module, `Adjacent(MAX_ITEM_DEPTH)`
-	api_use_in_hand    click the held item    the item is in a module slot
-	api_dig            walk into rock         active module is a pickaxe, rock `Adjacent`
-	api_use_with       select item, click     item in a slot, then `api_use` gates
-	api_act            empty-hand click, or   `npc_act` gates: NPC unit, can act, `Adjacent`;
-	                   the object's own verb  the default clears the active module
-	api_pull           ctrl-click / pull      target `Adjacent`, `can_be_pulled`, no toggle-off
-	api_release        stop pulling           -
-	api_drag           ctrl-drag onto a turf  destination `Adjacent`, `Move_Pulled` rules
-	api_shuttle_send   console UI send        console `Adjacent`, `allow_silicons`, `allowed`
-	api_enter          walk into a machine    target `Adjacent`
+	api_step           move key               `Move`                    one tile away
+	api_walk_to        move keys              engine walk               door, flaps and space rules
+	api_walk_beside    move keys              engine walk               stops `Adjacent`
+	api_use            click, item in hand    preattack/attackby/after  active module, `Adjacent(MAX_ITEM_DEPTH)`
+	api_use_in_hand    click the held item    `attack_self`             item in a module slot
+	api_use_with       module key, click      `api_use`                 item in a slot, then `api_use`'s
+	api_dig            walk into rock         `Bumped` -> `attackby`    pickaxe active, rock `Adjacent`
+	api_click_empty    empty-hand click       `attack_robot`            target `Adjacent`, hand emptied
+	api_pull           ctrl-click             `CtrlClick`               `Adjacent`; never toggles off
+	api_release        stop pulling           `stop_pulling`            -
+	api_drag           ctrl-drag onto a turf  `CtrlMouseDropFrom`       destination `Adjacent`
+	api_act            empty-hand click on a  `npc_act`                 its own gates (npc_act.dm)
+	                   machine, or a console
+	                   action (client-gated)
+	api_enter          walk into a machine    `Move`, then `Bumped`     target `Adjacent`
 */
 
 /// The gate every player input passes first: conscious, hands free of stuns and restraints
@@ -174,14 +178,29 @@
 		body.module_active = previous
 	return ok
 
-/// Asks an object to do something, through its `npc_act` (npc_act.dm). The default is the
-/// empty-hand click a client-less borg can give a machine; an object type may offer more
-/// ("forward" on a conveyor switch). Returns NPC_ACT_DONE, NPC_ACT_REFUSED or NPC_ACT_BUSY;
-/// a refusal puts the object's reason in `last_error`.
+/// The empty-hand click on something a client-less borg can already reach through the game's
+/// own `attack_robot` (a door's `attack_ai` forwards to `attack_hand`, `door.dm:189`). The
+/// hand is emptied first: an active module sends the click to `attackby` (`cyborg.dm:87`).
+/datum/npc_actor/proc/api_click_empty(var/atom/target)
+	if(!api_can_act() || !target)
+		return FALSE
+	if(!body.Adjacent(target))
+		return api_refuse("[target] is out of reach")
+	usr = body
+	body.module_active = null
+	body.face_atom(target)
+	target.attack_robot(body)
+	return TRUE
+
+/// Asks a machine for what its client-gated path would do, through its `npc_act`
+/// (npc_act.dm): the empty-hand click, or a console action such as "send". The hand is
+/// emptied first, like `api_click_empty`. Returns NPC_ACT_DONE or NPC_ACT_REFUSED; a refusal
+/// puts the object's reason in `last_error` and its structured code in `last_error_code`.
 /datum/npc_actor/proc/api_act(var/atom/target, var/action = null, var/list/params = null)
 	if(!api_can_act() || !target)
 		return NPC_ACT_REFUSED
 	usr = body
+	body.module_active = null
 	var/result = target.npc_act(body, action, params)
 	if(result == NPC_ACT_REFUSED)
 		last_error = body.npc_act_reason
@@ -192,8 +211,9 @@
 	Pulling.
 */
 
-/// Takes hold of something. Pulling what is already pulled toggles it off for a client-less
-/// mob (`mob.dm:1027`), so a held thing is never pulled again.
+/// Takes hold of something with the ctrl-click (`CtrlClick`, `click.dm:317`): `Adjacent`, then
+/// `start_pulling`. Pulling what is already pulled toggles it off for a client-less mob
+/// (`mob.dm:1027`), so a held thing is never pulled again.
 /datum/npc_actor/proc/api_pull(var/atom/movable/AM)
 	if(!api_can_act() || !AM)
 		return FALSE
@@ -204,7 +224,7 @@
 	if(!isturf(AM.loc) || !AM.can_be_pulled(body))
 		return api_refuse("[AM] cannot be pulled")
 	usr = body
-	body.start_pulling(AM)
+	AM.CtrlClick(body)
 	return body.pulling == AM
 
 /// Lets go of whatever is pulled.
@@ -214,9 +234,10 @@
 	body.stop_pulling()
 	return !body.pulling
 
-/// Ctrl-drags a movable onto a neighbouring turf (`CtrlMouseDropFrom`, `drag_drop.dm:80`):
-/// the user must be able to act and stand `Adjacent` to the destination; `Move_Pulled`
-/// then applies its own checks. TRUE when the movable moved.
+/// Ctrl-drags a movable onto a neighbouring turf: the proc the drag reaches
+/// (`CtrlMouseDropFrom`, `drag_drop.dm:54-83`), dropped on the middle of the tile. It needs
+/// the user able to act and `Adjacent` to the destination, then `Move_Pulled` applies its own
+/// checks. TRUE when the movable moved.
 /datum/npc_actor/proc/api_drag(var/atom/movable/AM, var/turf/dest)
 	if(!api_can_act() || !AM || !isturf(dest))
 		return FALSE
@@ -224,30 +245,12 @@
 		return api_refuse("the destination is out of reach")
 	var/turf/before = get_turf(AM)
 	usr = body
-	body.Move_Pulled(dest, AM)
-	body.face_atom(dest)
+	AM.CtrlMouseDropFrom(dest, null, null, null, null, NPC_CTRL_DROP_PARAMS)
 	return get_turf(AM) != before
 
 /*
-	Machines.
+	Docks.
 */
-
-/// The shuttle console's two UI actions, select then send (`shuttle_computers.dm:503-530`).
-/// tgui needs a client, so the action procs are called directly with the same gates.
-/// `try_move` returns nothing: the caller reads the shuttle's state for success.
-/datum/npc_actor/proc/api_shuttle_send(var/obj/machinery/computer/shuttle_control/C, var/obj/docking_port/destination/port)
-	if(!api_can_act() || !C || !port)
-		return FALSE
-	if(!body.Adjacent(C))
-		return api_refuse("the shuttle console is out of reach")
-	if(!C.allow_silicons)
-		return api_refuse("this console refuses silicons")
-	if(!C.allowed(body))
-		return api_refuse("no access to the shuttle console")
-	usr = body
-	C.selected_port = port
-	C.try_move(body)
-	return TRUE
 
 /// Walks into a machine, the way a player boards a dock: `Move` onto its turf. A server-side
 /// `Move` does not always deliver the bump (as with a rock, `api_dig`), so a step that did

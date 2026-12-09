@@ -565,8 +565,8 @@
 	return line_switch_cache
 
 /// Makes the belt run forward with the empty-hand click a player gives the switch
-/// (`conveyor2.dm:519`: a fresh switch needs up to three; a one-way reverse switch never
-/// reaches forward, so that line is dropped). TRUE when the line is running.
+/// (`conveyor2.dm:519-545`: a fresh switch needs up to three clicks; a one-way reverse switch,
+/// `convdir == -1`, never reaches forward, so that line is dropped). TRUE when it is running.
 /datum/npc_borg_job/miner/proc/ensure_line_on()
 	var/obj/machinery/conveyor_switch/S = line_switch()
 	if(!S)
@@ -574,16 +574,20 @@
 		return TRUE
 	if(S.position == 1)
 		return TRUE
+	if(S.convdir == -1)
+		mark_line_bad("the line's conveyor switch only runs backwards")
+		return FALSE
 	if(!npc_in_reach(body, S))
 		brain.actor.api_walk_beside(S)
 		return FALSE
-	// The switch's own `npc_act` clicks until forward and refuses a one-way reverse switch;
-	// a refusal that is not a failed gate drops the line.
-	var/result = brain.actor.api_act(S, "forward")
-	if(result == NPC_ACT_REFUSED && brain.actor.last_error_code == NPC_FAIL_UNSUPPORTED)
-		mark_line_bad(brain.actor.last_error)
-		return FALSE
-	return result == NPC_ACT_DONE && S.position == 1
+	// One `npc_act` is one click; the loop is the unit's decision, with a named cap.
+	for(var/click = 1 to NPC_LINE_SWITCH_TRIES)
+		if(brain.actor.api_act(S) != NPC_ACT_DONE)
+			return FALSE // a stun or a lockdown: ask again next think
+		if(S.position == 1)
+			return TRUE
+	mark_line_bad("the line's conveyor switch will not stay forward")
+	return FALSE
 
 /datum/npc_borg_job/miner/proc/st_standby()
 	if(area_exhausted)
@@ -710,7 +714,7 @@
 	if(!npc_in_reach(body, C))
 		brain.actor.api_walk_beside(C)
 		return FALSE
-	if(!brain.actor.api_shuttle_send(C, target))
+	if(brain.actor.api_act(C, "send", list("port" = target)) != NPC_ACT_DONE)
 		return FALSE
 	if(!mining_shuttle.destination_port)
 		shuttle_failures++
