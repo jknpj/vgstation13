@@ -607,13 +607,16 @@
 /// instead of into them.
 /datum/npc_borg_job/miner/proc/move_box(var/turf/dest)
 	if(!ore_box || ore_box.gcDestroyed || !dest)
+		brain.actor.last_error = "no ore box to drag"
 		return FALSE
 	if(body.pulling != ore_box)
 		body.start_pulling(ore_box)
 		if(body.pulling != ore_box)
 			return box_pull_failed("the unit cannot get a grip on the ore box")
+		brain.actor.last_error = "taking hold of the ore box"
 		return FALSE
 	if(!body.Adjacent(ore_box))
+		brain.actor.last_error = "the unit is not beside the ore box"
 		return FALSE
 	var/turf/box_turf = get_turf(ore_box)
 	if(!box_turf || box_turf == dest)
@@ -624,13 +627,15 @@
 	var/turf/next_turf = box_path[1]
 	var/dir = get_dir(box_turf, next_turf)
 	if(!dir || (dir & (dir - 1)))
-		return FALSE // only cardinal drags; diagonal steps cut corners
+		brain.actor.last_error = "the box route needs a diagonal drag"
+		return FALSE
 	// The player drag (`CtrlMouseDropFrom`, drag_drop.dm:54-83) refuses unless the user is
 	// conscious and adjacent to the destination turf. Reposition first, then drag.
 	if(body.incapacitated() || !body.Adjacent(next_turf))
 		var/turf/spot = npc_find_side_turf(next_turf, box_turf)
 		if(spot && get_turf(body) != spot)
 			brain.actor.walk_to_turf(spot)
+		brain.actor.last_error = "repositioning beside the box's next tile"
 		return FALSE
 	if(next_turf == get_turf(body))
 		// The path treats mobs as passable, but a box cannot be dragged into the unit's
@@ -638,22 +643,22 @@
 		var/turf/aside = npc_find_side_turf(get_turf(body), next_turf)
 		if(aside)
 			brain.actor.walk_to_turf(aside)
+		brain.actor.last_error = "stepping out of the box's next tile"
 		return FALSE
-/// A closed airlock blocks the box. The player path for a borg is walking into it: the
-/// real bump (`door.dm:115 Bumped -> bump_open -> allowed(user) -> open()`), which works
-/// for a borg with access regardless of the AI-control wire (`airlock.dm:410 canAIControl`
-/// only gates `isAI`). No UI click (airlock attack_hand opens the control panel,
-/// airlock.dm:562) and no force-open.
+	// A closed airlock blocks the box. The player path for a borg is walking into it
+	// (`door.dm:115 Bumped -> bump_open -> allowed(user) -> open()`); no UI click, no open().
 	var/atom/blocker = npc_dense_atom(next_turf)
 	if(blocker && istype(blocker, /obj/machinery/door))
 		var/obj/machinery/door/D = blocker
 		if(D.density)
 			body.Move(next_turf) // the real bump into the door, adjacent
+		brain.actor.last_error = "waiting for the door in front of the box"
 		return FALSE
 	body.Move_Pulled(next_turf, ore_box)
 	if(get_turf(ore_box) == box_turf)
 		return box_pull_failed("the ore box will not move")
 	pull_failures = 0
+	brain.actor.last_error = "-"
 	return TRUE
 
 /// Counts consecutive failures to move a box. At the cap the unit tells an admin once and
@@ -673,8 +678,6 @@
 /datum/npc_borg_job/miner/proc/step_unload()
 	if(body.z != outpost_z)
 		phase = MINER_PHASE_TO_OUTPOST
-		return
-	if(!ensure_line_on())
 		return
 	if(!ore_box || ore_box.gcDestroyed)
 		ore_box = npc_find_ore_box_near(outpost_turf, outpost_z, body)
@@ -732,7 +735,10 @@
 			brain.actor.travel_to(pull_to, brain.access_key)
 		return
 
-	// Box at the line: empty the satchel into it.
+	// Box at the line: flip the belt first (the unit is now beside the switch's wing), then
+	// empty the satchel into the box.
+	if(!ensure_line_on())
+		return
 	if(body.pulling)
 		body.stop_pulling()
 	var/obj/item/weapon/storage/bag/ore/auto/B = bag()

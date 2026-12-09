@@ -29,6 +29,8 @@
 #define NPC_PATH_EXCLUDES 3
 /// Tiles an incremental walk moves per subsystem fire.
 #define NPC_STEPS_PER_TICK 2
+/// Fires a door may take to open before the walk reports it blocked.
+#define NPC_DOOR_WAIT 5
 /// Engine path searches the NPC subsystem serves per fire.
 #define NPC_PATHS_PER_FIRE 1
 /// Ticks between job-controller latejoin scans in the dispatcher.

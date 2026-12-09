@@ -836,3 +836,98 @@
 	if(!B.should_retreat())
 		fail("low health did not trigger the retreat")
 	qdel(U)
+
+// ---------------------------------------------------------------------------
+// Regressions found by the live specialist: long approach, box drag, queued
+// path validation, door step consumption.
+// ---------------------------------------------------------------------------
+
+/// A long approach must not rely on the 250-node local A*: it goes through the queue.
+/datum/unit_test/npc_borg_long_approach_queues/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 4)
+	var/turf/far = T
+	for(var/i = 1 to 30)
+		far = get_step(far, EAST)
+		far.ChangeTurf(/turf/simulated/floor)
+	var/obj/item/weapon/storage/bag/ore/auto/target = new /obj/item/weapon/storage/bag/ore/auto(far)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_actor/A = B.actor
+	A.in_tick = TRUE
+	A.approach(target)
+	if(!length(SSnpc_units.path_queue))
+		fail("a long approach did not queue an engine path (last_error=[A.last_error])")
+	qdel(target)
+	qdel(U)
+
+/// The exact live geometry: box two tiles from the input, unit beside the box. The box
+/// must reach the input; no silent early exit.
+/datum/unit_test/npc_borg_box_two_tiles/start()
+	var/turf/input = npc_test_spot(0, 0)
+	npc_test_clear(input, 4)
+	var/turf/stage = get_step(input, WEST)
+	var/turf/stage2 = get_step(stage, WEST)
+	var/turf/here = get_step(stage2, WEST)
+	if(!input || !stage || !here)
+		fail("no test turfs")
+		return
+	var/obj/structure/ore_box/box = new(stage2)
+	var/mob/living/silicon/robot/npc_unit/U = new(here)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_borg_job/miner/J = B.job
+	J.ore_box = box
+	J.endpoint_turf = input
+	var/datum/npc_actor/A = B.actor
+	A.in_tick = TRUE
+	for(var/i = 1 to 12)
+		if(get_turf(box) == input)
+			break
+		J.move_box(input)
+		A.step_path(NPC_STEPS_PER_TICK)
+	if(get_turf(box) != input)
+		fail("the box did not reach the input from two tiles ([get_turf(box)] last_error=[A.last_error])")
+	qdel(box)
+	qdel(U)
+
+/// A walk into plastic flaps is refused and reports the flap, not an empty blocker.
+/datum/unit_test/npc_borg_flap_reported/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 2)
+	var/turf/flap_t = get_step(T, EAST)
+	var/obj/structure/plasticflaps/flaps = new(flap_t)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	A.in_tick = TRUE
+	A.begin_path(list(flap_t))
+	A.step_path(1)
+	if(!A.last_error || findtext(A.last_error, "lastic") == 0)
+		fail("the blocked walk did not name the plastic flaps (last_error=[A.last_error])")
+	qdel(flaps)
+	qdel(U)
+
+/// Walking through a closed airlock: the path advances only when the body is on the tile,
+/// and the body gets through.
+/datum/unit_test/npc_borg_door_step/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 2)
+	var/turf/door_t = get_step(T, EAST)
+	var/turf/far = get_step(door_t, EAST)
+	var/obj/machinery/door/door = new(door_t) // base door: attack_hand toggles it (door.dm:196)
+	door.stat = 0
+	door.operating = 0
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.robot_access = get_all_accesses()
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	A.in_tick = TRUE
+	A.begin_path(list(door_t, far))
+	for(var/i = 1 to 12)
+		A.step_path(4)
+	if(get_turf(U) != far)
+		fail("the walk did not get through the airlock ([get_turf(U)] vs [far] last_error=[A.last_error])")
+	qdel(door)
+	qdel(U)

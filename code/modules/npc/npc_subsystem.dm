@@ -81,8 +81,23 @@ var/datum/subsystem/npc_units/SSnpc_units
 		var/obj/item/weapon/card/id/key = entry[3]
 		if(!A || !A.body || A.body.gcDestroyed)
 			continue
-		var/list/path = npc_get_long_path(A.body, goal, key)
+		var/list/path = npc_get_long_path(A.body, goal, key, A.path_exclude_turf)
 		if(islist(path) && length(path))
+			// The engine search ignores Cross() rules: validate here, exactly as the
+			// non-tick branch does, and re-search with the blocking turf excluded.
+			var/turf/blocked = npc_path_blocked_turf(A.body, path)
+			if(blocked)
+				A.last_error = "engine route crosses [blocked]"
+				A.path_exclude_turf = blocked
+				A.path_exclude_goal = goal
+				A.path_exclude_tries++
+				if(A.path_exclude_tries <= NPC_PATH_EXCLUDES)
+					path_queue += list(A, goal, key)
+				else
+					A.path_exclude_turf = null
+					A.path_exclude_tries = 0
+					A.last_error = "no crossable engine route to ([goal.x],[goal.y],[goal.z])"
+				continue
 			A.begin_path(path)
 		else
 			A.last_error = "no engine route to ([goal.x],[goal.y],[goal.z])"

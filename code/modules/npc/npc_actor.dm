@@ -46,6 +46,8 @@
 	var/in_tick = FALSE
 	/// REALTIMEOFDAY deadline for the incremental walk.
 	var/walk_deadline = 0
+	/// Fires spent waiting for a door to finish opening.
+	var/door_wait = 0
 
 /datum/npc_actor/New(var/mob/living/silicon/robot/npc_unit/new_body)
 	if(new_body)
@@ -99,6 +101,11 @@
 		return FALSE
 	if(get_dist(body, target) <= NPC_REACH)
 		return TRUE
+	// Long approaches are not local A* work: the 250-node cap cannot cross a station, and
+	// the engine path is queued by the subsystem. Short hops stay on the local A*.
+	if(get_dist(body, target) > NPC_LONG_PATH_DISTANCE)
+		var/key = owner ? owner:access_key : null
+		return travel_to(target, key)
 	if(!path_allowed())
 		return fail("path budget spent for this think")
 
@@ -244,9 +251,27 @@
 			path.Cut(1, 2)
 			continue
 		body.glide_size = WORLD_ICON_SIZE / step_ticks
-		if(!step_to(body, next_turf) && !clear_obstacle(next_turf) && !step_to(body, next_turf))
+		// Clear a blocking atom BEFORE stepping: a failed step can delay the next Move, so the
+		// bump would be swallowed. The door opens (or starts) here, then the body steps next fire.
+		var/atom/blocker = npc_blocking_atom(next_turf, body)
+		if(blocker)
+			if(!clear_obstacle(next_turf))
+				stop_walk()
+				return fail("path blocked at ([next_turf.x],[next_turf.y],[next_turf.z]) by [blocker]")
+			if(get_turf(body) != next_turf)
+				door_wait++
+				if(door_wait > NPC_DOOR_WAIT)
+					door_wait = 0
+					stop_walk()
+					return fail("a door did not open at ([next_turf.x],[next_turf.y],[next_turf.z])")
+				break
+		if(!step_to(body, next_turf))
 			stop_walk()
-			return fail("path blocked at ([next_turf.x],[next_turf.y],[next_turf.z]) by [npc_dense_atom(next_turf)]")
+			return fail("a step did not land on ([next_turf.x],[next_turf.y],[next_turf.z])")
+		if(get_turf(body) != next_turf)
+			stop_walk()
+			return fail("a step did not land on ([next_turf.x],[next_turf.y],[next_turf.z])")
+		door_wait = 0
 		path.Cut(1, 2)
 		moved++
 	if(!length(path))
@@ -311,6 +336,8 @@
 		return FALSE
 
 	var/obj/machinery/door/D = blocker
+	if(D.operating)
+		return TRUE // opening or closing: the caller waits, it does not fail
 	if(!D.density)
 		return TRUE
 
@@ -319,12 +346,29 @@
 		// (`door.dm:115 Bumped -> bump_open -> allowed(user) -> open()`). `step_to` does
 		// not run that bump path, so `Move` is used, adjacent only.
 		body.Move(T)
-		return !D.density
+		if(D.density && !D.operating)
+			D.Bumped(body) // adjacent bump: the handler the engine calls when a step is blocked
+		// Open now, or opening (the caller waits); a bolted or refused door stays dense.
+		return !D.density || D.operating
 	else
 		D.attack_hand(body)
 		sleep(NPC_OBSTACLE_SETTLE)
 
 	return !D.density
+
+/// The first atom on a turf that refuses this body: a dense atom, or a non-dense atom whose
+/// own Cross() returns 0 (plastic flaps, windows, shields). Used in walk error messages.
+/proc/npc_blocking_atom(var/turf/T, var/atom/movable/mover)
+	if(!T)
+		return null
+	for(var/atom/A in T)
+		if(ismob(A))
+			continue
+		if(A.density)
+			return A
+		if(!A.Cross(mover, T))
+			return A
+	return null
 
 /// The first dense mover on a turf, for error messages.
 /proc/npc_dense_atom(var/turf/T)
