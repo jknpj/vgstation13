@@ -50,6 +50,8 @@
 	var/retreat_warned = FALSE
 	/// TRUE once the disabled-by-damage admin message was sent.
 	var/disabled_warned = FALSE
+	/// Set the tick the cell first needs charging: the job's walk and dig are dropped once.
+	var/recharge_mode = FALSE
 	/// TRUE while a vital component is destroyed; cleared automatically when repaired.
 	var/disabled = FALSE
 	/// world.time the chassis was first seen not conscious, 0 while conscious.
@@ -235,6 +237,16 @@
 			else
 			{
 				unconscious_since = 0
+				// Recharging preempts the job: drop its walk and dig the first tick the cell
+				// needs charging, so think() reaches do_recharge() at once.
+				if(!recharge_mode && should_recharge())
+				{
+					recharge_mode = TRUE
+					actor.stop_walk()
+					actor.dig_cancel = TRUE
+				}
+				else if(recharge_mode && !should_recharge())
+					recharge_mode = FALSE
 				// A live retreat path is stepped BEFORE the threat is re-evaluated: otherwise
 				// do_retreat() would see `walking` every fire and never move the unit (B2).
 				if(actor.walking && retreating)
@@ -337,6 +349,7 @@
 		var/charge = body.get_cell_charge_fraction()
 		if(charge >= NPC_RECHARGED_FRACTION)
 			dock_stall_since = 0
+			recharge_mode = FALSE
 			body.npc_dock.go_out()
 			job.on_recharged()
 			return

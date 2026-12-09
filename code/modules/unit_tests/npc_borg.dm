@@ -209,6 +209,45 @@
 	assert_eq(B.should_recharge(), FALSE)
 
 
+/// The first tick the cell needs charging drops a live job walk, so the recharge branch
+/// gets the body instead of the job finishing (and re-planning) its walk.
+/datum/unit_test/npc_borg_recharge_preempts_walk/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 4)
+	var/turf/w1 = get_step(T, EAST)
+	var/turf/w2 = w1 ? get_step(w1, EAST) : null
+	var/turf/job_goal = w2 ? get_step(w2, EAST) : null
+	var/turf/dock_t = get_step(T, WEST)
+	if(!w1 || !w2 || !job_goal || !dock_t)
+		fail("no test turfs")
+		return
+	var/obj/machinery/recharge_station/npc_dock/D = new(dock_t)
+	D.prepare()
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	U.npc_dock = D
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_borg_job/miner/J = B.job
+	J.station_z = U.z
+	var/datum/npc_actor/A = B.actor
+	A.begin_path(list(w1, w2, job_goal))
+	if(!A.walking)
+		fail("test setup: the job walk did not start")
+		return
+	var/obj/item/weapon/cell/C = U.get_cell()
+	C.charge = C.maxcharge * (NPC_RECHARGE_FRACTION - 0.05)
+	B.tick()
+	assert_eq(B.recharge_mode, TRUE)
+	// The job walk is gone; a live walk may only be the one toward the dock.
+	if(A.walking && A.path_goal == job_goal)
+		fail("the job walk survived the recharge preempt")
+	if(D.occupant == U)
+		D.go_out()
+	qdel(U)
+	qdel(D)
+
+
 // ---------------------------------------------------------------------------
 // Review round: box drag, line switch, halt/despawn, sealed line.
 // ---------------------------------------------------------------------------
@@ -1227,6 +1266,10 @@
 		far.ChangeTurf(/turf/simulated/floor)
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	U.pick_module(SUPPLY_MODULE)
+	var/turf/dock_t = get_step(T, SOUTH)
+	var/obj/machinery/recharge_station/npc_dock/D = new(dock_t)
+	D.prepare()
+	U.npc_dock = D
 	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
 	U.npc_brain = B
 	var/datum/npc_borg_job/miner/J = B.job
@@ -1239,6 +1282,7 @@
 	if(get_dist(U, far) >= dist0)
 		fail("the retreat did not move the unit toward its retreat turf ([get_turf(U)] vs [far])")
 	qdel(U)
+	qdel(D)
 
 /// Damage retreat hysteresis: clears only above NPC_RETREAT_RECOVER.
 /datum/unit_test/npc_borg_retreat_hysteresis/start()
@@ -1306,8 +1350,12 @@
 	M.busy = FALSE
 	M.last_act = 0
 	var/turf/retreat = get_step(T, WEST)
+	var/turf/dock_t = get_step(T, SOUTH)
+	var/obj/machinery/recharge_station/npc_dock/D = new(dock_t)
+	D.prepare()
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	U.pick_module(SUPPLY_MODULE)
+	U.npc_dock = D
 	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
 	U.npc_brain = B
 	var/datum/npc_borg_job/miner/J = B.job
@@ -1334,6 +1382,7 @@
 	if(!istype(M, /turf/unsimulated/mineral))
 		fail("the cancelled dig still broke the rock")
 	qdel(U)
+	qdel(D)
 
 /// An unreachable retreat falls back to a standable turf and reports once.
 /datum/unit_test/npc_borg_retreat_unreachable/start()
