@@ -836,6 +836,49 @@
 	east.ChangeTurf(/turf/simulated/floor)
 	qdel(U)
 
+/// A box diagonal across two rock corners is freed by digging one corner open.
+/datum/unit_test/npc_borg_box_corner_dug/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 4)
+	var/turf/c1 = get_step(T, EAST)
+	var/turf/c2 = get_step(T, NORTH)
+	var/turf/box_t = get_step(T, NORTHEAST)
+	if(!c1 || !c2 || !box_t)
+		fail("no test turfs")
+		return
+	for(var/turf/M in list(c1, c2))
+		M.ChangeTurf(/turf/unsimulated/mineral)
+		var/turf/unsimulated/mineral/R = M
+		R.mineral = new /mineral/iron
+		R.mineral.spread = FALSE
+		R.minimum_mine_time = 3 SECONDS
+		R.busy = FALSE
+		R.last_act = 0
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_GET_BOX)
+	var/datum/npc_actor/A = J.brain.actor
+	var/obj/structure/ore_box/box = new(box_t)
+	J.ore_box = box
+	if(npc_in_reach(J.body, box) || get_dist(J.body, box) != 1)
+		fail("test setup: the box is not diagonal across the two corners")
+		qdel(box)
+		qdel(J.body)
+		return
+	J.st_get_box()
+	assert_eq(A.digging, TRUE)
+	sleep(50) // the corner dig completes (3 SECONDS)
+	if(A.digging)
+		fail("the corner dig never finished")
+	var/opened = !istype(c1, /turf/unsimulated/mineral) || !istype(c2, /turf/unsimulated/mineral)
+	if(!opened)
+		fail("neither corner was dug open")
+	c1.ChangeTurf(/turf/simulated/floor)
+	c2.ChangeTurf(/turf/simulated/floor)
+	qdel(box)
+	qdel(J.body)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)

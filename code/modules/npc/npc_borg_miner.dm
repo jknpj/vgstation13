@@ -253,6 +253,15 @@
 			return
 		set_state(MINER_STATE_MINE)
 		return
+	// The box is diagonal across two rock corners (a dug tunnel): dig one corner open,
+	// the way a player clears it, instead of walking off and leaving the box.
+	if(!npc_in_reach(body, ore_box) && get_dist(body, ore_box) == 1)
+		var/bdir = get_dir(body, ore_box)
+		if(bdir & (bdir - 1))
+			for(var/turf/unsimulated/mineral/M in list(get_step(body, bdir & (NORTH|SOUTH)), get_step(body, bdir & (EAST|WEST))))
+				if(face_ok(M))
+					brain.actor.api_dig(M)
+					return
 	if(!npc_in_reach(body, ore_box))
 		brain.actor.api_walk_beside(ore_box)
 		return
