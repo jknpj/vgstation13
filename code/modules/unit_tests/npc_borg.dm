@@ -879,6 +879,39 @@
 	qdel(box)
 	qdel(J.body)
 
+/// The empty box is pulled off the line input before the unit goes for a new one.
+/datum/unit_test/npc_borg_box_parked_off_input/start()
+	var/turf/input = npc_test_spot(0, 0)
+	if(!input)
+		fail("no test turf")
+		return
+	npc_test_clear(input, 4)
+	var/obj/machinery/mineral/unloading_machine/M = new(get_step(input, SOUTH))
+	M.dir = SOUTH
+	var/datum/npc_borg_job/miner/J = npc_test_miner(get_step(input, NORTH), null, MINER_STATE_DELIVER)
+	var/obj/structure/ore_box/box = new(input)
+	J.ore_box = box
+	J.endpoint = M
+	J.endpoint_turf = input
+	var/datum/npc_actor/A = J.brain.actor
+	A.in_tick = TRUE
+	for(var/fire = 1 to 12)
+		A.paths_this_think = 0
+		J.work()
+		if(J.state != MINER_STATE_DELIVER)
+			break
+	A.in_tick = FALSE
+	A.stop_walk()
+	if(J.state == MINER_STATE_DELIVER)
+		fail("the deliver step never parked the empty box (err=[A.last_error])")
+	if(get_turf(box) == input)
+		fail("the empty box stayed on the line input")
+	if(get_dist(box, input) > 1)
+		fail("the box was parked too far from the input ([get_dist(box, input)] tiles)")
+	qdel(box)
+	qdel(J.body)
+	qdel(M)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)

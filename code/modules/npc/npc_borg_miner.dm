@@ -566,6 +566,17 @@
 	unload_wait = 0
 	unload_timeouts = 0
 	haul_failures = 0
+	// Free the input for other units: pull the empty box off it the way a player walks it
+	// out (the box trails onto the tile the unit leaves, living.dm:710-745), then take it on.
+	if(box_on_input())
+		if(!npc_in_reach(body, ore_box))
+			brain.actor.api_walk_beside(ore_box)
+			return
+		if(body.pulling != ore_box && !brain.actor.api_pull(ore_box))
+			return
+		var/turf/away = npc_step_away_from(body, endpoint_turf)
+		if(!away || !brain.actor.api_step(away))
+			return
 	set_state(MINER_STATE_GET_BOX)
 
 /// The switch that actually controls the conveyor at the unloading machine's output.

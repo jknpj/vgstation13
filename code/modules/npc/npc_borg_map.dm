@@ -341,3 +341,15 @@
 			if(istype(NA, /area/mine/explored) || istype(NA, /area/mine/unexplored))
 				return N
 	return null
+
+/// A free tile next to the body, two tiles from `from`, so a box pulled off `from` follows.
+/proc/npc_step_away_from(var/mob/body, var/turf/from)
+	var/turf/here = get_turf(body)
+	var/turf/straight = get_step(here, get_dir(from, here))
+	if(straight && npc_turf_free(straight) && get_dist(straight, from) >= 2)
+		return straight
+	for(var/dir in cardinal)
+		var/turf/T = get_step(here, dir)
+		if(T && npc_turf_free(T) && get_dist(T, from) >= 2)
+			return T
+	return null
