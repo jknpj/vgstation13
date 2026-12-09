@@ -134,6 +134,11 @@ var/datum/subsystem/npc_units/SSnpc_units
 			// The engine search ignores Cross() rules: validate here, exactly as the
 			// non-tick branch does, and re-search with the blocking turf excluded.
 			var/turf/blocked = npc_path_blocked_turf(A.body, path)
+			if(blocked)
+				var/list/fixed = npc_repair_path(A.body, path, A.body)
+				if(fixed)
+					path = fixed
+					blocked = null
 			#if UNIT_TESTS_ENABLED
 			if(!blocked && A.force_path_reject)
 				blocked = goal

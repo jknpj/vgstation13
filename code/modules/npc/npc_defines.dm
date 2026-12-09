@@ -149,6 +149,10 @@
 #define NPC_ENDPOINT_NODES 800
 /// How often an unresolved miner retries the line (deciseconds).
 #define NPC_ENDPOINT_RETRY 300
+/// Route tiles past a blocked stretch that a local detour may rejoin.
+#define NPC_PATH_REPAIR_LOOKAHEAD 12
+/// Node budget for one local detour around a blocked stretch of an engine route.
+#define NPC_PATH_REPAIR_NODES 250
 /// Rock faces examined per think when choosing a dig target; the rest wait for later.
 #define NPC_ROCK_FACES_PER_THINK 12
 /// Deciseconds to suppress a repeated failure log line.

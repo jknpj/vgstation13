@@ -40,11 +40,11 @@
 
 /// Cardinal A* from the mover's turf to the goal turf. Returns a list of turfs (excluding
 /// the start) or null.
-/proc/npc_find_path(var/atom/movable/mover, var/turf/goal, var/max_nodes = NPC_PATH_NODE_LIMIT, var/mob/opener = null, var/mobs_block = FALSE, var/turf/exclude = null)
-	if(!mover || !goal || !isturf(mover.loc))
+/proc/npc_find_path(var/atom/movable/mover, var/turf/goal, var/max_nodes = NPC_PATH_NODE_LIMIT, var/mob/opener = null, var/mobs_block = FALSE, var/turf/exclude = null, var/turf/from = null)
+	if(!mover || !goal || (!from && !isturf(mover.loc)))
 		return null
 
-	var/turf/start = get_turf(mover)
+	var/turf/start = from ? from : get_turf(mover)
 	if(!start || start.z != goal.z)
 		return null
 	if(start == goal)
@@ -201,5 +201,38 @@
 /// A corner tile a diagonal move or a trailing pull can cut through.
 /proc/npc_corner_open(var/turf/T)
 	return T && !T.density && npc_turf_free(T)
+
+/// Repairs an engine route around tiles the body cannot cross (plastic flaps and other
+/// Cross() refusals the engine ignores): each blocked stretch becomes a short local detour
+/// that honours the body's own crossing, rejoining the route further on. Null if a stretch
+/// cannot be bypassed.
+/proc/npc_repair_path(var/mob/living/mover, var/list/path, var/mob/opener = null)
+	if(!mover || !length(path))
+		return null
+	var/list/out = list()
+	var/turf/prev = get_turf(mover)
+	var/i = 1
+	while(i <= length(path))
+		var/turf/T = path[i]
+		if(npc_can_step(mover, prev, T, opener))
+			out += T
+			prev = T
+			i++
+			continue
+		var/list/detour = null
+		var/j
+		for(j = i + 1 to min(length(path), i + NPC_PATH_REPAIR_LOOKAHEAD))
+			var/turf/rejoin = path[j]
+			if(!npc_turf_walkable(rejoin))
+				continue
+			detour = npc_find_path(mover, rejoin, NPC_PATH_REPAIR_NODES, opener, FALSE, null, prev)
+			if(length(detour))
+				break
+		if(!length(detour))
+			return null
+		out += detour
+		prev = out[length(out)]
+		i = j + 1
+	return out
 
 #undef NPC_NEIGHBOUR

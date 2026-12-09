@@ -2884,6 +2884,56 @@
 	qdel(J.body)
 	qdel(M)
 
+/// The engine pathfinder ignores Cross() (plastic flaps), and its re-search can exclude only
+/// one turf: a route with two flaps cannot be fixed that way. npc_repair_path replaces each
+/// blocked stretch with a local detour that honours the body's own crossing.
+/datum/unit_test/npc_borg_path_repair_around_flaps/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 14)
+	var/turf/end = locate(T.x + 12, T.y, T.z)
+	var/turf/flap1_t = locate(T.x + 4, T.y, T.z)
+	var/turf/flap2_t = locate(T.x + 8, T.y, T.z)
+	if(!end || !flap1_t || !flap2_t)
+		fail("no test turfs")
+		return
+	var/list/route = list()
+	for(var/i = 1 to 12)
+		route += locate(T.x + i, T.y, T.z)
+	var/obj/structure/plasticflaps/F1 = new(flap1_t)
+	var/obj/structure/plasticflaps/F2 = new(flap2_t)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	// Pre-change behaviour: the straight engine route is blocked, and excluding the one turf
+	// the old flow may exclude still leaves the other flap on the route.
+	if(!npc_path_blocked_turf(U, route))
+		fail("test setup: the straight route is not blocked by the flaps")
+	var/list/one_excluded = route.Copy()
+	one_excluded -= flap1_t
+	if(!npc_path_blocked_turf(U, one_excluded))
+		fail("the old one-tile exclusion unexpectedly cleared both flaps")
+	// The repair: a local detour around each blocked stretch, rejoining further along.
+	var/list/fixed = npc_repair_path(U, route, U)
+	if(!length(fixed))
+		fail("the route was not repaired around the flaps")
+	else
+		if(!npc_can_step(U, T, fixed[1]))
+			fail("the repaired route does not start with a crossable step")
+		if(fixed[length(fixed)] != end)
+			fail("the repaired route does not end at the corridor end")
+		for(var/turf/step in fixed)
+			if(locate(/obj/structure/plasticflaps) in step)
+				fail("the repaired route still crosses a plastic flap")
+				break
+		for(var/i = 2 to length(fixed))
+			if(!npc_can_step(U, fixed[i - 1], fixed[i]))
+				fail("the repaired route has an uncrossable step at ([fixed[i].x],[fixed[i].y])")
+				break
+	qdel(F1)
+	qdel(F2)
+	qdel(U)
+
 /datum/unit_test/npc_borg_state_deliver_to_get_box/start()
 	var/turf/input = npc_test_spot(0, 0)
 	npc_test_clear(input, 4)

@@ -260,6 +260,11 @@
 			return FALSE
 		if(length(engine_path))
 			var/turf/blocked = npc_path_blocked_turf(body, engine_path)
+			if(blocked)
+				var/list/fixed = npc_repair_path(body, engine_path, body)
+				if(fixed)
+					engine_path = fixed
+					blocked = null
 			if(!blocked)
 				path_exclude_turf = null
 				path_exclude_tries = 0
