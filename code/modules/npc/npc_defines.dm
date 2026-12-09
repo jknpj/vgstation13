@@ -37,6 +37,10 @@
 #define NPC_LATEJOIN_CHECK 300
 /// Health fraction below which the unit retreats to its dock and stands by.
 #define NPC_RETREAT_HEALTH 0.5
+/// Health fraction that clears the damage retreat (hysteresis).
+#define NPC_RETREAT_RECOVER 0.7
+/// Ticks without a hostile in view before a threat retreat clears.
+#define NPC_THREAT_CLEAR_TICKS 100
 /// Longest walk command before the actor gives up and re-plans.
 #define NPC_WALK_TIMEOUT 120 SECONDS
 /// Reach used for adjacency checks.

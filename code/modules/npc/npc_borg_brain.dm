@@ -50,6 +50,10 @@
 	var/retreat_warned = FALSE
 	/// TRUE once the disabled-by-damage admin message was sent.
 	var/disabled_warned = FALSE
+	/// TRUE while the unit is in a retreat (hysteresis).
+	var/retreating = FALSE
+	/// world.time a hostile was last seen in view.
+	var/threat_last_seen = 0
 	/// Subsystem fires handled, for the status verb and tests.
 	var/tick_count = 0
 	/// Ticks spent in the loop.
@@ -122,24 +126,43 @@
 /datum/npc_borg_brain/proc/should_retreat()
 	if(!body)
 		return FALSE
-	if(body.health < body.maxHealth * NPC_RETREAT_HEALTH)
-		return TRUE
+	var/low = body.health < body.maxHealth * (retreating ? NPC_RETREAT_RECOVER : NPC_RETREAT_HEALTH)
+	var/threat = FALSE
 	for(var/mob/living/simple_animal/hostile/H in view(NPC_VIEW_RANGE, body))
 		if(H.stat == DEAD)
 			continue
-		return TRUE
-	return FALSE
+		threat = TRUE
+		break
+	if(threat)
+		threat_last_seen = world.time
+	var/recent = threat_last_seen && (world.time - threat_last_seen) <= NPC_THREAT_CLEAR_TICKS
+	retreating = low || recent
+	return retreating
 
 /// Retreat toward the job's safe turf (the outpost dock for the miner) and stand by there
 /// while the threat lasts. No fighting; the damage case tells admins once.
 /datum/npc_borg_brain/proc/do_retreat()
 	if(!job)
 		return
+	actor.dig_cancel = TRUE
 	var/turf/R = job.retreat_turf()
 	if(!R)
+		halt("no retreat turf")
 		return
 	if(get_turf(body) != R)
+		if(actor.walking)
+			return // the tick steps it; never re-plan a live retreat path
 		actor.travel_to(R, access_key)
+		if(!actor.walking && !get_dist(body, R) <= NPC_REACH)
+			// Unreachable retreat: fall back to any standable turf here, else halt once.
+			var/turf/fallback = npc_standable_near(get_turf(body))
+			if(fallback && get_turf(body) != fallback)
+				actor.walk_to_turf(fallback)
+				return
+			if(!retreat_warned)
+				retreat_warned = TRUE
+				message_admins("[NPC_TRACE_PREFIX] unit [body.name] cannot reach its retreat turf; standing by in place.")
+			return
 		return
 	if(body.health < body.maxHealth * NPC_RETREAT_HEALTH && !retreat_warned)
 		retreat_warned = TRUE
@@ -150,6 +173,7 @@
 /datum/npc_borg_brain/proc/tick()
 	tick_count++
 	actor.in_tick = TRUE
+	actor.paths_this_think = 0
 	if(!halted)
 		if(!body || body.gcDestroyed)
 			halt("chassis gone")

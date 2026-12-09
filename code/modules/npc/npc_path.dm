@@ -148,7 +148,20 @@ var/global/npc_path_gate_last = -1000
 			return T
 	return null
 
-/// TRUE when nothing dense sits on the turf and it is not space.
+/// Nearest walkable cardinal neighbour of a goal, by distance to `from`.
+/proc/npc_nearest_standable(var/turf/goal, var/atom/from)
+	if(!goal)
+		return null
+	if(npc_turf_walkable(goal))
+		return goal
+	var/turf/best
+	for(var/dir in cardinal)
+		var/turf/N = get_step(goal, dir)
+		if(!N || !npc_turf_walkable(N))
+			continue
+		if(!best || (from && get_dist(from, N) < get_dist(from, best)))
+			best = N
+	return best
 /proc/npc_turf_free(var/turf/T)
 	if(!T || T.density)
 		return FALSE

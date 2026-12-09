@@ -92,7 +92,7 @@
 	var/area_exhausted = FALSE
 
 /datum/npc_borg_job/miner/Destroy()
-	npc_release_box(ore_box, body)
+	npc_release_box(ore_box, brain)
 	station_port = null
 	outpost_port = null
 	endpoint = null
@@ -732,6 +732,11 @@
 				return
 			SSnpc_units.dispatcher.claim(endpoint_turf, brain)
 		var/obj/item/weapon/storage/bag/ore/auto/SB = bag()
+		if(!npc_in_reach(body, line_box))
+			brain.actor.travel_to(line_box, brain.access_key)
+			if(SSnpc_units && SSnpc_units.dispatcher)
+				SSnpc_units.dispatcher.release(endpoint_turf, brain)
+			return
 		if(SB && length(SB.contents))
 			stash_into_box(line_box)
 		if(SSnpc_units && SSnpc_units.dispatcher)
@@ -746,7 +751,7 @@
 			return
 		haul_last_dist = 99
 		haul_stall_ticks = 0
-		npc_claim_box(ore_box, body)
+		npc_claim_box(ore_box, brain)
 
 	// Get the box onto the line's input turf. It stays there between loads. Boxes move the
 	// way a player moves one: pull it and walk the drag (Move_Pulled is the proc the mouse
@@ -803,6 +808,9 @@
 		return
 	var/obj/item/weapon/storage/bag/ore/auto/B = bag()
 	if(B && length(B.contents))
+		if(!npc_in_reach(body, ore_box))
+			brain.actor.travel_to(ore_box, brain.access_key)
+			return
 		stash_into_box(ore_box)
 		return
 
@@ -940,6 +948,10 @@
 /// Raw asteroid and rock are not a built line; other unsimulated floors (airless walkways) are.
 /proc/npc_raw_asteroid(var/turf/T)
 	return istype(T, /turf/unsimulated/floor/asteroid) || istype(T, /turf/unsimulated/mineral)
+
+/// One reach test for every stash: a player walks to the box before unloading.
+/proc/npc_in_reach(var/mob/body, var/atom/A)
+	return body && A && body.Adjacent(A)
 
 /// TRUE when a box can legally be delivered to this input: there is a cardinal staging
 /// tile S for the box, and a standing tile U (not S, not the input) that is Adjacent() to

@@ -1277,3 +1277,53 @@
 	if(J.phase != MINER_PHASE_MINE && J.phase != MINER_PHASE_TO_OUTPOST)
 		fail("an unresolved unit stopped working ([J.phase])")
 	qdel(U)
+
+/// Stashing requires reach: a unit away from the line box must not teleport ore into it.
+/datum/unit_test/npc_borg_stash_requires_reach/start()
+	var/turf/input = npc_test_spot(0, 0)
+	npc_test_clear(input, 4)
+	var/obj/structure/ore_box/line_box = new(input)
+	var/turf/far = get_step(input, WEST)
+	far = get_step(far, WEST)
+	far = get_step(far, WEST)
+	var/mob/living/silicon/robot/npc_unit/U = new(far)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_borg_job/miner/J = B.job
+	J.endpoint_turf = input
+	J.outpost_z = U.z
+	J.ore_box = null
+	var/obj/item/weapon/storage/bag/ore/auto/Bag = J.bag()
+	var/obj/item/stack/ore/iron/O = new(get_turf(U))
+	O.amount = 5
+	Bag.auto_collect(get_turf(U))
+	if(!length(Bag.contents))
+		fail("test setup: nothing collected")
+		return
+	J.step_unload()
+	if(!length(Bag.contents))
+		fail("ore was stashed into a box the unit was not next to")
+	if(length(line_box.stored_ores))
+		fail("the remote line box received ore")
+	qdel(line_box)
+	qdel(U)
+
+/// A unit destroyed while holding a claim frees it (brain owner, halt releases).
+/datum/unit_test/npc_borg_claim_released_on_destroy/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 2)
+	var/obj/structure/ore_box/box = new(T)
+	var/mob/living/silicon/robot/npc_unit/U1 = new(T)
+	var/mob/living/silicon/robot/npc_unit/U2 = new(T)
+	var/datum/npc_borg_brain/B1 = new(U1, /datum/npc_borg_job/miner)
+	U1.npc_brain = B1
+	SSnpc_units.dispatcher.claim(box, B1)
+	if(!SSnpc_units.dispatcher.taken(box, U2))
+		fail("the claim was not visible to a second unit")
+		return
+	qdel(U1)
+	if(SSnpc_units.dispatcher.taken(box, U2))
+		fail("the claim survived the unit's destruction")
+	qdel(box)
+	qdel(U2)

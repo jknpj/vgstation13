@@ -48,6 +48,8 @@
 	var/walk_deadline = 0
 	/// Fires spent waiting for a door to finish opening.
 	var/door_wait = 0
+	/// Set by the brain when a retreat must abort the spawned dig.
+	var/dig_cancel = FALSE
 
 /datum/npc_actor/New(var/mob/living/silicon/robot/npc_unit/new_body)
 	if(new_body)
@@ -109,11 +111,11 @@
 	if(!path_allowed())
 		return fail("path budget spent for this think")
 
-	var/turf/goal = npc_standable_near(get_turf(target)) || get_turf(target)
+	var/turf/goal = npc_nearest_standable(get_turf(target), body) || get_turf(target)
 	var/start = REALTIMEOFDAY
 	var/list/new_path = npc_find_path(body, goal, NPC_PATH_NODE_LIMIT, null, TRUE)
 	last_path_ms = (REALTIMEOFDAY - start) * NPC_TICK_TO_MS
-	if(length(new_path) && target.density && length(new_path) > 1)
+	if(length(new_path) && target.density && length(new_path) > 1 && goal == get_turf(target))
 		new_path.Cut(length(new_path), length(new_path) + 1) // stop beside a dense thing
 	if(!length(new_path))
 		if(owner && owner:memory)
@@ -503,6 +505,11 @@
 	// does not, so the handler is called the way the engine would call it.
 	rock.Bumped(body)
 	sleep(NPC_OBSTACLE_SETTLE)
+	if(dig_cancel)
+	{
+		dig_cancel = FALSE
+		return FALSE
+	}
 	// A halt, takeover or despawn during the dig must stop the action here.
 	if(!usable())
 		return FALSE
