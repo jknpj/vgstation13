@@ -100,7 +100,7 @@
 	// If every near candidate is walled off, keep measuring until a reachable one is
 	// found; a line with no route must not win over a farther line that works.
 	if(best_len == NPC_UNREACHABLE_DISTANCE)
-		for(var/i = limit + 1 to length(candidates))
+		for(var/i = limit + 1 to min(length(candidates), limit + NPC_ENDPOINT_CANDIDATES))
 			var/list/cand = candidates[i]
 			var/obj/machinery/mineral/unloading_machine/M = cand[1]
 			var/len = npc_endpoint_path_length(from, cand[2], opener)
