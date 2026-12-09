@@ -1013,6 +1013,31 @@
 	qdel(box)
 	qdel(J.body)
 
+/// api_step refuses the diagonal a towed box could not follow.
+/datum/unit_test/npc_borg_api_step_refuses_blocked_diagonal/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 3)
+	var/turf/east = get_step(T, EAST)
+	var/turf/north = get_step(T, NORTH)
+	var/turf/diag = get_step(T, NORTHEAST)
+	if(!east || !north || !diag)
+		fail("no test turfs")
+		return
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	east.ChangeTurf(/turf/simulated/wall)
+	north.ChangeTurf(/turf/simulated/wall)
+	if(A.api_step(diag))
+		fail("api_step crossed two blocked corners")
+	if(get_turf(U) != T)
+		fail("the unit moved through the blocked corners")
+	east.ChangeTurf(/turf/simulated/floor)
+	north.ChangeTurf(/turf/simulated/floor)
+	qdel(U)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)

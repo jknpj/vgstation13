@@ -65,6 +65,9 @@
 		return FALSE
 	if(get_dist(body, T) != 1)
 		return api_refuse("[T] is not one tile away")
+	var/sdir = get_dir(body, T)
+	if((sdir & (sdir - 1)) && !npc_corner_open(get_step(body, sdir & (NORTH|SOUTH))) && !npc_corner_open(get_step(body, sdir & (EAST|WEST))))
+		return api_refuse("a diagonal step past two blocked corners")
 	usr = body
 	body.glide_size = WORLD_ICON_SIZE / step_ticks
 	return body.Move(T) && get_turf(body) == T
