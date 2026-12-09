@@ -44,6 +44,8 @@
 	var/walking = FALSE
 	/// TRUE while a spawned dig owns the body.
 	var/digging = FALSE
+	/// A path request refused for budget in an earlier think; it is served first next time.
+	var/starved_goal = null
 	/// TRUE while the brain is inside its subsystem tick (plan-only movement).
 	var/in_tick = FALSE
 	/// REALTIMEOFDAY deadline for the incremental walk.
@@ -108,10 +110,15 @@
 	return TRUE
 
 /// Per-think budget. Local A* is paid by us, but one search per think keeps a crowd from
-/// doing a hundred searches at once.
-/datum/npc_actor/proc/path_allowed()
-	if(paths_this_think >= NPC_PATHS_PER_THINK)
+/// doing a hundred searches at once. A goal refused for budget is remembered and served
+/// first on the next think, so a second route requested every think is delayed, never
+/// starved: at most NPC_PATHS_PER_THINK + 1 searches in any one think.
+/datum/npc_actor/proc/path_allowed(var/goal)
+	if(paths_this_think >= NPC_PATHS_PER_THINK && (!goal || goal != starved_goal))
+		starved_goal = goal
 		return FALSE
+	if(goal && goal == starved_goal)
+		starved_goal = null
 	paths_this_think++
 	return TRUE
 
@@ -144,10 +151,9 @@
 	if(get_dist(body, target) > NPC_LONG_PATH_DISTANCE)
 		var/key = owner ? owner:access_key : null
 		return travel_to(target, key)
-	if(!path_allowed())
-		return fail("path budget spent for this think")
-
 	var/turf/goal = npc_nearest_standable(get_turf(target), body) || get_turf(target)
+	if(!path_allowed(goal))
+		return fail("path budget spent for this think")
 	var/start = REALTIMEOFDAY
 	var/list/new_path = npc_find_path(body, goal, NPC_PATH_NODE_LIMIT, null, TRUE)
 	last_path_ms = (REALTIMEOFDAY - start) * NPC_TICK_TO_MS
@@ -171,7 +177,7 @@
 		return fail("goal ([T.x],[T.y],[T.z]) was abandoned after repeated failures", NPC_FAIL_NO_ROUTE)
 	if(get_turf(body) == T)
 		return TRUE
-	if(!path_allowed())
+	if(!path_allowed(T))
 		return fail("path budget spent for this think")
 
 	var/start = REALTIMEOFDAY
