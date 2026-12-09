@@ -632,7 +632,13 @@
 	// The player drag (`CtrlMouseDropFrom`, drag_drop.dm:54-83) refuses unless the user is
 	// conscious and adjacent to the destination turf. Reposition first, then drag.
 	if(body.incapacitated() || !body.Adjacent(next_turf))
+		if(body.pulling)
+			body.stop_pulling()
 		var/turf/spot = npc_find_side_turf(next_turf, box_turf)
+		if(spot == dest)
+			spot = null
+		if(!spot)
+			spot = npc_find_adjacent_turf(next_turf, box_turf, dest)
 		if(spot && get_turf(body) != spot)
 			brain.actor.walk_to_turf(spot)
 		brain.actor.last_error = "repositioning beside the box's next tile"
@@ -735,12 +741,12 @@
 			brain.actor.travel_to(pull_to, brain.access_key)
 		return
 
-	// Box at the line: flip the belt first (the unit is now beside the switch's wing), then
-	// empty the satchel into the box.
-	if(!ensure_line_on())
-		return
+	// Once the box is on the input, let go FIRST: walking to the switch while pulling would
+	// drag the box off the line (Metaclub's switch is 5 tiles away).
 	if(body.pulling)
 		body.stop_pulling()
+	if(!ensure_line_on())
+		return
 	var/obj/item/weapon/storage/bag/ore/auto/B = bag()
 	if(B && length(B.contents))
 		stash_into_box(ore_box)
@@ -935,6 +941,19 @@
 	for(var/dir in cardinal)
 		var/turf/N = get_step(around, dir)
 		if(!N || N == avoid || !npc_turf_free(N))
+			continue
+		return N
+	return null
+
+/// A free tile adjacent (cardinal or diagonal) to `around`, not `avoid` or `avoid2`.
+/// Diagonal standing tiles are allowed because the player drag only needs `Adjacent()`.
+/proc/npc_find_adjacent_turf(var/turf/around, var/turf/avoid = null, var/turf/avoid2 = null)
+	if(!around)
+		return null
+	for(var/turf/N in range(1, around))
+		if(!N || N == around || N == avoid || N == avoid2)
+			continue
+		if(!npc_turf_free(N))
 			continue
 		return N
 	return null

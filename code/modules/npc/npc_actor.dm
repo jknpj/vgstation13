@@ -175,12 +175,21 @@
 		T = npc_standable_near(T) || T
 	if(get_turf(body) == T)
 		return TRUE
-	if(get_dist(body, T) > NPC_LONG_PATH_DISTANCE && access_key)
-		// Inside a subsystem tick, never block on an engine search: queue it and let the
-		// subsystem serve it within budget, then walk incrementally.
-		if(in_tick)
-			SSnpc_units.queue_path(src, T, access_key)
-			return FALSE
+	var/long = get_dist(body, T) > NPC_LONG_PATH_DISTANCE
+	if(in_tick)
+		// Cheap local try first, then the queued engine search: a straight-line distance
+		// near the outpost can still be a 50-step route around the hull.
+		if(!long)
+			walk_to_turf(T)
+			if(walking)
+				return FALSE
+		SSnpc_units.queue_path(src, T, access_key)
+		last_error = "engine path queued"
+		return FALSE
+	// Outside a tick: local try, then the blocking engine search.
+	if(!long && walk_to_turf(T))
+		return TRUE
+	if(access_key)
 		// The engine search ignores Cross() rules (plastic flaps, windows), so validate the
 		// route with the body's own crossing. One search per gate window: a blocked tile is
 		// remembered for the next think, when the gate is free again.
@@ -188,17 +197,17 @@
 			path_exclude_goal = T
 			path_exclude_turf = null
 			path_exclude_tries = 0
-		var/long = npc_get_long_path(body, T, access_key, path_exclude_turf)
-		if(!islist(long))
+		var/engine_path = npc_get_long_path(body, T, access_key, path_exclude_turf)
+		if(!islist(engine_path))
 			last_error = "waiting for a free engine path search"
 			return FALSE
-		if(length(long))
-			var/turf/blocked = npc_path_blocked_turf(body, long)
+		if(length(engine_path))
+			var/turf/blocked = npc_path_blocked_turf(body, engine_path)
 			if(!blocked)
 				path_exclude_turf = null
 				path_exclude_tries = 0
 				last_path_ms = 0
-				return walk_long_path(long)
+				return walk_long_path(engine_path)
 			path_exclude_tries++
 			if(path_exclude_turf == blocked || path_exclude_tries > NPC_PATH_EXCLUDES)
 				// No crossable engine route: the local A* below honours Cross() and may detour.

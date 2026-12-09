@@ -68,6 +68,12 @@ var/datum/subsystem/npc_units/SSnpc_units
 	path_queue += list(list(A, goal, key))
 	return TRUE
 
+/// Appends one well-formed queue entry: list(A, goal, key). Never append the scalars.
+/datum/subsystem/npc_units/proc/requeue_path(var/datum/npc_actor/A, var/turf/goal, var/obj/item/weapon/card/id/key)
+	if(!A || !goal || !key)
+		return
+	path_queue += list(list(A, goal, key))
+
 /// Serves up to `n` path requests this fire. The engine search itself is bounded by the
 /// subsystem budget; the actor starts walking when its path is ready.
 /datum/subsystem/npc_units/proc/serve_path_queue(var/n = 1)
@@ -92,7 +98,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 				A.path_exclude_goal = goal
 				A.path_exclude_tries++
 				if(A.path_exclude_tries <= NPC_PATH_EXCLUDES)
-					path_queue += list(A, goal, key)
+					requeue_path(A, goal, key)
 				else
 					A.path_exclude_turf = null
 					A.path_exclude_tries = 0

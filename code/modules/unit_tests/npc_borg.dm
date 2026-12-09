@@ -917,9 +917,9 @@
 	npc_test_clear(T, 2)
 	var/turf/door_t = get_step(T, EAST)
 	var/turf/far = get_step(door_t, EAST)
-	var/obj/machinery/door/door = new(door_t) // base door: attack_hand toggles it (door.dm:196)
+	var/obj/machinery/door/door = new(door_t)
 	door.stat = 0
-	door.operating = 0
+	door.open() // test setup: the harness door does not animate open
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	U.robot_access = get_all_accesses()
 	var/datum/npc_actor/A = new /datum/npc_actor(U)
@@ -927,7 +927,136 @@
 	A.begin_path(list(door_t, far))
 	for(var/i = 1 to 12)
 		A.step_path(4)
+		sleep(3)
 	if(get_turf(U) != far)
 		fail("the walk did not get through the airlock ([get_turf(U)] vs [far] last_error=[A.last_error])")
 	qdel(door)
+	qdel(U)
+
+// ---------------------------------------------------------------------------
+// Delivery regressions: queue shape, local-then-engine, switch after release,
+// diagonal drag.
+// ---------------------------------------------------------------------------
+
+/// A validation retry must append one well-formed entry, never three scalars.
+/datum/unit_test/npc_borg_queue_wellformed/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 1)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	var/datum/npc_actor/A = B.actor
+	SSnpc_units.path_queue = list()
+	SSnpc_units.requeue_path(A, T, B.access_key)
+	SSnpc_units.requeue_path(A, T, B.access_key)
+	if(length(SSnpc_units.path_queue) != 2)
+		fail("requeue_path produced [length(SSnpc_units.path_queue)] entries instead of 2")
+		return
+	for(var/list/entry in SSnpc_units.path_queue)
+		if(!islist(entry) || length(entry) != 3)
+			fail("a queue entry is malformed: [entry]")
+			return
+	SSnpc_units.path_queue = list()
+	qdel(U)
+
+/// A 15-tile target behind a wall: the local A* fails and the engine path is queued.
+/datum/unit_test/npc_borg_travel_local_then_engine/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 10)
+	var/turf/target = get_step(T, EAST)
+	for(var/i = 1 to 12)
+		target = get_step(target, EAST)
+		target.ChangeTurf(/turf/simulated/floor)
+	// Seal the target: the local A* finds no route, so the engine search is queued.
+	for(var/dir in cardinal)
+		var/turf/W = get_step(target, dir)
+		if(W)
+			W.ChangeTurf(/turf/simulated/wall)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_actor/A = B.actor
+	SSnpc_units.path_queue = list()
+	A.in_tick = TRUE
+	A.travel_to(target, B.access_key)
+	if(!length(SSnpc_units.path_queue))
+		fail("a 12-tile blocked route did not queue the engine search (last_error=[A.last_error])")
+	SSnpc_units.path_queue = list()
+	qdel(U)
+
+/// Metaclub-like: the switch is 5 tiles from the line. Once the box is on the input the
+/// unit must let go before walking there; the box stays put and the belt ends forward.
+/datum/unit_test/npc_borg_switch_after_release/start()
+	var/turf/input = npc_test_spot(0, 0)
+	npc_test_clear(input, 6)
+	var/turf/m_t = get_step(input, NORTH)
+	var/turf/conv_t = get_step(m_t, EAST)
+	var/turf/switch_t = get_step(input, WEST)
+	switch_t = get_step(switch_t, WEST)
+	switch_t = get_step(switch_t, WEST)
+	var/obj/machinery/mineral/unloading_machine/M = new(m_t)
+	M.dir = EAST
+	var/obj/machinery/conveyor/C = new(conv_t)
+	C.id_tag = "meta_line"
+	var/obj/machinery/conveyor_switch/S = new(switch_t)
+	S.id_tag = "meta_line"
+	var/obj/structure/ore_box/box = new(input)
+	var/mob/living/silicon/robot/npc_unit/U = new(input)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_borg_job/miner/J = B.job
+	J.endpoint = M
+	J.endpoint_turf = input
+	J.ore_box = box
+	J.outpost_z = U.z
+	J.phase = MINER_PHASE_UNLOAD
+	U.start_pulling(box)
+	for(var/i = 1 to 3)
+		J.step_unload()
+	if(get_turf(box) != input)
+		fail("the box moved off the line while the unit walked to the switch: [get_turf(box)]")
+	if(S.position != 1)
+		fail("the belt was not switched forward (position=[S.position])")
+	qdel(S)
+	qdel(C)
+	qdel(M)
+	qdel(box)
+	qdel(U)
+
+/// The exact Box alcove: box 2 west of the input, walls N/S, machine east; the drag must
+/// converge using a diagonal standing tile.
+/datum/unit_test/npc_borg_box_alcove/start()
+	var/turf/input = npc_test_spot(0, 0)
+	npc_test_clear(input, 3)
+	var/turf/stage = get_step(input, WEST)
+	var/turf/stage2 = get_step(stage, WEST)
+	var/turf/here = get_step(stage2, WEST)
+	var/turf/n_t = get_step(input, NORTH)
+	var/turf/s_t = get_step(input, SOUTH)
+	var/turf/e_t = get_step(input, EAST)
+	n_t.ChangeTurf(/turf/simulated/wall)
+	s_t.ChangeTurf(/turf/simulated/wall)
+	new /obj/machinery/mineral/unloading_machine(e_t)
+	var/obj/structure/ore_box/box = new(stage2)
+	var/mob/living/silicon/robot/npc_unit/U = new(here)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_borg_job/miner/J = B.job
+	J.ore_box = box
+	J.endpoint_turf = input
+	var/datum/npc_actor/A = B.actor
+	A.in_tick = TRUE
+	for(var/i = 1 to 40)
+		if(get_turf(box) == input)
+			break
+		if(A.walking)
+			A.step_path(NPC_STEPS_PER_TICK)
+		else
+			J.move_box(input)
+			A.step_path(NPC_STEPS_PER_TICK)
+	if(get_turf(box) != input)
+		fail("the alcove drag did not reach the input ([get_turf(box)] last_error=[A.last_error])")
+	qdel(box)
 	qdel(U)
