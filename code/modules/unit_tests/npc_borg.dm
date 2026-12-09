@@ -1185,3 +1185,41 @@
 	SSnpc_units.dispatcher.allow_any_line_area = FALSE
 	qdel(M)
 	qdel(P)
+
+/// Raw asteroid floor inputs are not a built line; simulated floor inputs are.
+/datum/unit_test/npc_borg_input_simulated_only/start()
+	var/turf/input = npc_test_spot(0, 0)
+	npc_test_clear(input, 3)
+	input.ChangeTurf(/turf/unsimulated/floor/asteroid)
+	var/turf/s = get_step(input, WEST)
+	var/turf/u = get_step(input, NORTHWEST)
+	s.ChangeTurf(/turf/unsimulated/floor/asteroid)
+	u.ChangeTurf(/turf/unsimulated/floor/asteroid)
+	if(npc_input_usable(input))
+		fail("an asteroid-surface input was accepted as a box line")
+	npc_test_clear(input, 3)
+	if(!npc_input_usable(input))
+		fail("a simulated-floor input was rejected")
+
+/// A destroyed vital component halts the brain once, with an admin message, instead of
+/// spinning on 'not conscious'.
+/datum/unit_test/npc_borg_disabled_halts/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 2)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/robot_component/C = U.components["power cell"]
+	if(!C)
+		fail("test setup: no power cell component")
+		return
+	C.installed = 0
+	B.tick()
+	if(!B.halted)
+		fail("a destroyed power cell did not halt the brain")
+	if(findtext(B.halt_reason, "disabled") == 0)
+		fail("the halt reason does not name the disabled state: [B.halt_reason]")
+	if(!B.disabled_warned)
+		fail("the disabled state was not reported to admins")
+	qdel(U)

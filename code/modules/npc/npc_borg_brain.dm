@@ -48,6 +48,8 @@
 	var/dock_warned = FALSE
 	/// TRUE once the damage retreat was reported.
 	var/retreat_warned = FALSE
+	/// TRUE once the disabled-by-damage admin message was sent.
+	var/disabled_warned = FALSE
 	/// Subsystem fires handled, for the status verb and tests.
 	var/tick_count = 0
 	/// Ticks spent in the loop.
@@ -163,14 +165,26 @@
 		{
 			// Lockdown backoff: no work, no spam.
 		}
+		else if(!body.is_component_functioning("power cell") || !body.is_component_functioning("actuator"))
+		{
+			// A destroyed vital component keeps the chassis unconscious every tick
+			// (robot/life.dm:48,67-74): report once and stop instead of spinning.
+			if(!disabled_warned)
+			{
+				disabled_warned = TRUE
+				message_admins("[NPC_TRACE_PREFIX] unit [body.name] is disabled (a vital component is destroyed); needs repair at robotics.")
+			}
+			halt("disabled; needs repair at robotics")
+		}
+		// Retreat interrupts walking and digging: a hostile can arrive mid-action.
+		else if(should_retreat())
+			do_retreat()
 		else if(actor.walking)
 			actor.step_path(NPC_STEPS_PER_TICK)
 		else if(actor.digging)
 		{
 			// A spawned dig owns the body until it finishes.
 		}
-		else if(should_retreat())
-			do_retreat()
 		else if(ticker && ticker.current_state != GAME_STATE_PLAYING)
 		{
 			// Round not running.

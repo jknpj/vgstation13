@@ -305,7 +305,9 @@
 		if(mining_shuttle.destination_port)
 			return FALSE // in transit
 		if(mining_shuttle.current_port == outpost_port)
-			return outpost_dock_turf && brain.actor.travel_to(outpost_dock_turf, brain.access_key) && body.z == outpost_z
+			if(body.pulling)
+				body.stop_pulling()
+			return outpost_dock_turf && brain.actor.walk_to_turf(outpost_dock_turf) && body.z == outpost_z
 		call_shuttle(outpost_port)
 		return FALSE
 	if(body.z == outpost_z)
@@ -334,6 +336,9 @@
 		if(mining_shuttle.current_port == station_port)
 			// Still aboard at the station: step off before any station-length path (the
 			// shuttle interior is a virtual z; the engine path from it finds no route).
+			// The box stays aboard: a recharge trip does not carry it to the dock.
+			if(body.pulling)
+				body.stop_pulling()
 			if(station_dock_turf)
 				brain.actor.walk_to_turf(station_dock_turf)
 			return !crew_on_shuttle() && body.z == station_z
@@ -921,7 +926,7 @@
 	var/obj/item/probe = new /obj/item(from)
 	// A local A* only: get_walkable_path_to() stoplags, and this runs inside the subsystem
 	// fire. The bounded local search is enough to rank line candidates.
-	var/list/p = npc_find_path(probe, goal)
+	var/list/p = npc_find_path(probe, goal, NPC_ENDPOINT_NODES)
 	var/len = length(p) ? length(p) : 99999
 	qdel(probe)
 	return len
@@ -931,11 +936,11 @@
 /// the input under the corner rule with S dense. Mirrors /turf/Adjacent (adjacent.dm:36-72)
 /// without moving anything.
 /proc/npc_input_usable(var/turf/input)
-	if(!input)
+	if(!input || !istype(input, /turf/simulated))
 		return FALSE
 	for(var/sdir in cardinal)
 		var/turf/S = get_step(input, sdir)
-		if(!S || !npc_turf_free(S))
+		if(!S || !istype(S, /turf/simulated) || !npc_turf_free(S))
 			continue
 		for(var/udir in cardinal)
 			var/turf/U = get_step(input, udir)

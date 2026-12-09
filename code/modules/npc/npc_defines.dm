@@ -98,6 +98,8 @@
 #define NPC_HAUL_STALL_TICKS 10
 /// How long a bad endpoint stays excluded before it is retried (deciseconds).
 #define NPC_ENDPOINT_BAD_TIME 6000
+/// Local A* budget for ranking line candidates (no engine search, no sleep).
+#define NPC_ENDPOINT_NODES 2000
 /// How often an unresolved miner retries the line (deciseconds).
 #define NPC_ENDPOINT_RETRY 300
 /// Rock faces examined per think when choosing a dig target; the rest wait for later.
