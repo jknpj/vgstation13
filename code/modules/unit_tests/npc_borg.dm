@@ -813,6 +813,29 @@
 	qdel(U1)
 	qdel(U2)
 
+/// A diagonal step across two blocked corners is refused: a pulled box cannot follow it.
+/datum/unit_test/npc_borg_no_blocked_corner_diagonal/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 3)
+	var/turf/east = get_step(T, EAST)
+	var/turf/north = get_step(T, NORTH)
+	var/turf/diag = get_step(T, NORTHEAST)
+	if(!east || !north || !diag)
+		fail("no test turfs")
+		return
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	east.ChangeTurf(/turf/simulated/wall)
+	north.ChangeTurf(/turf/simulated/wall)
+	assert_eq(npc_can_step(U, T, diag), FALSE)
+	// One corner open is enough: the same rule the trailing pull uses.
+	north.ChangeTurf(/turf/simulated/floor)
+	assert_eq(npc_can_step(U, T, diag), TRUE)
+	east.ChangeTurf(/turf/simulated/floor)
+	qdel(U)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)

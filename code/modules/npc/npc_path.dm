@@ -166,6 +166,14 @@
 		return FALSE
 	if(dest.z != origin.z)
 		return FALSE
+	// A diagonal step needs one of its two corner tiles open: the same corner rule that lets
+	// a pulled object follow (`/turf/Adjacent`, adjacent.dm:36-72; living.dm:691).
+	var/sdir = get_dir(origin, dest)
+	if(sdir & (sdir - 1))
+		var/turf/c1 = get_step(origin, sdir & (NORTH|SOUTH))
+		var/turf/c2 = get_step(origin, sdir & (EAST|WEST))
+		if(!npc_corner_open(c1) && !npc_corner_open(c2))
+			return FALSE
 
 	for(var/atom/A in dest)
 		if(!A.density)
@@ -189,5 +197,9 @@
 		return FALSE
 
 	return TRUE
+
+/// A corner tile a diagonal move or a trailing pull can cut through.
+/proc/npc_corner_open(var/turf/T)
+	return T && !T.density && npc_turf_free(T)
 
 #undef NPC_NEIGHBOUR
