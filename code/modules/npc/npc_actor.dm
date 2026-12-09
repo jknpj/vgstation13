@@ -376,7 +376,10 @@
 				continue
 		// `Move`, not `step_to`: step_to() refuses to move a mob whose *source* tile is
 		// dense (a door or a rock that appeared under it), which is exactly the frozen
-		// case. Move() is the player's step and still performs the engine bump.
+		// case. Move() is the player's step and still performs the engine bump. A client's
+		// step runs with `usr` = the mob, and game code reads it (an electrified airlock
+		// shocks a bump only when `usr` is not a silicon, `airlock.dm:378`).
+		usr = body
 		if(!body.Move(next_turf) || get_turf(body) != next_turf)
 			step_failed(next_turf)
 			return FALSE // wait a fire, re-path, or abandon; never spin on one tile
@@ -458,6 +461,7 @@
 	if(istype(D, /obj/machinery/door/airlock))
 		// The real player path for a borg: Move into the airlock, which performs the bump
 		// (`door.dm:115 Bumped -> bump_open -> allowed(user) -> open()`).
+		usr = body
 		body.Move(T)
 		if(D.density && !D.operating)
 			D.Bumped(body) // adjacent bump: the handler the engine calls when a step is blocked
