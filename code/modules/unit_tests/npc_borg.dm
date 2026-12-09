@@ -1411,6 +1411,70 @@
 		W.ChangeTurf(/turf/simulated/floor)
 	qdel(U)
 
+/// A hostile on another z-level cannot reach the unit and must not trigger a retreat.
+/datum/unit_test/npc_borg_retreat_ignores_other_z/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 2)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	// test_tiny is single-z, so the only way to place a hostile off the unit's level is no
+	// loc at all (z 0). range() never crosses z, so this also holds without the guard: it
+	// documents that a hostile off-level cannot trigger a retreat.
+	var/mob/living/simple_animal/hostile/H = new /mob/living/simple_animal/hostile/asteroid/goliath(null)
+	assert_eq(B.should_retreat(), FALSE)
+	qdel(H)
+	qdel(U)
+
+/// A retaliating animal is no threat until the unit is on its enemies list.
+/datum/unit_test/npc_borg_retreat_ignores_unprovoked_retaliate/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 3)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/mob/living/simple_animal/hostile/retaliate/goat/G = new(get_step(T, NORTH))
+	assert_eq(B.should_retreat(), FALSE)
+	G.enemies |= U
+	assert_eq(B.should_retreat(), TRUE)
+	qdel(G)
+	qdel(U)
+
+/// The retreat turf is on the unit's own z-level and belongs to the level it stands on: on
+/// the station z it is the station dock, never the outpost dock.
+/datum/unit_test/npc_borg_retreat_turf_same_z/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 4)
+	var/turf/outpost_dock = get_step(T, NORTH)
+	var/turf/station_dock = get_step(T, SOUTH)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_borg_job/miner/J = B.job
+	J.station_z = U.z
+	J.station_dock_turf = station_dock
+	J.outpost_z = U.z + 1 // another level: walking there is impossible
+	J.outpost_dock_turf = outpost_dock
+	var/turf/R = J.retreat_turf()
+	if(!R)
+		fail("no retreat turf on the unit's own level")
+		return
+	assert_eq(R.z, U.z)
+	assert_eq(R, station_dock)
+	qdel(U)
+
 /// The endpoint ranker never touches the engine path pool (no stoplag in the SS fire).
 /datum/unit_test/npc_borg_endpoint_no_engine_search/start()
 	var/turf/base = npc_test_spot(0, 0)

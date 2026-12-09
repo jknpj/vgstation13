@@ -131,15 +131,26 @@
 		to_chat(body, "<span class='notice'>Autonomous controller disengaged ([reason]).</span>")
 
 /// TRUE when a hostile is in view or the chassis is below the damage retreat threshold.
-/// `range()` is used, not `view()`: a rockernaut inside an opaque rock face is not in
+/// Only real threats on the unit's own z-level count: a hostile on another z cannot reach
+/// it. `range()` is used, not `view()`: a rockernaut inside an opaque rock face is not in
 /// `view()` until it emerges, but it is already a threat (mine_turfs.dm:434-440).
+/// Retaliating animals (a goat, a bear in a pen) are no threat until this unit is their
+/// enemy.
 /datum/npc_borg_brain/proc/should_retreat()
 	if(!body)
 		return FALSE
 	var/low = body.health < body.maxHealth * (retreating ? NPC_RETREAT_RECOVER : NPC_RETREAT_HEALTH)
 	var/threat = FALSE
 	for(var/mob/living/simple_animal/hostile/H in range(NPC_VIEW_RANGE, body))
-		if(H.stat == DEAD)
+		if(H.stat == DEAD || H.z != body.z)
+			continue
+		// A retaliating animal (a goat, a bear in a pen) is no threat until this unit is its enemy.
+		if(istype(H, /mob/living/simple_animal/hostile/retaliate))
+			var/mob/living/simple_animal/hostile/retaliate/R = H
+			if(!(body in R.enemies))
+				continue
+		// Seen, or buried in the rock face it will burst out of (mine_turfs.dm:434-440).
+		if(!(H in view(NPC_VIEW_RANGE, body)) && !istype(H.loc, /turf/unsimulated/mineral))
 			continue
 		threat = TRUE
 		break
@@ -157,7 +168,9 @@
 	actor.dig_cancel = TRUE
 	var/turf/R = job.retreat_turf()
 	if(!R)
-		halt("no retreat turf")
+		if(!retreat_warned)
+			retreat_warned = TRUE
+			message_admins("[NPC_TRACE_PREFIX] unit [body.name] has no retreat turf on this level; standing by in place.")
 		return
 	if(get_turf(body) != R)
 		if(actor.walking && actor.retreat_goal == R)

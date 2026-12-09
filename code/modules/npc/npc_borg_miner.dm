@@ -785,9 +785,13 @@
 /datum/npc_borg_job/miner/home_z()
 	return station_z ? station_z : (body ? body.z : 0)
 
-/// A threatened unit falls back to the outpost dock (the same place it boards from).
+/// A retreat turf on the unit's own z-level: walking toward another level is impossible.
 /datum/npc_borg_job/miner/retreat_turf()
-	return outpost_dock_turf || outpost_turf || station_dock_turf
+	if(body && body.z == outpost_z)
+		return outpost_dock_turf || outpost_turf
+	if(body && body.z == station_z)
+		return station_dock_turf
+	return null
 
 /datum/npc_borg_job/miner/route_to_recharge()
 	set_state(MINER_STATE_RECHARGE)
