@@ -1024,8 +1024,9 @@
 	qdel(box)
 	qdel(U)
 
-/// The exact Box alcove: box 2 west of the input, walls N/S, machine east; the drag must
-/// converge using a diagonal standing tile.
+/// The Box dead-end alcove (window N, wall S, machine E, box W) has no tile a player can
+/// stand on and still be Adjacent() to the input: the endpoint picker must refuse it as a
+/// box line instead of letting the unit oscillate.
 /datum/unit_test/npc_borg_box_alcove/start()
 	var/turf/input = npc_test_spot(0, 0)
 	npc_test_clear(input, 3)
@@ -1056,7 +1057,49 @@
 		else
 			J.move_box(input)
 			A.step_path(NPC_STEPS_PER_TICK)
-	if(get_turf(box) != input)
-		fail("the alcove drag did not reach the input ([get_turf(box)] last_error=[A.last_error])")
+	if(npc_find_adjacent_turf(input, null, null, null))
+		fail("the dead-end input was reported as draggable")
+	if(get_turf(box) == input)
+		fail("a box reached a dead-end input with no legal player drag")
 	qdel(box)
 	qdel(U)
+
+/// Two units, one box already on the input: the second empties its satchel into that box
+/// (the player action) and both loads end in the same ore box.
+/datum/unit_test/npc_borg_shared_line_input/start()
+	var/turf/input = npc_test_spot(0, 0)
+	npc_test_clear(input, 3)
+	var/obj/structure/ore_box/line_box = new(input)
+	var/mob/living/silicon/robot/npc_unit/U1 = new(get_step(input, WEST))
+	var/mob/living/silicon/robot/npc_unit/U2 = new(get_step(input, SOUTH))
+	U1.pick_module(SUPPLY_MODULE)
+	U2.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B1 = new(U1, /datum/npc_borg_job/miner)
+	var/datum/npc_borg_brain/B2 = new(U2, /datum/npc_borg_job/miner)
+	U1.npc_brain = B1
+	U2.npc_brain = B2
+	var/datum/npc_borg_job/miner/J1 = B1.job
+	var/datum/npc_borg_job/miner/J2 = B2.job
+	J1.endpoint_turf = input
+	J2.endpoint_turf = input
+	J1.outpost_z = U1.z
+	J2.outpost_z = U2.z
+	J2.ore_box = null
+	npc_claim_box(line_box, U1)
+	// Unit 2 carries ore.
+	var/obj/item/weapon/storage/bag/ore/auto/B = J2.bag()
+	B.attack_self(U2)
+	var/obj/item/stack/ore/iron/O = new(get_turf(U2))
+	O.amount = 5
+	B.auto_collect(get_turf(U2))
+	if(!length(B.contents))
+		fail("test setup: unit 2 collected nothing")
+		return
+	J2.step_unload()
+	if(length(B.contents))
+		fail("unit 2 kept its ore instead of stashing into the line box")
+	if(!length(line_box.stored_ores))
+		fail("the line box received nothing from unit 2")
+	qdel(line_box)
+	qdel(U1)
+	qdel(U2)

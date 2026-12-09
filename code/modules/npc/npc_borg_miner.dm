@@ -638,7 +638,7 @@
 		if(spot == dest)
 			spot = null
 		if(!spot)
-			spot = npc_find_adjacent_turf(next_turf, box_turf, dest)
+			spot = npc_find_adjacent_turf(next_turf, box_turf, dest, body)
 		if(spot && get_turf(body) != spot)
 			brain.actor.walk_to_turf(spot)
 		brain.actor.last_error = "repositioning beside the box's next tile"
@@ -684,6 +684,21 @@
 /datum/npc_borg_job/miner/proc/step_unload()
 	if(body.z != outpost_z)
 		phase = MINER_PHASE_TO_OUTPOST
+		return
+	// Another unit's box already owns the line: empty our satchel into it, the way a
+	// player unloads into the box on the machine (claimed per fire so two units never
+	// stash into the same box simultaneously).
+	var/obj/structure/ore_box/line_box = locate(/obj/structure/ore_box) in endpoint_turf
+	if(line_box && line_box != ore_box)
+		if(SSnpc_units && SSnpc_units.dispatcher)
+			if(SSnpc_units.dispatcher.taken(endpoint_turf, brain))
+				return
+			SSnpc_units.dispatcher.claim(endpoint_turf, brain)
+		var/obj/item/weapon/storage/bag/ore/auto/SB = bag()
+		if(SB && length(SB.contents))
+			stash_into_box(line_box)
+		if(SSnpc_units && SSnpc_units.dispatcher)
+			SSnpc_units.dispatcher.release(endpoint_turf, brain)
 		return
 	if(!ore_box || ore_box.gcDestroyed)
 		ore_box = npc_find_ore_box_near(outpost_turf, outpost_z, body)
@@ -838,11 +853,14 @@
 		for(var/obj/machinery/mineral/unloading_machine/M in range(NPC_LINE_RADIUS, P))
 			if(M.gcDestroyed)
 				continue
-			// The box goes on the side the machine loads from. Maps also carry unloaders
-			// that face the asteroid surface (scenery or a chute); a box line sits on a
-			// built floor, so an input turf of space or raw asteroid is not a line.
+			// The box goes on the side the machine loads from, and a player must be able to
+			// drag a box onto that tile: there has to be a standing tile the player is
+			// Adjacent() to (corners count, adjacent.dm). Dead-end alcoves are not a line,
+			// and neither is space.
 			var/turf/input_turf = get_step(M, opposite_dirs[M.dir])
-			if(!input_turf || istype(input_turf, /turf/space) || istype(input_turf, /turf/unsimulated))
+			if(!input_turf || istype(input_turf, /turf/space))
+				continue
+			if(!npc_find_adjacent_turf(input_turf, null, null, null))
 				continue
 			var/d = get_dist(M, P)
 			if(d < best_dist)
@@ -947,12 +965,17 @@
 
 /// A free tile adjacent (cardinal or diagonal) to `around`, not `avoid` or `avoid2`.
 /// Diagonal standing tiles are allowed because the player drag only needs `Adjacent()`.
-/proc/npc_find_adjacent_turf(var/turf/around, var/turf/avoid = null, var/turf/avoid2 = null)
+/proc/npc_find_adjacent_turf(var/turf/around, var/turf/avoid = null, var/turf/avoid2 = null, var/atom/movable/mover = null)
 	if(!around)
 		return null
 	for(var/turf/N in range(1, around))
 		if(!N || N == around || N == avoid || N == avoid2)
 			continue
+		// The player drag requires usr.Adjacent(destination): corners count (adjacent.dm).
+		if(!N.Adjacent(around))
+			continue
+		if(mover && N == get_turf(mover))
+			return N // the unit's own tile is a valid standing tile
 		if(!npc_turf_free(N))
 			continue
 		return N

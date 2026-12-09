@@ -125,7 +125,7 @@
 	return walk_path(timeout)
 
 /// Walks until standing exactly on the given turf.
-/datum/npc_actor/proc/walk_to_turf(var/turf/T, var/timeout = null)
+/datum/npc_actor/proc/walk_to_turf(var/turf/T, var/timeout = null, var/allow_engine = TRUE)
 	if(!usable() || !isturf(T))
 		return fail("walk_to_turf got a non-turf target: [T]")
 	if(get_turf(body) == T)
@@ -144,6 +144,10 @@
 			if(beside && beside != T)
 				new_path = npc_find_path(body, beside)
 		if(!length(new_path))
+			// Local A* failed: try the queued engine path before declaring it unreachable.
+			// A near-straight-line target can still be a long route around a hull.
+			if(allow_engine && owner && owner:access_key)
+				return travel_to(T, owner:access_key)
 			if(owner && owner:memory)
 				owner:memory:note_unreachable(T)
 			return fail("no path to turf ([T.x],[T.y],[T.z])")
@@ -220,7 +224,7 @@
 		else
 			path_exclude_turf = null
 			path_exclude_tries = 0
-	return walk_to_turf(T)
+	return walk_to_turf(T, null, FALSE)
 
 /// One tile per tick. Deterministic and cheap. Re-checks `usable()` every step, so a
 /// client taking the chassis over, an emag or a despawn stops the walk at the next tick.
