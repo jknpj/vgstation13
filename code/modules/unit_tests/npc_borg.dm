@@ -352,10 +352,15 @@
 		return
 	var/turf/open = get_step(input, NORTH)
 	if(open)
-		open.ChangeTurf(/turf/simulated/floor)
-		var/turf/open2 = get_step(open, NORTH)
-		if(open2)
-			open2.ChangeTurf(/turf/simulated/floor)
+		open.ChangeTurf(/turf/simulated/floor) // the box staging side (S)
+		// A standing tile adjacent to the input (the player side) and a second tile
+		// behind it, so the box-aware input check has S and U.
+		var/turf/stand = get_step(input, WEST)
+		if(stand)
+			stand.ChangeTurf(/turf/simulated/floor)
+		var/turf/stand2 = get_step(stand, WEST)
+		if(stand2)
+			stand2.ChangeTurf(/turf/simulated/floor)
 		if(!npc_line_stage_turf(M))
 			fail("an opened input was refused as a box line")
 	qdel(M)
@@ -409,16 +414,18 @@
 		fail("the despawned unit is still registered")
 	qdel(box)
 
-/// A turf near the middle of the test map. The bottom-left corner is a space border on
-/// some maps; a box cannot be stepped there even after ChangeTurf, which made the drag
-/// tests fail for the wrong reason.
+/// The NPC fixture block: a reserved patch of empty space away from the map's station
+/// (and the turret test). Not the exact map centre: tests here ChangeTurf and clear
+/// atoms, so they must stay in their own block. The bottom-left corner itself is a void
+/// border where a dragged box cannot step, hence the inset.
 /proc/npc_test_spot(var/dx = 0, var/dy = 0)
-	var/turf/base = locate(round(world.maxx / 2), round(world.maxy / 2), 1)
+	var/turf/base = locate(30, 30, 1)
 	if(!base)
 		return null
 	return locate(base.x + dx, base.y + dy, base.z)
 
-/// Floors a square around `base` so the test has room to walk and drag.
+/// Floors a square around `base` so the test has room to walk and drag. Only ever called
+/// with turfs from `npc_test_spot`, i.e. the reserved NPC fixture block.
 /proc/npc_test_clear(var/turf/base, var/radius = 3)
 	if(!base)
 		return
@@ -427,6 +434,30 @@
 		for(var/atom/movable/AM in T)
 			if(AM.density)
 				qdel(AM)
+
+/// Changes a fixture turf and remembers its type+area (first touch only) so a test that
+/// needs a different turf can restore the block exactly.
+/proc/npc_test_make(var/turf/T, var/new_type, var/area/new_area, var/list/record)
+	if(!T || !record)
+		return
+	if(!record[T])
+		record[T] = list(T.type, get_area(T))
+	T.ChangeTurf(new_type)
+	if(new_area)
+		T.set_area(new_area)
+
+/// Restores every turf recorded by `npc_test_make`.
+/proc/npc_test_restore(var/list/record, var/area/remove_area = null)
+	if(!record)
+		return
+	for(var/turf/T in record)
+		var/list/old = record[T]
+		if(!T || T.gcDestroyed)
+			continue
+		T.ChangeTurf(old[1])
+		T.set_area(old[2])
+	if(remove_area)
+		areas -= remove_area
 
 /// A haul that cannot make progress is abandoned through the named failure cap, and the
 /// unit flags it for admins once.
@@ -621,21 +652,20 @@
 		return
 	var/area/mine/explored/A = new()
 	areas += A
-	C.ChangeTurf(/turf/unsimulated/floor/asteroid)
-	C.set_area(A)
+	var/list/record = list()
+	npc_test_make(C, /turf/unsimulated/floor/asteroid, A, record)
 	var/turf/prev = C
 	for(var/i = 1 to 46)
 		var/turf/N = get_step(prev, EAST)
-		N.ChangeTurf(/turf/unsimulated/floor/asteroid)
-		N.set_area(A)
+		npc_test_make(N, /turf/unsimulated/floor/asteroid, A, record)
 		prev = N
 	var/turf/rock = get_step(prev, EAST)
-	rock.ChangeTurf(/turf/unsimulated/mineral)
+	npc_test_make(rock, /turf/unsimulated/mineral, A, record)
 	// Space on the pocket's other sides: no rock within NPC_ROCK_SCAN_RADIUS.
 	for(var/dir in list(NORTH, SOUTH, WEST))
 		var/turf/S = get_step(C, dir)
 		if(S)
-			S.ChangeTurf(/turf/space)
+			npc_test_make(S, /turf/space, null, record)
 
 	var/mob/living/silicon/robot/npc_unit/U = new(C)
 	U.pick_module(SUPPLY_MODULE)
@@ -645,19 +675,25 @@
 	J.outpost_z = U.z
 
 	if(npc_can_step(U, C, get_step(C, WEST)))
+		npc_test_restore(record, A)
+		qdel(U)
 		fail("the unit would step into space")
 		return
-	var/start_dist = get_dist(U, rock)
 	var/turf/face = npc_find_rock_face_in_areas(U.z, get_turf(U), NPC_EXPLORE_WIDE_RADIUS)
 	if(!face)
+		npc_test_restore(record, A)
+		qdel(U)
 		fail("the wide search found no rock face beyond the pocket")
 		return
-	if(get_dist(U, face) >= start_dist)
-		fail("the rock face is not beyond the pocket ([face], start [start_dist])")
+	if(!face || get_area(face) == A)
+		npc_test_restore(record, A)
+		qdel(U)
+		fail("the wide search did not leave the pocket ([face])")
+		return
 	J.explore_asteroid()
 	if(istype(get_turf(U), /turf/space))
 		fail("the unit stepped into space")
-	areas -= A
+	npc_test_restore(record, A)
 	qdel(U)
 
 /// A rock that touches space and a simulated floor seals the outpost and is never mined.
@@ -727,7 +763,7 @@
 	if(!SSnpc_units.units.Find(B))
 		fail("the subsystem did not register the brain")
 	var/before = B.tick_count
-	SSnpc_units.fire(FALSE)
+	SSnpc_units.tick_units()
 	if(B.tick_count <= before)
 		fail("the subsystem did not tick the brain")
 	if(U.client)
@@ -1134,11 +1170,11 @@
 	var/obj/machinery/mineral/unloading_machine/pick = npc_find_processing_endpoint(base.z, base)
 	if(pick != M1)
 		fail("the endpoint choice did not prefer the shorter walking route ([pick] vs [M1])")
-	SSnpc_units.dispatcher.bad_endpoints[M1] = world.time + 1000
+	SSnpc_units.dispatcher.mark_endpoint_bad(M1, null, world.time + 1000)
 	if(npc_find_processing_endpoint(base.z, base) != M2)
 		fail("failover did not pick the other endpoint")
 	SSnpc_units.dispatcher.allow_any_line_area = FALSE
-	SSnpc_units.dispatcher.bad_endpoints = list()
+	SSnpc_units.dispatcher.clear_endpoints(null)
 	qdel(M1)
 	qdel(M2)
 	qdel(P1)
@@ -1175,13 +1211,13 @@
 		SSnpc_units.dispatcher.allow_any_line_area = FALSE
 		fail("test setup: the fixture line was not found")
 		return
-	SSnpc_units.dispatcher.bad_endpoints[M] = world.time - 1
+	SSnpc_units.dispatcher.mark_endpoint_bad(M, null, world.time - 1)
 	if(npc_find_processing_endpoint(base.z, base) != M)
 		fail("an expired bad-endpoint mark still excluded the line")
-	SSnpc_units.dispatcher.bad_endpoints[M] = world.time + 1000
+	SSnpc_units.dispatcher.mark_endpoint_bad(M, null, world.time + 1000)
 	if(npc_find_processing_endpoint(base.z, base))
 		fail("an active bad-endpoint mark did not exclude the line")
-	SSnpc_units.dispatcher.bad_endpoints = list()
+	SSnpc_units.dispatcher.clear_endpoints(null)
 	SSnpc_units.dispatcher.allow_any_line_area = FALSE
 	qdel(M)
 	qdel(P)
@@ -1201,8 +1237,8 @@
 	if(!npc_input_usable(input))
 		fail("a simulated-floor input was rejected")
 
-/// A destroyed vital component halts the brain once, with an admin message, instead of
-/// spinning on 'not conscious'.
+/// A destroyed vital component suspends the brain with one admin message instead of
+/// spinning on 'not conscious'; a repair resumes it.
 /datum/unit_test/npc_borg_disabled_halts/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 2)
@@ -1216,12 +1252,18 @@
 		return
 	C.installed = 0
 	B.tick()
-	if(!B.halted)
-		fail("a destroyed power cell did not halt the brain")
-	if(findtext(B.halt_reason, "disabled") == 0)
-		fail("the halt reason does not name the disabled state: [B.halt_reason]")
+	if(!B.disabled)
+		fail("a destroyed power cell did not suspend the brain")
+	if(B.halted)
+		fail("a destroyed power cell halted the brain instead of suspending it")
 	if(!B.disabled_warned)
 		fail("the disabled state was not reported to admins")
+	// Repair it: the same docked check must clear the suspension without a respawn.
+	C.installed = COMPONENT_INSTALLED
+	C.powered = TRUE
+	B.tick()
+	if(B.disabled)
+		fail("a repaired unit did not resume")
 	qdel(U)
 
 /// Built airless walkways (Box 292,170) are valid inputs; raw asteroid is not.
@@ -1472,3 +1514,220 @@
 	for(var/turf/simulated/wall/W in range(1, nowhere))
 		W.ChangeTurf(/turf/simulated/floor)
 	qdel(U)
+
+/// The endpoint ranker never touches the engine path pool (no stoplag in the SS fire).
+/datum/unit_test/npc_borg_endpoint_no_engine_search/start()
+	var/turf/base = npc_test_spot(0, 0)
+	npc_test_clear(base, 6)
+	SSnpc_units.dispatcher.allow_any_line_area = TRUE
+	var/turf/m_t = get_step(base, EAST)
+	var/obj/machinery/mineral/unloading_machine/M = new(m_t)
+	M.dir = EAST
+	new /obj/machinery/mineral/processing_unit(get_step(m_t, NORTH))
+	var/before = SSpathfinder.mobs.run
+	npc_find_processing_endpoint(base.z, base)
+	if(SSpathfinder.mobs.run != before)
+		SSnpc_units.dispatcher.allow_any_line_area = FALSE
+		fail("the endpoint ranker used the engine path pool")
+		return
+	SSnpc_units.dispatcher.allow_any_line_area = FALSE
+	qdel(M)
+
+/// A rock face claim is per dig: released on an abort too, so another unit may take it.
+/datum/unit_test/npc_borg_rock_claim_released/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 2)
+	var/turf/rock_t = get_step(T, NORTH)
+	rock_t.ChangeTurf(/turf/unsimulated/mineral)
+	var/turf/unsimulated/mineral/M = rock_t
+	M.mineral = new /mineral/iron
+	M.mineral.spread = FALSE
+	M.minimum_mine_time = 3 SECONDS
+	M.busy = FALSE
+	M.last_act = 0
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_actor/A = B.actor
+	var/obj/item/weapon/pickaxe/P = A.module_item(/obj/item/weapon/pickaxe)
+	A.activate_module(P)
+	A.select_module(P)
+	SSnpc_units.dispatcher.claim(M, B)
+	if(!SSnpc_units.dispatcher.taken(M, null))
+		fail("test setup: the claim was not taken")
+		qdel(U)
+		return
+	A.start_dig(M)
+	sleep(5)
+	// Abort the same way a retreat does: move the body off the rock.
+	step(U, WEST)
+	A.dig_cancel = TRUE
+	sleep(30)
+	if(SSnpc_units.dispatcher.taken(M, null))
+		fail("the rock claim survived an aborted dig")
+	qdel(U)
+
+/// The dispatcher map cache drops a deleted endpoint.
+/datum/unit_test/npc_borg_cache_invalidated/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 2)
+	var/obj/machinery/mineral/unloading_machine/M = new(T)
+	SSnpc_units.dispatcher.cache_set("line", T.z, M)
+	if(SSnpc_units.dispatcher.cache_get("line", T.z) != M)
+		fail("test setup: the cache did not store the line")
+		qdel(M)
+		return
+	qdel(M)
+	if(SSnpc_units.dispatcher.cache_get("line", T.z))
+		fail("the cache kept a deleted endpoint")
+
+/// A line that never empties the box is marked bad for this unit, and the unit resumes
+/// mining instead of waiting forever.
+/datum/unit_test/npc_borg_unload_timeout_resumes/start()
+	var/turf/input = npc_test_spot(0, 0)
+	npc_test_clear(input, 3)
+	var/obj/machinery/mineral/unloading_machine/M = new(get_step(input, SOUTH))
+	M.dir = SOUTH // its input is the tile NORTH of it: `input`
+	var/mob/living/silicon/robot/npc_unit/U = new(input)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_borg_job/miner/J = B.job
+	J.outpost_z = U.z
+	J.endpoint = M
+	J.endpoint_turf = input
+	var/obj/structure/ore_box/box = new(input)
+	box.stored_ores["iron"] = 5
+	J.ore_box = box
+	J.unload_wait = NPC_UNLOAD_WAIT - 1
+	J.unload_timeouts = NPC_UNLOAD_TIMEOUTS - 1
+	J.step_unload()
+	if(J.endpoint)
+		fail("a line that never emptied the box stayed selected")
+	if(!SSnpc_units.dispatcher.endpoint_is_bad(M, B))
+		fail("the line was not marked bad for this unit")
+	if(J.phase != MINER_PHASE_MINE)
+		fail("the unit did not resume mining after the line timed out ([J.phase])")
+	qdel(U)
+	qdel(M)
+
+/// The belt switch is clicked with the module deactivated, the empty-hand player click.
+/datum/unit_test/npc_borg_belt_switch_with_drill/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 4)
+	var/obj/machinery/mineral/unloading_machine/M = new(get_step(T, EAST))
+	M.dir = EAST
+	var/obj/machinery/conveyor/C = new(get_step(M, EAST))
+	C.id_tag = "npctest"
+	var/obj/machinery/conveyor_switch/S = new(get_step(T, WEST))
+	S.id_tag = "npctest"
+	S.convdir = 1
+	S.position = 0
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/datum/npc_borg_job/miner/J = B.job
+	J.endpoint = M
+	J.body = U
+	var/datum/npc_actor/A = B.actor
+	var/obj/item/weapon/pickaxe/P = A.module_item(/obj/item/weapon/pickaxe)
+	A.activate_module(P)
+	A.select_module(P)
+	if(U.module_active != P)
+		fail("test setup: the drill is not active")
+		return
+	J.ensure_line_on()
+	if(S.position != 1)
+		fail("the belt switch was not set forward with a drill active (position [S.position])")
+	if(U.module_active)
+		fail("the module was not deactivated for the switch click")
+	qdel(U)
+	qdel(S)
+	qdel(C)
+	qdel(M)
+
+/// A hostile asteroid mob in range triggers the retreat (range, not view: a rockernaut
+/// can be inside an opaque rock face).
+/datum/unit_test/npc_borg_asteroid_threat_retreat/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 3)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
+	U.npc_brain = B
+	var/turf/rock_t = get_step(T, EAST)
+	rock_t.ChangeTurf(/turf/unsimulated/mineral)
+	var/mob/living/simple_animal/hostile/asteroid/goliath/G = new(rock_t)
+	if(!B.should_retreat())
+		fail("an asteroid hostile next to the unit did not trigger the retreat")
+	qdel(G)
+	qdel(U)
+
+/// A dense mob is a transient obstacle: no sleep inside the fire.
+/datum/unit_test/npc_borg_obstacle_waits/start()
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 2)
+	var/turf/blocked = get_step(T, EAST)
+	var/mob/living/simple_animal/hostile/asteroid/goliath/G = new(blocked)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	if(A.clear_obstacle(blocked) != NPC_OBSTACLE_WAIT)
+		fail("a dense mob was not reported as a one-fire wait")
+	qdel(G)
+	qdel(U)
+
+/// The latejoin notice fires only after a unit deployed and the job then gains a player.
+/datum/unit_test/npc_borg_latejoin_after_deploy/start()
+	if(!job_master)
+		return // no job controller in this harness: nothing to observe
+	var/turf/T = npc_test_spot(0, 0)
+	npc_test_clear(T, 1)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	npc_units |= U
+	var/datum/npc_dispatcher/D = new /datum/npc_dispatcher()
+	D.think()
+	if(D.latejoin_reported)
+		npc_units -= U
+		qdel(U)
+		fail("a latejoin was reported before any deployment")
+		return
+	D.note_deployment()
+	if(!length(D.deployed_positions))
+		npc_units -= U
+		qdel(U)
+		return // this map has no mining job
+	var/datum/job/J
+	for(var/datum/job/candidate in job_master.occupations)
+		if(istype(candidate, /datum/job/mining))
+			J = candidate
+			break
+	if(!J)
+		npc_units -= U
+		qdel(U)
+		return
+	var/baseline = D.deployed_positions[J.title]
+	var/old = J.current_positions
+	J.current_positions = (isnull(baseline) ? 0 : baseline) + 1
+	D.next_latejoin_time = 0
+	D.think()
+	J.current_positions = old
+	npc_units -= U
+	qdel(U)
+	if(!D.latejoin_reported)
+		fail("a player joining after deployment was not reported")
+
+/// The subsystem stops being scheduled when no brain is registered.
+/datum/unit_test/npc_borg_idle_subsystem/start()
+	var/list/saved = SSnpc_units.units.Copy()
+	SSnpc_units.units = list()
+	SSnpc_units.refresh_scheduling()
+	if(SSnpc_units.can_fire)
+		SSnpc_units.units = saved
+		SSnpc_units.refresh_scheduling()
+		fail("the idle subsystem stayed scheduled")
+		return
+	SSnpc_units.units = saved
+	SSnpc_units.refresh_scheduling()
+	if(length(saved) && !SSnpc_units.can_fire)
+		fail("the subsystem did not resume when a brain was registered")

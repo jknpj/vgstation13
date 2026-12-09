@@ -1,7 +1,7 @@
 /*
 	NPC borg brain: the think loop.
 
-	One brain per chassis, one think per NPC_THINK_TICKS with a startup stagger. The brain
+	One brain per chassis, one think per NPC_THINK_WAIT deciseconds. The brain
 	does not use SSai_controllers: that subsystem deliberately skips z-levels with no
 	client, which is exactly the lowpop case a working unit has to survive (a miner alone
 	on the asteroid). It is written so a behavior-tree adapter can own the decision step
@@ -50,6 +50,10 @@
 	var/retreat_warned = FALSE
 	/// TRUE once the disabled-by-damage admin message was sent.
 	var/disabled_warned = FALSE
+	/// TRUE while a vital component is destroyed; cleared automatically when repaired.
+	var/disabled = FALSE
+	/// world.time the chassis was first seen not conscious, 0 while conscious.
+	var/unconscious_since = 0
 	/// TRUE while the unit is in a retreat (hysteresis).
 	var/retreating = FALSE
 	/// world.time a hostile was last seen in view.
@@ -97,6 +101,7 @@
 	body.register_event(/event/death, src, nameof(src::on_death()))
 	// The subsystem owns the tick: no per-unit sleep loop.
 	SSnpc_units.units |= src
+	SSnpc_units.can_fire = 1
 	return TRUE
 
 /datum/npc_borg_brain/proc/on_login(mob/user)
@@ -111,6 +116,7 @@
 	halted = TRUE
 	halt_reason = reason
 	SSnpc_units.units -= src
+	SSnpc_units.can_fire = length(SSnpc_units.units) ? 1 : 0
 	if(actor)
 		actor.stop_walk()
 	if(SSnpc_units.dispatcher)
@@ -123,12 +129,14 @@
 		to_chat(body, "<span class='notice'>Autonomous controller disengaged ([reason]).</span>")
 
 /// TRUE when a hostile is in view or the chassis is below the damage retreat threshold.
+/// `range()` is used, not `view()`: a rockernaut inside an opaque rock face is not in
+/// `view()` until it emerges, but it is already a threat (mine_turfs.dm:434-440).
 /datum/npc_borg_brain/proc/should_retreat()
 	if(!body)
 		return FALSE
 	var/low = body.health < body.maxHealth * (retreating ? NPC_RETREAT_RECOVER : NPC_RETREAT_HEALTH)
 	var/threat = FALSE
-	for(var/mob/living/simple_animal/hostile/H in view(NPC_VIEW_RANGE, body))
+	for(var/mob/living/simple_animal/hostile/H in range(NPC_VIEW_RANGE, body))
 		if(H.stat == DEAD)
 			continue
 		threat = TRUE
@@ -156,7 +164,7 @@
 			actor.stop_walk() // interrupt a job walk for the retreat
 		actor.retreat_goal = R
 		actor.travel_to(R, access_key)
-		if(!actor.walking && get_dist(body, R) > NPC_REACH)
+		if(!actor.walking && !npc_in_reach(body, R))
 			// Unreachable retreat: fall back to any standable turf here, else halt once.
 			var/turf/fallback = npc_standable_near(get_turf(body))
 			if(fallback && get_turf(body) != fallback)
@@ -171,12 +179,13 @@
 		retreat_warned = TRUE
 		message_admins("[NPC_TRACE_PREFIX] unit [body.name] is damaged ([body.health]/[body.maxHealth]) and standing by at ([R.x],[R.y],[R.z]).")
 
-/// One subsystem fire for this unit: incremental movement, the dig guard, the retreat
-/// rules, then one job step. Never sleeps.
+/// One subsystem fire for this unit: guards, incremental movement, the retreat rules,
+/// then one job step. Never sleeps.
 /datum/npc_borg_brain/proc/tick()
 	tick_count++
 	actor.in_tick = TRUE
 	actor.paths_this_think = 0
+	var/t0 = REALTIMEOFDAY
 	if(!halted)
 		if(!body || body.gcDestroyed)
 			halt("chassis gone")
@@ -195,65 +204,76 @@
 		else if(!body.is_component_functioning("power cell") || !body.is_component_functioning("actuator"))
 		{
 			// A destroyed vital component keeps the chassis unconscious every tick
-			// (robot/life.dm:48,67-74): report once and stop instead of spinning.
+			// (robot/life.dm:48,67-74). Suspend (not halt): a repair at robotics brings the
+			// unit back without a respawn, and the SS keeps one cheap check per fire.
 			if(!disabled_warned)
 			{
 				disabled_warned = TRUE
 				message_admins("[NPC_TRACE_PREFIX] unit [body.name] is disabled (a vital component is destroyed); needs repair at robotics.")
 			}
-			halt("disabled; needs repair at robotics")
-		}
-		// A live retreat path is stepped BEFORE the threat is re-evaluated: otherwise
-		// do_retreat() would see `walking` every fire and never move the unit (B2).
-		else if(actor.walking && retreating)
-			actor.step_path(NPC_STEPS_PER_TICK)
-			if(!actor.walking)
-				actor.retreat_goal = null
-		// Retreat interrupts a job walk or dig: a hostile can arrive mid-action.
-		else if(should_retreat())
-			do_retreat()
-		else if(actor.walking)
-			actor.step_path(NPC_STEPS_PER_TICK)
-		else if(actor.digging)
-		{
-			// A spawned dig owns the body until it finishes.
-		}
-		else if(ticker && ticker.current_state != GAME_STATE_PLAYING)
-		{
-			// Round not running.
+			disabled = TRUE
 		}
 		else
-			think()
+		{
+			if(disabled)
+			{
+				disabled = FALSE
+				disabled_warned = FALSE
+				log_game("[NPC_TRACE_PREFIX] unit [body.name] repaired; resuming.")
+			}
+			if(body.stat != CONSCIOUS)
+			{
+				// Stunned or knocked down: wait it out, but do not spin forever.
+				if(!unconscious_since)
+					unconscious_since = world.time
+				else if(world.time - unconscious_since > NPC_UNCONSCIOUS_LIMIT)
+				{
+					unconscious_since = 0
+					halt("unconscious for too long")
+				}
+			}
+			else
+			{
+				unconscious_since = 0
+				// A live retreat path is stepped BEFORE the threat is re-evaluated: otherwise
+				// do_retreat() would see `walking` every fire and never move the unit (B2).
+				if(actor.walking && retreating)
+				{
+					var/w0 = REALTIMEOFDAY
+					actor.step_path(NPC_STEPS_PER_TICK)
+					actor.last_walk_ms = (REALTIMEOFDAY - w0) * NPC_TICK_TO_MS
+					if(!actor.walking)
+						actor.retreat_goal = null
+				}
+				// Retreat interrupts a job walk or dig: a hostile can arrive mid-action.
+				else if(should_retreat())
+					do_retreat()
+				else if(actor.walking)
+				{
+					var/w1 = REALTIMEOFDAY
+					actor.step_path(NPC_STEPS_PER_TICK)
+					actor.last_walk_ms = (REALTIMEOFDAY - w1) * NPC_TICK_TO_MS
+				}
+				else if(actor.digging)
+				{
+					// A spawned dig owns the body until it finishes.
+				}
+				else if(ticker && ticker.current_state != GAME_STATE_PLAYING)
+				{
+					// Round not running.
+				}
+				else
+					think()
+			}
+		}
+	last_think_ms = (REALTIMEOFDAY - t0) * NPC_TICK_TO_MS
 	actor.in_tick = FALSE
 
+/// The decision step. `tick()` owns every guard (body, client, stat, cell, round state)
+/// and calls this only when the unit may act.
 /datum/npc_borg_brain/proc/think()
 	if(halted)
 		return
-	if(!body || body.gcDestroyed)
-		halt("chassis gone")
-		return
-	if(body.client)
-		halt("client joined; handing over the shell")
-		return
-	if(body.emagged)
-		halt("chassis emagged")
-		return
-	if(body.stat == DEAD)
-		halt("chassis destroyed")
-		return
-	if(!body.get_cell())
-		halt("chassis has no power cell")
-		return
-	// Lockdown (robotics console) or an immobile chassis: back off quietly, no retries.
-	if(body.lockdown || !body.canmove)
-		return
-	// Stunned, paralysed or knocked down: the game is in charge, wait it out.
-	if(body.stat != CONSCIOUS)
-		return
-	if(ticker && ticker.current_state != GAME_STATE_PLAYING)
-		return
-
-	var/t0 = REALTIMEOFDAY
 	actor.paths_this_think = 0
 	actor.last_path_ms = 0
 	actor.last_walk_ms = 0
@@ -268,7 +288,6 @@
 	// brain, or a despawn may have deleted it: do not touch the body afterwards.
 	if(halted || !body || body.gcDestroyed)
 		return
-	last_think_ms = (REALTIMEOFDAY - t0) * NPC_TICK_TO_MS
 	trace()
 
 /datum/npc_borg_brain/proc/should_recharge()

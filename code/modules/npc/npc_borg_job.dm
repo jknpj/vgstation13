@@ -52,10 +52,6 @@
 /datum/npc_borg_job/proc/on_recharged()
 	return
 
-/// Called when the brain decided the body is wedged.
-/datum/npc_borg_job/proc/on_wedged()
-	return
-
 /// Human-readable reason the job cannot run here, or null when it can.
 /datum/npc_borg_job/proc/deploy_check(var/turf/T)
 	return "no job configured"

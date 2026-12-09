@@ -41,6 +41,8 @@
 		npc_last_spawned = null
 		qdel(U)
 		return "could not start the controller"
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.note_deployment()
 	return null
 
 /// Stops and removes a unit.
@@ -79,7 +81,7 @@
 		if(!D.gcDestroyed)
 			return D
 	// The four sides first, then a wider ring: a cornered spawn still gets a dock.
-	for(var/radius in list(NPC_REACH, NPC_DOCK_WIDE_RADIUS))
+	for(var/radius in list(NPC_DOCK_NEAR_RADIUS, NPC_DOCK_WIDE_RADIUS))
 		for(var/turf/spot in range(radius, T))
 			if(!npc_turf_free(spot))
 				continue
@@ -109,8 +111,11 @@
 		to_chat(src, "<span class='warning'>Deployment refused: [reason]</span>")
 		log_admin("[key_name(src)] tried to spawn an NPC miner unit and was refused: [reason]")
 		return
-	message_admins("[key_name(src)] deployed an NPC mining unit on ([T.x],[T.y],[T.z]).")
-	log_admin("[key_name(src)] deployed an NPC mining unit on ([T.x],[T.y],[T.z]).")
+	// From the lobby the admin has no turf: report the unit's actual tile, never a null T.
+	var/turf/UT = npc_last_spawned ? get_turf(npc_last_spawned) : null
+	var/where = UT ? "([UT.x],[UT.y],[UT.z])" : "an unknown tile"
+	message_admins("[key_name(src)] deployed an NPC mining unit on [where].")
+	log_admin("[key_name(src)] deployed an NPC mining unit on [where].")
 
 /client/proc/npc_borg_despawn()
 	set name = "Despawn NPC Unit"

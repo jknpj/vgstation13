@@ -24,6 +24,8 @@
 	var/list/path = list()
 	/// Why the last command failed.
 	var/last_error = "-"
+	/// Structured code for the last failure (never parse the message text).
+	var/last_error_code = null
 	/// Ticks per tile. Two glides like someone walking; one looks like sliding.
 	var/step_ticks = NPC_STEP_TICKS
 	/// Path searches used in the current think.
@@ -46,8 +48,8 @@
 	var/in_tick = FALSE
 	/// REALTIMEOFDAY deadline for the incremental walk.
 	var/walk_deadline = 0
-	/// Fires spent waiting for a door to finish opening.
-	var/door_wait = 0
+	/// Fires spent waiting for a dense obstacle (a mob, a door) to clear.
+	var/obstacle_wait = 0
 	/// Set by the brain when a retreat must abort the spawned dig.
 	var/dig_cancel = FALSE
 	/// The turf of the live retreat path, so the brain steps instead of re-planning.
@@ -64,8 +66,9 @@
 	path = null
 	return ..()
 
-/datum/npc_actor/proc/fail(var/message)
+/datum/npc_actor/proc/fail(var/message, var/code = null)
 	last_error = message
+	last_error_code = code
 	if(owner)
 		owner:actor_failed(src, message)
 	return FALSE
@@ -103,7 +106,7 @@
 /datum/npc_actor/proc/approach(var/atom/target, var/timeout = null)
 	if(!usable() || !target)
 		return FALSE
-	if(get_dist(body, target) <= NPC_REACH)
+	if(npc_in_reach(body, target))
 		return TRUE
 	// Long approaches are not local A* work: the 250-node cap cannot cross a station, and
 	// the engine path is queued by the subsystem. Short hops stay on the local A*.
@@ -122,7 +125,7 @@
 	if(!length(new_path))
 		if(owner && owner:memory)
 			owner:memory:note_unreachable(target)
-		return fail("no path to [target] at ([target.x],[target.y],[target.z])")
+		return fail("no path to [target] at ([target.x],[target.y],[target.z])", NPC_FAIL_NO_ROUTE)
 	path = new_path
 	if(in_tick)
 		return begin_path(new_path)
@@ -154,7 +157,7 @@
 				return travel_to(T, owner:access_key)
 			if(owner && owner:memory)
 				owner:memory:note_unreachable(T)
-			return fail("no path to turf ([T.x],[T.y],[T.z])")
+			return fail("no path to turf ([T.x],[T.y],[T.z])", NPC_FAIL_NO_ROUTE)
 	path = new_path
 	if(in_tick)
 		return begin_path(new_path)
@@ -237,6 +240,7 @@
 	walking = TRUE
 	walk_deadline = REALTIMEOFDAY + NPC_WALK_TIMEOUT
 	last_error = "-"
+	last_error_code = null
 	return FALSE // still walking; the caller acts again when it arrives
 
 /datum/npc_actor/proc/stop_walk()
@@ -269,18 +273,26 @@
 			continue
 		body.glide_size = WORLD_ICON_SIZE / step_ticks
 		// Clear a blocking atom BEFORE stepping: a failed step can delay the next Move, so the
-		// bump would be swallowed. The door opens (or starts) here, then the body steps next fire.
+		// bump would be swallowed. A clearing obstacle waits one fire (no sleep in the tick).
 		var/atom/blocker = npc_blocking_atom(next_turf, body)
 		if(blocker)
-			if(!clear_obstacle(next_turf))
+			var/cleared = clear_obstacle(next_turf)
+			if(cleared == NPC_OBSTACLE_WAIT)
+				obstacle_wait++
+				if(obstacle_wait > NPC_OBSTACLE_WAIT_LIMIT)
+					obstacle_wait = 0
+					stop_walk()
+					return fail("an obstacle did not clear at ([next_turf.x],[next_turf.y],[next_turf.z])")
+				break
+			if(!cleared)
 				stop_walk()
 				return fail("path blocked at ([next_turf.x],[next_turf.y],[next_turf.z]) by [blocker]")
 			if(get_turf(body) != next_turf)
-				door_wait++
-				if(door_wait > NPC_DOOR_WAIT)
-					door_wait = 0
+				obstacle_wait++
+				if(obstacle_wait > NPC_OBSTACLE_WAIT_LIMIT)
+					obstacle_wait = 0
 					stop_walk()
-					return fail("a door did not open at ([next_turf.x],[next_turf.y],[next_turf.z])")
+					return fail("an obstacle did not clear at ([next_turf.x],[next_turf.y],[next_turf.z])")
 				break
 		if(!step_to(body, next_turf))
 			stop_walk()
@@ -288,7 +300,7 @@
 		if(get_turf(body) != next_turf)
 			stop_walk()
 			return fail("a step did not land on ([next_turf.x],[next_turf.y],[next_turf.z])")
-		door_wait = 0
+		obstacle_wait = 0
 		path.Cut(1, 2)
 		moved++
 	if(!length(path))
@@ -296,59 +308,39 @@
 		return TRUE
 	return FALSE
 
-/// One tile per tick. Deterministic and cheap. Used by direct (test) calls; the subsystem
-/// uses begin_path/step_path.
+/// Drives the same incremental walk to completion outside a subsystem tick. Used by the
+/// deploy path and by tests; the production brain never calls this (it steps per fire).
 /datum/npc_actor/proc/walk_path(var/timeout = null)
 	if(!timeout)
 		timeout = NPC_WALK_TIMEOUT
+	if(!walking)
+		begin_path(path)
 	var/deadline = REALTIMEOFDAY + timeout
 	var/walk_start = REALTIMEOFDAY
-
-	while(length(path))
+	while(walking)
 		if(REALTIMEOFDAY > deadline)
 			var/remaining = length(path)
-			path = list()
+			stop_walk()
 			last_walk_ms += (REALTIMEOFDAY - walk_start) * NPC_TICK_TO_MS
 			return fail("walk timed out: [remaining] tiles still to go")
-		if(!usable())
-			path = list()
-			last_walk_ms += (REALTIMEOFDAY - walk_start) * NPC_TICK_TO_MS
-			return FALSE
-
-		var/turf/next_turf = path[1]
-		if(istype(next_turf, /turf/space))
-			path = list()
-			last_walk_ms += (REALTIMEOFDAY - walk_start) * NPC_TICK_TO_MS
-			return fail("refusing to step into space")
-		if(get_turf(body) == next_turf)
-			path.Cut(1, 2)
-			continue
-
-		body.glide_size = WORLD_ICON_SIZE / step_ticks
-
-		if(!step_to(body, next_turf) && !clear_obstacle(next_turf))
-			sleep(NPC_OBSTACLE_SETTLE)
-			if(!step_to(body, next_turf) && !clear_obstacle(next_turf))
-				last_walk_ms += (REALTIMEOFDAY - walk_start) * NPC_TICK_TO_MS
-				return fail("path blocked at ([next_turf.x],[next_turf.y],[next_turf.z]) by [npc_dense_atom(next_turf)]")
-
-		sleep(step_ticks)
-
-	path = list()
+		step_path(NPC_STEPS_PER_TICK)
+		if(walking)
+			sleep(step_ticks)
 	last_walk_ms += (REALTIMEOFDAY - walk_start) * NPC_TICK_TO_MS
-	return TRUE
+	return last_error == "-"
 
-/// A door the unit just bumped and could not pass. The real bump (`step_to`) already ran
-/// in walk_path; an airlock needs that bump (`door.dm:115` -> `bump_open` -> `allowed` ->
-/// `open()`) and its click opens a control UI instead, so a still-closed airlock is simply
-/// blocked. Other doors toggle on the adjacent click (door.dm:196).
+/// A door or mob the unit just bumped and could not pass. Never sleeps: a clearing
+/// obstacle returns NPC_OBSTACLE_WAIT so the next fire retries.
+///
+/// A borg's player path for an airlock is walking into it (`door.dm:115` -> `bump_open` ->
+/// `allowed` -> `open()`); `step_to` does not run that bump, so `Move` is used adjacent.
+/// Other doors toggle on the adjacent click (`door.dm:196`).
 /datum/npc_actor/proc/clear_obstacle(var/turf/T)
 	var/atom/blocker = npc_dense_atom(T)
 	if(!blocker)
 		return FALSE
 	if(ismob(blocker))
-		sleep(NPC_OBSTACLE_SETTLE)
-		return TRUE
+		return NPC_OBSTACLE_WAIT
 	if(!istype(blocker, /obj/machinery/door))
 		return FALSE
 
@@ -360,18 +352,13 @@
 
 	if(istype(D, /obj/machinery/door/airlock))
 		// The real player path for a borg: Move into the airlock, which performs the bump
-		// (`door.dm:115 Bumped -> bump_open -> allowed(user) -> open()`). `step_to` does
-		// not run that bump path, so `Move` is used, adjacent only.
+		// (`door.dm:115 Bumped -> bump_open -> allowed(user) -> open()`).
 		body.Move(T)
 		if(D.density && !D.operating)
 			D.Bumped(body) // adjacent bump: the handler the engine calls when a step is blocked
-		// Open now, or opening (the caller waits); a bolted or refused door stays dense.
 		return !D.density || D.operating
-	else
-		D.attack_hand(body)
-		sleep(NPC_OBSTACLE_SETTLE)
-
-	return !D.density
+	D.attack_hand(body)
+	return NPC_OBSTACLE_WAIT
 
 /// The first atom on a turf that refuses this body: a dense atom, or a non-dense atom whose
 /// own Cross() returns 0 (plastic flaps, windows, shields). Used in walk error messages.
@@ -453,9 +440,9 @@
 /datum/npc_actor/proc/use_module_on(var/atom/target)
 	if(!usable() || !target)
 		return FALSE
-	if(get_dist(body, target) > NPC_REACH && !approach(target))
+	if(!npc_in_reach(body, target) && !approach(target))
 		return FALSE
-	if(get_dist(body, target) > NPC_REACH)
+	if(!npc_in_reach(body, target))
 		return fail("stopped [get_dist(body, target)] tiles away from [target]")
 
 	var/obj/item/I = body.module_active
@@ -484,6 +471,10 @@
 	digging = TRUE
 	spawn(0)
 		bump_mine(rock)
+		// Release the face when the dig ends, success or abort: a claim is per dig, not
+		// per unit for the round. `rock` may already have been replaced by floor.
+		if(owner && SSnpc_units && SSnpc_units.dispatcher)
+			SSnpc_units.dispatcher.release(rock, owner)
 		digging = FALSE
 	return TRUE
 
@@ -494,10 +485,10 @@
 		return fail("not a rock: [rock]")
 	if(!istype(body.module_active, /obj/item/weapon/pickaxe))
 		return fail("no drill selected")
-	if(get_dist(body, rock) > NPC_REACH)
+	if(!npc_in_reach(body, rock))
 		if(!approach(rock))
 			return FALSE
-	if(get_dist(body, rock) > NPC_REACH)
+	if(!npc_in_reach(body, rock))
 		return fail("not next to the rock")
 
 	var/turf/before = get_turf(body)
@@ -542,22 +533,24 @@
 			B.auto_collect(after)
 	return TRUE
 
-/// Walks to a target turf and steps onto it if possible (for entering the dock).
+/// Steps into an atom (the recharge dock). Uses the engine bump a player's step uses:
+/// `Move` onto the dock's turf; never a hand-called `Bumped`, never a sleep.
 /datum/npc_actor/proc/enter_atom(var/atom/A)
 	if(!usable() || !A)
 		return FALSE
 	if(body.loc == A)
 		return TRUE
-	if(get_dist(body, A) > NPC_REACH)
+	if(!npc_in_reach(body, A))
 		var/key = owner ? owner:access_key : null
 		if(!travel_to(A, key))
 			return FALSE
 		if(!usable())
 			return FALSE
-	if(get_dist(body, A) > NPC_REACH)
+	if(!npc_in_reach(body, A))
 		return fail("stopped [get_dist(body, A)] tiles away from [A]")
-	A.Bumped(body)
-	sleep(NPC_OBSTACLE_SETTLE)
+	var/turf/spot = get_turf(A)
+	if(spot)
+		body.Move(spot) // the engine bump the player's step uses; the dock's Bumped boards it
 	return body.loc == A
 
 /datum/npc_actor/proc/say(var/message)

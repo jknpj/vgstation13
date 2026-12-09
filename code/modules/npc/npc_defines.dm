@@ -5,20 +5,23 @@
 	bare numbers (project rule: `_rules/npc-sem-numeros-magicos`).
 */
 
+/// Structured failure code: the local search found no route (never parse last_error text).
+#define NPC_FAIL_NO_ROUTE "no route"
+/// Orthogonal components of a diagonal direction, for the Adjacent() corner rule.
+#define NPC_ORTHOGONALS_OF(d) list((d) & (NORTH|SOUTH), (d) & (EAST|WEST))
+
 /// Perception matches a player's viewport: 15x15 tiles.
 #define NPC_VIEW_RANGE 7
 /// Tiles per step while walking. Two ticks glides like a person; one looks like sliding.
 #define NPC_STEP_TICKS 2
 /// Ticks to wait after bumping or clicking an obstacle.
 #define NPC_OBSTACLE_SETTLE 2
-/// Ticks between brain iterations.
-#define NPC_THINK_TICKS 10
-/// Ticks of stagger at startup so units never think in lockstep.
-#define NPC_STAGGER_TICKS 50
-/// Ticks between engine pathfinder requests, across every NPC in the world. The engine
-/// pool has ten tokens and blocks callers with stoplag(3); one request per window keeps a
-/// unit from ever starving the pool.
-#define NPC_PATH_GATE_TICKS 20
+/// Return sentinel: an obstacle is clearing, so the walk waits one fire instead of sleeping.
+#define NPC_OBSTACLE_WAIT -1
+/// Deciseconds between brain fires (the subsystem `wait`).
+#define NPC_THINK_WAIT 10
+/// Deciseconds an unconscious (but alive) chassis may stay suspended before halting.
+#define NPC_UNCONSCIOUS_LIMIT 300
 /// Path searches a single unit may request per think.
 #define NPC_PATHS_PER_THINK 1
 /// Nodes the local A* may expand before giving up (cost paid by us, not by the pool).
@@ -29,12 +32,12 @@
 #define NPC_PATH_EXCLUDES 3
 /// Tiles an incremental walk moves per subsystem fire.
 #define NPC_STEPS_PER_TICK 2
-/// Fires a door may take to open before the walk reports it blocked.
-#define NPC_DOOR_WAIT 5
 /// Engine path searches the NPC subsystem serves per fire.
 #define NPC_PATHS_PER_FIRE 1
 /// Ticks between job-controller latejoin scans in the dispatcher.
 #define NPC_LATEJOIN_CHECK 300
+/// Distance used when no route exists (local A* maps use a bounded integer).
+#define NPC_UNREACHABLE_DISTANCE 99999
 /// Health fraction below which the unit retreats to its dock and stands by.
 #define NPC_RETREAT_HEALTH 0.5
 /// Health fraction that clears the damage retreat (hysteresis).
@@ -52,6 +55,8 @@
 #define NPC_TICK_TO_MS 100
 /// Radius around an ore processor where its unloading machine is looked for.
 #define NPC_LINE_RADIUS 16
+/// Candidates whose walking route is measured when choosing a line (the rest rank by distance).
+#define NPC_ENDPOINT_CANDIDATES 2
 /// Radius around the line's unloading machine where its conveyor switch is looked for.
 #define NPC_LINE_SWITCH_RADIUS 8
 /// Clicks of the line's conveyor switch before the unit gives up on the forward position.
@@ -75,12 +80,18 @@
 #define NPC_SATCHEL_FULL_AMOUNT 100
 /// Radius to look for an existing NPC recharge dock when attaching a unit.
 #define NPC_DOCK_ATTACH_RADIUS 8
+/// Radius of the first dock search ring beside a spawn.
+#define NPC_DOCK_NEAR_RADIUS 1
 /// Radius to widen the dock search to when the four sides of a spawn are occupied.
 #define NPC_DOCK_WIDE_RADIUS 2
 /// Radius around a docking port where a walkable dock-side turf is looked for.
 #define NPC_PORT_SEARCH_RADIUS 8
 /// Percent conversion for admin readouts.
 #define NPC_PERCENT 100
+/// Deciseconds between cheap claim-prune passes.
+#define NPC_CLAIM_PRUNE_TICKS 100
+/// Consecutive obstacle waits allowed before the walk reports the tile blocked.
+#define NPC_OBSTACLE_WAIT_LIMIT 5
 /// Fraction of cell charge below which the unit returns to its dock.
 #define NPC_RECHARGE_FRACTION 0.25
 /// Fraction of cell charge at which the unit leaves the dock and resumes work.
@@ -92,8 +103,10 @@
 #define NPC_DOCK_POWER_TIMEOUT 30 SECONDS
 /// Ticks to wait for the ore box to empty on an unloading machine.
 #define NPC_UNLOAD_WAIT 10
-/// Ticks to wait before re-calling a shuttle that did not start moving.
-#define NPC_SHUTTLE_WAIT 5
+/// Empty-waits before the line is marked bad and the unit resumes mining.
+#define NPC_UNLOAD_TIMEOUTS 3
+/// Deciseconds to wait before re-calling a shuttle that did not start moving.
+#define NPC_SHUTTLE_WAIT 50
 /// Failed shuttle callbacks before the unit reports the console and gives up this trip.
 #define NPC_SHUTTLE_FAIL_LIMIT 3
 /// How long a blacklisted object stays out of consideration, in deciseconds (world.time).
@@ -108,8 +121,6 @@
 #define NPC_ENDPOINT_RETRY 300
 /// Rock faces examined per think when choosing a dig target; the rest wait for later.
 #define NPC_ROCK_FACES_PER_THINK 12
-/// Entries the visited set may hold before the oldest half is dropped.
-#define NPC_VISITED_LIMIT 256
 /// Deciseconds to suppress a repeated failure log line.
 #define NPC_FAILURE_LOG_COOLDOWN 300
 /// Budget for the path part of a think, in milliseconds. Exceeding it is logged.
@@ -146,6 +157,3 @@ var/global/mob/living/silicon/robot/npc_unit/npc_last_spawned = null
 	if(SSnpc_units && SSnpc_units.dispatcher)
 		SSnpc_units.dispatcher.release(A, claimant)
 
-/proc/npc_prune_claims()
-	if(SSnpc_units && SSnpc_units.dispatcher)
-		SSnpc_units.dispatcher.prune()

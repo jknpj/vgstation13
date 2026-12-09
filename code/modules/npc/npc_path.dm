@@ -7,36 +7,20 @@
 	  by us. It never touches the engine's shared pathfinder pool, so local movement can
 	  never stall the tick.
 	- `npc_get_long_path` uses the engine's pathfinder for the one long route a unit needs
-	  at deploy time (robotics to the mining dock), through a global gate so only one NPC
-	  anywhere asks for an engine path per window.
+	  at deploy time (robotics to the mining dock). The subsystem serves at most one engine
+	  search per fire, so the engine pool wait is bounded.
 
 	Doors count as passable when the unit may open them, because walking opens them. The
 	engine's A* refuses closed doors unless an ID proves access, which is why the long path
 	gets the unit's synthetic access key.
 */
 
-var/global/npc_path_gate_last = -1000
-
-/// TRUE at most once per NPC_PATH_GATE_TICKS across every NPC in the world.
-/proc/npc_path_gate_open()
-	if(world.time < npc_path_gate_last + NPC_PATH_GATE_TICKS)
-		return FALSE
-	npc_path_gate_last = world.time
-	return TRUE
-
-/// Non-consuming check: a caller that finds the gate closed must not fall back to a long
-/// local A* (it would fail and blacklist a reachable target); it retries next think.
-/proc/npc_path_gate_ready()
-	return world.time >= npc_path_gate_last + NPC_PATH_GATE_TICKS
-
-/// One engine path search for a long route. Returns a list of turfs, "gate" when another
-/// unit holds the search window (retry later), or null when the engine found no route.
+/// One engine path search for a long route. Returns a list of turfs, or null when the
+/// engine found no route. The subsystem serves this one search per fire, so the engine
+/// pool wait is bounded to the searches it already serialized.
 /proc/npc_get_long_path(var/mob/living/mover, var/turf/goal, var/obj/item/weapon/card/id/access_key, var/turf/exclude = null)
 	if(!mover || !goal || !access_key || !isturf(mover.loc))
 		return null
-	if(!npc_path_gate_ready())
-		return "gate"
-	npc_path_gate_last = world.time
 	return get_walkable_path_to(mover, goal, max_distance = NPC_LONG_PATH_BUDGET, id = access_key, simulated_only = TRUE, exclude = exclude)
 
 /// First step of an engine path that the body cannot actually cross (its own Cross rules),

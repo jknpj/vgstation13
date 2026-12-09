@@ -10,14 +10,14 @@
 	- claim/release of atoms (ore boxes, rock faces, docks, later patients/machines);
 	- a per-map cache (the outpost line, docks, shuttle ports) invalidated on qdel;
 	- a department-needs stub read from the job controller;
-	- one latejoin notice when a player takes the unit's job.
+	- one latejoin notice when a player joins the unit's job after a deployment.
 */
 
 var/datum/subsystem/npc_units/SSnpc_units
 
 /datum/subsystem/npc_units
 	name = "NPC Units"
-	wait = NPC_THINK_TICKS
+	wait = NPC_THINK_WAIT
 	flags = SS_NO_INIT | SS_KEEP_TIMING
 	priority = SS_PRIORITY_MOB
 	display_order = SS_DISPLAY_MOB
@@ -55,9 +55,23 @@ var/datum/subsystem/npc_units/SSnpc_units
 	serve_path_queue(NPC_PATHS_PER_FIRE)
 	dispatcher.think()
 	last_fire_ms = (REALTIMEOFDAY - t0) * NPC_TICK_TO_MS
+	refresh_scheduling()
+
+/// Only schedule the subsystem while a brain is registered.
+/datum/subsystem/npc_units/proc/refresh_scheduling()
+	can_fire = length(units) ? 1 : 0
+
+/// One pass over the registered brains. Split from `fire()` so a test can tick the loop
+/// without touching the MC pause/bookkeeping state.
+/datum/subsystem/npc_units/proc/tick_units()
+	for(var/datum/npc_borg_brain/B in units.Copy())
+		if(!B || B.halted)
+			units -= B
+			continue
+		B.tick()
 
 /// Queues one engine path search for an actor. The queue serializes every unit's long
-/// routes, replacing the old global time gate.
+/// routes; one search per fire bounds the engine pool wait.
 /datum/subsystem/npc_units/proc/queue_path(var/datum/npc_actor/A, var/turf/goal, var/obj/item/weapon/card/id/key)
 	if(!A || !goal || !key)
 		return FALSE
@@ -74,20 +88,35 @@ var/datum/subsystem/npc_units/SSnpc_units
 		return
 	path_queue += list(list(A, goal, key))
 
-/// Serves up to `n` path requests this fire. The engine search itself is bounded by the
-/// subsystem budget; the actor starts walking when its path is ready.
+/// Serves up to `n` path requests this fire. A "busy" engine pool requeues the entry
+/// instead of sleeping; a halted/deleted actor is dropped. Null-guards run again after
+/// the engine search can yield.
 /datum/subsystem/npc_units/proc/serve_path_queue(var/n = 1)
 	var/served = 0
 	while(path_queue.len && served < n)
 		var/list/entry = path_queue[1]
+		var/datum/npc_actor/A = entry[1]
+		// Drop entries whose owner stopped while they waited.
+		if(!A || !A.body || A.body.gcDestroyed || (A.owner && A.owner:halted))
+			path_queue.Cut(1, 2)
+			continue
+		if(MC_TICK_CHECK)
+			break
+		// Peek the engine pool first: get_path_to() would stoplag(3) when it is full.
+		var/slot = SSpathfinder.mobs.getfree(A.body)
+		if(!slot)
+			path_queue.Cut(1, 2)
+			requeue_path(A, entry[2], entry[3])
+			break
+		SSpathfinder.mobs.found(slot)
 		path_queue.Cut(1, 2)
 		served++
-		var/datum/npc_actor/A = entry[1]
 		var/turf/goal = entry[2]
 		var/obj/item/weapon/card/id/key = entry[3]
-		if(!A || !A.body || A.body.gcDestroyed)
-			continue
 		var/list/path = npc_get_long_path(A.body, goal, key, A.path_exclude_turf)
+		// The engine search may have yielded.
+		if(!A || !A.body || A.body.gcDestroyed || (A.owner && A.owner:halted))
+			continue
 		if(islist(path) && length(path))
 			// The engine search ignores Cross() rules: validate here, exactly as the
 			// non-tick branch does, and re-search with the blocking turf excluded.
@@ -108,8 +137,6 @@ var/datum/subsystem/npc_units/SSnpc_units
 		else
 			A.last_error = "no engine route to ([goal.x],[goal.y],[goal.z])"
 			A.last_path_ms = 0
-		if(MC_TICK_CHECK)
-			break
 
 /*
 	Dispatcher.
@@ -124,12 +151,19 @@ var/datum/subsystem/npc_units/SSnpc_units
 	var/next_needs_time = 0
 	/// world.time before which the latejoin scan is not repeated.
 	var/next_latejoin_time = 0
-	/// Endpoints this round that failed to deliver and must not be chosen again.
+	/// world.time before which the claim table is not re-pruned.
+	var/next_prune_time = 0
+	/// owner -> list(endpoint -> world.time the mark expires). A transient failure is one
+	/// unit's, never the whole line's.
 	var/list/bad_endpoints = list()
-	/// Test/debug seam: let a fixture line be considered without building map areas.
-	var/allow_any_line_area = FALSE
 	/// TRUE once a latejoin was reported this round.
 	var/latejoin_reported = FALSE
+	/// Job title -> current_positions at the time the first unit deployed.
+	var/list/deployed_positions = null
+	#if UNIT_TESTS_ENABLED
+	/// Test seam: let a fixture line be considered without building map areas.
+	var/allow_any_line_area = FALSE
+	#endif
 
 /datum/npc_dispatcher/proc/claim(var/atom/A, var/datum/owner)
 	if(!A || !owner)
@@ -147,14 +181,12 @@ var/datum/subsystem/npc_units/SSnpc_units
 	if(claims[A] == owner)
 		claims -= A
 
-/datum/npc_dispatcher/proc/claimed_by(var/atom/A)
-	return claims[A]
-
-/datum/npc_dispatcher/proc/claimant_of(var/atom/A)
-	return claims[A]
-
-/// Drops claims on deleted atoms or by deleted owners.
+/// Drops claims on deleted atoms or by deleted owners. Timed: claims are released
+/// explicitly when a dig or a halt ends, so a per-face sweep is wasted work.
 /datum/npc_dispatcher/proc/prune()
+	if(world.time < next_prune_time)
+		return
+	next_prune_time = world.time + NPC_CLAIM_PRUNE_TICKS
 	for(var/atom/A in claims)
 		var/datum/owner = claims[A]
 		if(!A || A.gcDestroyed || !owner || owner.gcDestroyed)
@@ -193,27 +225,53 @@ var/datum/subsystem/npc_units/SSnpc_units
 	else
 		map_cache -= key
 
-/// The map's outpost line for a z: list(endpoint, input_turf, switch), cached.
-/datum/npc_dispatcher/proc/line_info(var/z)
-	var/obj/machinery/mineral/unloading_machine/M = cache_get("line", z)
-	if(M)
-		return list(M, npc_unloader_input_turf(M), cache_get("line_switch", z))
-	M = npc_find_processing_endpoint(z)
+/*
+	Per-unit endpoint failures.
+*/
+
+/// Marks an endpoint bad for one owner until `until` (or the named endpoint window).
+/datum/npc_dispatcher/proc/mark_endpoint_bad(var/atom/M, var/datum/owner, var/until = 0)
 	if(!M)
-		return null
-	cache_set("line", z, M)
-	var/obj/machinery/conveyor_switch/S = npc_find_line_switch(M)
-	if(S)
-		cache_set("line_switch", z, S)
-	return list(M, npc_unloader_input_turf(M), S)
+		return
+	if(!owner)
+		// Test seam: a claimant-less caller keeps the old flat table.
+		bad_endpoints[M] = until || (world.time + NPC_ENDPOINT_BAD_TIME)
+		return
+	var/list/owned = bad_endpoints[owner]
+	if(!owned)
+		owned = list()
+		bad_endpoints[owner] = owned
+	owned[M] = until || (world.time + NPC_ENDPOINT_BAD_TIME)
 
-/datum/npc_dispatcher/proc/docks()
-	return npc_docks
+/// TRUE when this endpoint is still excluded for this owner.
+/datum/npc_dispatcher/proc/endpoint_is_bad(var/atom/M, var/datum/owner)
+	if(!M)
+		return FALSE
+	if(!owner)
+		var/until_flat = bad_endpoints[M]
+		if(isnum(until_flat))
+			if(world.time >= until_flat)
+				bad_endpoints -= M
+				return FALSE
+			return TRUE
+		return FALSE
+	var/list/owned = bad_endpoints[owner]
+	if(!owned)
+		return FALSE
+	var/until = owned[M]
+	if(!until)
+		return FALSE
+	if(world.time >= until)
+		owned -= M
+		return FALSE
+	return TRUE
 
-/datum/npc_dispatcher/proc/ports()
-	if(!mining_shuttle)
-		return null
-	return mining_shuttle.docking_ports
+/// Forgets every endpoint mark for an owner (a fresh resolve).
+/datum/npc_dispatcher/proc/clear_endpoints(var/datum/owner)
+	if(!owner)
+		bad_endpoints = list()
+	else
+		bad_endpoints -= owner
 
 /*
 	Needs stub: unfilled jobs, from the job controller.
@@ -232,17 +290,34 @@ var/datum/subsystem/npc_units/SSnpc_units
 			out[J.title] = total - J.current_positions
 	return out
 
-/// Player takeover notice: a real player filled the unit's job after it deployed.
+/// Records the staffing snapshot at deployment. A player who was already in the job when
+/// the unit deployed is not a "latejoin"; only a later increase is.
+/datum/npc_dispatcher/proc/note_deployment()
+	if(!job_master)
+		return
+	if(!deployed_positions)
+		deployed_positions = list()
+	for(var/datum/job/J in job_master.occupations)
+		if(!istype(J, /datum/job/mining))
+			continue
+		if(!isnull(deployed_positions[J.title]))
+			continue
+		deployed_positions[J.title] = J.current_positions
+
+/// Player takeover notice: a real player joined the unit's job after it deployed.
 /datum/npc_dispatcher/proc/think()
 	prune()
 	if(world.time < next_latejoin_time)
 		return
 	next_latejoin_time = world.time + NPC_LATEJOIN_CHECK
-	if(latejoin_reported || !job_master)
+	if(latejoin_reported || !job_master || !deployed_positions)
 		return
 	for(var/datum/job/J in job_master.occupations)
 		if(!istype(J, /datum/job/mining))
 			continue
-		if(J.current_positions > 0 && length(npc_units))
+		var/baseline = deployed_positions[J.title]
+		if(isnull(baseline) || J.current_positions <= baseline)
+			continue
+		if(length(npc_units))
 			latejoin_reported = TRUE
 			message_admins("[NPC_TRACE_PREFIX] a player joined as [J.title]; NPC units keep working until an admin despawns them.")
