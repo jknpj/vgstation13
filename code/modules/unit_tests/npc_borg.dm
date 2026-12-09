@@ -2515,6 +2515,53 @@
 	qdel(J.body)
 	qdel(M)
 
+/// A haul whose route is still waiting in the path queue is not a stalled box: the box
+/// cannot move until the queue serves the route.
+/datum/unit_test/npc_borg_haul_waits_for_queued_path/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 8)
+	var/turf/box_t = get_step(T, WEST)
+	var/turf/input = locate(T.x + 6, T.y, T.z)
+	if(!box_t || !input)
+		fail("no test turfs")
+		return
+	// The same wall as the bend test: no straight route from the box to the input.
+	for(var/i = 1 to 5)
+		var/turf/W = locate(T.x + i, T.y, T.z)
+		W.ChangeTurf(/turf/simulated/wall)
+	var/obj/machinery/mineral/unloading_machine/M = new(get_step(input, SOUTH))
+	M.dir = SOUTH
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, box_t, MINER_STATE_HAUL)
+	J.endpoint = M
+	J.endpoint_turf = input
+	var/datum/npc_actor/A = J.brain.actor
+	if(!SSnpc_units.queue_path(A, input, J.brain.access_key))
+		fail("the route did not enter the path queue")
+		return
+	A.walking = FALSE
+	A.in_tick = TRUE
+	for(var/i = 1 to NPC_HAUL_STALL_TICKS + 5)
+		A.paths_this_think = 0
+		J.st_haul()
+	A.in_tick = FALSE
+	A.stop_walk()
+
+	assert_eq(J.haul_failures, 0)
+	if(J.state != MINER_STATE_HAUL)
+		fail("the queued haul left the job in [J.state] (err=[A.last_error])")
+	for(var/list/entry in SSnpc_units.path_queue.Copy())
+		if(entry[1] == A)
+			SSnpc_units.path_queue.Remove(entry)
+	for(var/i = 1 to 5)
+		var/turf/W = locate(T.x + i, T.y, T.z)
+		W.ChangeTurf(/turf/simulated/floor)
+	qdel(J.ore_box)
+	qdel(J.body)
+	qdel(M)
+
 /datum/unit_test/npc_borg_state_deliver_to_get_box/start()
 	var/turf/input = npc_test_spot(0, 0)
 	npc_test_clear(input, 4)

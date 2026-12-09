@@ -93,6 +93,13 @@ var/datum/subsystem/npc_units/SSnpc_units
 		return
 	path_queue += list(list(A, goal, key, tries))
 
+/// TRUE while this actor has a route waiting in the queue.
+/datum/subsystem/npc_units/proc/has_pending_path(var/datum/npc_actor/A)
+	for(var/list/entry in path_queue)
+		if(entry[1] == A)
+			return TRUE
+	return FALSE
+
 /// Serves up to `n` path requests this fire. A "busy" engine pool requeues the entry
 /// instead of sleeping; a halted/deleted actor is dropped. Null-guards run again after
 /// the engine search can yield.

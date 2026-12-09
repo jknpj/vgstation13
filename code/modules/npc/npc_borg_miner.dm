@@ -480,7 +480,8 @@
 	if(box_turf != haul_box_turf)
 		haul_box_turf = box_turf
 		haul_stall = 0
-	else if(++haul_stall > NPC_HAUL_STALL_TICKS)
+	// A route still waiting in the path queue is not a stall: the box cannot move yet.
+	else if(!(SSnpc_units && SSnpc_units.has_pending_path(brain.actor)) && ++haul_stall > NPC_HAUL_STALL_TICKS)
 		haul_failed("the ore box stopped making progress")
 		return
 	haul_step()
