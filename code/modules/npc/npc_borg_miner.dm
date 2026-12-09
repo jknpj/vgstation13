@@ -864,10 +864,11 @@
 	var/obj/machinery/mineral/unloading_machine/best = null
 	var/best_len = 99999
 	for(var/obj/machinery/mineral/processing_unit/P in machines)
-		if(P.gcDestroyed || P.z != z || !istype(get_area(P), /area/mine))
+		var/any_area = SSnpc_units && SSnpc_units.dispatcher && SSnpc_units.dispatcher.allow_any_line_area
+		if(P.gcDestroyed || P.z != z || (!any_area && !istype(get_area(P), /area/mine)))
 			continue
 		for(var/obj/machinery/mineral/unloading_machine/M in range(NPC_LINE_RADIUS, P))
-			if(M.gcDestroyed || !istype(get_area(M), /area/mine))
+			if(M.gcDestroyed || (!any_area && !istype(get_area(M), /area/mine)))
 				continue
 			if(SSnpc_units && SSnpc_units.dispatcher && SSnpc_units.dispatcher.bad_endpoints[M])
 				continue

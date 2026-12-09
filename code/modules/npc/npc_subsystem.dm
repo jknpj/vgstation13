@@ -126,6 +126,8 @@ var/datum/subsystem/npc_units/SSnpc_units
 	var/next_latejoin_time = 0
 	/// Endpoints this round that failed to deliver and must not be chosen again.
 	var/list/bad_endpoints = list()
+	/// Test/debug seam: let a fixture line be considered without building map areas.
+	var/allow_any_line_area = FALSE
 	/// TRUE once a latejoin was reported this round.
 	var/latejoin_reported = FALSE
 
