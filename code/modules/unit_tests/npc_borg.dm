@@ -2440,6 +2440,81 @@
 	qdel(J.body)
 	qdel(M)
 
+/// A haul whose route bends away from the line before it comes back is not a stalled box:
+/// progress is the box moving, not the straight-line distance to the input.
+/datum/unit_test/npc_borg_haul_route_bends/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 8)
+	var/turf/box_t = get_step(T, WEST)
+	var/turf/input = locate(T.x + 6, T.y, T.z)
+	if(!box_t || !input)
+		fail("no test turfs")
+		return
+	// The wall sits between the box and the input: the only route leaves the line first.
+	for(var/i = 1 to 5)
+		var/turf/W = locate(T.x + i, T.y, T.z)
+		W.ChangeTurf(/turf/simulated/wall)
+	var/obj/machinery/mineral/unloading_machine/M = new(get_step(input, SOUTH))
+	M.dir = SOUTH
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, box_t, MINER_STATE_HAUL)
+	J.endpoint = M
+	J.endpoint_turf = input
+	var/datum/npc_actor/A = J.brain.actor
+
+	// North out of the wall's way, east past its end, then south onto the input.
+	var/list/bend = list()
+	var/turf/cur = T
+	for(var/i = 1 to 7)
+		cur = get_step(cur, NORTH)
+		bend += cur
+	for(var/i = 1 to 6)
+		cur = get_step(cur, EAST)
+		bend += cur
+	for(var/i = 1 to 7)
+		cur = get_step(cur, SOUTH)
+		bend += cur
+
+	// One real step per think: the pulled box trails a tile behind, so its distance to the
+	// input does not shrink for longer than the stall cap while the route bends.
+	var/best = get_dist(J.ore_box, input)
+	var/flat = 0
+	var/longest_flat = 0
+	A.in_tick = TRUE
+	for(var/turf/R in bend)
+		if(!A.api_step(R))
+			break
+		A.paths_this_think = 0
+		J.work()
+		A.stop_walk() // the crawl drives the body; the planned walk is not stepped here
+		var/dist = get_dist(J.ore_box, input)
+		if(dist < best)
+			best = dist
+			flat = 0
+		else
+			flat++
+		longest_flat = max(longest_flat, flat)
+		if(J.state != MINER_STATE_HAUL)
+			break
+	A.in_tick = FALSE
+
+	if(longest_flat <= NPC_HAUL_STALL_TICKS)
+		fail("test setup: the route did not stay away from the input long enough ([longest_flat] flat thinks)")
+	if(J.haul_failures)
+		fail("the bent haul was read as a stalled box ([J.haul_failures] failures, err=[A.last_error])")
+	if(J.state != MINER_STATE_HAUL && J.state != MINER_STATE_DELIVER)
+		fail("the bent haul left the job in [J.state] (err=[A.last_error])")
+	if(get_dist(J.body, input) > 1)
+		fail("the crawl did not reach the input ([get_turf(J.body)])")
+	for(var/i = 1 to 5)
+		var/turf/W = locate(T.x + i, T.y, T.z)
+		W.ChangeTurf(/turf/simulated/floor)
+	qdel(J.ore_box)
+	qdel(J.body)
+	qdel(M)
+
 /datum/unit_test/npc_borg_state_deliver_to_get_box/start()
 	var/turf/input = npc_test_spot(0, 0)
 	npc_test_clear(input, 4)

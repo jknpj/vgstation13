@@ -71,8 +71,8 @@
 	var/aim_time = null
 	var/turf/explore_face = null
 	var/explore_time = 0
-	/// Closest the box has been to the line, thinks without progress, and failed hauls.
-	var/haul_closest = NPC_UNREACHABLE_DISTANCE
+	/// Where the box stood at the last haul think: progress is the box moving.
+	var/turf/haul_box_turf = null
 	var/haul_stall = 0
 	var/haul_failures = 0
 	/// Failed attempts to take hold of the box.
@@ -290,7 +290,7 @@
 		set_state(MINER_STATE_GET_BOX)
 		return
 	if(load_amount() >= NPC_BOX_FULL_AMOUNT)
-		haul_closest = NPC_UNREACHABLE_DISTANCE
+		haul_box_turf = null
 		haul_stall = 0
 		set_state(MINER_STATE_HAUL)
 		return
@@ -444,7 +444,7 @@
 		area_exhausted = TRUE
 		warn_once("exhausted", "found no reachable rock near the outpost; returning to stand by.")
 	if(load_amount() > 0)
-		haul_closest = NPC_UNREACHABLE_DISTANCE
+		haul_box_turf = null
 		haul_stall = 0
 		set_state(MINER_STATE_HAUL)
 		return
@@ -474,9 +474,11 @@
 	if(!box_in_tow() && get_dist(ore_box, endpoint_turf) > 1)
 		set_state(MINER_STATE_GET_BOX)
 		return
-	var/box_dist = get_dist(ore_box, endpoint_turf)
-	if(box_dist < haul_closest)
-		haul_closest = box_dist
+	// Progress is the box moving: the route can bend away from the input (around the
+	// outpost hull), so the straight-line distance is no measure of it.
+	var/turf/box_turf = get_turf(ore_box)
+	if(box_turf != haul_box_turf)
+		haul_box_turf = box_turf
 		haul_stall = 0
 	else if(++haul_stall > NPC_HAUL_STALL_TICKS)
 		haul_failed("the ore box stopped making progress")
@@ -502,7 +504,7 @@
 /// the box kept.
 /datum/npc_borg_job/miner/proc/haul_failed(var/message)
 	haul_stall = 0
-	haul_closest = NPC_UNREACHABLE_DISTANCE
+	haul_box_turf = null
 	brain.actor.fail(message)
 	if(++haul_failures >= NPC_PULL_FAIL_LIMIT)
 		mark_line_bad(message)
