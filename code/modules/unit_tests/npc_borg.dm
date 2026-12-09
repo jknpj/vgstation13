@@ -912,6 +912,39 @@
 	qdel(J.body)
 	qdel(M)
 
+/// A box that cannot be walked off the input must not leave the unit stuck in DELIVER.
+/datum/unit_test/npc_borg_deliver_never_blocks_on_park/start()
+	var/turf/input = npc_test_spot(0, 0)
+	if(!input)
+		fail("no test turf")
+		return
+	npc_test_clear(input, 4)
+	var/turf/here = get_step(input, NORTH)
+	var/list/wall_turfs = list(get_step(here, NORTH), get_step(here, EAST), get_step(here, WEST), get_step(here, NORTHEAST), get_step(here, NORTHWEST))
+	for(var/turf/W in wall_turfs)
+		if(!W)
+			fail("no test turfs")
+			return
+	var/obj/machinery/mineral/unloading_machine/M = new(get_step(input, SOUTH))
+	M.dir = SOUTH
+	var/datum/npc_borg_job/miner/J = npc_test_miner(here, null, MINER_STATE_DELIVER)
+	var/obj/structure/ore_box/box = new(input)
+	J.ore_box = box
+	J.endpoint = M
+	J.endpoint_turf = input
+	// No free tile two away from the input: the walk-off has nowhere to go.
+	for(var/turf/W in wall_turfs)
+		W.ChangeTurf(/turf/simulated/wall)
+	for(var/i = 1 to 3)
+		J.st_deliver()
+	if(J.state == MINER_STATE_DELIVER)
+		fail("a failed box walk-off left the unit stuck in DELIVER")
+	for(var/turf/W in wall_turfs)
+		W.ChangeTurf(/turf/simulated/floor)
+	qdel(box)
+	qdel(J.body)
+	qdel(M)
+
 /// Before a one-tile passage the box is parked on open ground and the satchel mines on.
 /datum/unit_test/npc_borg_box_parked_at_passage/start()
 	var/turf/T = npc_test_spot(0, 0)

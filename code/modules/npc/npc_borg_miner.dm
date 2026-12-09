@@ -619,11 +619,11 @@
 		if(!npc_in_reach(body, ore_box))
 			brain.actor.api_walk_beside(ore_box)
 			return
-		if(body.pulling != ore_box && !brain.actor.api_pull(ore_box))
-			return
-		var/turf/away = npc_step_away_from(body, endpoint_turf)
-		if(!away || !brain.actor.api_step(away))
-			return
+		if(body.pulling == ore_box || brain.actor.api_pull(ore_box))
+			var/turf/away = npc_step_away_from(body, endpoint_turf)
+			if(away)
+				brain.actor.api_step(away)
+	// A box that could not be walked off still goes with the unit: GET_BOX takes it in tow.
 	box_parked = FALSE
 	set_state(MINER_STATE_GET_BOX)
 

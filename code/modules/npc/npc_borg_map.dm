@@ -352,6 +352,10 @@
 		var/turf/T = get_step(here, dir)
 		if(T && npc_turf_free(T) && get_dist(T, from) >= 2)
 			return T
+	for(var/dir in list(NORTHEAST, NORTHWEST, SOUTHEAST, SOUTHWEST))
+		var/turf/T = get_step(here, dir)
+		if(T && npc_turf_free(T) && get_dist(T, from) >= 2 && (npc_corner_open(get_step(here, dir & (NORTH|SOUTH))) || npc_corner_open(get_step(here, dir & (EAST|WEST)))))
+			return T
 	return null
 
 /// Open ground: enough walkable cardinal neighbours that a unit can get past the box it tows.
