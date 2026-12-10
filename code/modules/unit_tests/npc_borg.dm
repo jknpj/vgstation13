@@ -1420,6 +1420,59 @@
 	qdel(J.ore_box)
 	qdel(J.body)
 
+/// Walking never leaves the towed box on a one-tile mouth (uses only the pre-5703c762dbd API).
+/datum/unit_test/npc_borg_walk_never_parks_box_on_mouth/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 9)
+	// Open room at T; the one-tile mouth M east of it (walls on both sides); a one-tile corridor
+	// beyond M, closed with a wall at its far end (nothing to push the box into).
+	var/turf/M = locate(T.x + 1, T.y, T.z)
+	var/turf/corridor1 = locate(T.x + 2, T.y, T.z)
+	var/turf/closed = locate(T.x + 3, T.y, T.z)
+	if(!M || !corridor1 || !closed)
+		fail("no test turfs")
+		return
+	var/list/walls = list(locate(M.x, T.y - 1, T.z), locate(M.x, T.y + 1, T.z),
+		locate(corridor1.x, T.y - 1, T.z), locate(corridor1.x, T.y + 1, T.z), closed)
+	for(var/turf/W in walls)
+		if(W)
+			W.ChangeTurf(/turf/simulated/wall)
+	// The unit is on the open room tile beside the mouth and tows the box that sits on M; the
+	// walk goes through M into the corridor, so the narrow step comes with the box on M.
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, M, MINER_STATE_MINE)
+	var/datum/npc_actor/A = J.brain.actor
+	J.set_state(MINER_STATE_MINE) // arms the walk's park-before-narrow rule
+	A.in_tick = TRUE
+	A.begin_path(list(M, corridor1))
+	var/released_on_mouth = FALSE
+	for(var/fire = 1 to 40)
+		if(J.box_parked)
+			break
+		if(A.walking)
+			A.step_path()
+		else
+			J.st_mine()
+		if(J.box_parked && get_turf(J.ore_box) == M)
+			released_on_mouth = TRUE
+			break
+		sleep(world.tick_lag)
+	A.in_tick = FALSE
+	A.stop_walk()
+	if(released_on_mouth || (J.box_parked && get_turf(J.ore_box) == M))
+		fail("the box was released on the one-tile mouth ([get_turf(J.ore_box)])")
+	if(!J.box_parked)
+		fail("the box was never parked (box=[get_turf(J.ore_box)] unit=[get_turf(J.body)])")
+	if(!npc_open_ground(get_turf(J.ore_box)))
+		fail("the released box is not on open ground ([get_turf(J.ore_box)])")
+	for(var/turf/W in walls)
+		if(W)
+			W.ChangeTurf(/turf/simulated/floor)
+	qdel(J.ore_box)
+	qdel(J.body)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)
