@@ -168,6 +168,8 @@
 #define NPC_RETURN_MARGIN 1.5
 /// Weight of the newest sample in the cell drain average.
 #define NPC_DRAIN_EMA_WEIGHT 0.2
+/// Close enough to the resume point to pick faces again.
+#define NPC_RESUME_RADIUS 5
 #define NPC_ROUTE_JOIN_RADIUS 12
 /// Rock faces examined per think when choosing a dig target; the rest wait for later.
 #define NPC_ROCK_FACES_PER_THINK 12

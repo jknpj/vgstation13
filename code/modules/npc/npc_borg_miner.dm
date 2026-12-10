@@ -86,6 +86,8 @@
 	var/area_exhausted = FALSE
 	/// The box was left on open ground while the unit mines a passage.
 	var/box_parked = FALSE
+	/// Where the unit was mining when it went to charge; it heads back there first.
+	var/turf/resume_turf = null
 
 /datum/npc_borg_job/miner/Destroy()
 	npc_release_box(ore_box, brain)
@@ -331,6 +333,15 @@
 		haul_stall = 0
 		set_state(MINER_STATE_HAUL)
 		return
+	if(resume_turf)
+		if(resume_turf.z != body.z || get_dist(body, resume_turf) <= NPC_RESUME_RADIUS)
+			resume_turf = null
+		else
+			brain.set_intent(new /datum/npc_intent("resume", resume_turf, "back to where it was mining"))
+			var/turf/stand = npc_standable_near(resume_turf) || resume_turf
+			if(!brain.actor.api_walk_to(stand) && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
+				resume_turf = null
+			return
 	var/turf/unsimulated/mineral/face = pick_face()
 	if(!face)
 		explore()
@@ -882,6 +893,8 @@
 	return ds
 
 /datum/npc_borg_job/miner/route_to_recharge()
+	if(!resume_turf && body && body.z == outpost_z && !npc_turf_in_outpost(get_turf(body)))
+		resume_turf = get_turf(body)
 	set_state(MINER_STATE_RECHARGE)
 	// A low cell beats an unresolved line: navigate to the dock regardless.
 	if(!station_port)

@@ -1302,6 +1302,40 @@
 	qdel(U)
 	qdel(D)
 
+/// A unit in MINE heads back to where it was digging after a charge.
+/datum/unit_test/npc_borg_resumes_after_charge/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 12)
+	var/turf/box_t = get_step(T, WEST)
+	var/turf/goal = locate(T.x + 10, T.y, T.z)
+	if(!box_t || !goal)
+		fail("no test turfs")
+		return
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, box_t, MINER_STATE_MINE)
+	var/datum/npc_actor/A = J.brain.actor
+	J.resume_turf = goal
+	A.in_tick = TRUE
+	J.st_mine()
+	A.in_tick = FALSE
+	if(!A.walking)
+		fail("the unit did not walk back to the resume point")
+	else
+		var/turf/last = A.path[length(A.path)]
+		if(get_dist(last, goal) > 1)
+			fail("the resume walk ends at [last], not at the resume point ([goal])")
+	A.stop_walk()
+	// Close enough: the resume point is dropped (the box is parked, as after a recharge).
+	J.body.forceMove(get_step(goal, WEST))
+	J.box_parked = TRUE
+	J.st_mine()
+	if(J.resume_turf)
+		fail("the resume point was not cleared inside the radius")
+	qdel(J.ore_box)
+	qdel(J.body)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)
