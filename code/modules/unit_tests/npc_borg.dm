@@ -1473,6 +1473,66 @@
 	qdel(J.ore_box)
 	qdel(J.body)
 
+/// A box that can move is a wait, not a dead end: the goal is not abandoned.
+/datum/unit_test/npc_borg_box_block_does_not_abandon/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 4)
+	var/turf/box_t = get_step(T, EAST)
+	var/turf/wall_t = get_step(box_t, EAST)
+	if(!box_t || !wall_t)
+		fail("no test turfs")
+		return
+	if(get_step(box_t, NORTH))
+		get_step(box_t, NORTH).ChangeTurf(/turf/simulated/wall)
+	if(get_step(box_t, SOUTH))
+		get_step(box_t, SOUTH).ChangeTurf(/turf/simulated/wall)
+	wall_t.ChangeTurf(/turf/simulated/wall)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	var/obj/structure/ore_box/box = new(box_t)
+	A.begin_path(list(box_t))
+	var/fires = 0
+	while(fires < 10 && A.walking)
+		fires++
+		A.step_path()
+	if(A.goal_abandoned(box_t))
+		fail("the box blocked the step and the goal was abandoned")
+	if(A.last_error_code != NPC_FAIL_BLOCKED)
+		fail("the block was not reported as a wait (code=[A.last_error_code] err=[A.last_error])")
+	qdel(box)
+	qdel(U)
+
+/// An abandoned goal is re-checked with a fresh search and cleared when a route exists.
+/datum/unit_test/npc_borg_abandoned_goal_rechecked/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 6)
+	var/turf/G = locate(T.x + 5, T.y, T.z)
+	if(!G)
+		fail("no test turf")
+		return
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	A.abandon_goal(G)
+	if(!A.goal_abandoned(G))
+		fail("test setup: the goal was not abandoned")
+		return
+	A.abandon_recheck_at = 0
+	A.in_tick = TRUE
+	A.travel_to(G, null)
+	A.in_tick = FALSE
+	if(A.goal_abandoned(G))
+		fail("the abandoned goal was not cleared although a route exists")
+	if(!A.walking && !length(A.path))
+		fail("the actor did not plan a route after clearing the abandonment")
+	A.stop_walk()
+	qdel(U)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)

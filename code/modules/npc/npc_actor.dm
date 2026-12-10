@@ -76,6 +76,8 @@
 	/// A goal abandoned after repeated blocked steps, with the retry window.
 	var/turf/abandoned_goal
 	var/abandoned_until = 0
+	/// world.time before which an abandoned goal is not re-checked with a fresh local search.
+	var/abandon_recheck_at = 0
 	/// An engine-queue goal that exhausted its retries, with the retry window.
 	var/turf/queue_giveup_goal
 	var/queue_giveup_until = 0
@@ -236,7 +238,13 @@
 	if(target.density || T.density)
 		T = npc_standable_near(T) || T
 	if(goal_abandoned(T))
-		return fail("goal ([T.x],[T.y],[T.z]) was abandoned after repeated failures", NPC_FAIL_NO_ROUTE)
+		// A fresh local search that finds a route clears the abandonment: the blocker has moved.
+		if(world.time >= abandon_recheck_at)
+			abandon_recheck_at = world.time + NPC_ABANDON_RECHECK_DS
+			if(length(npc_find_path(body, T, NPC_PATH_NODE_LIMIT, body)))
+				forget_abandoned(T)
+		if(goal_abandoned(T))
+			return fail("goal ([T.x],[T.y],[T.z]) was abandoned after repeated failures", NPC_FAIL_NO_ROUTE)
 	if(get_turf(body) == T)
 		return TRUE
 	if(in_tick)
@@ -337,6 +345,16 @@
 		if(owner && owner:memory)
 			owner:memory:note_unreachable(goal)
 	stop_walk()
+
+/// Clears the abandonment of a goal once a fresh search proves it reachable again.
+/datum/npc_actor/proc/forget_abandoned(var/turf/goal)
+	if(!goal)
+		return
+	if(abandoned_goal == goal)
+		abandoned_until = 0
+	if(queue_giveup_goal == goal)
+		queue_giveup_until = 0
+	// npc_memory has no removal proc; the blacklist entry expires on its own window.
 
 /// TRUE when the engine queue gave up on this goal and the retry window has not passed.
 /datum/npc_actor/proc/path_queue_given_up(var/turf/goal)
@@ -464,7 +482,14 @@
 		if(length(fresh))
 			path = fresh
 			return FALSE
-	abandon_goal(path_goal, "step blocked at ([blocked_turf.x],[blocked_turf.y],[blocked_turf.z]) by [npc_blocking_atom(blocked_turf, body)]; goal abandoned")
+	var/atom/blocker = npc_blocking_atom(blocked_turf, body)
+	// Something that can move (a loose ore box, a mob) is not a wall: wait and plan again later
+	// instead of marking the goal a dead end for every unit's next try.
+	if(istype(blocker, /atom/movable) && !blocker:anchored)
+		step_repaths = 0
+		stop_walk()
+		return fail("waiting for \the [blocker] at ([blocked_turf.x],[blocked_turf.y],[blocked_turf.z]) to move", NPC_FAIL_BLOCKED)
+	abandon_goal(path_goal, "step blocked at ([blocked_turf.x],[blocked_turf.y],[blocked_turf.z]) by [blocker]; goal abandoned")
 	return FALSE
 
 /// Drives the same incremental walk to completion outside a subsystem tick. Used by the
