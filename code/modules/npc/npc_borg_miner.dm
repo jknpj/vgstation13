@@ -279,7 +279,15 @@
 					brain.actor.api_dig(M)
 					return
 	if(!npc_in_reach(body, ore_box))
-		brain.actor.api_walk_beside(ore_box)
+		// A stand tile at the box is what the walk needs; if the box's stand goal was abandoned
+		// or the walk to it has no route, the box is unreachable: give it up exactly like a
+		// failed pull (a movable blocker, NPC_FAIL_BLOCKED, is only a wait).
+		var/turf/stand = npc_nearest_standable(get_turf(ore_box), body)
+		if(stand && brain.actor.goal_abandoned(stand))
+			give_up_box("noreach")
+			return
+		if(!brain.actor.api_walk_beside(ore_box) && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
+			give_up_box("noreach")
 		return
 	if(brain.actor.api_pull(ore_box))
 		pull_failures = 0
@@ -294,11 +302,18 @@
 		return
 	// A box that cannot be taken hold of (anchored, say) is given up for another.
 	if(++pull_failures >= NPC_PULL_FAIL_LIMIT)
-		pull_failures = 0
-		warn_once("nopull", "cannot take hold of the ore box at ([ore_box.x],[ore_box.y]); trying another.")
-		brain.memory.note_unreachable(ore_box)
-		npc_release_box(ore_box, brain)
-		ore_box = null
+		give_up_box("nopull")
+
+/// Gives up the claimed box for another: release the claim, remember it as a dead end, and let
+/// the next think pick a different box.
+/datum/npc_borg_job/miner/proc/give_up_box(var/reason_key)
+	if(!ore_box)
+		return
+	pull_failures = 0
+	warn_once(reason_key, "cannot reach or take hold of the ore box at ([ore_box.x],[ore_box.y]); trying another.")
+	brain.memory.note_unreachable(ore_box)
+	npc_release_box(ore_box, brain)
+	ore_box = null
 
 /// A free neighbouring tile, so a box that ended up on the unit's tile is left behind.
 /datum/npc_borg_job/miner/proc/step_aside()

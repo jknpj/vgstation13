@@ -204,6 +204,9 @@
 			continue
 		if(claimant && claimant:memory && claimant:memory:is_blacklisted(B))
 			continue
+		// A box nobody can stand beside can never be picked up: skip it for a reachable one.
+		if(!npc_nearest_standable(get_turf(B), around))
+			continue
 		if(!best || get_dist(around, B) < get_dist(around, best))
 			best = B
 	return best

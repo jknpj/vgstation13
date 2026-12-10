@@ -1533,6 +1533,75 @@
 	A.stop_walk()
 	qdel(U)
 
+/// A box nobody can stand beside is never chosen while a reachable one exists.
+/datum/unit_test/npc_borg_unreachable_box_not_chosen/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 6)
+	var/turf/walled_t = locate(T.x + 2, T.y, T.z)
+	var/turf/free_t = locate(T.x - 3, T.y, T.z)
+	if(!walled_t || !free_t)
+		fail("no test turfs")
+		return
+	var/obj/structure/ore_box/walled = new(walled_t)
+	var/obj/structure/ore_box/free_box = new(free_t)
+	for(var/dir in cardinal)
+		var/turf/N = get_step(walled_t, dir)
+		if(N)
+			N.ChangeTurf(/turf/simulated/wall)
+	if(npc_nearest_standable(walled_t, T))
+		fail("test setup: the walled box still has a stand tile")
+		return
+	var/obj/structure/ore_box/picked = npc_find_ore_box_near(T, T.z, null)
+	if(picked != free_box)
+		fail("the unreachable box was chosen ([(picked ? picked : "none")] at [(picked ? "[picked.x],[picked.y]" : "-")])")
+	for(var/dir in cardinal)
+		var/turf/N = get_step(walled_t, dir)
+		if(N)
+			N.ChangeTurf(/turf/simulated/floor)
+	qdel(walled)
+	qdel(free_box)
+
+/// A claimed box that cannot be reached is given up like a failed pull.
+/datum/unit_test/npc_borg_unreachable_claimed_box_given_up/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 6)
+	var/turf/box_t = locate(T.x + 3, T.y, T.z)
+	if(!box_t)
+		fail("no test turf")
+		return
+	var/obj/structure/ore_box/box = new(box_t)
+	for(var/dir in cardinal)
+		var/turf/N = get_step(box_t, dir)
+		if(N)
+			N.ChangeTurf(/turf/simulated/wall)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_GET_BOX)
+	J.outpost_turf = T
+	J.ore_box = box
+	npc_claim_box(box, J.brain)
+	if(!npc_box_taken(box, null))
+		fail("test setup: the claim was not taken")
+		return
+	for(var/fire = 1 to 5)
+		J.st_get_box()
+		if(J.ore_box != box)
+			break
+	if(J.ore_box == box)
+		fail("the unreachable claimed box was never given up")
+	if(npc_box_taken(box, J.brain))
+		fail("the claim on the unreachable box was not released")
+	for(var/dir in cardinal)
+		var/turf/N = get_step(box_t, dir)
+		if(N)
+			N.ChangeTurf(/turf/simulated/floor)
+	qdel(box)
+	qdel(J.body)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)
