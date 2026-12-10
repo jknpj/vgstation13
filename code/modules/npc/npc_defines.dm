@@ -24,6 +24,7 @@
 #define NPC_FAIL_UNSUPPORTED "unsupported"
 #define NPC_FAIL_BLOCKED "blocked" /// A step is blocked by something that can move (a box, a mob); retry later, the goal is not a dead end.
 #define NPC_ABANDON_RECHECK_DS 50 /// How often an abandoned goal is re-checked with a fresh local search.
+#define NPC_OUTPOST_DOCK_RADIUS 10 /// How far from the line the outpost recharge dock may be placed.
 /// Orthogonal components of a diagonal direction, for the Adjacent() corner rule.
 #define NPC_ORTHOGONALS_OF(d) list((d) & (NORTH|SOUTH), (d) & (EAST|WEST))
 

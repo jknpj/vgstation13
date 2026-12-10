@@ -262,6 +262,37 @@
 		return null
 	return input
 
+/// Nearest free outpost tile for a recharge dock: outpost area, open ground, no door, not in
+/// `avoid`, and not a cut tile (a dense dock there must not split its neighbours). Null if none.
+/proc/npc_find_outpost_dock_spot(var/turf/near, var/list/avoid)
+	if(!near)
+		return null
+	var/turf/best
+	for(var/turf/T in range(NPC_OUTPOST_DOCK_RADIUS, near))
+		if(avoid && (T in avoid))
+			continue
+		if(!npc_turf_in_outpost(T) || !npc_turf_free(T) || npc_turf_has_door(T) || !npc_open_ground(T))
+			continue
+		// A dock is dense: the tile must not be the only way between its walkable neighbours.
+		var/list/sides = list()
+		for(var/dir in cardinal)
+			var/turf/N = get_step(T, dir)
+			if(N && npc_turf_walkable(N))
+				sides += N
+		if(length(sides) > 1)
+			var/list/blocked = FALSE
+			var/obj/item/probe = new /obj/item(sides[1])
+			for(var/i = 2 to length(sides))
+				if(!length(npc_find_path(probe, sides[i], 80, null, FALSE, T)))
+					blocked = TRUE
+					break
+			qdel(probe)
+			if(blocked)
+				continue
+		if(!best || get_dist(near, T) < get_dist(near, best))
+			best = T
+	return best
+
 /// Free cardinal neighbours of a line input. The unit walks in over one and leaves over
 /// another, which drops the trailing box onto the input.
 /proc/npc_input_free_sides(var/turf/input)

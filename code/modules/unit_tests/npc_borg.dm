@@ -1674,6 +1674,48 @@
 	qdel(U1)
 	qdel(U2)
 
+/// The outpost dock spot is open ground in the outpost area, away from the line and the corridor.
+/datum/unit_test/npc_borg_outpost_dock_spot_rules/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 8)
+	var/turf/input = locate(T.x + 2, T.y, T.z)
+	var/turf/boarding = locate(T.x - 3, T.y, T.z)
+	var/turf/corridor1 = locate(T.x + 1, T.y + 2, T.z)
+	var/turf/corridor2 = locate(T.x + 2, T.y + 2, T.z)
+	if(!input || !boarding || !corridor1 || !corridor2)
+		fail("no test turfs")
+		return
+	// The room (and the corridor) are outpost area; the corridor is one tile wide.
+	var/area/mine/production/OP = new()
+	for(var/turf/A in range(5, T))
+		A.set_area(OP)
+	for(var/turf/W in list(locate(corridor1.x, corridor1.y - 1, T.z), locate(corridor1.x, corridor1.y + 1, T.z),
+		locate(corridor2.x, corridor2.y - 1, T.z), locate(corridor2.x, corridor2.y + 1, T.z)))
+		if(W)
+			W.ChangeTurf(/turf/simulated/wall)
+	var/obj/machinery/mineral/unloading_machine/M = new(locate(T.x + 3, T.y, T.z))
+	var/list/avoid = list(input, boarding)
+	for(var/turf/N in range(1, input))
+		avoid += N
+	var/turf/spot = npc_find_outpost_dock_spot(input, avoid)
+	if(!spot)
+		fail("no outpost dock spot was found")
+	else
+		if(!npc_turf_in_outpost(spot))
+			fail("the spot is not in the outpost ([spot])")
+		if(!npc_open_ground(spot))
+			fail("the spot is not open ground ([spot])")
+		if(spot == input || spot == boarding)
+			fail("the spot is the input or the boarding tile ([spot])")
+		if(get_dist(spot, input) < 2)
+			fail("the spot is too close to the input ([get_dist(spot, input)])")
+		if(spot == corridor1 || spot == corridor2)
+			fail("the spot is inside the one-tile corridor")
+	qdel(M)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)
