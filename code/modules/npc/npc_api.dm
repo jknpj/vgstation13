@@ -74,12 +74,12 @@
 
 /// Walks onto a turf or up to a machine, at any distance (local A*, then the queued
 /// engine route). A dense target is approached from the tile beside it.
-/datum/npc_actor/proc/api_walk_to(var/atom/target, var/allow_engine = TRUE)
+/datum/npc_actor/proc/api_walk_to(var/atom/target, var/allow_engine = TRUE, var/mobs_block = TRUE)
 	if(!api_can_act() || !target)
 		return FALSE
 	usr = body
 	if(!allow_engine && isturf(target))
-		return walk_to_turf(target, null, FALSE)
+		return walk_to_turf(target, null, FALSE, mobs_block)
 	return travel_to(target, owner ? owner:access_key : null)
 
 /// Walks until `Adjacent` to the target, the place a player stands to use it.

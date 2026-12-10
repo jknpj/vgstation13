@@ -213,7 +213,7 @@
 
 /// A walkable turf beside a docking port, outside the shuttle, never the asteroid surface
 /// (which is vacuum for a crewmember, and where the port tile itself is a closed airlock).
-/proc/npc_turf_near_port(var/obj/docking_port/destination/D)
+/proc/npc_turf_near_port(var/obj/docking_port/destination/D, var/skip_mobs = FALSE)
 	if(!D)
 		return null
 	var/turf/base = get_turf(D)
@@ -229,6 +229,14 @@
 			continue
 		if(istype(T, /turf/space))
 			continue
+		if(skip_mobs)
+			var/busy = FALSE
+			for(var/mob/living/M in T)
+				if(M.density)
+					busy = TRUE
+					break
+			if(busy)
+				continue
 		if(!npc_turf_walkable(T) || npc_turf_has_door(T))
 			continue
 		if(!best || get_dist(base, T) < get_dist(base, best))

@@ -879,8 +879,11 @@
 		if(mining_shuttle.current_port == goal_port)
 			// Step off before any long path: the shuttle interior is a virtual z, and the
 			// engine path from it finds no route.
-			if(goal_dock)
-				brain.actor.api_walk_to(goal_dock, FALSE)
+			// Each unit picks a free tile beside the port when it steps off: a unit already
+			// standing on the usual dock tile must not trap the next one on the shuttle.
+			var/turf/disembark = npc_turf_near_port(goal_port, TRUE) || goal_dock
+			if(disembark)
+				brain.actor.api_walk_to(disembark, FALSE, FALSE)
 			return !crew_on_shuttle() && body.z == goal_z
 		call_shuttle(goal_port)
 		return FALSE

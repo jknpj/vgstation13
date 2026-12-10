@@ -1602,6 +1602,78 @@
 	qdel(box)
 	qdel(J.body)
 
+/// A port tile with a mob on it is skipped when a unit picks where to step off.
+/datum/unit_test/npc_borg_port_tile_skips_mob/start()
+	var/turf/base = npc_test_spot(0, 0)
+	if(!base)
+		fail("no test turf")
+		return
+	npc_test_clear(base, 6)
+	var/turf/near_t = locate(base.x + 2, base.y, base.z)
+	var/turf/far_t = locate(base.x + 3, base.y, base.z)
+	if(!near_t || !far_t)
+		fail("no test turfs")
+		return
+	// Only the two candidate tiles stay open in the port's search radius.
+	for(var/turf/T in range(4, base))
+		if(T == base || T == near_t || T == far_t)
+			continue
+		T.ChangeTurf(/turf/simulated/wall)
+	var/obj/docking_port/destination/port = new /obj/docking_port/destination(base)
+	var/mob/living/simple_animal/corgi/C = new(near_t)
+	var/turf/picked = npc_turf_near_port(port, TRUE)
+	if(picked != far_t)
+		fail("the port tile with a mob was not skipped ([(picked ? "[picked.x],[picked.y]" : "null")])")
+	qdel(C)
+	qdel(port)
+	npc_test_clear(base, 6)
+
+/// A dock walk does not treat a mob in the corridor as a wall; the step waits instead.
+/datum/unit_test/npc_borg_dock_walk_through_mob_tile/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 6)
+	var/turf/mid_t = locate(T.x + 1, T.y, T.z)
+	var/turf/goal = locate(T.x + 3, T.y, T.z)
+	if(!mid_t || !goal)
+		fail("no test turfs")
+		return
+	for(var/x = T.x - 1 to goal.x + 1)
+		var/turf/cx = locate(x, T.y, T.z)
+		if(!cx)
+			continue
+		var/turf/cn = get_step(cx, NORTH)
+		var/turf/cs = get_step(cx, SOUTH)
+		if(cn)
+			cn.ChangeTurf(/turf/simulated/wall)
+		if(cs)
+			cs.ChangeTurf(/turf/simulated/wall)
+	for(var/turf/endcap in list(locate(T.x - 1, T.y, T.z), locate(goal.x + 1, T.y, T.z)))
+		if(endcap)
+			endcap.ChangeTurf(/turf/simulated/wall)
+	var/mob/living/simple_animal/corgi/C = new(mid_t)
+	// Old call: the mob is a wall, and a one-tile corridor has no detour.
+	var/mob/living/silicon/robot/npc_unit/U1 = new(T)
+	var/datum/npc_actor/A1 = new /datum/npc_actor(U1)
+	A1.in_tick = TRUE
+	if(A1.api_walk_to(goal, FALSE))
+		fail("test setup: the mob did not block the old walk")
+	if(A1.last_error_code != NPC_FAIL_NO_ROUTE)
+		fail("the old walk did not fail with no route (code=[A1.last_error_code] err=[A1.last_error])")
+	// New call: mobs do not block the plan; the step waits when it reaches the mob.
+	var/mob/living/silicon/robot/npc_unit/U2 = new(T)
+	var/datum/npc_actor/A2 = new /datum/npc_actor(U2)
+	A2.in_tick = TRUE
+	A2.api_walk_to(goal, FALSE, FALSE)
+	if(!A2.walking && !length(A2.path))
+		fail("the dock walk could not plan through the mob tile (err=[A2.last_error])")
+	A2.stop_walk()
+	qdel(C)
+	qdel(U1)
+	qdel(U2)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)

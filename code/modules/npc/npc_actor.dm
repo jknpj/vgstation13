@@ -181,7 +181,7 @@
 	return walk_path(timeout)
 
 /// Walks until standing exactly on the given turf.
-/datum/npc_actor/proc/walk_to_turf(var/turf/T, var/timeout = null, var/allow_engine = TRUE)
+/datum/npc_actor/proc/walk_to_turf(var/turf/T, var/timeout = null, var/allow_engine = TRUE, var/mobs_block = TRUE)
 	if(!usable() || !isturf(T))
 		return fail("walk_to_turf got a non-turf target: [T]")
 	step_off_door()
@@ -193,7 +193,7 @@
 		return fail("path budget spent for this think")
 
 	var/start = REALTIMEOFDAY
-	var/list/new_path = npc_find_path(body, T, NPC_PATH_NODE_LIMIT, null, TRUE)
+	var/list/new_path = npc_find_path(body, T, NPC_PATH_NODE_LIMIT, null, mobs_block)
 	last_path_ms = (REALTIMEOFDAY - start) * NPC_TICK_TO_MS
 
 	if(!length(new_path))
