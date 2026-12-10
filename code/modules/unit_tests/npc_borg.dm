@@ -1209,6 +1209,67 @@
 	qdel(box)
 	qdel(U)
 
+/// In MINE, the tow is parked before the first narrow tile of the walk, not only before a dig.
+/datum/unit_test/npc_borg_box_parked_before_corridor/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 8)
+	var/turf/box_t = get_step(T, WEST)
+	if(!box_t)
+		fail("no test turf")
+		return
+	// A one-tile corridor east of the open floor, walled with rock on both sides.
+	var/list/rock_turfs = list()
+	for(var/x = T.x + 2 to T.x + 6)
+		rock_turfs += locate(x, T.y - 1, T.z)
+		rock_turfs += locate(x, T.y + 1, T.z)
+	for(var/turf/R in rock_turfs)
+		if(!R)
+			fail("no test turfs")
+			return
+		R.ChangeTurf(/turf/unsimulated/mineral)
+		var/turf/unsimulated/mineral/M = R
+		M.busy = FALSE
+		M.last_act = 0
+		M.mineral = null
+	var/turf/corridor_end = locate(T.x + 4, T.y, T.z)
+	if(!corridor_end)
+		fail("no corridor end")
+		return
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, box_t, MINER_STATE_MINE)
+	var/datum/npc_actor/A = J.brain.actor
+	J.set_state(MINER_STATE_MINE) // the job's own setter, so park_before_narrow is armed
+	if(!A.park_before_narrow)
+		fail("test setup: the mining walk is not armed to park the tow")
+		return
+	if(J.body.pulling != J.ore_box)
+		fail("test setup: the box is not being towed")
+		return
+	A.begin_path(list(locate(T.x + 1, T.y, T.z), locate(T.x + 2, T.y, T.z), locate(T.x + 3, T.y, T.z), corridor_end))
+	var/moved = 0
+	while(moved < 20 && get_turf(J.body) != corridor_end)
+		A.step_path()
+		sleep(world.tick_lag)
+		moved++
+	if(J.body.pulling)
+		fail("the unit towed the box into the corridor")
+	if(!npc_open_ground(get_turf(J.ore_box)))
+		fail("the box is not on open ground ([(get_turf(J.ore_box)).x],[(get_turf(J.ore_box)).y])")
+	if(get_turf(J.ore_box) != box_t && get_turf(J.ore_box) != T)
+		fail("the box is not outside the corridor ([get_turf(J.ore_box)])")
+	if(get_turf(J.body) != corridor_end)
+		fail("the unit did not walk into the corridor ([get_turf(J.body)])")
+	J.st_mine()
+	if(!J.box_parked)
+		fail("the job did not mark the box parked after the walk released it")
+	sleep(50) // let any dig the test started finish before the fixtures go
+	for(var/turf/R in rock_turfs)
+		R.ChangeTurf(/turf/simulated/floor)
+	qdel(J.ore_box)
+	qdel(J.body)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)

@@ -109,6 +109,8 @@
 
 /datum/npc_borg_job/miner/proc/set_state(var/new_state)
 	state = new_state
+	if(brain && brain.actor)
+		brain.actor.park_before_narrow = (new_state == MINER_STATE_MINE)
 
 /// Tells admins something once per key.
 /datum/npc_borg_job/miner/proc/warn_once(var/key, var/message)
@@ -257,6 +259,7 @@
 			step_aside()
 			return
 		box_parked = FALSE
+		brain.actor.tow_released_on_walk = FALSE
 		if(load_amount() >= NPC_BOX_FULL_AMOUNT)
 			haul_box_turf = null
 			haul_stall = 0
@@ -279,6 +282,7 @@
 	if(brain.actor.api_pull(ore_box))
 		pull_failures = 0
 		box_parked = FALSE
+		brain.actor.tow_released_on_walk = FALSE
 		if(load_amount() >= NPC_BOX_FULL_AMOUNT)
 			haul_box_turf = null
 			haul_stall = 0
@@ -303,6 +307,9 @@
 	return FALSE
 
 /datum/npc_borg_job/miner/proc/st_mine()
+	if(brain.actor.tow_released_on_walk)
+		brain.actor.tow_released_on_walk = FALSE
+		box_parked = TRUE
 	if(body.z != outpost_z)
 		set_state(MINER_STATE_TO_OUTPOST)
 		return
