@@ -41,6 +41,29 @@
 		npc_last_spawned = null
 		qdel(U)
 		return "could not start the controller"
+	if(SSnpc_units && SSnpc_units.dispatcher && istype(B.job, /datum/npc_borg_job/miner))
+		// Prime the long route to the station dock once per map: the first spawn pays the
+		// engine search, every unit and trip after it joins the cached route locally.
+		// An engine search sleeps (stoplag) and the admin spawn can be driven by an eval,
+		// so the priming runs on the next tick instead of inside this call.
+		spawn(0)
+			var/datum/npc_borg_job/miner/J = B ? B.job : null
+			if(!J || J.gcDestroyed || !U || U.gcDestroyed)
+				return
+			if(!J.resolved)
+				J.resolve()
+			var/turf/goal = J.station_dock_turf
+			if(goal && !length(SSnpc_units.dispatcher.route_cache[goal]))
+				var/list/path = npc_get_long_path(U, goal, B.access_key)
+				if(islist(path) && length(path))
+					var/turf/blocked = npc_path_blocked_turf(U, path)
+					if(blocked)
+						var/list/fixed = npc_repair_path(U, path, U)
+						if(fixed)
+							path = fixed
+							blocked = null
+					if(!blocked)
+						SSnpc_units.dispatcher.remember_route(goal, path)
 	if(SSnpc_units && SSnpc_units.dispatcher)
 		SSnpc_units.dispatcher.note_deployment()
 	return null
