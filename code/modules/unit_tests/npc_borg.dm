@@ -1690,13 +1690,13 @@
 		return
 	// The room (and the corridor) are outpost area; the corridor is one tile wide.
 	var/area/mine/production/OP = new()
+	var/list/record = list()
 	for(var/turf/A in range(5, T))
-		A.set_area(OP)
+		npc_test_make(A, /turf/simulated/floor, OP, record)
 	for(var/turf/W in list(locate(corridor1.x, corridor1.y - 1, T.z), locate(corridor1.x, corridor1.y + 1, T.z),
 		locate(corridor2.x, corridor2.y - 1, T.z), locate(corridor2.x, corridor2.y + 1, T.z)))
 		if(W)
-			W.ChangeTurf(/turf/simulated/wall)
-	var/obj/machinery/mineral/unloading_machine/M = new(locate(T.x + 3, T.y, T.z))
+			npc_test_make(W, /turf/simulated/wall, OP, record)
 	var/list/avoid = list(input, boarding)
 	for(var/turf/N in range(1, input))
 		avoid += N
@@ -1714,7 +1714,78 @@
 			fail("the spot is too close to the input ([get_dist(spot, input)])")
 		if(spot == corridor1 || spot == corridor2)
 			fail("the spot is inside the one-tile corridor")
-	qdel(M)
+	npc_test_restore(record, OP)
+	npc_test_clear(T, 8)
+
+/// A unit whose dock is on the outpost z recharges there instead of riding the shuttle.
+/datum/unit_test/npc_borg_recharges_at_outpost_dock/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 4)
+	var/turf/dock_t = get_step(get_step(T, EAST), EAST)
+	if(!dock_t)
+		fail("no test turf")
+		return
+	var/obj/machinery/recharge_station/npc_dock/D = new(dock_t)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	J.body.npc_dock = D
+	var/obj/item/weapon/cell/C = J.body.get_cell()
+	if(C)
+		C.charge = round(C.maxcharge * NPC_RECHARGE_FRACTION)
+	// The dock is on this unit's working z: this is its recharge area, no dock at the station.
+	if(!J.at_recharge_area())
+		fail("an outpost dock on the unit's own z is not its recharge area: the unit would ride the shuttle to the station dock")
+		qdel(J.body)
+		qdel(D)
+		return
+	J.brain.actor.in_tick = TRUE
+	J.brain.do_recharge()
+	var/walking = J.brain.actor.walking
+	var/list/path = J.brain.actor.path ? J.brain.actor.path.Copy() : list()
+	var/turf/goal = J.brain.actor.path_goal
+	var/err = J.brain.actor.last_error
+	J.brain.actor.in_tick = FALSE
+	if(!walking && !length(path))
+		fail("the unit did not walk to its outpost dock (err=[err])")
+		qdel(J.body)
+		qdel(D)
+		return
+	// A dock is dense: the walk ends on the tile beside it.
+	if(!goal || get_dist(goal, get_turf(D)) > 1)
+		fail("the planned walk does not end beside the outpost dock (goal=[goal ? "[goal.x],[goal.y]" : "none"])")
+	qdel(J.body)
+	qdel(D)
+
+/// With no valid outpost spot the unit keeps its station dock and warns once.
+/datum/unit_test/npc_borg_outpost_dock_fallback/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 3)
+	var/turf/dock_t = get_step(get_step(T, EAST), EAST)
+	if(!dock_t)
+		fail("no test turf")
+		return
+	var/obj/machinery/recharge_station/npc_dock/D = new(dock_t)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	J.body.npc_dock = D
+	// No outpost area exists in the fixture; a separate recorded outpost z keeps the
+	// "already on the outpost" shortcut out of the way of the placement attempt.
+	J.outpost_turf = T
+	J.outpost_z = T.z + 1
+	J.ensure_outpost_dock()
+	if(J.body.npc_dock != D)
+		fail("the unit dropped its station dock although no outpost spot was found")
+	if(!J.warned["no_outpost_dock"])
+		fail("the missing-outpost-spot warning did not fire")
+	J.ensure_outpost_dock()
+	if(!J.warned["no_outpost_dock"])
+		fail("the missing-outpost-spot warning was lost on the second try")
+	qdel(J.body)
+	qdel(D)
 
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()

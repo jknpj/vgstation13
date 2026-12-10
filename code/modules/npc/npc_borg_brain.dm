@@ -368,13 +368,22 @@
 	halt("no recharge dock available")
 	return FALSE
 
-/// A surviving dock on the job's home z-level, or null.
+/// A surviving dock on the job's home z-level, then the station as a fallback: a destroyed
+/// outpost dock must not strand the unit.
 /datum/npc_borg_brain/proc/find_replacement_dock()
-	var/z = job ? job.home_z() : (body ? body.z : 0)
-	for(var/obj/machinery/recharge_station/npc_dock/D in npc_docks)
-		if(D.gcDestroyed || D.z != z)
-			continue
-		return D
+	var/list/zs = list()
+	if(job)
+		zs += job.home_z()
+		var/datum/npc_borg_job/miner/miner_job = job
+		if(istype(miner_job) && miner_job.station_z)
+			zs += miner_job.station_z
+	else if(body)
+		zs += body.z
+	for(var/z in zs)
+		for(var/obj/machinery/recharge_station/npc_dock/D in npc_docks)
+			if(D.gcDestroyed || D.z != z)
+				continue
+			return D
 	return null
 
 /datum/npc_borg_brain/proc/do_recharge()

@@ -196,7 +196,49 @@
 		outpost_dock_turf = npc_turf_near_port(outpost_port)
 	if(station_port)
 		station_dock_turf = npc_turf_near_port(station_port)
-	return station_port && outpost_port && outpost_turf && endpoint && station_dock_turf
+	var/ok = station_port && outpost_port && outpost_turf && endpoint && station_dock_turf
+	if(ok)
+		ensure_outpost_dock()
+	return ok
+
+/// Gives this unit a recharge dock at the outpost, so charging no longer costs a shuttle
+/// round trip. The station dock built at spawn stays as the fallback.
+/datum/npc_borg_job/miner/proc/ensure_outpost_dock()
+	if(!outpost_z || !outpost_turf || !body)
+		return
+	if(body.npc_dock && body.npc_dock.z == outpost_z)
+		return
+	var/turf/near = endpoint_turf || outpost_turf
+	// Reuse a dock another unit does not own; two units never share one station.
+	var/obj/machinery/recharge_station/npc_dock/reuse = null
+	for(var/obj/machinery/recharge_station/npc_dock/D in npc_docks)
+		if(D.gcDestroyed || D.z != outpost_z || get_dist(D, near) > NPC_OUTPOST_DOCK_RADIUS)
+			continue
+		var/owned = FALSE
+		if(SSnpc_units)
+			for(var/datum/npc_borg_brain/B in SSnpc_units.units)
+				if(B.body && B.body != body && B.body.npc_dock == D)
+					owned = TRUE
+					break
+		if(owned)
+			continue
+		reuse = D
+		break
+	if(!reuse)
+		var/list/avoid = list()
+		if(outpost_dock_turf)
+			avoid += outpost_dock_turf
+		if(endpoint_turf)
+			avoid += endpoint_turf
+			for(var/turf/T in range(1, endpoint_turf))
+				avoid += T
+		var/turf/spot = npc_find_outpost_dock_spot(near, avoid)
+		if(spot)
+			reuse = npc_build_dock(spot)
+	if(!reuse)
+		warn_once("no_outpost_dock", "found no free outpost tile for a recharge dock; keeping the station dock.")
+		return
+	body.npc_dock = reuse
 
 /datum/npc_borg_job/miner/deploy_check(var/turf/T)
 	if(!T)
@@ -915,11 +957,16 @@
 */
 
 /datum/npc_borg_job/miner/at_recharge_area()
+	// A dock at the outpost is on this unit's working z: stand on it and the walk is done.
+	if(body && body.npc_dock && body.npc_dock.z == outpost_z)
+		return body.z == outpost_z && !crew_on_shuttle()
 	// Aboard the docked shuttle the unit is not "at the station" for pathing purposes.
 	return body && station_z && body.z == station_z && !crew_on_shuttle()
 
-/// The station is the home z-level for dock replacement.
+/// The z-level to look for a replacement dock on: the unit's dock z, else its station z.
 /datum/npc_borg_job/miner/home_z()
+	if(body && body.npc_dock && !body.npc_dock.gcDestroyed)
+		return body.npc_dock.z
 	return station_z ? station_z : (body ? body.z : 0)
 
 /// A retreat turf on the unit's own z-level: walking toward another level is impossible.
@@ -934,6 +981,9 @@
 /datum/npc_borg_job/miner/return_time_ds()
 	if(!body || !body.npc_dock)
 		return 0
+	// A dock on the unit's own z-level: walking distance only, no shuttle hop.
+	if(body.z == body.npc_dock.z)
+		return get_dist(body, body.npc_dock) * NPC_RETURN_DS_PER_TILE
 	if(body.z == station_z)
 		return get_dist(body, body.npc_dock) * NPC_RETURN_DS_PER_TILE
 	var/ds = NPC_SHUTTLE_TRIP_DS
@@ -947,6 +997,14 @@
 	if(!resume_turf && body && body.z == outpost_z && !npc_turf_in_outpost(get_turf(body)))
 		resume_turf = get_turf(body)
 	set_state(MINER_STATE_RECHARGE)
+	// A dock on the outpost z needs no ride: from the outpost do_recharge walks there; from the
+	// station it is the outpost ride.
+	if(body && body.npc_dock && body.npc_dock.z == outpost_z)
+		if(body.z == outpost_z)
+			return
+		if(body.z == station_z)
+			ride(TRUE)
+			return
 	// A low cell beats an unresolved line: navigate to the dock regardless.
 	if(!station_port)
 		find_ports()
