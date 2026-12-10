@@ -60,6 +60,10 @@
 /datum/npc_borg_job/proc/retreat_turf()
 	return body ? get_turf(body) : null
 
+/// Rough time to walk (and ride) back to the dock from here, in deciseconds.
+/datum/npc_borg_job/proc/return_time_ds()
+	return 0
+
 /// The z-level of the job's home station, for dock replacement.
 /datum/npc_borg_job/proc/home_z()
 	return body ? body.z : 0

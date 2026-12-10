@@ -868,6 +868,19 @@
 		return station_dock_turf
 	return null
 
+/// Rough time to walk (and ride) back to the dock from here.
+/datum/npc_borg_job/miner/return_time_ds()
+	if(!body || !body.npc_dock)
+		return 0
+	if(body.z == station_z)
+		return get_dist(body, body.npc_dock) * NPC_RETURN_DS_PER_TILE
+	var/ds = NPC_SHUTTLE_TRIP_DS
+	if(outpost_dock_turf && body.z == outpost_dock_turf.z)
+		ds += get_dist(body, outpost_dock_turf) * NPC_RETURN_DS_PER_TILE
+	if(station_dock_turf)
+		ds += get_dist(station_dock_turf, body.npc_dock) * NPC_RETURN_DS_PER_TILE
+	return ds
+
 /datum/npc_borg_job/miner/route_to_recharge()
 	set_state(MINER_STATE_RECHARGE)
 	// A low cell beats an unresolved line: navigate to the dock regardless.

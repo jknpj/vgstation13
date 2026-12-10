@@ -1270,6 +1270,38 @@
 	qdel(J.ore_box)
 	qdel(J.body)
 
+/// Test-only job: a fixed, long estimated trip home.
+/datum/npc_borg_job/miner/return_estimate_test
+/datum/npc_borg_job/miner/return_estimate_test/return_time_ds()
+	return 1000
+
+/// A unit heading home on distance, not only at the 25% floor.
+/datum/unit_test/npc_borg_far_unit_returns_early/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 3)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(SUPPLY_MODULE)
+	var/obj/machinery/recharge_station/npc_dock/D = new(locate(T.x, T.y + 2, T.z))
+	D.prepare()
+	U.npc_dock = D
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner/return_estimate_test)
+	U.npc_brain = B
+	var/obj/item/weapon/cell/C = U.get_cell()
+	if(!C)
+		fail("test setup: no cell")
+		return
+	C.charge = C.maxcharge * 0.5
+	assert_eq(B.should_recharge(), FALSE)
+	B.drain_per_ds = C.charge / 1000 // 1000 ds home * 1.5 margin costs more than half a cell
+	assert_eq(B.should_recharge(), TRUE)
+	B.drain_per_ds = 0
+	assert_eq(B.should_recharge(), FALSE)
+	qdel(U)
+	qdel(D)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)

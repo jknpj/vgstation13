@@ -160,6 +160,14 @@
 /// Heuristic weight for long searches: a slightly longer route for far fewer nodes.
 #define NPC_LONG_SEARCH_WEIGHT 1.2
 /// How far a unit may stand from a cached route and still join it with a local walk.
+/// Estimated deciseconds of walking per tile of straight-line distance home (path detours included).
+#define NPC_RETURN_DS_PER_TILE 20
+/// Estimated deciseconds for a shuttle hop, waiting included.
+#define NPC_SHUTTLE_TRIP_DS 600
+/// Head home once the charge is within this factor of the estimated cost of getting there.
+#define NPC_RETURN_MARGIN 1.5
+/// Weight of the newest sample in the cell drain average.
+#define NPC_DRAIN_EMA_WEIGHT 0.2
 #define NPC_ROUTE_JOIN_RADIUS 12
 /// Rock faces examined per think when choosing a dig target; the rest wait for later.
 #define NPC_ROCK_FACES_PER_THINK 12

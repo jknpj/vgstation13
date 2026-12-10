@@ -46,6 +46,12 @@
 	var/dock_charge_seen = -1
 	/// TRUE once an admin was told the unit has no dock left.
 	var/dock_warned = FALSE
+	/// Cell charge lost per decisecond, averaged; the return estimate uses it.
+	var/drain_per_ds = 0
+	/// Cell charge at the previous drain sample.
+	var/drain_last_charge = -1
+	/// world.time of the previous drain sample.
+	var/drain_last_time = 0
 	/// TRUE once the damage retreat was reported.
 	var/retreat_warned = FALSE
 	/// TRUE once the disabled-by-damage admin message was sent.
@@ -200,6 +206,8 @@
 	tick_count++
 	actor.in_tick = TRUE
 	actor.paths_this_think = 0
+	if(body && !body.gcDestroyed && body.get_cell())
+		sample_drain()
 	var/t0 = REALTIMEOFDAY
 	if(!halted)
 		if(!body || body.gcDestroyed)
@@ -327,7 +335,23 @@
 		return FALSE
 	if(!ensure_dock())
 		return FALSE
-	return body.get_cell_charge_fraction() <= NPC_RECHARGE_FRACTION || C.charge <= NPC_CELL_RESERVE
+	if(body.get_cell_charge_fraction() <= NPC_RECHARGE_FRACTION || C.charge <= NPC_CELL_RESERVE)
+		return TRUE
+	// Far from the dock, head back while the charge still covers the trip with a margin.
+	return job && drain_per_ds > 0 && C.charge <= drain_per_ds * job.return_time_ds() * NPC_RETURN_MARGIN
+
+/// Averages the cell drain while the unit is not charging; the return estimate uses it.
+/datum/npc_borg_brain/proc/sample_drain()
+	var/obj/item/weapon/cell/C = body ? body.get_cell() : null
+	if(!C)
+		return
+	if(drain_last_charge >= 0 && world.time > drain_last_time)
+		var/delta = drain_last_charge - C.charge
+		if(delta >= 0) // a rise is charging, not drain
+			var/rate = delta / (world.time - drain_last_time)
+			drain_per_ds = drain_per_ds ? (drain_per_ds * (1 - NPC_DRAIN_EMA_WEIGHT) + rate * NPC_DRAIN_EMA_WEIGHT) : rate
+	drain_last_charge = C.charge
+	drain_last_time = world.time
 
 /// Makes sure the unit still has a dock. A deleted dock is replaced by a surviving dock on
 /// the job's home z-level; with none left the brain halts and tells admins once. It never
