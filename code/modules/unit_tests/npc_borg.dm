@@ -1155,6 +1155,31 @@
 	qdel(C)
 	qdel(U)
 
+/// A box the unit is towing is never pushed: walking into it would break the pull.
+/datum/unit_test/npc_borg_own_towed_box_not_pushable/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 4)
+	var/turf/box_t = get_step(T, EAST)
+	if(!box_t)
+		fail("no test turf")
+		return
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/obj/structure/ore_box/box = new(box_t)
+	U.start_pulling(box)
+	if(U.pulling != box)
+		fail("test setup: the unit is not pulling the box")
+		return
+	if(npc_can_step(U, T, box_t))
+		fail("the step into the unit's own towed box was allowed")
+	U.stop_pulling()
+	if(!npc_can_step(U, T, box_t))
+		fail("a loose box with room beyond it is not pushable")
+	qdel(box)
+	qdel(U)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)

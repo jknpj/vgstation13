@@ -129,7 +129,7 @@
 			if(mobs_block)
 				return FALSE
 			continue
-		if(npc_pushable(A, origin, dest))
+		if(npc_pushable(A, origin, dest, mover))
 			continue
 		if(istype(A, /obj/machinery/door))
 			var/obj/machinery/door/D = A
@@ -148,8 +148,11 @@
 
 /// An ore box a step from `origin` into `dest` would push one tile further (living.dm:1429-1446):
 /// unanchored, and the tile beyond it is free.
-/proc/npc_pushable(var/atom/movable/A, var/turf/origin, var/turf/dest)
+/proc/npc_pushable(var/atom/movable/A, var/turf/origin, var/turf/dest, var/atom/movable/mover = null)
 	if(!istype(A, /obj/structure/ore_box) || A.anchored || !origin || !dest)
+		return FALSE
+	// Walking into your own towed box breaks the pull and jams it ahead of you.
+	if(mover && mover:pulling == A)
 		return FALSE
 	var/sdir = get_dir(origin, dest)
 	if(sdir & (sdir - 1))

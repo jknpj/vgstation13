@@ -477,7 +477,7 @@
 		return NPC_OBSTACLE_WAIT
 	// Walking into a loose ore box pushes it one tile on (living.dm:1429-1446); the step
 	// lands on the next fire.
-	if(npc_pushable(blocker, get_turf(body), T))
+	if(npc_pushable(blocker, get_turf(body), T, body))
 		api_step(T)
 		return NPC_OBSTACLE_WAIT
 	if(!istype(blocker, /obj/machinery/door))
