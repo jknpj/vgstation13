@@ -153,6 +153,8 @@
 #define NPC_PATH_REPAIR_LOOKAHEAD 12
 /// Node budget for one local detour around a blocked stretch of an engine route.
 #define NPC_PATH_REPAIR_NODES 250
+/// How far a unit may stand from a cached route and still join it with a local walk.
+#define NPC_ROUTE_JOIN_RADIUS 12
 /// Rock faces examined per think when choosing a dig target; the rest wait for later.
 #define NPC_ROCK_FACES_PER_THINK 12
 /// Deciseconds to suppress a repeated failure log line.

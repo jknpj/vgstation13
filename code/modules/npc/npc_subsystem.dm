@@ -171,6 +171,8 @@ var/datum/subsystem/npc_units/SSnpc_units
 	var/list/claims = list()
 	/// key (string, includes z) -> list(value, world.time)
 	var/list/map_cache = list()
+	/// goal turf -> validated route ending at it, shared by all units.
+	var/list/route_cache = list()
 	/// world.time before which the latejoin scan is not repeated.
 	var/next_latejoin_time = 0
 	/// world.time before which the claim table is not re-pruned.
@@ -246,6 +248,54 @@ var/datum/subsystem/npc_units/SSnpc_units
 		map_cache[key] = list(value, z)
 	else
 		map_cache -= key
+
+/*
+	Long route cache: the first engine search per goal pays once, every unit and trip after it
+	reuses the validated route and joins it with a short local walk.
+*/
+
+/// A route to `goal` built from the cached one: a local walk to the nearest cached tile, then the
+/// cached tail. Re-validated with the mover's own crossing; repaired or dropped when it fails.
+/datum/npc_dispatcher/proc/cached_route_from(var/mob/living/mover, var/turf/goal, var/mob/opener = null)
+	var/list/route = route_cache[goal]
+	if(!length(route))
+		return null
+	var/turf/start = get_turf(mover)
+	if(!start || start.z != goal.z)
+		return null
+	var/best = 0
+	var/best_d = NPC_ROUTE_JOIN_RADIUS + 1
+	for(var/i = 1 to length(route))
+		var/d = get_dist(start, route[i])
+		if(d < best_d)
+			best = i
+			best_d = d
+	if(!best)
+		return null
+	var/list/out
+	if(route[best] == start)
+		out = list()
+	else
+		out = npc_find_path(mover, route[best], NPC_PATH_NODE_LIMIT, opener)
+		if(!length(out))
+			return null
+	out += route.Copy(best + 1)
+	if(npc_path_blocked_turf(mover, out))
+		var/list/fixed = npc_repair_path(mover, out, opener)
+		if(!fixed)
+			route_cache -= goal
+			return null
+		out = fixed
+	return out
+
+/// Keeps a validated route for reuse when it really ends at its goal.
+/datum/npc_dispatcher/proc/remember_route(var/turf/goal, var/list/route)
+	if(goal && length(route) && route[length(route)] == goal)
+		route_cache[goal] = route.Copy()
+
+/// Forgets the cached route to a goal (it stopped working).
+/datum/npc_dispatcher/proc/forget_route(var/turf/goal)
+	route_cache -= goal
 
 /*
 	Per-unit endpoint failures.
