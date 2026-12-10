@@ -71,7 +71,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 		B.tick()
 
 /// Queues one engine path search for an actor. The queue serializes every unit's long
-/// routes; one search per fire bounds the engine pool wait. Returns FALSE when the actor
+/// routes; one sliced search per entry, resumed across fires. Returns FALSE when the actor
 /// has already given up on this goal.
 /datum/subsystem/npc_units/proc/queue_path(var/datum/npc_actor/A, var/turf/goal, var/obj/item/weapon/card/id/key)
 	if(!A || !goal || !key)
@@ -83,15 +83,16 @@ var/datum/subsystem/npc_units/SSnpc_units
 			if(entry[2] != goal)
 				entry[2] = goal
 				entry[4] = 0
+				entry[5] = null
 			return TRUE
-	path_queue += list(list(A, goal, key, 0))
+	path_queue += list(list(A, goal, key, 0, null))
 	return TRUE
 
-/// Appends one well-formed queue entry: list(A, goal, key, tries). Never append scalars.
+/// Appends one well-formed queue entry: list(A, goal, key, tries, search). Never append scalars.
 /datum/subsystem/npc_units/proc/requeue_path(var/datum/npc_actor/A, var/turf/goal, var/obj/item/weapon/card/id/key, var/tries = 0)
 	if(!A || !goal || !key)
 		return
-	path_queue += list(list(A, goal, key, tries))
+	path_queue += list(list(A, goal, key, tries, null))
 
 /// TRUE while this actor has a route waiting in the queue.
 /datum/subsystem/npc_units/proc/has_pending_path(var/datum/npc_actor/A)
@@ -100,9 +101,9 @@ var/datum/subsystem/npc_units/SSnpc_units
 			return TRUE
 	return FALSE
 
-/// Serves up to `n` path requests this fire. A "busy" engine pool requeues the entry
-/// instead of sleeping; a halted/deleted actor is dropped. Null-guards run again after
-/// the engine search can yield.
+/// Serves up to `n` path requests this fire. Each entry carries its own sliced search, which
+/// resumes on the next fire when the node or tick budget runs out; a halted/deleted actor is
+/// dropped.
 /datum/subsystem/npc_units/proc/serve_path_queue(var/n = 1)
 	var/served = 0
 	while(path_queue.len && served < n)
@@ -120,24 +121,28 @@ var/datum/subsystem/npc_units/SSnpc_units
 			served++
 			A.begin_path(cached)
 			continue
-		// Peek the engine pool first: get_path_to() would stoplag(3) when it is full.
-		var/slot = SSpathfinder.mobs.getfree(A.body)
-		if(!slot)
-			path_queue.Cut(1, 2)
-			requeue_path(A, entry[2], entry[3], entry[4])
-			break
-		SSpathfinder.mobs.found(slot)
+		var/datum/npc_search/S = entry[5]
+		if(!S)
+			S = new /datum/npc_search(A.body, entry[2], NPC_LONG_SEARCH_NODES, A.body, FALSE, A.path_exclude_turf, null, NPC_LONG_SEARCH_WEIGHT)
+			entry[5] = S
+		if(!S.advance(NPC_SEARCH_NODES_PER_FIRE, TRUE))
+			break // stays at the head of the queue; the search resumes next fire
 		path_queue.Cut(1, 2)
 		served++
 		var/turf/goal = entry[2]
 		var/obj/item/weapon/card/id/key = entry[3]
 		var/tries = entry[4]
-		var/list/path = npc_get_long_path(A.body, goal, key, A.path_exclude_turf)
-		// The engine search may have yielded.
+		var/list/path = S.result
+		log_game("[NPC_TRACE_PREFIX] long search: unit=[A.body.name] goal=([goal.x],[goal.y],[goal.z]) nodes=[S.expanded] slices=[S.slices] found=[path ? length(path) : "no"]")
+		// The unit may have moved while the search ran: join its new tile to the start.
+		if(length(path) && get_turf(A.body) != S.start)
+			var/list/join = npc_find_path(A.body, S.start, NPC_PATH_NODE_LIMIT, A.body)
+			path = join ? join + path : null
+		// The unit may have stopped while the search ran.
 		if(!A || !A.body || A.body.gcDestroyed || (A.owner && A.owner:halted))
 			continue
 		if(islist(path) && length(path))
-			// The engine search ignores Cross() rules: validate here, exactly as the
+			// A sliced search may cross tiles this body cannot: validate here, exactly as the
 			// non-tick branch does, and re-search with the blocking turf excluded.
 			var/turf/blocked = npc_path_blocked_turf(A.body, path)
 			if(blocked)
@@ -258,7 +263,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 		map_cache -= key
 
 /*
-	Long route cache: the first engine search per goal pays once, every unit and trip after it
+	Long route cache: the first long search per goal pays once, every unit and trip after it
 	reuses the validated route and joins it with a short local walk.
 */
 

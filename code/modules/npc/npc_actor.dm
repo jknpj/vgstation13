@@ -206,7 +206,7 @@
 	return walk_path(timeout)
 
 /// Follows the engine pathfinder for one long route (deploy). The route is returned by
-/// `npc_get_long_path`, which owns the global gate.
+/// `npc_search_path_blocking`, which yields between slices.
 /datum/npc_actor/proc/walk_long_path(var/list/new_path, var/timeout = null)
 	if(!length(new_path))
 		return fail("no long path")
@@ -246,11 +246,11 @@
 			return fail("no engine path key for ([T.x],[T.y],[T.z])", NPC_FAIL_NO_ROUTE)
 		last_error = "engine path queued"
 		return FALSE
-	// Outside a tick: local try, then the blocking engine search.
+	// Outside a tick: local try, then the blocking sliced search.
 	if(walk_to_turf(T, null, FALSE))
 		return TRUE
 	if(access_key)
-		// The engine search ignores Cross() rules (plastic flaps, windows), so validate the
+		// A search may cross tiles this body cannot (plastic flaps, windows), so validate the
 		// route with the body's own crossing.
 		if(path_exclude_goal != T)
 			path_exclude_goal = T
@@ -259,7 +259,7 @@
 		var/list/cached = SSnpc_units && SSnpc_units.dispatcher ? SSnpc_units.dispatcher.cached_route_from(body, T, body) : null
 		if(length(cached))
 			return walk_long_path(cached)
-		var/engine_path = npc_get_long_path(body, T, access_key, path_exclude_turf)
+		var/engine_path = npc_search_path_blocking(body, T, body, path_exclude_turf)
 		if(!islist(engine_path))
 			last_error = "no engine route to ([T.x],[T.y],[T.z])"
 			last_error_code = NPC_FAIL_NO_ROUTE

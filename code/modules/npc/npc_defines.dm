@@ -153,6 +153,12 @@
 #define NPC_PATH_REPAIR_LOOKAHEAD 12
 /// Node budget for one local detour around a blocked stretch of an engine route.
 #define NPC_PATH_REPAIR_NODES 250
+/// Node cap for one long route search (station to dock is about 120 tiles of corridor).
+#define NPC_LONG_SEARCH_NODES 20000
+/// Nodes a long search may expand per subsystem fire; it also stops early when the tick is full.
+#define NPC_SEARCH_NODES_PER_FIRE 1500
+/// Heuristic weight for long searches: a slightly longer route for far fewer nodes.
+#define NPC_LONG_SEARCH_WEIGHT 1.2
 /// How far a unit may stand from a cached route and still join it with a local walk.
 #define NPC_ROUTE_JOIN_RADIUS 12
 /// Rock faces examined per think when choosing a dig target; the rest wait for later.

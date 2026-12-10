@@ -1,30 +1,23 @@
 /*
 	NPC pathfinding.
 
-	Two layers:
+	One A* for both layers:
 
 	- `npc_find_path` is our own cardinal A* over turfs, bounded by a node budget and paid
-	  by us. It never touches the engine's shared pathfinder pool, so local movement can
-	  never stall the tick.
-	- `npc_get_long_path` uses the engine's pathfinder for the one long route a unit needs
-	  at deploy time (robotics to the mining dock). The subsystem serves at most one engine
-	  search per fire, so the engine pool wait is bounded.
+	  by us, for local movement and the short joins/repairs of a long route.
+	- The same search (`datum/npc_search`) runs the one long route a unit needs (robotics to
+	  the mining dock) sliced across subsystem fires: the queue keeps the search object and
+	  expands NPC_SEARCH_NODES_PER_FIRE nodes per fire (or until the tick is full).
 
-	Doors count as passable when the unit may open them, because walking opens them. The
-	engine's A* refuses closed doors unless an ID proves access, which is why the long path
-	gets the unit's synthetic access key.
+	Doors count as passable when the unit may open them, because walking opens them; the
+	per-search crossing cache keeps that check cheap.
+
+	The old engine pathfinder is gone: it ignored Cross() (plastic flaps) and supported a
+	single excluded turf, so a route with more than one such obstacle could never be fixed.
 */
 
-/// One engine path search for a long route. Returns a list of turfs, or null when the
-/// engine found no route. The subsystem serves this one search per fire, so the engine
-/// pool wait is bounded to the searches it already serialized.
-/proc/npc_get_long_path(var/mob/living/mover, var/turf/goal, var/obj/item/weapon/card/id/access_key, var/turf/exclude = null)
-	if(!mover || !goal || !access_key || !isturf(mover.loc))
-		return null
-	return get_walkable_path_to(mover, goal, max_distance = NPC_LONG_PATH_BUDGET, id = access_key, simulated_only = TRUE, exclude = exclude)
-
-/// First step of an engine path that the body cannot actually cross (its own Cross rules),
-/// or null when the whole path is walkable. The engine search ignores `Cross`, so a route
+/// First step of a route that the body cannot actually cross (its own Cross rules),
+/// or null when the whole path is walkable. A search ignores `Cross`, so a route
 /// through plastic flaps has to be rejected and re-searched with the tile excluded.
 /proc/npc_path_blocked_turf(var/atom/movable/mover, var/list/path)
 	if(!mover || !length(path))

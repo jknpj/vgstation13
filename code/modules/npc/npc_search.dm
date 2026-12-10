@@ -154,3 +154,10 @@
 	return out
 
 #undef NPC_SEARCH_BEFORE
+
+/// Runs a long search to completion outside a subsystem tick, yielding between slices.
+/proc/npc_search_path_blocking(var/atom/movable/mover, var/turf/goal, var/mob/opener = null, var/turf/exclude = null)
+	var/datum/npc_search/S = new(mover, goal, NPC_LONG_SEARCH_NODES, opener, FALSE, exclude, null, NPC_LONG_SEARCH_WEIGHT)
+	while(!S.advance(NPC_SEARCH_NODES_PER_FIRE, TRUE))
+		sleep(world.tick_lag)
+	return S.result

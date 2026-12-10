@@ -1280,7 +1280,7 @@
 		fail("requeue_path produced [length(SSnpc_units.path_queue)] entries instead of 2")
 		return
 	for(var/list/entry in SSnpc_units.path_queue)
-		if(!islist(entry) || length(entry) != 4)
+		if(!islist(entry) || length(entry) != 5)
 			fail("a queue entry is malformed: [entry]")
 			return
 	SSnpc_units.path_queue = list()
@@ -2069,11 +2069,16 @@
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 3)
 	var/turf/goal = get_step(get_step(T, EAST), EAST)
+	// A three-tile pocket: the sliced search finishes in a few nodes even inside the single
+	// unit-test tick (the map beyond the fixture is walkable and would take thousands).
+	for(var/turf/W in list(get_step(T, NORTH), get_step(T, SOUTH), get_step(T, WEST), get_step(get_step(T, EAST), NORTH), get_step(get_step(T, EAST), SOUTH), get_step(goal, EAST)))
+		if(W)
+			W.ChangeTurf(/turf/simulated/wall)
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	var/obj/item/weapon/card/id/key = new(null)
 	key.access = get_all_accesses()
 	var/datum/npc_actor/A = new /datum/npc_actor(U)
-	// Deterministic test seam: every engine result is treated as rejected by the body.
+	// Deterministic test seam: every search result is treated as rejected by the body.
 	A.force_path_reject = TRUE
 	SSnpc_units.path_queue = list()
 	SSnpc_units.queue_path(A, goal, key)

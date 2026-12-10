@@ -54,7 +54,7 @@
 				J.resolve()
 			var/turf/goal = J.station_dock_turf
 			if(goal && !length(SSnpc_units.dispatcher.route_cache[goal]))
-				var/list/path = npc_get_long_path(U, goal, B.access_key)
+				var/list/path = npc_search_path_blocking(U, goal, U)
 				if(islist(path) && length(path))
 					var/turf/blocked = npc_path_blocked_turf(U, path)
 					if(blocked)
