@@ -187,6 +187,8 @@
 			if(mobs_block)
 				return FALSE
 			continue
+		if(npc_pushable(A, origin, dest))
+			continue
 		if(istype(A, /obj/machinery/door))
 			var/obj/machinery/door/D = A
 			// A door with no access requirement opens for anyone; one that asks for an ID
@@ -201,6 +203,17 @@
 /// A corner tile a diagonal move or a trailing pull can cut through.
 /proc/npc_corner_open(var/turf/T)
 	return T && !T.density && npc_turf_free(T)
+
+/// An ore box a step from `origin` into `dest` would push one tile further (living.dm:1429-1446):
+/// unanchored, and the tile beyond it is free.
+/proc/npc_pushable(var/atom/movable/A, var/turf/origin, var/turf/dest)
+	if(!istype(A, /obj/structure/ore_box) || A.anchored || !origin || !dest)
+		return FALSE
+	var/sdir = get_dir(origin, dest)
+	if(sdir & (sdir - 1))
+		return FALSE
+	var/turf/beyond = get_step(dest, sdir)
+	return beyond && !istype(beyond, /turf/space) && npc_turf_free(beyond)
 
 /// Repairs an engine route around tiles the body cannot cross (plastic flaps and other
 /// Cross() refusals the engine ignores): each blocked stretch becomes a short local detour

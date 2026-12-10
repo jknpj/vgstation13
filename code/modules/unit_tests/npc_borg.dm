@@ -3326,3 +3326,72 @@
 				W.ChangeTurf(/turf/simulated/floor)
 	qdel(D)
 	qdel(U)
+
+/// A box parked in a one-tile tunnel does not seal the way home: walking into it pushes it on.
+/datum/unit_test/npc_borg_pushes_box_out_of_tunnel/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 8)
+	var/turf/exit_t = locate(T.x + 4, T.y, T.z)
+	var/turf/goal = locate(T.x + 4, T.y + 1, T.z)
+	if(!exit_t || !goal)
+		fail("no test turfs")
+		return
+	// Four corridor tiles with rock on both sides and rock behind the unit.
+	var/list/rock_turfs = list(locate(T.x - 1, T.y, T.z))
+	for(var/i = 0 to 3)
+		rock_turfs += locate(T.x + i, T.y - 1, T.z)
+		rock_turfs += locate(T.x + i, T.y + 1, T.z)
+	for(var/turf/R in rock_turfs)
+		if(!R)
+			fail("no test turfs")
+			return
+		R.ChangeTurf(/turf/unsimulated/mineral)
+		var/turf/unsimulated/mineral/M = R
+		M.busy = FALSE
+		M.last_act = 0
+		M.mineral = null
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	var/obj/structure/ore_box/box = new(locate(T.x + 3, T.y, T.z))
+	var/list/path = npc_find_path(U, goal, NPC_PATH_NODE_LIMIT)
+	if(!length(path))
+		fail("the tunnel with the box on its mouth has no route")
+	else
+		A.begin_path(path)
+		var/moved = 0
+		while(moved < 40 && get_turf(U) != goal)
+			A.step_path()
+			sleep(world.tick_lag)
+			moved++
+		if(get_turf(U) != goal)
+			fail("the unit did not get past the box ([get_turf(U)] vs [goal])")
+		for(var/i = 0 to 3)
+			var/turf/c = locate(T.x + i, T.y, T.z)
+			if(get_turf(box) == c)
+				fail("the box is still in the tunnel at ([c.x],[c.y])")
+				break
+	qdel(box)
+	qdel(U)
+
+/// A box with a wall right behind it is a block, not something to push.
+/datum/unit_test/npc_borg_box_against_wall_blocks/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 3)
+	var/turf/box_t = get_step(T, EAST)
+	var/turf/wall_t = get_step(box_t, EAST)
+	if(!box_t || !wall_t)
+		fail("no test turfs")
+		return
+	wall_t.ChangeTurf(/turf/simulated/wall)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/obj/structure/ore_box/box = new(box_t)
+	assert_eq(npc_can_step(U, T, box_t), FALSE)
+	wall_t.ChangeTurf(/turf/simulated/floor)
+	qdel(box)
+	qdel(U)
