@@ -237,6 +237,9 @@
 		walk_to_turf(T, null, FALSE)
 		if(walking)
 			return FALSE
+		var/list/cached = SSnpc_units && SSnpc_units.dispatcher ? SSnpc_units.dispatcher.cached_route_from(body, T, body) : null
+		if(length(cached))
+			return begin_path(cached)
 		if(goal_abandoned(T) || path_queue_given_up(T))
 			return fail("no route to ([T.x],[T.y],[T.z]) after repeated failures", NPC_FAIL_NO_ROUTE)
 		if(!SSnpc_units.queue_path(src, T, access_key))
@@ -253,6 +256,9 @@
 			path_exclude_goal = T
 			path_exclude_turf = null
 			path_exclude_tries = 0
+		var/list/cached = SSnpc_units && SSnpc_units.dispatcher ? SSnpc_units.dispatcher.cached_route_from(body, T, body) : null
+		if(length(cached))
+			return walk_long_path(cached)
 		var/engine_path = npc_get_long_path(body, T, access_key, path_exclude_turf)
 		if(!islist(engine_path))
 			last_error = "no engine route to ([T.x],[T.y],[T.z])"
@@ -269,6 +275,8 @@
 				path_exclude_turf = null
 				path_exclude_tries = 0
 				last_path_ms = 0
+				if(SSnpc_units && SSnpc_units.dispatcher)
+					SSnpc_units.dispatcher.remember_route(T, engine_path)
 				return walk_long_path(engine_path)
 			path_exclude_tries++
 			if(path_exclude_turf == blocked || path_exclude_tries > NPC_PATH_EXCLUDES)
@@ -315,6 +323,8 @@
 		abandoned_until = world.time + NPC_GOAL_ABANDON_TIME
 		last_error = reason ? reason : "goal ([goal.x],[goal.y],[goal.z]) abandoned after repeated blocked steps"
 		last_error_code = NPC_FAIL_NO_ROUTE
+		if(SSnpc_units && SSnpc_units.dispatcher)
+			SSnpc_units.dispatcher.forget_route(goal)
 		if(owner && owner:memory)
 			owner:memory:note_unreachable(goal)
 	stop_walk()

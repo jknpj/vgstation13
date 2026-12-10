@@ -114,6 +114,12 @@ var/datum/subsystem/npc_units/SSnpc_units
 			continue
 		if(MC_TICK_CHECK)
 			break
+		var/list/cached = dispatcher ? dispatcher.cached_route_from(A.body, entry[2], A.body) : null
+		if(length(cached))
+			path_queue.Cut(1, 2)
+			served++
+			A.begin_path(cached)
+			continue
 		// Peek the engine pool first: get_path_to() would stoplag(3) when it is full.
 		var/slot = SSpathfinder.mobs.getfree(A.body)
 		if(!slot)
@@ -156,6 +162,8 @@ var/datum/subsystem/npc_units/SSnpc_units
 					A.path_exclude_tries = 0
 					A.path_queue_failed(goal)
 				continue
+			if(dispatcher)
+				dispatcher.remember_route(goal, path)
 			A.begin_path(path)
 		else
 			A.last_error = "no engine route to ([goal.x],[goal.y],[goal.z])"

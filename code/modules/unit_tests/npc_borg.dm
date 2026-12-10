@@ -3254,6 +3254,42 @@
 	qdel(J.ore_box)
 	qdel(J.body)
 
+/// A cached long route is reused: the unit joins it with a short local walk and does not ask
+/// the engine for a fresh route (no queued path), even with the think's local budget spent.
+/datum/unit_test/npc_borg_route_cache_reused/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 20)
+	var/turf/start = locate(T.x, T.y - 2, T.z)
+	var/turf/G = locate(T.x + 15, T.y, T.z)
+	if(!start || !G)
+		fail("no test turfs")
+		return
+	var/list/route = list()
+	for(var/i = 1 to 15)
+		route += locate(T.x + i, T.y, T.z)
+	var/datum/npc_dispatcher/D = SSnpc_units && SSnpc_units.dispatcher
+	if(!D)
+		fail("no dispatcher")
+		return
+	D.remember_route(G, route)
+	var/mob/living/silicon/robot/npc_unit/U = new(start)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	A.in_tick = TRUE
+	A.paths_this_think = NPC_PATHS_PER_THINK // the local search is spent: only the cache can serve
+	A.travel_to(G, null)
+	assert_eq(A.walking, TRUE)
+	if(SSnpc_units.has_pending_path(A))
+		fail("the cached route was not used: an engine path was queued instead")
+	if(!length(A.path) || A.path[length(A.path)] != G)
+		fail("the walk does not end at the goal ([length(A.path) ? A.path[length(A.path)] : "no path"])")
+	A.stop_walk()
+	A.in_tick = FALSE
+	D.forget_route(G)
+	qdel(U)
+
 /// A cached route that a wall has cut is dropped, not served.
 /datum/unit_test/npc_borg_route_cache_dropped_when_blocked/start()
 	var/turf/T = npc_test_spot(0, 0)
