@@ -3395,3 +3395,33 @@
 	wall_t.ChangeTurf(/turf/simulated/floor)
 	qdel(box)
 	qdel(U)
+
+/// The search datum can be advanced in slices and resumes where it stopped.
+/datum/unit_test/npc_borg_search_resumes_across_calls/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 20)
+	var/turf/goal = locate(T.x + 8, T.y + 7, T.z)
+	if(!goal)
+		fail("no test turf")
+		return
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/datum/npc_search/S = new /datum/npc_search(U, goal, NPC_PATH_NODE_LIMIT)
+	if(S.advance(3))
+		fail("a three-node slice finished a 15-tile search")
+	var/calls = 0
+	while(!S.advance(3) && calls < 400)
+		calls++
+	if(!length(S.result))
+		fail("the sliced search found no route")
+	else
+		if(S.result[length(S.result)] != goal)
+			fail("the sliced route does not end at the goal")
+		var/list/whole = npc_find_path(U, goal, NPC_PATH_NODE_LIMIT)
+		if(length(S.result) != length(whole))
+			fail("the sliced route is [length(S.result)] tiles, the one-shot route [length(whole)]")
+		if(S.slices <= 1)
+			fail("the search was not sliced ([S.slices] slices)")
+	qdel(U)

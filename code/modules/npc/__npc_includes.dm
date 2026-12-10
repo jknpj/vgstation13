@@ -12,6 +12,7 @@
 #include "npc_defines.dm"
 #include "npc_subsystem.dm"
 #include "npc_path.dm"
+#include "npc_search.dm"
 #include "npc_memory.dm"
 #include "npc_intent.dm"
 #include "npc_dock.dm"

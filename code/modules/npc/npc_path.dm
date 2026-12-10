@@ -36,73 +36,22 @@
 		prev = step
 	return null
 
-#define NPC_NEIGHBOUR(c) list(get_step(c, NORTH), get_step(c, SOUTH), get_step(c, EAST), get_step(c, WEST))
-
 /// Cardinal A* from the mover's turf to the goal turf. Returns a list of turfs (excluding
 /// the start) or null.
 /proc/npc_find_path(var/atom/movable/mover, var/turf/goal, var/max_nodes = NPC_PATH_NODE_LIMIT, var/mob/opener = null, var/mobs_block = FALSE, var/turf/exclude = null, var/turf/from = null)
 	if(!mover || !goal || (!from && !isturf(mover.loc)))
 		return null
-
-	var/turf/start = from ? from : get_turf(mover)
-	if(!start || start.z != goal.z)
-		return null
-	if(start == goal)
-		return list()
-
-	var/list/open = list(start)
-	var/list/came_from = list()
-	var/list/cost = list()
-	var/list/guess = list()
-	cost[start] = 0
-	guess[start] = npc_heuristic(start, goal)
-
-	var/expanded = 0
-	while(length(open))
-		expanded++
-		if(expanded > max_nodes)
-			return null
-
-		var/turf/current = open[1]
-		for(var/turf/candidate in open)
-			if(guess[candidate] < guess[current])
-				current = candidate
-
-		if(current == goal)
-			return npc_rebuild_path(came_from, current)
-
-		open -= current
-
-		for(var/turf/next in NPC_NEIGHBOUR(current))
-			if(!npc_can_step(mover, current, next, opener, mobs_block, exclude))
-				continue
-			var/tentative = cost[current] + 1
-			if(!isnull(cost[next]) && tentative >= cost[next])
-				continue
-			came_from[next] = current
-			cost[next] = tentative
-			guess[next] = tentative + npc_heuristic(next, goal)
-			if(!(next in open))
-				open += next
-
+	var/datum/npc_search/S = new(mover, goal, max_nodes, opener, mobs_block, exclude, from)
+	S.advance(max_nodes + 1)
 #if NPC_TRACE_ENABLED
-	log_game("[NPC_TRACE_PREFIX] path: no route for [mover] from ([start.x],[start.y],[start.z]) to ([goal.x],[goal.y],[goal.z]) expanded=[expanded]")
+	if(!S.result)
+		log_game("[NPC_TRACE_PREFIX] path: no route for [mover] to ([goal.x],[goal.y],[goal.z]) expanded=[S.expanded]")
 #endif
-	return null
+	return S.result
 
 /// Manhattan distance: cardinal steps only.
 /proc/npc_heuristic(var/turf/a, var/turf/b)
 	return abs(a.x - b.x) + abs(a.y - b.y)
-
-/proc/npc_rebuild_path(var/list/came_from, var/turf/end)
-	var/list/path = list(end)
-	var/turf/walker = end
-	while(came_from[walker])
-		walker = came_from[walker]
-		path.Insert(1, walker)
-	if(length(path))
-		path.Cut(1, 2) // drop the start turf: the caller is already there
-	return path
 
 /// A turf a unit could stand on: not dense, not space, no dense atom except a door it can
 /// open and other mobs.
@@ -247,5 +196,3 @@
 		prev = out[length(out)]
 		i = j + 1
 	return out
-
-#undef NPC_NEIGHBOUR
