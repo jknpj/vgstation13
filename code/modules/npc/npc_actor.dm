@@ -60,6 +60,10 @@
 	var/turf/retreat_goal
 	/// Goal of the current path, for re-planning around a failed step.
 	var/turf/path_goal
+	/// What the unit was pulling when the walk began; the walk stops if it comes loose.
+	var/atom/movable/walk_tow = null
+	/// Set when the walk parked the tow; the job reads and clears it.
+	var/tow_released_on_walk = FALSE
 	/// The next step that failed and how many consecutive fires it has failed.
 	var/turf/failed_step
 	var/failed_step_tries = 0
@@ -299,6 +303,7 @@
 	walking = TRUE
 	walk_deadline = REALTIMEOFDAY + NPC_WALK_TIMEOUT
 	path_goal = length(new_path) ? new_path[length(new_path)] : null
+	walk_tow = body ? body.pulling : null
 	failed_step = null
 	failed_step_tries = 0
 	step_repaths = 0
@@ -345,6 +350,7 @@
 /datum/npc_actor/proc/stop_walk()
 	path = list()
 	walking = FALSE
+	walk_tow = null
 
 /// Advances an incremental walk by up to `steps` tiles, without sleeping. Called by the
 /// subsystem once per fire; the job runs only when the walk is finished.
@@ -366,6 +372,10 @@
 		if(!usable())
 			stop_walk()
 			return FALSE
+		if(walk_tow && body.pulling != walk_tow && !tow_released_on_walk)
+			var/atom/movable/lost = walk_tow
+			stop_walk()
+			return fail("the towed [lost] came loose")
 		var/turf/next_turf = path[1]
 		if(istype(next_turf, /turf/space))
 			stop_walk()

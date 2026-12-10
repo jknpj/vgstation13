@@ -1180,6 +1180,35 @@
 	qdel(box)
 	qdel(U)
 
+/// A walk that loses the box it was towing stops instead of hauling on without it.
+/datum/unit_test/npc_borg_walk_stops_when_tow_lost/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 4)
+	var/turf/box_t = get_step(T, WEST)
+	var/turf/far = locate(T.x + 3, T.y, T.z)
+	if(!box_t || !far)
+		fail("no test turfs")
+		return
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/obj/structure/ore_box/box = new(box_t)
+	U.start_pulling(box)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	A.begin_path(list(get_step(T, EAST), locate(T.x + 2, T.y, T.z), far))
+	if(!A.walking)
+		fail("test setup: the walk did not start")
+		return
+	U.stop_pulling()
+	A.step_path()
+	if(A.walking)
+		fail("the walk kept going after the tow came loose")
+	if(findtext(A.last_error, "came loose") == 0)
+		fail("the tow loss was not reported ([A.last_error])")
+	qdel(box)
+	qdel(U)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)
