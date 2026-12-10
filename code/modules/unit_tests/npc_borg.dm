@@ -1336,6 +1336,90 @@
 	qdel(J.ore_box)
 	qdel(J.body)
 
+/// A unit never leaves its box on the outpost's one-tile mouth: it takes it to open ground.
+/datum/unit_test/npc_borg_box_never_parked_on_mouth/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 9)
+	// M is the one-tile mouth: open room west, walled corridor east, walls on its sides.
+	var/turf/M = T
+	var/turf/room_w = locate(M.x - 1, M.y, T.z)
+	var/turf/corridor1 = locate(M.x + 1, M.y, T.z)
+	var/turf/east_room = locate(M.x + 5, M.y, T.z)
+	var/list/walls = list(locate(M.x, M.y - 1, T.z), locate(M.x, M.y + 1, T.z))
+	for(var/x = M.x + 1 to M.x + 4)
+		walls += locate(x, T.y - 1, T.z)
+		walls += locate(x, T.y + 1, T.z)
+	for(var/turf/W in walls)
+		if(W)
+			W.ChangeTurf(/turf/simulated/wall)
+	if(!room_w || !corridor1 || !east_room)
+		fail("no test turfs")
+		return
+	var/datum/npc_borg_job/miner/J = npc_test_miner(corridor1, M, MINER_STATE_MINE)
+	var/datum/npc_actor/A = J.brain.actor
+	A.in_tick = TRUE
+	var/fires = 0
+	while(fires < 80 && !J.box_parked)
+		fires++
+		if(!J.park_box())
+			if(A.walking)
+				A.step_path()
+			else
+				J.st_mine()
+		sleep(world.tick_lag)
+	A.in_tick = FALSE
+	A.stop_walk()
+	if(!J.box_parked)
+		fail("the box was never parked (box=[get_turf(J.ore_box)] unit=[get_turf(J.body)] err=[A.last_error])")
+	else if(!npc_open_ground(get_turf(J.ore_box)))
+		fail("the box was parked on a chokepoint ([get_turf(J.ore_box)])")
+	if(get_turf(J.ore_box) == M || (locate(/obj/structure/ore_box) in M))
+		fail("the mouth tile still holds a box")
+	for(var/turf/W in walls)
+		if(W)
+			W.ChangeTurf(/turf/simulated/floor)
+	qdel(J.ore_box)
+	qdel(J.body)
+
+/// From an open tile with the box on a narrow one behind, the unit steps aside so the box can follow.
+/datum/unit_test/npc_borg_park_steps_off_open_tile/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/turf/box_t = get_step(T, SOUTH)
+	if(!box_t)
+		fail("no test turf")
+		return
+	// The box's tile is a narrow gap: walls east and west of it.
+	for(var/turf/W in list(get_step(box_t, EAST), get_step(box_t, WEST)))
+		if(W)
+			W.ChangeTurf(/turf/simulated/wall)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, box_t, MINER_STATE_MINE)
+	if(!J.park_box())
+		// expected: steps aside first
+	else
+		fail("park_box released the box from a chokepoint")
+	if(get_turf(J.body) == T)
+		fail("the unit did not step aside to let the box follow")
+	if(get_turf(J.ore_box) != T)
+		fail("the box did not follow onto the open tile ([get_turf(J.ore_box)])")
+	if(!J.park_box())
+		fail("park_box did not release the box now on open ground")
+	if(!J.box_parked)
+		fail("the box was not marked parked")
+	if(!npc_open_ground(get_turf(J.ore_box)))
+		fail("the box is not on open ground")
+	for(var/turf/W in list(get_step(box_t, EAST), get_step(box_t, WEST)))
+		if(W)
+			W.ChangeTurf(/turf/simulated/floor)
+	qdel(J.ore_box)
+	qdel(J.body)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)

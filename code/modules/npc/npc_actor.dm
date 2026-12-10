@@ -66,6 +66,8 @@
 	var/tow_released_on_walk = FALSE
 	/// Set by the job while mining: release the tow before stepping onto a narrow tile.
 	var/park_before_narrow = FALSE
+	/// Set by the walk when the tow must be taken to open ground before it can be left.
+	var/tow_needs_parking = FALSE
 	/// The next step that failed and how many consecutive fires it has failed.
 	var/turf/failed_step
 	var/failed_step_tries = 0
@@ -398,8 +400,14 @@
 		// Tow only on open ground (the user's rule): leave the box on this open tile before a
 		// one-tile passage, so it can never end up between the unit and the way back.
 		if(park_before_narrow && body.pulling && !npc_open_ground(next_turf))
-			api_release()
-			tow_released_on_walk = TRUE
+			if(npc_open_ground(get_turf(body.pulling)))
+				api_release()
+				tow_released_on_walk = TRUE
+			else
+				// The box is not on open ground: take it there before it is left.
+				stop_walk()
+				tow_needs_parking = TRUE
+				return FALSE
 		// Clear a blocking atom BEFORE stepping: a failed step can delay the next Move, so the
 		// bump would be swallowed. A clearing obstacle waits one fire (no sleep in the tick).
 		var/atom/blocker = npc_blocking_atom(next_turf, body)

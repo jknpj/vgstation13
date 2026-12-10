@@ -373,3 +373,24 @@
 /// TRUE when the ore satchel has no free slot left (`storage_slots`, bags.dm:132).
 /proc/npc_satchel_full(var/obj/item/weapon/storage/bag/ore/B)
 	return B && length(B.contents) >= B.storage_slots
+
+/// Nearest tile the unit can walk to that is open ground (npc_open_ground), other than `avoid`;
+/// a breadth-first walk over the unit's own crossing rules. Null when none is in budget.
+/proc/npc_nearest_open_ground(var/atom/movable/mover, var/turf/from, var/turf/avoid, var/max_nodes = NPC_PARK_SEARCH_NODES)
+	if(!mover || !from)
+		return null
+	var/list/queue = list(from)
+	var/list/seen = list()
+	seen[from] = TRUE
+	var/i = 1
+	while(i <= length(queue) && i <= max_nodes)
+		var/turf/T = queue[i++]
+		if(T != avoid && npc_open_ground(T))
+			return T
+		for(var/dir in cardinal)
+			var/turf/N = get_step(T, dir)
+			if(!N || seen[N] || !npc_can_step(mover, T, N, mover))
+				continue
+			seen[N] = TRUE
+			queue += N
+	return null

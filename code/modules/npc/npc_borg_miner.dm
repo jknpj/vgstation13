@@ -308,10 +308,43 @@
 			return TRUE
 	return FALSE
 
+/// Leaves the towed box on open ground, never on a chokepoint such as a one-tile passage or the
+/// outpost mouth. TRUE once released. Otherwise the unit is moving the box toward open ground: a
+/// towed box lands on the tile the unit leaves (living.dm:710-745), so from an open tile the unit
+/// steps aside to drop it there.
+/datum/npc_borg_job/miner/proc/park_box()
+	if(!ore_box || body.pulling != ore_box)
+		return FALSE
+	var/turf/box_turf = get_turf(ore_box)
+	if(npc_open_ground(box_turf))
+		brain.actor.api_release()
+		box_parked = TRUE
+		return TRUE
+	var/turf/here = get_turf(body)
+	if(npc_open_ground(here))
+		for(var/dir in cardinal)
+			var/turf/N = get_step(here, dir)
+			if(N && N != box_turf && npc_can_step(body, here, N, body))
+				brain.actor.api_step(N)
+				return FALSE
+	var/turf/spot = npc_nearest_open_ground(body, here, box_turf)
+	if(!spot)
+		warn_once("no_open_ground", "found no open ground to leave its box on; keeps towing it.")
+		brain.actor.tow_needs_parking = FALSE
+		brain.actor.park_before_narrow = FALSE
+		return FALSE
+	brain.set_intent(new /datum/npc_intent("park", spot, "take the box back to open ground"))
+	brain.actor.api_walk_to(spot)
+	return FALSE
+
 /datum/npc_borg_job/miner/proc/st_mine()
 	if(brain.actor.tow_released_on_walk)
 		brain.actor.tow_released_on_walk = FALSE
 		box_parked = TRUE
+	if(brain.actor.tow_needs_parking)
+		if(park_box() || body.pulling != ore_box)
+			brain.actor.tow_needs_parking = FALSE
+		return
 	if(body.z != outpost_z)
 		set_state(MINER_STATE_TO_OUTPOST)
 		return
@@ -349,11 +382,11 @@
 	if(!npc_in_reach(body, face))
 		brain.actor.api_walk_beside(face)
 		return
-	// Entering a one-tile passage: park the box here on open ground (a player leaves it at the
-	// tunnel mouth); the satchel carries the ore until it is emptied into the box.
+	// Entering a one-tile passage: park the box on open ground (a player leaves it at the
+	// tunnel mouth, never on the mouth itself); the satchel carries the ore until the dump.
 	if(!box_parked && body.pulling == ore_box && !npc_open_ground(face))
-		brain.actor.api_release()
-		box_parked = TRUE
+		if(!park_box())
+			return
 	npc_claim_box(face, brain)
 	brain.set_intent(new /datum/npc_intent("mine", face, "mine rock at ([face.x],[face.y])"))
 	brain.actor.api_dig(face)
