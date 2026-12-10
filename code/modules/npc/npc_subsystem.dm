@@ -29,13 +29,17 @@ var/datum/subsystem/npc_units/SSnpc_units
 	var/datum/npc_dispatcher/dispatcher = null
 	/// Wall time of the last fire, in milliseconds (status verb).
 	var/last_fire_ms = 0
+	/// Slowest unit tick in the last fire, for the status verb.
+	var/top_unit_ms = 0
+	/// Name of that unit.
+	var/top_unit_name = "-"
 
 /datum/subsystem/npc_units/New()
 	NEW_SS_GLOBAL(SSnpc_units)
 	dispatcher = new /datum/npc_dispatcher()
 
 /datum/subsystem/npc_units/stat_entry()
-	..("U:[units.len] Q:[path_queue.len] T:[last_fire_ms]ms")
+	..("U:[units.len] Q:[path_queue.len] T:[last_fire_ms]ms Top:[top_unit_name] [top_unit_ms]ms")
 
 /datum/subsystem/npc_units/fire(resumed = FALSE)
 	var/t0 = REALTIMEOFDAY
@@ -43,6 +47,8 @@ var/datum/subsystem/npc_units/SSnpc_units
 		dispatcher = new /datum/npc_dispatcher()
 	if(!resumed)
 		currentrun = units.Copy()
+		top_unit_ms = 0
+		top_unit_name = "-"
 	while(currentrun.len)
 		var/datum/npc_borg_brain/B = currentrun[currentrun.len]
 		currentrun.len--
@@ -50,6 +56,9 @@ var/datum/subsystem/npc_units/SSnpc_units
 			units -= B
 			continue
 		B.tick()
+		if(B.last_think_ms > top_unit_ms)
+			top_unit_ms = B.last_think_ms
+			top_unit_name = B.body ? B.body.name : "?"
 		if(MC_TICK_CHECK)
 			break
 	serve_path_queue(NPC_PATHS_PER_FIRE)
