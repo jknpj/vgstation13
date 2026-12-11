@@ -95,6 +95,9 @@
 #define NPC_OPEN_GROUND_SIDES 3
 /// Free cardinal sides a line input needs: one to walk in over, one to walk out over.
 #define NPC_INPUT_MIN_SIDES 2
+/// Free cardinal neighbours a tile must keep before it counts as a way out. A single one is a
+/// dead end: a unit and its towed box stall there, so docks and steps never leave just one.
+#define NPC_MIN_FREE_EXITS 2
 /// Failed digs of one face before it is remembered as a dead end.
 #define NPC_DIG_RETRIES 3
 /// Deciseconds another face is preferred after a failed dig (a stun, a drill cooldown).

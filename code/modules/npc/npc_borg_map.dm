@@ -263,10 +263,13 @@
 	return input
 
 /// Cardinal neighbours a unit could actually stand on: no dense turf and no dense object.
-/proc/npc_free_sides(var/turf/T)
+/// `exclude` is left out, so a caller can ask what a neighbour keeps once that tile turns dense.
+/proc/npc_free_sides(var/turf/T, var/turf/exclude = null)
 	. = 0
 	for(var/dir in cardinal)
 		var/turf/N = get_step(T, dir)
+		if(N == exclude)
+			continue
 		if(N && !istype(N, /turf/unsimulated/mineral) && !istype(N, /turf/space) && npc_turf_free(N))
 			.++
 
@@ -309,6 +312,11 @@
 			continue
 		var/blocked = FALSE
 		for(var/turf/N in sides)
+			// A stand tile beside the dock must keep a way out once the dock is dense: a single
+			// exit turns it into a dead end where a unit and its towed box stall.
+			if(npc_free_sides(N, T) < NPC_MIN_FREE_EXITS)
+				blocked = TRUE
+				break
 			if(!npc_dock_neighbour_reachable(mover, N, T, reach_from))
 				blocked = TRUE
 				break

@@ -1959,6 +1959,53 @@
 	npc_test_restore(record, OP)
 	npc_test_clear(T, 6)
 
+/// A dock is not placed where it would leave a stand tile with only one way out.
+/datum/unit_test/npc_borg_dock_spot_no_leaf_neighbour/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/bx = T.x
+	var/by = T.y
+	var/bz = T.z
+	npc_test_clear(T, 5)
+	var/area/mine/production/OP = new()
+	var/list/record = list()
+	for(var/dx = -5 to 5)
+		for(var/dy = -5 to 5)
+			npc_test_make(locate(bx + dx, by + dy, bz), /turf/simulated/floor, OP, record)
+	var/turf/base = locate(bx, by, bz)
+	var/turf/candidate = locate(bx + 2, by, bz)
+	var/turf/leaf = locate(bx + 2, by + 1, bz)
+	if(!base || !candidate || !leaf)
+		fail("no test turfs")
+		return
+	// The candidate's north stand tile keeps one way out once the dock is dense: walls to its
+	// west and east, open only to its north.
+	for(var/turf/W in list(locate(bx + 1, by + 1, bz), locate(bx + 3, by + 1, bz)))
+		if(W)
+			npc_test_make(W, /turf/simulated/wall, OP, record)
+	var/mob/living/silicon/robot/npc_unit/U = new(base)
+	// Everything nearer than distance three is taken by the line, so `candidate` is the nearest.
+	var/list/avoid = list()
+	for(var/dx = -2 to 2)
+		for(var/dy = -2 to 2)
+			var/turf/A = locate(bx + dx, by + dy, bz)
+			if(A && A != candidate)
+				avoid += A
+	var/turf/spot = npc_find_outpost_dock_spot(U, base, avoid, base)
+	if(!spot)
+		fail("no dock spot was found")
+	else if(spot == candidate)
+		fail("the dock left a one-exit stand tile ([spot])")
+	else if(get_dist(spot, base) <= get_dist(candidate, base))
+		fail("the chosen spot is not farther than the one-exit candidate ([spot])")
+	else if(npc_free_sides(spot) < NPC_OPEN_GROUND_SIDES)
+		fail("the chosen spot is not open on its free sides ([spot])")
+	qdel(U)
+	npc_test_restore(record, OP)
+	npc_test_clear(T, 5)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)
