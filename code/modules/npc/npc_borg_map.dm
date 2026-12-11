@@ -471,17 +471,36 @@
 		return fallback
 	return null
 
-/// Open ground: enough cardinal neighbours whose turf is not a wall, so a unit can get past the
-/// box it tows. Only the turf counts here: the unit and its box are what is being moved past, and
-/// counting them would make every mined tunnel look like a dead end.
+/// A dense object that pins a tile for towing: walls are turfs, so this catches windows, machines,
+/// doors and anchored structures. Mobs and loose movables (the unit, its ore box, a crate) can move
+/// away, so they never close a side: counting them made every mined tunnel look like a dead end.
+/proc/npc_turf_pinned(var/turf/T)
+	if(!T)
+		return FALSE
+	for(var/atom/A in T)
+		if(!A.density)
+			continue
+		if(ismob(A))
+			continue
+		if(istype(A, /atom/movable) && !A:anchored)
+			continue
+		return TRUE
+	return FALSE
+
+/// Open ground: enough cardinal neighbours a unit can actually walk its towed box past. A side is
+/// closed by a wall or by a dense fixed object (window, machine, door); the unit and its box are
+/// not fixed, so a tunnel tile beside the tow still counts. A one-tile passage is not open ground.
 /proc/npc_open_ground(var/turf/T)
 	if(!T)
 		return FALSE
 	var/n = 0
 	for(var/dir in cardinal)
 		var/turf/N = get_step(T, dir)
-		if(N && !N.density && !istype(N, /turf/unsimulated/mineral) && !istype(N, /turf/space))
-			n++
+		if(!N || N.density || istype(N, /turf/unsimulated/mineral) || istype(N, /turf/space))
+			continue
+		if(npc_turf_pinned(N))
+			continue
+		n++
 	return n >= NPC_OPEN_GROUND_SIDES
 
 /// TRUE when a conveyor on the turf can carry an ore box away right now: running, not broken and

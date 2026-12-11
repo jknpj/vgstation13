@@ -2323,6 +2323,80 @@
 	qdel(D)
 	npc_test_clear(T, 3)
 
+/// The unit and its loose towed box never close a side of the tile beside them.
+/datum/unit_test/npc_borg_open_ground_ignores_tow/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/bx = T.x
+	var/by = T.y
+	var/bz = T.z
+	npc_test_clear(T, 4)
+	var/turf/box_t = locate(bx, by, bz)
+	var/turf/here = locate(bx, by + 1, bz)
+	var/turf/loose = locate(bx + 1, by, bz)
+	if(!box_t || !here || !loose)
+		fail("no test turfs")
+		return
+	// Rock on the box's far side; the unit and a loose crate hold two of its other sides.
+	var/turf/rock = locate(bx, by - 1, bz)
+	if(rock)
+		rock.ChangeTurf(/turf/unsimulated/mineral)
+	var/obj/structure/closet/crate/C = new(loose)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(here, box_t, MINER_STATE_MINE)
+	if(!J.ore_box || J.body.pulling != J.ore_box)
+		fail("test setup: the box is not being towed")
+		return
+	if(!npc_open_ground(box_t))
+		fail("the tile beside the tow and a loose crate was not open ground")
+	qdel(C)
+	qdel(J.ore_box)
+	qdel(J.body)
+	if(rock)
+		rock.ChangeTurf(/turf/simulated/floor)
+	npc_test_clear(T, 4)
+
+/// A pocket with windows on two sides is narrow: the box is parked before the unit enters.
+/datum/unit_test/npc_borg_park_before_window_pocket/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/bx = T.x
+	var/by = T.y
+	var/bz = T.z
+	npc_test_clear(T, 4)
+	var/turf/here = locate(bx + 1, by, bz)
+	var/turf/box_t = locate(bx, by, bz)
+	var/turf/pocket = locate(bx + 2, by, bz)
+	if(!here || !box_t || !pocket)
+		fail("no test turfs")
+		return
+	// The pocket has windows north and south; only its east and west sides are open.
+	new /obj/structure/window/reinforced(locate(bx + 2, by + 1, bz))
+	new /obj/structure/window/reinforced(locate(bx + 2, by - 1, bz))
+	if(npc_open_ground(pocket))
+		fail("the window pocket counted as open ground")
+		return
+	var/datum/npc_borg_job/miner/J = npc_test_miner(here, box_t, MINER_STATE_MINE)
+	var/datum/npc_actor/A = J.brain.actor
+	if(J.body.pulling != J.ore_box)
+		fail("test setup: the box is not being towed")
+		return
+	A.park_before_narrow = TRUE
+	A.in_tick = TRUE
+	A.begin_path(list(pocket))
+	A.step_path(NPC_STEPS_PER_TICK)
+	A.in_tick = FALSE
+	if(get_turf(J.body) != pocket)
+		fail("the unit did not enter the pocket ([get_turf(J.body)])")
+	else if(J.body.pulling)
+		fail("the unit entered the window pocket still towing its box")
+	qdel(J.ore_box)
+	qdel(J.body)
+	npc_test_clear(T, 4)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)
