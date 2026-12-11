@@ -64,6 +64,9 @@
 #define NPC_THREAT_CLEAR_TICKS 100
 /// Longest walk command before the actor gives up and re-plans.
 #define NPC_WALK_TIMEOUT 120 SECONDS
+/// Consecutive thinks without a step before a walk fails (tg's pathing failures): 120 s at
+/// NPC_THINK_WAIT (10 ds per think), the same budget the wall-clock walk timeout allows.
+#define NPC_MAX_PATHING_FAILURES 120
 /// Reserved for deploy-scale checks; long routes are tried locally first now.
 #define NPC_LONG_PATH_DISTANCE 24
 /// One decisecond in milliseconds: the engine timer unit (REALTIMEOFDAY) is deciseconds.

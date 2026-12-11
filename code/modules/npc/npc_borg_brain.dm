@@ -200,6 +200,22 @@
 		retreat_warned = TRUE
 		message_admins("[NPC_TRACE_PREFIX] unit [body.name] is damaged ([body.health]/[body.maxHealth]) and standing by at ([R.x],[R.y],[R.z]).")
 
+/// A think in which the unit cannot take a step (stunned, locked down, disabled, off the map).
+/// The walk still ages toward its failure limit and the low-cell recharge decision is still taken,
+/// so a frozen walk cannot sit at `walking` forever and the unit acts once it can move again.
+/datum/npc_borg_brain/proc/frozen_think()
+	if(actor.walking)
+		actor.note_walk_failure()
+	if(halted || recharge_mode)
+		return
+	// Only when the dock is already there: a frozen unit must not halt on a missing dock.
+	if(body && body.npc_dock && !body.npc_dock.gcDestroyed && should_recharge())
+	{
+		recharge_mode = TRUE
+		actor.stop_walk()
+		actor.dig_cancel = TRUE
+	}
+
 /// One subsystem fire for this unit: guards, incremental movement, the retreat rules,
 /// then one job step. Never sleeps.
 /datum/npc_borg_brain/proc/tick()
@@ -220,9 +236,16 @@
 			halt("chassis destroyed")
 		else if(!body.get_cell())
 			halt("chassis has no power cell")
+		else if(!isturf(body.loc))
+		{
+			// Off the map (in a container, a pipe): no step is possible, but the walk ages.
+			frozen_think()
+		}
 		else if(body.lockdown || !body.canmove)
 		{
-			// Lockdown backoff: no work, no spam.
+			// Lockdown backoff: no work, no spam. A frozen unit still ages its walk and keeps
+			// the recharge decision, so it acts the moment it can move again.
+			frozen_think()
 		}
 		else if(!body.is_component_functioning("power cell") || !body.is_component_functioning("actuator"))
 		{
@@ -235,6 +258,7 @@
 				message_admins("[NPC_TRACE_PREFIX] unit [body.name] is disabled (a vital component is destroyed); needs repair at robotics.")
 			}
 			disabled = TRUE
+			frozen_think()
 		}
 		else
 		{
@@ -247,6 +271,7 @@
 			if(body.stat != CONSCIOUS)
 			{
 				// Stunned or knocked down: wait it out, but do not spin forever.
+				frozen_think()
 				if(!unconscious_since)
 					unconscious_since = world.time
 				else if(world.time - unconscious_since > NPC_UNCONSCIOUS_LIMIT)

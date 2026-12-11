@@ -2151,6 +2151,54 @@
 	qdel(C)
 	npc_test_clear(T, 3)
 
+/// A stunned unit's walk still fails after the failure limit, and its cell decision still runs.
+/datum/unit_test/npc_borg_stunned_walk_times_out/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	var/datum/npc_actor/A = J.brain.actor
+	var/turf/goal = locate(T.x + 3, T.y, T.z)
+	var/obj/machinery/recharge_station/npc_dock/D = new(get_step(T, SOUTH))
+	J.body.npc_dock = D
+	// A real stun: update_canmove() takes the unit's movement away.
+	J.body.Stun(300)
+	if(J.body.canmove)
+		fail("test setup: the stun did not stop the unit")
+		return
+	A.in_tick = TRUE
+	A.begin_path(list(get_step(T, EAST), get_step(get_step(T, EAST), EAST), goal))
+	A.in_tick = FALSE
+	for(var/i = 1 to NPC_MAX_PATHING_FAILURES)
+		J.brain.tick()
+	if(A.walking)
+		fail("the walk was still queued after [NPC_MAX_PATHING_FAILURES] frozen thinks")
+	else if(findtext(A.last_error, "thinks without a step") == 0)
+		fail("the frozen walk did not fail with a named failure ([A.last_error])")
+	// A landed step resets the counter.
+	J.body.SetStunned(0)
+	if(!J.body.canmove)
+		fail("test setup: the unit did not recover from the stun")
+		return
+	A.in_tick = TRUE
+	A.begin_path(list(get_step(T, EAST)))
+	A.in_tick = FALSE
+	J.brain.tick()
+	if(A.pathing_failures)
+		fail("a landed step did not reset the pathing failures ([A.pathing_failures])")
+	// The low-cell decision still fires while the unit cannot move.
+	J.body.Stun(300)
+	var/obj/item/weapon/cell/C = J.body.get_cell()
+	C.charge = round(C.maxcharge * NPC_RECHARGE_FRACTION)
+	J.brain.tick()
+	if(!J.brain.recharge_mode)
+		fail("the low-cell recharge decision did not fire while frozen")
+	qdel(J.body)
+	qdel(D)
+	npc_test_clear(T, 5)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)

@@ -52,6 +52,8 @@
 	var/in_tick = FALSE
 	/// REALTIMEOFDAY deadline for the incremental walk.
 	var/walk_deadline = 0
+	/// Consecutive thinks without a successful step in the current walk (tg's pathing failures).
+	var/pathing_failures = 0
 	/// Fires spent waiting for a dense obstacle (a mob, a door) to clear.
 	var/obstacle_wait = 0
 	/// Set by the brain when a retreat must abort the spawned dig.
@@ -319,6 +321,7 @@
 	failed_step = null
 	failed_step_tries = 0
 	step_repaths = 0
+	pathing_failures = 0
 	last_error = "-"
 	last_error_code = null
 	return FALSE // still walking; the caller acts again when it arrives
@@ -373,6 +376,23 @@
 	path = list()
 	walking = FALSE
 	walk_tow = null
+	pathing_failures = 0
+
+/// Counts a think in which the current walk could not take a step. At the limit the walk fails, so
+/// the job re-plans instead of holding `walking` forever (tg's consecutive pathing attempts).
+/datum/npc_actor/proc/note_walk_failure()
+	if(!walking)
+		return FALSE
+	pathing_failures++
+	if(pathing_failures < NPC_MAX_PATHING_FAILURES)
+		return FALSE
+	var/remaining = length(path)
+	stop_walk()
+	return fail("walk failed: [remaining] tiles still to go after [NPC_MAX_PATHING_FAILURES] thinks without a step")
+
+/// A landed step resets the consecutive failures.
+/datum/npc_actor/proc/note_walk_step()
+	pathing_failures = 0
 
 /// Advances an incremental walk by up to `steps` tiles, without sleeping. Called by the
 /// subsystem once per fire; the job runs only when the walk is finished.
@@ -440,6 +460,7 @@
 				break
 			if(!cleared)
 				step_failed(next_turf)
+				note_walk_failure()
 				return FALSE
 			if(get_turf(body) == next_turf)
 				obstacle_wait = 0
@@ -451,10 +472,12 @@
 		// case. Move() is the player's step and still performs the engine bump.
 		if(!api_step(next_turf))
 			step_failed(next_turf)
+			note_walk_failure()
 			return FALSE // wait a fire, re-path, or abandon; never spin on one tile
 		obstacle_wait = 0
 		failed_step = null
 		failed_step_tries = 0
+		note_walk_step()
 		path.Cut(1, 2)
 		moved++
 	if(!length(path))
