@@ -18,6 +18,7 @@
 #include "names.dm"
 #include "nanoui_templates.dm"
 #include "npc_borg.dm"
+#include "npc_borg_traps.dm"
 #include "nanoui_encoding.dm"
 #include "nanoui_assets.dm"
 #include "reagent_recipe_collisions.dm"
