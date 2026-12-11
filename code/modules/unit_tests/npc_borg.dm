@@ -2285,6 +2285,44 @@
 	qdel(J.body)
 	npc_test_clear(T, 6)
 
+/// A fully charged unit inside its dock is released and its job continues.
+/datum/unit_test/npc_borg_docked_unit_is_released/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 3)
+	var/turf/dock_t = get_step(T, EAST)
+	if(!dock_t)
+		fail("no dock turf")
+		return
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	var/datum/npc_actor/A = J.brain.actor
+	var/obj/machinery/recharge_station/npc_dock/D = new(dock_t)
+	D.prepare()
+	D.stat = 0
+	J.body.npc_dock = D
+	A.in_tick = TRUE
+	var/entered = A.api_enter(D)
+	A.in_tick = FALSE
+	if(!entered || J.body.loc != D)
+		fail("test setup: the unit did not enter its dock (err=[A.last_error])")
+		qdel(D)
+		qdel(J.body)
+		return
+	var/obj/item/weapon/cell/C = J.body.get_cell()
+	C.charge = C.maxcharge
+	J.brain.tick()
+	if(J.body.loc == D)
+		fail("the fully charged unit stayed inside its dock")
+	else if(J.brain.recharge_mode)
+		fail("the released unit stayed in recharge mode")
+	else if(J.state != MINER_STATE_GEAR)
+		fail("the released unit did not continue its job (state=[J.state])")
+	qdel(J.body)
+	qdel(D)
+	npc_test_clear(T, 3)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)

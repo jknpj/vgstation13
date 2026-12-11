@@ -236,9 +236,11 @@
 			halt("chassis destroyed")
 		else if(!body.get_cell())
 			halt("chassis has no power cell")
-		else if(!isturf(body.loc))
+		else if(!isturf(body.loc) && !istype(body.loc, /obj/machinery/recharge_station))
 		{
-			// Off the map (in a container, a pipe): no step is possible, but the walk ages.
+			// Off the map (in a container, a pipe): no step is possible, but the walk ages. A unit
+			// inside its dock has loc = the dock machine, which is the recharge flow's own state,
+			// not a frozen one: it must fall through to think() so do_recharge() can release it.
 			frozen_think()
 		}
 		else if(body.lockdown || !body.canmove)
