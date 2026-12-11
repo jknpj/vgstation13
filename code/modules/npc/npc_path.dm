@@ -152,7 +152,7 @@
 	if(!istype(A, /obj/structure/ore_box) || A.anchored || !origin || !dest)
 		return FALSE
 	// Walking into your own towed box breaks the pull and jams it ahead of you.
-	if(mover && mover:pulling == A)
+	if(mover && ismob(mover) && mover:pulling == A)
 		return FALSE
 	var/sdir = get_dir(origin, dest)
 	if(sdir & (sdir - 1))

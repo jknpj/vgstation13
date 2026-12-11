@@ -1787,6 +1787,26 @@
 	qdel(J.body)
 	qdel(D)
 
+/// npc_pushable reads the tow link only on mobs: a non-mob mover must not runtime.
+/datum/unit_test/npc_borg_pushable_with_item_mover/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 3)
+	var/turf/dest = get_step(T, EAST)
+	var/turf/beyond = get_step(dest, EAST)
+	if(!dest || !beyond)
+		fail("no test turfs")
+		return
+	var/obj/structure/ore_box/box = new(T)
+	var/obj/item/mover = new /obj/item(T)
+	var/pushable = npc_pushable(box, T, dest, mover)
+	if(!pushable)
+		fail("an unanchored ore box with a free tile beyond was not pushable ([pushable])")
+	qdel(mover)
+	qdel(box)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)
