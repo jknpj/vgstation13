@@ -1700,7 +1700,8 @@
 	var/list/avoid = list(input, boarding)
 	for(var/turf/N in range(1, input))
 		avoid += N
-	var/turf/spot = npc_find_outpost_dock_spot(input, avoid)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/turf/spot = npc_find_outpost_dock_spot(U, input, avoid, npc_standable_near(input))
 	if(!spot)
 		fail("no outpost dock spot was found")
 	else
@@ -1714,6 +1715,7 @@
 			fail("the spot is too close to the input ([get_dist(spot, input)])")
 		if(spot == corridor1 || spot == corridor2)
 			fail("the spot is inside the one-tile corridor")
+	qdel(U)
 	npc_test_restore(record, OP)
 	npc_test_clear(T, 8)
 
@@ -1806,6 +1808,156 @@
 		fail("an unanchored ore box with a free tile beyond was not pushable ([pushable])")
 	qdel(mover)
 	qdel(box)
+/// A dock is not placed among dense machinery just because the floor turfs are non-dense.
+/datum/unit_test/npc_borg_dock_spot_not_among_machines/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/bx = T.x
+	var/by = T.y
+	var/bz = T.z
+	npc_test_clear(T, 5)
+	var/area/mine/production/OP = new()
+	var/list/record = list()
+	for(var/dx = -5 to 5)
+		for(var/dy = -5 to 5)
+			npc_test_make(locate(bx + dx, by + dy, bz), /turf/simulated/floor, OP, record)
+	var/turf/base = locate(bx, by, bz)
+	var/turf/bad = locate(bx + 2, by, bz)
+	var/turf/gap = locate(bx, by + 2, bz)
+	if(!base || !bad || !gap)
+		fail("no test turfs")
+		return
+	// Dense machinery on the ring around the line; the floor turfs underneath stay non-dense.
+	// `bad` is left free but its neighbours are covered; `gap` is a two-sided passage out.
+	for(var/dx = -2 to 2)
+		for(var/dy = -2 to 2)
+			if(abs(dx) <= 1 && abs(dy) <= 1)
+				continue
+			if((dx == 2 && dy == 0) || (dx == 0 && dy == 2))
+				continue
+			var/turf/M = locate(bx + dx, by + dy, bz)
+			if(M)
+				new /obj/structure/table(M)
+	new /obj/structure/table(locate(bx + 3, by, bz))
+	var/mob/living/silicon/robot/npc_unit/U = new(base)
+	var/list/avoid = list()
+	for(var/dx = -1 to 1)
+		for(var/dy = -1 to 1)
+			avoid += locate(bx + dx, by + dy, bz)
+	if(!npc_turf_free(bad))
+		fail("fixture: the machine-ring tile is not free")
+		return
+	var/turf/spot = npc_find_outpost_dock_spot(U, base, avoid, base)
+	if(!spot)
+		fail("no dock spot was found")
+	else if(spot == bad)
+		fail("the machine-covered tile was chosen ([spot])")
+	else if(npc_free_sides(spot) < NPC_OPEN_GROUND_SIDES)
+		fail("the chosen spot is not open on its free sides ([spot])")
+	else if(get_dist(spot, base) <= get_dist(bad, base))
+		fail("the chosen spot is not farther than the machine-covered tile")
+	qdel(U)
+	npc_test_restore(record, OP)
+	npc_test_clear(T, 5)
+
+/// A tile pocketed away from the line is not chosen even though its own floor is free.
+/datum/unit_test/npc_borg_dock_spot_not_sealed_pocket/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/bx = T.x
+	var/by = T.y
+	var/bz = T.z
+	npc_test_clear(T, 6)
+	var/area/mine/production/OP = new()
+	var/list/record = list()
+	for(var/dx = -6 to 6)
+		for(var/dy = -6 to 6)
+			npc_test_make(locate(bx + dx, by + dy, bz), /turf/simulated/floor, OP, record)
+	var/turf/base = locate(bx, by, bz)
+	var/turf/pocket = locate(bx + 3, by, bz)
+	if(!base || !pocket)
+		fail("no test turfs")
+		return
+	// A sealed three-by-three room with `pocket` at its centre: free floor, no way in.
+	for(var/dx = 1 to 5)
+		for(var/dy = -2 to 2)
+			if(dx >= 2 && dx <= 4 && abs(dy) <= 1)
+				continue
+			if(abs(dx - 3) <= 1 && dy == 0 && dx == 3)
+				continue
+			var/turf/W = locate(bx + dx, by + dy, bz)
+			if(W && (dx < 2 || dx > 4 || abs(dy) > 1))
+				npc_test_make(W, /turf/simulated/wall, OP, record)
+	var/mob/living/silicon/robot/npc_unit/U = new(base)
+	// Everything up to the pocket's own ring is taken by the line, so it is the nearest candidate.
+	var/list/avoid = list()
+	for(var/dx = -3 to 3)
+		for(var/dy = -3 to 3)
+			var/turf/A = locate(bx + dx, by + dy, bz)
+			if(A && A != pocket)
+				avoid += A
+	var/turf/spot = npc_find_outpost_dock_spot(U, base, avoid, base)
+	if(!spot)
+		fail("no dock spot was found")
+	else if(spot == pocket)
+		fail("the sealed pocket was chosen ([spot])")
+	else if(get_dist(spot, base) <= get_dist(pocket, base))
+		fail("the chosen spot is not farther than the sealed pocket")
+	else if(npc_free_sides(spot) < NPC_OPEN_GROUND_SIDES)
+		fail("the chosen spot is not open on its free sides ([spot])")
+	qdel(U)
+	npc_test_restore(record, OP)
+	npc_test_clear(T, 6)
+
+/// A second dock never takes the only entry tile of a dock already standing in the line.
+/datum/unit_test/npc_borg_second_dock_keeps_first_reachable/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/bx = T.x
+	var/by = T.y
+	var/bz = T.z
+	npc_test_clear(T, 6)
+	var/area/mine/production/OP = new()
+	var/list/record = list()
+	for(var/dx = -6 to 6)
+		for(var/dy = -6 to 6)
+			npc_test_make(locate(bx + dx, by + dy, bz), /turf/simulated/floor, OP, record)
+	var/turf/base = locate(bx, by, bz)
+	var/turf/dock_t = locate(bx + 3, by, bz)
+	var/turf/entry = locate(bx + 3, by + 1, bz)
+	if(!base || !dock_t || !entry)
+		fail("no test turfs")
+		return
+	// The standing dock is in an alcove: `entry` is its only free neighbour.
+	for(var/turf/W in list(locate(bx + 2, by, bz), locate(bx + 4, by, bz), locate(bx + 3, by - 1, bz)))
+		if(W)
+			npc_test_make(W, /turf/simulated/wall, OP, record)
+	var/obj/machinery/recharge_station/npc_dock/D = new(dock_t)
+	var/mob/living/silicon/robot/npc_unit/U = new(base)
+	// Everything nearer than the alcove entry is taken by the line, so `entry` is the nearest.
+	var/list/avoid = list()
+	for(var/dx = -3 to 3)
+		for(var/dy = -3 to 3)
+			var/turf/A = locate(bx + dx, by + dy, bz)
+			if(A && A != entry)
+				avoid += A
+	var/turf/spot = npc_find_outpost_dock_spot(U, base, avoid, base)
+	if(!spot)
+		fail("no dock spot was found")
+	else if(spot == entry)
+		fail("the second dock took the standing dock's only entry ([spot])")
+	else if(!npc_dock_neighbour_reachable(U, entry, spot, base))
+		fail("the chosen spot walls off the standing dock's entry ([spot])")
+	qdel(U)
+	qdel(D)
+	npc_test_restore(record, OP)
+	npc_test_clear(T, 6)
 
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()

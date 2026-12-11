@@ -225,6 +225,9 @@
 		reuse = D
 		break
 	if(!reuse)
+		// The dock is built beside the line: start the reachability search at the line input, so
+		// the route checked is the one the unit will actually walk from the floor.
+		var/turf/reach_from = (endpoint_turf && npc_standable_near(endpoint_turf)) || outpost_turf
 		var/list/avoid = list()
 		if(outpost_dock_turf)
 			avoid += outpost_dock_turf
@@ -232,7 +235,7 @@
 			avoid += endpoint_turf
 			for(var/turf/T in range(1, endpoint_turf))
 				avoid += T
-		var/turf/spot = npc_find_outpost_dock_spot(near, avoid)
+		var/turf/spot = reach_from ? npc_find_outpost_dock_spot(body, near, avoid, reach_from) : null
 		if(spot)
 			reuse = npc_build_dock(spot)
 	if(!reuse)

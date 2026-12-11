@@ -262,33 +262,74 @@
 		return null
 	return input
 
-/// Nearest free outpost tile for a recharge dock: outpost area, open ground, no door, not in
-/// `avoid`, and not a cut tile (a dense dock there must not split its neighbours). Null if none.
-/proc/npc_find_outpost_dock_spot(var/turf/near, var/list/avoid)
-	if(!near)
+/// Cardinal neighbours a unit could actually stand on: no dense turf and no dense object.
+/proc/npc_free_sides(var/turf/T)
+	. = 0
+	for(var/dir in cardinal)
+		var/turf/N = get_step(T, dir)
+		if(N && !istype(N, /turf/unsimulated/mineral) && !istype(N, /turf/space) && npc_turf_free(N))
+			.++
+
+/// The turfs npc_free_sides counts, for the dock placement checks.
+/proc/npc_free_side_turfs(var/turf/T)
+	var/list/out = list()
+	if(!T)
+		return out
+	for(var/dir in cardinal)
+		var/turf/N = get_step(T, dir)
+		if(N && !istype(N, /turf/unsimulated/mineral) && !istype(N, /turf/space) && npc_turf_free(N))
+			out += N
+	return out
+
+/// TRUE when a unit at `reach_from` can reach the free neighbour `N` of a turf `T` that is about
+/// to become dense: the search never steps through `T`.
+/proc/npc_dock_neighbour_reachable(var/mob/living/mover, var/turf/N, var/turf/T, var/turf/reach_from)
+	if(!mover || !N || !T || !reach_from)
+		return FALSE
+	if(N == reach_from)
+		return TRUE
+	return length(npc_find_path(mover, N, NPC_PATH_NODE_LIMIT, mover, FALSE, T, reach_from)) > 0
+
+/// Nearest free outpost tile for a recharge dock. A candidate must be inside the outpost, free,
+/// doorless, not in `avoid`, open on its free sides, entered from `reach_from` without stepping
+/// through the dock tile (so a sealed pocket is refused), and it must not wall off a dock already
+/// standing near the line. Null when there is none.
+/proc/npc_find_outpost_dock_spot(var/mob/living/mover, var/turf/near, var/list/avoid, var/turf/reach_from)
+	if(!mover || !near || !reach_from)
 		return null
 	var/turf/best
 	for(var/turf/T in range(NPC_OUTPOST_DOCK_RADIUS, near))
 		if(avoid && (T in avoid))
 			continue
-		if(!npc_turf_in_outpost(T) || !npc_turf_free(T) || npc_turf_has_door(T) || !npc_open_ground(T))
+		if(!npc_turf_in_outpost(T) || !npc_turf_free(T) || npc_turf_has_door(T))
 			continue
-		// A dock is dense: the tile must not be the only way between its walkable neighbours.
-		var/list/sides = list()
-		for(var/dir in cardinal)
-			var/turf/N = get_step(T, dir)
-			if(N && npc_turf_walkable(N))
-				sides += N
-		if(length(sides) > 1)
-			var/list/blocked = FALSE
-			var/obj/item/probe = new /obj/item(sides[1])
-			for(var/i = 2 to length(sides))
-				if(!length(npc_find_path(probe, sides[i], 80, null, FALSE, T)))
-					blocked = TRUE
-					break
-			qdel(probe)
-			if(blocked)
+		// The dock itself will be dense: every free neighbour must stay reachable without it.
+		var/list/sides = npc_free_side_turfs(T)
+		if(length(sides) < NPC_OPEN_GROUND_SIDES)
+			continue
+		var/blocked = FALSE
+		for(var/turf/N in sides)
+			if(!npc_dock_neighbour_reachable(mover, N, T, reach_from))
+				blocked = TRUE
+				break
+		if(blocked)
+			continue
+		// A new dock must not wall off a dock already standing in the line.
+		for(var/obj/machinery/recharge_station/npc_dock/D in range(NPC_OUTPOST_DOCK_RADIUS, near))
+			if(D.z != near.z)
 				continue
+			var/kept = FALSE
+			for(var/turf/N in npc_free_side_turfs(D))
+				if(N == T)
+					continue
+				if(npc_dock_neighbour_reachable(mover, N, T, reach_from))
+					kept = TRUE
+					break
+			if(!kept)
+				blocked = TRUE
+				break
+		if(blocked)
+			continue
 		if(!best || get_dist(near, T) < get_dist(near, best))
 			best = T
 	return best
