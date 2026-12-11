@@ -2115,6 +2115,42 @@
 			W.ChangeTurf(/turf/simulated/floor)
 	npc_test_clear(T, 4)
 
+/// A running conveyor carries the box off, so it is never a park spot.
+/datum/unit_test/npc_borg_park_box_on_belt/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 3)
+	var/turf/here = get_step(T, EAST)
+	var/turf/box_t = T
+	if(!here || !box_t)
+		fail("no test turfs")
+		return
+	var/obj/machinery/conveyor/C = new(box_t)
+	C.operating = 1
+	C.stat = 0
+	var/datum/npc_borg_job/miner/J = npc_test_miner(here, box_t, MINER_STATE_MINE)
+	if(!J.ore_box || J.body.pulling != J.ore_box)
+		fail("test setup: the box is not being towed")
+		return
+	if(!npc_turf_moves_objects(box_t))
+		fail("test setup: the conveyor does not count as moving objects")
+		return
+	var/datum/npc_actor/A = J.brain.actor
+	A.in_tick = TRUE
+	if(J.park_box())
+		fail("the box was released on a running conveyor")
+	if(J.box_parked)
+		fail("the box was marked parked on a running conveyor")
+	if(J.body.pulling != J.ore_box)
+		fail("the unit let go of the box on a running conveyor")
+	A.in_tick = FALSE
+	qdel(J.ore_box)
+	qdel(J.body)
+	qdel(C)
+	npc_test_clear(T, 3)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)

@@ -377,18 +377,18 @@
 		return FALSE
 	var/turf/box_turf = get_turf(ore_box)
 	var/turf/here = get_turf(body)
-	// Releasing leaves the box dense where it lies: the unit must keep a real way out from where
-	// it stands, not a single exit that a following step would seal.
-	if(npc_open_ground(box_turf) && npc_free_sides(here) >= NPC_MIN_FREE_EXITS)
+	// A running conveyor carries the box off mid-dump: it is never a park spot.
+	if(!npc_turf_moves_objects(box_turf) && npc_open_ground(box_turf) && npc_free_sides(here) >= NPC_MIN_FREE_EXITS)
 		brain.actor.api_release()
 		box_parked = TRUE
 		return TRUE
-	if(npc_open_ground(here))
+	// The box follows onto `here`: neither it nor the step tile may be a belt, and the step tile
+	// must keep its own way out once the box lands.
+	if(npc_open_ground(here) && !npc_turf_moves_objects(here))
 		for(var/dir in cardinal)
 			var/turf/N = get_step(here, dir)
 			if(!N || N == box_turf || !npc_can_step(body, here, N, body))
 				continue
-			// The box follows onto this tile: the step tile must keep its own way out.
 			if(npc_free_sides(N, here) < NPC_MIN_FREE_EXITS)
 				continue
 			brain.actor.api_step(N)
@@ -469,6 +469,15 @@
 		return
 	if(!npc_in_reach(body, ore_box))
 		brain.actor.api_walk_beside(ore_box)
+		return
+	// A box on a running conveyor is not steady: it slides off mid-dump. Take it off the belt
+	// first, then dump into it where it stops.
+	if(npc_turf_moves_objects(get_turf(ore_box)))
+		if(body.pulling != ore_box)
+			if(!brain.actor.api_pull(ore_box))
+				brain.actor.api_walk_beside(ore_box)
+			return
+		park_box()
 		return
 	if(satchel_amount() > 0)
 		brain.actor.api_use_with(bag(), ore_box)

@@ -484,6 +484,17 @@
 			n++
 	return n >= NPC_OPEN_GROUND_SIDES
 
+/// TRUE when a conveyor on the turf can carry an ore box away right now: running, not broken and
+/// not unpowered (conveyor2.dm: operating is 1 forward, -1 backward, 0 off; process() returns on
+/// BROKEN/NOPOWER/FORCEDISABLE and moves every unanchored atom on the tile).
+/proc/npc_turf_moves_objects(var/turf/T)
+	if(!T)
+		return FALSE
+	for(var/obj/machinery/conveyor/C in T)
+		if(C.operating && !(C.stat & (BROKEN | NOPOWER | FORCEDISABLE)))
+			return TRUE
+	return FALSE
+
 /// TRUE when the ore satchel has no free slot left (`storage_slots`, bags.dm:132).
 /proc/npc_satchel_full(var/obj/item/weapon/storage/bag/ore/B)
 	return B && length(B.contents) >= B.storage_slots
@@ -499,7 +510,7 @@
 	var/i = 1
 	while(i <= length(queue) && i <= max_nodes)
 		var/turf/T = queue[i++]
-		if(T != avoid && npc_open_ground(T))
+		if(T != avoid && npc_open_ground(T) && !npc_turf_moves_objects(T))
 			return T
 		for(var/dir in cardinal)
 			var/turf/N = get_step(T, dir)
