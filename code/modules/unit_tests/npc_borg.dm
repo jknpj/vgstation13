@@ -2199,6 +2199,92 @@
 	qdel(D)
 	npc_test_clear(T, 5)
 
+/// A second walk request in the same think replaces the target instead of failing on budget.
+/datum/unit_test/npc_borg_walk_retarget_replaces_target/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 6)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	var/datum/npc_actor/A = J.brain.actor
+	var/turf/first = locate(T.x + 4, T.y, T.z)
+	var/turf/second = locate(T.x, T.y + 4, T.z)
+	if(!first || !second)
+		fail("no test turfs")
+		return
+	A.in_tick = TRUE
+	A.paths_this_think = 0
+	A.api_walk_to(first, FALSE, FALSE)
+	if(!A.walking)
+		fail("test setup: the first walk did not start")
+		return
+	A.api_walk_to(second, FALSE, FALSE)
+	A.in_tick = FALSE
+	if(findtext(A.last_error, "path budget") != 0)
+		fail("the second walk was refused for budget ([A.last_error])")
+	else if(A.retarget_target != second)
+		fail("the second walk did not replace the target")
+	else if(A.walking)
+		fail("the replaced walk was not stopped")
+	// The next think plans the replaced target within its budget.
+	A.in_tick = TRUE
+	A.paths_this_think = 0
+	A.apply_retarget()
+	var/planned = A.walking && A.path_goal && get_dist(A.path_goal, second) <= 1
+	A.in_tick = FALSE
+	if(!planned)
+		fail("the replaced target was not planned on the next think (walking=[A.walking] goal=[A.path_goal])")
+	qdel(J.body)
+	npc_test_clear(T, 6)
+
+/// After the area is mined out, standby finishes the walk it has and then walks to the dock.
+/datum/unit_test/npc_borg_standby_station_after_exhausted/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 6)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_STANDBY)
+	var/datum/npc_actor/A = J.brain.actor
+	var/turf/dock = locate(T.x + 4, T.y, T.z)
+	var/turf/disembark = locate(T.x + 2, T.y + 2, T.z)
+	if(!dock || !disembark)
+		fail("no test turfs")
+		return
+	J.station_z = T.z
+	J.station_dock_turf = dock
+	J.area_exhausted = TRUE
+	// The think the disembark walk was issued in: a walk is live and the budget is spent.
+	A.in_tick = TRUE
+	A.begin_path(list(disembark))
+	A.paths_this_think = NPC_PATHS_PER_THINK
+	J.st_standby()
+	A.in_tick = FALSE
+	if(findtext(A.last_error, "path budget") != 0)
+		fail("standby refused the dock walk for budget ([A.last_error])")
+	// The disembark finishes; the next think walks to the dock.
+	A.stop_walk()
+	A.paths_this_think = 0
+	A.in_tick = TRUE
+	J.st_standby()
+	var/started = A.walking
+	A.in_tick = FALSE
+	if(!started)
+		fail("standby did not start the walk to the station dock ([A.last_error])")
+		return
+	A.in_tick = TRUE
+	for(var/fire = 1 to 10)
+		A.paths_this_think = 0
+		A.step_path(NPC_STEPS_PER_TICK)
+		if(J.at_station_dock())
+			break
+	A.in_tick = FALSE
+	if(!J.at_station_dock())
+		fail("the unit did not reach the station dock ([get_turf(J.body)])")
+	qdel(J.body)
+	npc_test_clear(T, 6)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)

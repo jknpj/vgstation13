@@ -790,7 +790,7 @@
 	if(area_exhausted)
 		if(ride(FALSE) && at_station_dock())
 			brain.halt("mining area exhausted")
-		else if(body.z == station_z && station_dock_turf)
+		else if(body.z == station_z && station_dock_turf && !brain.actor.walking)
 			brain.actor.api_walk_to(station_dock_turf)
 		return
 	warn_once("standby", "has no usable ore line or box; standing by.")

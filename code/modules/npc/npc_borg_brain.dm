@@ -293,9 +293,16 @@
 				}
 				else if(recharge_mode && !should_recharge())
 					recharge_mode = FALSE
+				// A target requested over a live walk gets this think: the replaced walk is
+				// planned inside the think's own path budget (tg's update_movement_target).
+				if(actor.retarget_target)
+				{
+					actor.paths_this_think = 0
+					actor.apply_retarget()
+				}
 				// A live retreat path is stepped BEFORE the threat is re-evaluated: otherwise
 				// do_retreat() would see `walking` every fire and never move the unit (B2).
-				if(actor.walking && retreating)
+				else if(actor.walking && retreating)
 				{
 					var/w0 = REALTIMEOFDAY
 					actor.step_path(NPC_STEPS_PER_TICK)

@@ -54,6 +54,10 @@
 	var/walk_deadline = 0
 	/// Consecutive thinks without a successful step in the current walk (tg's pathing failures).
 	var/pathing_failures = 0
+	/// A walk target requested while another walk was active: it replaces the walk next think,
+	/// inside that think's path budget (tg's update_movement_target).
+	var/turf/retarget_target
+	var/retarget_mobs_block = TRUE
 	/// Fires spent waiting for a dense obstacle (a mob, a door) to clear.
 	var/obstacle_wait = 0
 	/// Set by the brain when a retreat must abort the spawned dig.
@@ -191,6 +195,15 @@
 		return fail("goal ([T.x],[T.y],[T.z]) was abandoned after repeated failures", NPC_FAIL_NO_ROUTE)
 	if(get_turf(body) == T)
 		return TRUE
+	if(walking)
+		// A new target replaces the current walk (tg's update_movement_target): the new path is
+		// planned on the next think inside that think's budget, never refused for this one.
+		if(path_goal == T)
+			return FALSE
+		retarget_target = T
+		retarget_mobs_block = mobs_block
+		stop_walk()
+		return FALSE
 	if(!path_allowed(T))
 		return fail("path budget spent for this think")
 
@@ -322,6 +335,7 @@
 	failed_step_tries = 0
 	step_repaths = 0
 	pathing_failures = 0
+	retarget_target = null
 	last_error = "-"
 	last_error_code = null
 	return FALSE // still walking; the caller acts again when it arrives
@@ -393,6 +407,18 @@
 /// A landed step resets the consecutive failures.
 /datum/npc_actor/proc/note_walk_step()
 	pathing_failures = 0
+
+/// Starts the walk requested while another was active, on this think's budget. TRUE when one ran.
+/datum/npc_actor/proc/apply_retarget()
+	if(!retarget_target)
+		return FALSE
+	var/turf/T = retarget_target
+	var/mobs = retarget_mobs_block
+	retarget_target = null
+	if(!T || T.gcDestroyed)
+		return FALSE
+	walk_to_turf(T, null, FALSE, mobs)
+	return TRUE
 
 /// Advances an incremental walk by up to `steps` tiles, without sleeping. Called by the
 /// subsystem once per fire; the job runs only when the walk is finished.
