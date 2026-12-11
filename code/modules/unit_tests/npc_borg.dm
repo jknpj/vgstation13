@@ -2075,6 +2075,46 @@
 	qdel(J.body)
 	npc_test_clear(T, 4)
 
+/// A tunnel tile beside the towed box is still open ground to park on.
+/datum/unit_test/npc_borg_open_ground_with_tow/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/bx = T.x
+	var/by = T.y
+	var/bz = T.z
+	npc_test_clear(T, 4)
+	var/turf/here = locate(bx, by + 1, bz)
+	var/turf/box_t = locate(bx, by, bz)
+	if(!here || !box_t)
+		fail("no test turfs")
+		return
+	// A two-wide tunnel: rock on the box's far side and on the unit's far side.
+	var/list/rock = list(locate(bx, by - 1, bz), locate(bx, by + 2, bz))
+	for(var/turf/W in rock)
+		if(W)
+			W.ChangeTurf(/turf/unsimulated/mineral)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(here, box_t, MINER_STATE_MINE)
+	if(!J.ore_box || J.body.pulling != J.ore_box)
+		fail("test setup: the box is not being towed")
+		return
+	var/datum/npc_actor/A = J.brain.actor
+	A.in_tick = TRUE
+	if(!npc_open_ground(box_t))
+		fail("a tunnel tile beside the towed box was not open ground")
+	else if(!J.park_box())
+		fail("the box was not released on a tunnel tile beside the towed box")
+	else if(!J.box_parked || J.body.pulling)
+		fail("the box was not marked parked")
+	A.in_tick = FALSE
+	qdel(J.ore_box)
+	qdel(J.body)
+	for(var/turf/W in rock)
+		if(W)
+			W.ChangeTurf(/turf/simulated/floor)
+	npc_test_clear(T, 4)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)

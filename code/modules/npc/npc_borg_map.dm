@@ -471,11 +471,18 @@
 		return fallback
 	return null
 
-/// Open ground: enough free cardinal neighbours that a unit can get past the box it tows. Dense
-/// objects count, not just dense turfs: a machine or a box in the way blocks a side too. A one-tile
-/// passage is not open ground; the box would block the only way back.
+/// Open ground: enough cardinal neighbours whose turf is not a wall, so a unit can get past the
+/// box it tows. Only the turf counts here: the unit and its box are what is being moved past, and
+/// counting them would make every mined tunnel look like a dead end.
 /proc/npc_open_ground(var/turf/T)
-	return npc_free_sides(T) >= NPC_OPEN_GROUND_SIDES
+	if(!T)
+		return FALSE
+	var/n = 0
+	for(var/dir in cardinal)
+		var/turf/N = get_step(T, dir)
+		if(N && !N.density && !istype(N, /turf/unsimulated/mineral) && !istype(N, /turf/space))
+			n++
+	return n >= NPC_OPEN_GROUND_SIDES
 
 /// TRUE when the ore satchel has no free slot left (`storage_slots`, bags.dm:132).
 /proc/npc_satchel_full(var/obj/item/weapon/storage/bag/ore/B)
