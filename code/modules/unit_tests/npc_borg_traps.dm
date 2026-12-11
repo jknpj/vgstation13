@@ -222,3 +222,46 @@
 	qdel(J.ore_box)
 	qdel(J.body)
 	npc_test_clear(T, 3)
+
+/*
+	Case 7: shared line input contention. Two full boxes reach one input; the second unit holds
+	off outside the approach and takes its turn, with no blocked-input failure and no abandon.
+*/
+/datum/unit_test/npc_borg_trap_shared_input/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 7)
+	var/turf/input = locate(T.x + 3, T.y, T.z)
+	var/obj/machinery/mineral/unloading_machine/M = new(get_step(input, SOUTH))
+	M.dir = SOUTH
+	var/datum/npc_borg_job/miner/A = npc_test_miner(locate(T.x - 2, T.y, T.z), locate(T.x - 3, T.y, T.z), MINER_STATE_HAUL)
+	var/datum/npc_borg_job/miner/B = npc_test_miner(locate(T.x - 2, T.y + 1, T.z), locate(T.x - 3, T.y + 1, T.z), MINER_STATE_HAUL)
+	for(var/datum/npc_borg_job/miner/J in list(A, B))
+		J.endpoint = M
+		J.endpoint_turf = input
+		J.ore_box.stored_ores[/obj/item/stack/ore/iron] = NPC_BOX_FULL_AMOUNT
+		J.brain.actor.in_tick = TRUE
+	A.st_haul()
+	if(!A.holds_line_claim())
+		fail("the first unit did not claim the shared input")
+		return
+	B.st_haul()
+	if(B.holds_line_claim())
+		fail("the second unit took the shared input while it was held")
+	if(findtext(B.brain.actor.last_error, "cannot leave the line input") != 0)
+		fail("the waiting unit reported a blocked input ([B.brain.actor.last_error])")
+	if(B.brain.actor.goal_abandoned(input))
+		fail("the waiting unit abandoned the shared input")
+	A.ore_box.forceMove(input)
+	A.set_state(MINER_STATE_GET_BOX)
+	B.st_haul()
+	if(!B.holds_line_claim())
+		fail("the second unit did not claim the input after the first left")
+	for(var/datum/npc_borg_job/miner/J in list(A, B))
+		J.brain.actor.in_tick = FALSE
+		qdel(J.ore_box)
+		qdel(J.body)
+	qdel(M)
+	npc_test_clear(T, 7)
