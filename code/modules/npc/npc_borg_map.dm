@@ -433,33 +433,49 @@
 				return N
 	return null
 
-/// A free tile next to the body, two tiles from `from`, so a box pulled off `from` follows.
+/// A free tile next to the body, two tiles from `from`, so a box pulled off `from` follows. The
+/// tile must keep a way out once the towed box lands on the tile the body leaves: stepping into a
+/// one-exit pocket strands the unit with the box in the mouth. When nothing qualifies, the old
+/// preference is kept and the tile is reported so the stall shows in the round log.
 /proc/npc_step_away_from(var/mob/body, var/turf/from)
 	var/turf/here = get_turf(body)
+	var/turf/fallback
 	var/turf/straight = get_step(here, get_dir(from, here))
 	if(straight && npc_turf_free(straight) && get_dist(straight, from) >= 2)
-		return straight
+		fallback = straight
+		if(npc_free_sides(straight, here) >= NPC_MIN_FREE_EXITS)
+			return straight
 	for(var/dir in cardinal)
 		var/turf/T = get_step(here, dir)
-		if(T && npc_turf_free(T) && get_dist(T, from) >= 2)
+		if(!T || !npc_turf_free(T) || get_dist(T, from) < 2)
+			continue
+		if(!fallback)
+			fallback = T
+		if(npc_free_sides(T, here) >= NPC_MIN_FREE_EXITS)
 			return T
 	for(var/dir in list(NORTHEAST, NORTHWEST, SOUTHEAST, SOUTHWEST))
 		var/turf/T = get_step(here, dir)
-		if(T && npc_turf_free(T) && get_dist(T, from) >= 2 && (npc_corner_open(get_step(here, dir & (NORTH|SOUTH))) || npc_corner_open(get_step(here, dir & (EAST|WEST)))))
+		if(!T || !npc_turf_free(T) || get_dist(T, from) < 2)
+			continue
+		if(!(npc_corner_open(get_step(here, dir & (NORTH|SOUTH))) || npc_corner_open(get_step(here, dir & (EAST|WEST)))))
+			continue
+		if(!fallback)
+			fallback = T
+		if(npc_free_sides(T, here) >= NPC_MIN_FREE_EXITS)
 			return T
+	if(fallback)
+		if(istype(body, /mob/living/silicon/robot/npc_unit))
+			var/mob/living/silicon/robot/npc_unit/U = body
+			if(U.npc_brain)
+				U.npc_brain:actor_failed(U.npc_brain:actor, "no tile beside the line keeps two exits; stepping to ([fallback.x],[fallback.y]) anyway")
+		return fallback
 	return null
 
-/// Open ground: enough walkable cardinal neighbours that a unit can get past the box it tows.
-/// A one-tile passage (rock on both sides) is not; the box would block the only way back.
+/// Open ground: enough free cardinal neighbours that a unit can get past the box it tows. Dense
+/// objects count, not just dense turfs: a machine or a box in the way blocks a side too. A one-tile
+/// passage is not open ground; the box would block the only way back.
 /proc/npc_open_ground(var/turf/T)
-	if(!T)
-		return FALSE
-	var/n = 0
-	for(var/dir in cardinal)
-		var/turf/N = get_step(T, dir)
-		if(N && !N.density && !istype(N, /turf/unsimulated/mineral) && !istype(N, /turf/space))
-			n++
-	return n >= NPC_OPEN_GROUND_SIDES
+	return npc_free_sides(T) >= NPC_OPEN_GROUND_SIDES
 
 /// TRUE when the ore satchel has no free slot left (`storage_slots`, bags.dm:132).
 /proc/npc_satchel_full(var/obj/item/weapon/storage/bag/ore/B)

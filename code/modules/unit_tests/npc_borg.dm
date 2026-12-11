@@ -2006,6 +2006,75 @@
 	npc_test_restore(record, OP)
 	npc_test_clear(T, 5)
 
+/// The deliver step does not step into a pocket whose only way out the towed box would seal.
+/datum/unit_test/npc_borg_step_away_not_into_leaf/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/bx = T.x
+	var/by = T.y
+	var/bz = T.z
+	npc_test_clear(T, 5)
+	var/turf/here = locate(bx, by, bz)
+	var/turf/from = locate(bx - 1, by, bz)
+	var/turf/leaf = locate(bx + 1, by, bz)
+	if(!here || !from || !leaf)
+		fail("no test turfs")
+		return
+	// The straight step-away tile keeps one way out once the box trails onto `here`: a wall
+	// beyond it and one to its north, open only to its south.
+	for(var/turf/W in list(locate(bx + 2, by, bz), locate(bx + 1, by + 1, bz)))
+		if(W)
+			W.ChangeTurf(/turf/simulated/wall)
+	var/mob/living/silicon/robot/npc_unit/U = new(here)
+	var/turf/spot = npc_step_away_from(U, from)
+	if(!spot)
+		fail("no step-away tile was found")
+	else if(spot == leaf)
+		fail("the step-away went into a one-exit pocket ([spot])")
+	else if(npc_free_sides(spot, here) < NPC_MIN_FREE_EXITS)
+		fail("the step-away tile keeps one exit ([spot])")
+	qdel(U)
+	npc_test_clear(T, 5)
+
+/// Parking never releases the box where the unit itself would be left without a way out.
+/datum/unit_test/npc_borg_park_box_keeps_unit_exit/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/bx = T.x
+	var/by = T.y
+	var/bz = T.z
+	npc_test_clear(T, 4)
+	var/turf/here = locate(bx, by, bz)
+	var/turf/box_t = locate(bx, by - 1, bz)
+	if(!here || !box_t)
+		fail("no test turfs")
+		return
+	// The unit stands in a pocket: only its north side is free, the box holds the south, walls
+	// the east and west. Releasing here leaves it with one exit.
+	for(var/turf/W in list(locate(bx + 1, by, bz), locate(bx - 1, by, bz)))
+		if(W)
+			W.ChangeTurf(/turf/simulated/wall)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(here, box_t, MINER_STATE_MINE)
+	if(!J.ore_box || J.body.pulling != J.ore_box)
+		fail("test setup: the box is not being towed")
+		return
+	if(npc_free_sides(here) >= NPC_MIN_FREE_EXITS)
+		fail("test setup: the unit's tile keeps more than one exit")
+		return
+	if(J.park_box())
+		fail("the box was released where the unit's tile has one exit")
+	if(J.box_parked)
+		fail("the box was marked parked in a one-exit pocket")
+	if(J.body.pulling != J.ore_box)
+		fail("the unit let go of the box in a one-exit pocket")
+	qdel(J.ore_box)
+	qdel(J.body)
+	npc_test_clear(T, 4)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)

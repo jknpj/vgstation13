@@ -376,17 +376,23 @@
 	if(!ore_box || body.pulling != ore_box)
 		return FALSE
 	var/turf/box_turf = get_turf(ore_box)
-	if(npc_open_ground(box_turf))
+	var/turf/here = get_turf(body)
+	// Releasing leaves the box dense where it lies: the unit must keep a real way out from where
+	// it stands, not a single exit that a following step would seal.
+	if(npc_open_ground(box_turf) && npc_free_sides(here) >= NPC_MIN_FREE_EXITS)
 		brain.actor.api_release()
 		box_parked = TRUE
 		return TRUE
-	var/turf/here = get_turf(body)
 	if(npc_open_ground(here))
 		for(var/dir in cardinal)
 			var/turf/N = get_step(here, dir)
-			if(N && N != box_turf && npc_can_step(body, here, N, body))
-				brain.actor.api_step(N)
-				return FALSE
+			if(!N || N == box_turf || !npc_can_step(body, here, N, body))
+				continue
+			// The box follows onto this tile: the step tile must keep its own way out.
+			if(npc_free_sides(N, here) < NPC_MIN_FREE_EXITS)
+				continue
+			brain.actor.api_step(N)
+			return FALSE
 	var/turf/spot = npc_nearest_open_ground(body, here, box_turf)
 	if(!spot)
 		warn_once("no_open_ground", "found no open ground to leave its box on; keeps towing it.")
