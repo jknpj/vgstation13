@@ -59,6 +59,14 @@
 	var/next_resolve_time = 0
 	/// Admin messages already sent, so a stuck unit says each thing once.
 	var/list/warned = list()
+	/// Line input claimed for this haul: one unit at a time uses a shared input.
+	var/turf/input_claim = null
+	/// First and next time the unit may re-check an input held by another unit (deciseconds).
+	var/line_wait_since = 0
+	var/line_wait_until = 0
+	/// Cached approach tiles for the current input.
+	var/turf/line_approach_input = null
+	var/list/line_approach_cache = null
 	/// Shuttle calls that did nothing, and when the next call is allowed.
 	var/shuttle_failures = 0
 	var/shuttle_backoff_until = 0
@@ -90,6 +98,7 @@
 	var/turf/resume_turf = null
 
 /datum/npc_borg_job/miner/Destroy()
+	drop_line_claim()
 	npc_release_box(ore_box, brain)
 	station_port = null
 	outpost_port = null
@@ -111,6 +120,10 @@
 
 /datum/npc_borg_job/miner/proc/set_state(var/new_state)
 	state = new_state
+	// A shared input claim belongs to the haul and the delivery that follows it. Anything else
+	// (a recharge, a lost line, a new box) releases it at once.
+	if(new_state != MINER_STATE_HAUL && new_state != MINER_STATE_DELIVER)
+		drop_line_claim()
 	if(brain && brain.actor)
 		brain.actor.park_before_narrow = (new_state == MINER_STATE_MINE)
 
@@ -632,6 +645,126 @@
 		return
 	set_state(MINER_STATE_STANDBY)
 
+/// TRUE when this unit holds the shared line input claim.
+/datum/npc_borg_job/miner/proc/holds_line_claim()
+	return input_claim && input_claim == endpoint_turf
+
+/// Takes (or renews) the claim on the line input. FALSE while another unit holds it.
+/datum/npc_borg_job/miner/proc/take_line_claim()
+	var/turf/input = endpoint_turf
+	if(!input || !SSnpc_units || !SSnpc_units.dispatcher)
+		return FALSE
+	if(!SSnpc_units.dispatcher.claim(input, brain, NPC_LINE_CLAIM_STALE))
+		return FALSE
+	input_claim = input
+	return TRUE
+
+/// Releases the line input claim, if any. Idempotent.
+/datum/npc_borg_job/miner/proc/drop_line_claim()
+	if(input_claim && SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.release(input_claim, brain)
+	input_claim = null
+	line_wait_since = 0
+	line_wait_until = 0
+
+/// The tiles from which the input is entered: the input plus its nearest NPC_LINE_APPROACH_TILES
+/// walkable tiles, by a breadth-first walk over the unit's own crossing rules. Cached per input.
+/datum/npc_borg_job/miner/proc/line_approach_tiles()
+	var/turf/input = endpoint_turf
+	if(!input || !body)
+		return list()
+	if(line_approach_input == input && line_approach_cache)
+		return line_approach_cache
+	var/list/out = list(input)
+	var/list/queue = list(input)
+	var/list/seen = list(input)
+	seen[input] = TRUE
+	var/i = 1
+	while(i <= length(queue) && length(out) <= NPC_LINE_APPROACH_TILES)
+		var/turf/cur = queue[i++]
+		for(var/dir in cardinal)
+			var/turf/N = get_step(cur, dir)
+			if(!N || seen[N] || !npc_can_step(body, cur, N, body))
+				continue
+			seen[N] = TRUE
+			queue += N
+			out += N
+			if(length(out) > NPC_LINE_APPROACH_TILES)
+				break
+	line_approach_input = input
+	line_approach_cache = out
+	return out
+
+/// Walks the unit out of the input approach, preferring a tile the release rule accepts so its box
+/// does not end up blocking the corridor.
+/datum/npc_borg_job/miner/proc/leave_line_approach()
+	var/turf/here = get_turf(body)
+	if(!here)
+		return
+	var/list/approach = line_approach_tiles()
+	var/turf/fallback = null
+	var/list/seen = list(here)
+	seen[here] = TRUE
+	var/list/queue = list(here)
+	var/i = 1
+	while(i <= length(queue) && i <= 40)
+		var/turf/cur = queue[i++]
+		for(var/dir in cardinal)
+			var/turf/N = get_step(cur, dir)
+			if(!N || seen[N] || !npc_can_step(body, cur, N, body))
+				continue
+			seen[N] = TRUE
+			if(N in approach)
+				queue += N
+				continue
+			if(npc_can_release_box(body, N, get_turf(ore_box)))
+				brain.actor.api_walk_to(N)
+				return
+			if(!fallback)
+				fallback = N
+	if(fallback)
+		brain.actor.api_walk_to(fallback)
+
+/// Sets the diagnostic intent and the retry/timeout clocks while another unit holds the input.
+/datum/npc_borg_job/miner/proc/line_wait(var/turf/input)
+	if(!line_wait_since)
+		line_wait_since = world.time
+	if(world.time >= line_wait_since + NPC_LINE_CLAIM_TIMEOUT)
+		line_wait_since = 0
+		line_wait_until = 0
+		mark_line_bad("the line input stayed claimed")
+		return
+	if(world.time < line_wait_until)
+		return
+	line_wait_until = world.time + NPC_LINE_CLAIM_RETRY
+	var/datum/holder = SSnpc_units && SSnpc_units.dispatcher ? SSnpc_units.dispatcher.claim_holder(input) : null
+	var/mob/holder_body = holder ? holder:body : null
+	var/holder_name = holder_body ? holder_body.name : "another unit"
+	brain.set_intent(new /datum/npc_intent("line", input, "waiting for the line input (held by [holder_name])"))
+
+/// TRUE when this unit may use the line input now: it holds the claim or takes it. A unit that
+/// loses the race waits outside the approach (backing out if it is already inside) without
+/// abandoning the goal.
+/datum/npc_borg_job/miner/proc/line_claim_allows()
+	var/turf/input = endpoint_turf
+	if(!input)
+		return TRUE
+	if(holds_line_claim())
+		take_line_claim() // renew the lease
+		return TRUE
+	// Free: take it wherever we are (a lone unit may already stand at the input).
+	if(take_line_claim())
+	{
+		line_wait_since = 0
+		return TRUE
+	}
+	// Held by another unit: keep the box out of the approach, at the nearest tile outside it.
+	var/turf/here = get_turf(body)
+	if(here && (here in line_approach_tiles()))
+		leave_line_approach()
+	line_wait(input)
+	return FALSE
+
 /datum/npc_borg_job/miner/proc/st_haul()
 	if(body.z != outpost_z)
 		set_state(MINER_STATE_TO_OUTPOST)
@@ -639,6 +772,9 @@
 	if(!endpoint || endpoint.gcDestroyed || !endpoint_turf)
 		resolved = FALSE // the line is gone: look for another
 		set_state(MINER_STATE_RESOLVE)
+		return
+	// One unit at a time at a shared input: claim it before the box enters the approach.
+	if(!line_claim_allows())
 		return
 	// Another unit's box on the input blocks ours: wait for it to leave.
 	var/obj/structure/ore_box/line_box = locate(/obj/structure/ore_box) in endpoint_turf
@@ -679,6 +815,8 @@
 			haul_failed("the unit cannot leave the line input")
 		return
 	if(get_dist(ore_box, endpoint_turf) == 1 && (get_dir(ore_box, endpoint_turf) in cardinal) && npc_in_reach(body, ore_box) && body.Adjacent(endpoint_turf))
+		// The box lands on the input, never on the unit's own tile: a unit standing on the input
+		// stepped off above, so the drag cannot pull the box under it.
 		if(!brain.actor.api_pull(ore_box) || brain.actor.api_drag(ore_box, endpoint_turf))
 			return
 	brain.actor.api_walk_to(endpoint_turf)
@@ -715,6 +853,17 @@
 	if(!endpoint || !ore_box || ore_box.gcDestroyed)
 		set_state(MINER_STATE_GET_BOX)
 		return
+	// The input is shared: only its holder delivers onto it.
+	if(!line_claim_allows())
+		return
+	// Never stand on the input alone: the box belongs there, the unit on a free side.
+	if(get_turf(body) == endpoint_turf && get_turf(ore_box) != endpoint_turf)
+	{
+		var/turf/off = npc_input_exit_turf(endpoint_turf)
+		if(off)
+			brain.actor.api_step(off)
+		return
+	}
 	// Let go first: walking to the switch while pulling would drag the box off the input.
 	brain.actor.api_release()
 	if(!box_on_input())

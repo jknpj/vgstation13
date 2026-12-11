@@ -2443,6 +2443,81 @@
 		wall.ChangeTurf(/turf/simulated/floor)
 	npc_test_clear(T, 4)
 
+/// Two full boxes, one line input: the second unit waits for the claim, then they deliver in turn.
+/datum/unit_test/npc_borg_line_input_claim_serialises/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 7)
+	var/turf/input = locate(T.x + 3, T.y, T.z)
+	var/obj/machinery/mineral/unloading_machine/M = new(get_step(input, SOUTH))
+	M.dir = SOUTH
+	// Both units start outside the input approach (the input plus its nearest three tiles).
+	var/turf/a_here = locate(T.x - 2, T.y, T.z)
+	var/turf/b_here = locate(T.x - 2, T.y + 1, T.z)
+	var/datum/npc_borg_job/miner/A = npc_test_miner(a_here, locate(T.x - 3, T.y, T.z), MINER_STATE_HAUL)
+	var/datum/npc_borg_job/miner/B = npc_test_miner(b_here, locate(T.x - 3, T.y + 1, T.z), MINER_STATE_HAUL)
+	for(var/datum/npc_borg_job/miner/J in list(A, B))
+		J.endpoint = M
+		J.endpoint_turf = input
+		J.ore_box.stored_ores[/obj/item/stack/ore/iron] = NPC_BOX_FULL_AMOUNT
+		J.brain.actor.in_tick = TRUE
+	A.st_haul() // the first claims the input
+	if(!A.holds_line_claim())
+		fail("the first unit did not claim the line input")
+		return
+	B.st_haul() // the second must wait outside the approach
+	if(B.holds_line_claim())
+		fail("the second unit took the input while it was held")
+	if(!B.brain.intent || findtext(B.brain.intent.label, "waiting for the line input") == 0)
+		fail("the waiting unit has no line wait intent ([B.brain.intent ? B.brain.intent.label : "none"])")
+	if(findtext(B.brain.actor.last_error, "cannot leave the line input") != 0)
+		fail("the waiting unit reported a blocked input ([B.brain.actor.last_error])")
+	if(B.brain.actor.goal_abandoned(input))
+		fail("the waiting unit abandoned the line input")
+	// The first delivers and leaves HAUL: the claim goes with the state.
+	A.ore_box.forceMove(input)
+	A.set_state(MINER_STATE_GET_BOX)
+	if(A.holds_line_claim())
+		fail("the delivered unit kept the line input claim")
+	if(SSnpc_units.dispatcher.taken(input, B.brain))
+		fail("the line input stayed claimed after the delivery")
+	B.st_haul()
+	if(!B.holds_line_claim())
+		fail("the second unit could not claim the input after the first left")
+	for(var/datum/npc_borg_job/miner/J in list(A, B))
+		J.brain.actor.in_tick = FALSE
+		qdel(J.ore_box)
+		qdel(J.body)
+	qdel(M)
+	npc_test_clear(T, 7)
+
+/// A despawned holder frees the shared line input.
+/datum/unit_test/npc_borg_line_input_claim_released_on_despawn/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 6)
+	var/turf/input = locate(T.x + 3, T.y, T.z)
+	var/obj/machinery/mineral/unloading_machine/M = new(get_step(input, SOUTH))
+	M.dir = SOUTH
+	var/datum/npc_borg_job/miner/J = npc_test_miner(locate(T.x - 2, T.y, T.z), locate(T.x - 3, T.y, T.z), MINER_STATE_HAUL)
+	J.endpoint = M
+	J.endpoint_turf = input
+	J.ore_box.stored_ores[/obj/item/stack/ore/iron] = NPC_BOX_FULL_AMOUNT
+	J.brain.actor.in_tick = TRUE
+	J.st_haul()
+	if(!J.holds_line_claim())
+		fail("test setup: the unit did not claim the line input")
+		return
+	npc_borg_despawn_unit(J.body)
+	if(SSnpc_units.dispatcher.claim_holder(input))
+		fail("the despawned holder kept the line input claim")
+	qdel(M)
+	npc_test_clear(T, 6)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)

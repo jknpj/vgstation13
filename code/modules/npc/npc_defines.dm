@@ -110,6 +110,16 @@
 #define NPC_DIG_SKIP_TIME 50
 /// Haul waits before an input held by another unit's box is treated as a bad line.
 #define NPC_LINE_BUSY_WAITS 30
+/// Tiles counted as the approach to a line input: the input plus its nearest walkable tiles. A unit
+/// must hold the input claim before its box enters them, so the box never queues on the input.
+#define NPC_LINE_APPROACH_TILES 3
+/// A unit waiting for the input claim re-checks it this often (deciseconds).
+#define NPC_LINE_CLAIM_RETRY 20
+/// Waiting longer than this for the input claim marks the line bad (deciseconds).
+#define NPC_LINE_CLAIM_TIMEOUT 600
+/// A line claim that is not renewed for this long is swept (deciseconds), so a stalled holder
+/// cannot lock an input forever.
+#define NPC_LINE_CLAIM_STALE 300
 /// Radius to look for an existing NPC recharge dock when attaching a unit.
 #define NPC_DOCK_ATTACH_RADIUS 8
 /// Radius of the first dock search ring beside a spawn.

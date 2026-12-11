@@ -191,6 +191,8 @@ var/datum/subsystem/npc_units/SSnpc_units
 /datum/npc_dispatcher
 	/// atom -> owner datum
 	var/list/claims = list()
+	/// atom -> world.time after which a claim that was not renewed is dropped (line inputs).
+	var/list/claim_deadline = list()
 	/// key (string, includes z) -> list(value, world.time)
 	var/list/map_cache = list()
 	/// goal turf -> validated route ending at it, shared by all units.
@@ -211,7 +213,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 	var/allow_any_line_area = FALSE
 	#endif
 
-/datum/npc_dispatcher/proc/claim(var/atom/A, var/datum/owner)
+/datum/npc_dispatcher/proc/claim(var/atom/A, var/datum/owner, var/stale = null)
 	if(!A || !owner)
 		return FALSE
 	prune()
@@ -219,6 +221,12 @@ var/datum/subsystem/npc_units/SSnpc_units
 	if(current && current != owner)
 		return FALSE
 	claims[A] = owner
+	// A stale window makes the claim a lease: the holder renews it every think, so a stalled or
+	// dead holder is swept and cannot lock a shared line input forever.
+	if(stale)
+		claim_deadline[A] = world.time + stale
+	else
+		claim_deadline -= A
 	return TRUE
 
 /datum/npc_dispatcher/proc/release(var/atom/A, var/datum/owner)
@@ -226,6 +234,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 		return
 	if(claims[A] == owner)
 		claims -= A
+		claim_deadline -= A
 
 /// Drops claims on deleted atoms or by deleted owners. Timed: claims are released
 /// explicitly when a dig or a halt ends, so a per-face sweep is wasted work.
@@ -237,6 +246,12 @@ var/datum/subsystem/npc_units/SSnpc_units
 		var/datum/owner = claims[A]
 		if(!A || A.gcDestroyed || !owner || owner.gcDestroyed)
 			claims -= A
+			claim_deadline -= A
+			continue
+		var/deadline = claim_deadline[A]
+		if(deadline && world.time > deadline)
+			claims -= A
+			claim_deadline -= A
 
 /datum/npc_dispatcher/proc/release_all(var/datum/owner)
 	if(!owner)
@@ -244,6 +259,12 @@ var/datum/subsystem/npc_units/SSnpc_units
 	for(var/atom/A in claims)
 		if(claims[A] == owner)
 			claims -= A
+			claim_deadline -= A
+
+/// The owner currently holding the atom, or null.
+/datum/npc_dispatcher/proc/claim_holder(var/atom/A)
+	prune()
+	return A ? claims[A] : null
 
 /// TRUE when another live owner holds the atom.
 /datum/npc_dispatcher/proc/taken(var/atom/A, var/datum/owner)
