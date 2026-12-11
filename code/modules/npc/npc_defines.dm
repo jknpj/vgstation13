@@ -101,6 +101,9 @@
 /// Free cardinal neighbours a tile must keep before it counts as a way out. A single one is a
 /// dead end: a unit and its towed box stall there, so docks and steps never leave just one.
 #define NPC_MIN_FREE_EXITS 2
+/// Passable exits the unit's own tile must keep, besides the box's tile, before it may let go:
+/// with none the unit would be stranded beside its own box.
+#define NPC_MIN_RELEASE_EXITS 1
 /// Failed digs of one face before it is remembered as a dead end.
 #define NPC_DIG_RETRIES 3
 /// Deciseconds another face is preferred after a failed dig (a stun, a drill cooldown).

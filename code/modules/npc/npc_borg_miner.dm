@@ -377,22 +377,22 @@
 		return FALSE
 	var/turf/box_turf = get_turf(ore_box)
 	var/turf/here = get_turf(body)
-	// A running conveyor carries the box off mid-dump: it is never a park spot.
-	if(!npc_turf_moves_objects(box_turf) && npc_open_ground(box_turf) && npc_free_sides(here) >= NPC_MIN_FREE_EXITS)
+	// Release rule (npc_can_release_box): a belt never holds the box, the unit must keep a way out
+	// that is not the box's tile, and the box must not seal a passage. Deliberately looser than
+	// the entry rule (npc_open_ground): a box already beside a machine and a window stays put.
+	if(npc_can_release_box(body, here, box_turf))
 		brain.actor.api_release()
 		box_parked = TRUE
 		return TRUE
-	// The box follows onto `here`: neither it nor the step tile may be a belt, and the step tile
-	// must keep its own way out once the box lands.
-	if(npc_open_ground(here) && !npc_turf_moves_objects(here))
-		for(var/dir in cardinal)
-			var/turf/N = get_step(here, dir)
-			if(!N || N == box_turf || !npc_can_step(body, here, N, body))
-				continue
-			if(npc_free_sides(N, here) < NPC_MIN_FREE_EXITS)
-				continue
-			brain.actor.api_step(N)
-			return FALSE
+	// The box follows onto `here`: step aside where the same release rule holds for the new tile.
+	for(var/dir in cardinal)
+		var/turf/N = get_step(here, dir)
+		if(!N || N == box_turf || !npc_can_step(body, here, N, body))
+			continue
+		if(!npc_can_release_box(body, N, here))
+			continue
+		brain.actor.api_step(N)
+		return FALSE
 	var/turf/spot = npc_nearest_open_ground(body, here, box_turf)
 	if(!spot)
 		warn_once("no_open_ground", "found no open ground to leave its box on; keeps towing it.")

@@ -514,6 +514,51 @@
 			return TRUE
 	return FALSE
 
+/// Cardinal neighbours of `T` a unit could actually take: doors pass, mobs are ignored, other
+/// dense atoms block (npc_turf_walkable), other than `exclude`.
+/proc/npc_open_exits(var/turf/T, var/turf/exclude = null)
+	. = 0
+	if(!T)
+		return 0
+	for(var/dir in cardinal)
+		var/turf/N = get_step(T, dir)
+		if(N == exclude || !npc_turf_walkable(N))
+			continue
+		.++
+
+/// TRUE when a dense object on `T` would sit in a one-tile passage: exactly two walkable cardinal
+/// neighbours, opposite each other. Leaving the box there blocks the way through for everyone, so
+/// it is never a release spot (the outpost mouth, a 1-wide corridor).
+/proc/npc_turf_one_wide_passage(var/turf/T)
+	if(!T)
+		return FALSE
+	var/list/sides = list()
+	for(var/dir in cardinal)
+		var/turf/N = get_step(T, dir)
+		if(N && npc_turf_walkable(N))
+			sides += N
+	if(length(sides) != 2)
+		return FALSE
+	var/turf/A = sides[1]
+	var/turf/B = sides[2]
+	var/dx = abs(A.x - B.x)
+	var/dy = abs(A.y - B.y)
+	return (dx == 2 && dy == 0) || (dx == 0 && dy == 2)
+
+/// TRUE when the unit standing on `here` may let go of the box on `box_turf`: not on a running
+/// belt, the unit keeps a way out that is not the box's tile, and the box does not sit in a
+/// one-tile passage. This is the release rule, deliberately looser than npc_open_ground (the entry
+/// rule): a box already beside a machine and a window can be left there as long as nobody is
+/// trapped and the way through stays open.
+/proc/npc_can_release_box(var/mob/living/mover, var/turf/here, var/turf/box_turf)
+	if(!mover || !here || !box_turf)
+		return FALSE
+	if(npc_turf_moves_objects(box_turf))
+		return FALSE
+	if(npc_open_exits(here, box_turf) < NPC_MIN_RELEASE_EXITS)
+		return FALSE
+	return !npc_turf_one_wide_passage(box_turf)
+
 /// TRUE when the ore satchel has no free slot left (`storage_slots`, bags.dm:132).
 /proc/npc_satchel_full(var/obj/item/weapon/storage/bag/ore/B)
 	return B && length(B.contents) >= B.storage_slots

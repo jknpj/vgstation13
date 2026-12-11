@@ -2053,9 +2053,9 @@
 	if(!here || !box_t)
 		fail("no test turfs")
 		return
-	// The unit stands in a pocket: only its north side is free, the box holds the south, walls
-	// the east and west. Releasing here leaves it with one exit.
-	for(var/turf/W in list(locate(bx + 1, by, bz), locate(bx - 1, by, bz)))
+	// The unit stands in a pocket: the box holds the south, walls north, east and west. There is
+	// no exit but the box's tile, so releasing here would strand it.
+	for(var/turf/W in list(locate(bx, by + 1, bz), locate(bx + 1, by, bz), locate(bx - 1, by, bz)))
 		if(W)
 			W.ChangeTurf(/turf/simulated/wall)
 	var/datum/npc_borg_job/miner/J = npc_test_miner(here, box_t, MINER_STATE_MINE)
@@ -2395,6 +2395,52 @@
 		fail("the unit entered the window pocket still towing its box")
 	qdel(J.ore_box)
 	qdel(J.body)
+	npc_test_clear(T, 4)
+
+/// A box beside a machine and a window is releasable when the unit keeps a door to leave by.
+/datum/unit_test/npc_borg_park_box_beside_machine_and_window/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/bx = T.x
+	var/by = T.y
+	var/bz = T.z
+	npc_test_clear(T, 4)
+	var/turf/box_t = locate(bx, by, bz)
+	var/turf/here = locate(bx + 1, by, bz)
+	if(!box_t || !here)
+		fail("no test turfs")
+		return
+	// The box's tile: a machine north, a window west, a wall south, the unit east.
+	new /obj/machinery/mineral/processing_unit(locate(bx, by + 1, bz))
+	new /obj/structure/window/reinforced(locate(bx - 1, by, bz))
+	var/turf/wall = locate(bx, by - 1, bz)
+	if(wall)
+		wall.ChangeTurf(/turf/simulated/wall)
+	// The unit's tile: a door north, walls east and south.
+	new /obj/machinery/door/airlock(locate(bx + 1, by + 1, bz))
+	for(var/turf/W in list(locate(bx + 2, by, bz), locate(bx + 1, by - 1, bz)))
+		if(W)
+			W.ChangeTurf(/turf/simulated/wall)
+	if(npc_open_ground(box_t))
+		fail("test setup: the machine and window pocket counted as open ground")
+		return
+	var/datum/npc_borg_job/miner/J = npc_test_miner(here, box_t, MINER_STATE_MINE)
+	if(!J.ore_box || J.body.pulling != J.ore_box)
+		fail("test setup: the box is not being towed")
+		return
+	var/datum/npc_actor/A = J.brain.actor
+	A.in_tick = TRUE
+	if(!J.park_box())
+		fail("the box was not released beside the machine and window")
+	else if(!J.box_parked || J.body.pulling)
+		fail("the box was not marked parked")
+	A.in_tick = FALSE
+	qdel(J.ore_box)
+	qdel(J.body)
+	if(wall)
+		wall.ChangeTurf(/turf/simulated/floor)
 	npc_test_clear(T, 4)
 
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
