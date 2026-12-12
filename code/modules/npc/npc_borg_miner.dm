@@ -344,7 +344,7 @@
 		if(stand && brain.actor.goal_abandoned(stand))
 			give_up_box("noreach")
 			return
-		if(!brain.actor.api_walk_beside(ore_box) && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
+		if(!brain.actor.api_walk_beside(ore_box) && brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
 			give_up_box("noreach")
 		return
 	if(brain.actor.api_pull(ore_box))
@@ -454,7 +454,7 @@
 		else
 			brain.set_intent(new /datum/npc_intent("resume", resume_turf, "back to where it was mining"))
 			var/turf/stand = npc_standable_near(resume_turf) || resume_turf
-			if(!brain.actor.api_walk_to(stand) && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
+			if(!brain.actor.api_walk_to(stand) && brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
 				resume_turf = null
 			return
 	var/turf/unsimulated/mineral/face = pick_face()
@@ -486,7 +486,7 @@
 	if(!npc_in_reach(body, ore_box))
 		// A box that cannot be reached, even by digging through rock, is given up once: retrying
 		// the same dead end forever is what starved the dump loop.
-		if(!brain.actor.api_walk_beside(ore_box) && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
+		if(!brain.actor.api_walk_beside(ore_box) && brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
 		{
 			give_up_box("noreach")
 			set_state(MINER_STATE_GET_BOX)
@@ -638,7 +638,7 @@
 		return
 	var/turf/stand = npc_standable_near(explore_face)
 	brain.set_intent(new /datum/npc_intent("explore", explore_face, "head for rock"))
-	if(!stand || (!brain.actor.api_walk_to(stand) && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE))
+	if(!stand || (!brain.actor.api_walk_to(stand) && brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE))
 		brain.memory.note_unreachable(explore_face) // a face that cannot be walked to is a dead end
 		explore_face = null
 

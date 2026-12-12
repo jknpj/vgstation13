@@ -2691,6 +2691,38 @@
 	qdel(J.body)
 	npc_test_clear(T, 6)
 
+/// A far box is not given up while its long search is queued: the local miss is not definitive.
+/datum/unit_test/npc_borg_far_box_not_given_up/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/turf/box_t = locate(T.x + 3, T.y, T.z)
+	if(!box_t)
+		fail("no test turf")
+		return
+	for(var/turf/W in list(locate(T.x + 3, T.y - 1, T.z), locate(T.x + 3, T.y + 1, T.z), locate(T.x + 2, T.y, T.z), locate(T.x + 4, T.y, T.z)))
+		if(W)
+			W.ChangeTurf(/turf/simulated/wall)
+	var/obj/structure/ore_box/box = new(box_t)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_GET_BOX)
+	J.ore_box = box
+	var/datum/npc_actor/A = J.brain.actor
+	A.in_tick = TRUE
+	J.st_get_box() // local miss, engine route queued
+	var/queued = SSnpc_units.has_pending_path(A)
+	A.in_tick = FALSE
+	if(J.ore_box != box)
+		fail("the far box was given up on the local miss ([A.last_error])")
+	else if(!queued)
+		fail("no engine path was queued for the far box")
+	else if(A.last_error_code == NPC_FAIL_NO_ROUTE)
+		fail("the local miss still reported a definitive no-route ([A.last_error])")
+	qdel(box)
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)

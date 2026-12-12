@@ -52,6 +52,9 @@
 	var/in_tick = FALSE
 	/// REALTIMEOFDAY deadline for the incremental walk.
 	var/walk_deadline = 0
+	/// Outcome of the last walk API call: NPC_WALK_FAILED, ARRIVED or MOVING. A queued engine
+	/// route or a retarget is MOVING, never a failure (design-correction I3).
+	var/last_walk_result = NPC_WALK_FAILED
 	/// Consecutive thinks without a successful step in the current walk (tg's pathing failures).
 	var/pathing_failures = 0
 	/// A walk target requested while another walk was active: it replaces the walk next think,
@@ -178,6 +181,10 @@
 	if(length(new_path) && target.density && length(new_path) > 1 && goal == get_turf(target))
 		new_path.Cut(length(new_path), length(new_path) + 1) // stop beside a dense thing
 	if(!length(new_path))
+		// The engine queue is still an option: a local miss is a moving route, not a failure
+		// (design-correction I3). Only a final NO_ROUTE may give the target up.
+		if(owner && owner:access_key)
+			return travel_to(target, owner:access_key)
 		if(owner && owner:memory)
 			owner:memory:note_unreachable(target)
 		return fail("no path to [target] at ([target.x],[target.y],[target.z])", NPC_FAIL_NO_ROUTE)
@@ -186,23 +193,32 @@
 		return begin_path(new_path)
 	return walk_path(timeout)
 
-/// Walks until standing exactly on the given turf.
-/datum/npc_actor/proc/walk_to_turf(var/turf/T, var/timeout = null, var/allow_engine = TRUE, var/mobs_block = TRUE)
+/// Walks until standing exactly on the given turf. `definitive` is FALSE while an engine route may
+/// still serve the goal: a local miss then leaves the error channel clean instead of reporting a
+/// no-route the engine queue is about to disprove (design-correction I3).
+/datum/npc_actor/proc/walk_to_turf(var/turf/T, var/timeout = null, var/allow_engine = TRUE, var/mobs_block = TRUE, var/definitive = TRUE)
 	if(!usable() || !isturf(T))
 		return fail("walk_to_turf got a non-turf target: [T]")
 	step_off_door()
 	if(goal_abandoned(T))
 		return fail("goal ([T.x],[T.y],[T.z]) was abandoned after repeated failures", NPC_FAIL_NO_ROUTE)
 	if(get_turf(body) == T)
+	{
+		last_walk_result = NPC_WALK_ARRIVED
 		return TRUE
+	}
 	if(walking)
 		// A new target replaces the current walk (tg's update_movement_target): the new path is
 		// planned on the next think inside that think's budget, never refused for this one.
 		if(path_goal == T)
+		{
+			last_walk_result = NPC_WALK_MOVING
 			return FALSE
+		}
 		retarget_target = T
 		retarget_mobs_block = mobs_block
 		stop_walk()
+		last_walk_result = NPC_WALK_MOVING
 		return FALSE
 	if(!path_allowed(T))
 		return fail("path budget spent for this think")
@@ -222,10 +238,19 @@
 			// A near-straight-line target can still be a long route around a hull.
 			if(allow_engine && owner && owner:access_key)
 				return travel_to(T, owner:access_key)
+			if(!definitive)
+			{
+				// The engine queue is still an option: this is not a failure, only a wait.
+				last_walk_result = NPC_WALK_MOVING
+				last_error = "local route pending"
+				last_error_code = null
+				return FALSE
+			}
 			if(owner && owner:memory)
 				owner:memory:note_unreachable(T)
 			return fail("no path to turf ([T.x],[T.y],[T.z])", NPC_FAIL_NO_ROUTE)
 	path = new_path
+	last_walk_result = NPC_WALK_MOVING
 	if(in_tick)
 		return begin_path(new_path)
 	return walk_path(timeout)
@@ -261,13 +286,20 @@
 		if(goal_abandoned(T))
 			return fail("goal ([T.x],[T.y],[T.z]) was abandoned after repeated failures", NPC_FAIL_NO_ROUTE)
 	if(get_turf(body) == T)
+	{
+		last_walk_result = NPC_WALK_ARRIVED
 		return TRUE
+	}
 	if(in_tick)
 		// Local first, always: a straight long route is still within the local budget, and
 		// the local search starts correctly on a door tile, unlike the engine border check.
-		walk_to_turf(T, null, FALSE)
+		// A local miss here is not definitive: the engine queue may still serve the goal.
+		walk_to_turf(T, null, FALSE, TRUE, FALSE)
 		if(walking)
+		{
+			last_walk_result = NPC_WALK_MOVING
 			return FALSE
+		}
 		var/list/cached = SSnpc_units && SSnpc_units.dispatcher ? SSnpc_units.dispatcher.cached_route_from(body, T, body) : null
 		if(length(cached))
 			return begin_path(cached)
@@ -276,6 +308,8 @@
 		if(!SSnpc_units.queue_path(src, T, access_key))
 			return fail("no engine path key for ([T.x],[T.y],[T.z])", NPC_FAIL_NO_ROUTE)
 		last_error = "engine path queued"
+		last_error_code = null
+		last_walk_result = NPC_WALK_MOVING
 		return FALSE
 	// Outside a tick: local try, then the blocking sliced search.
 	if(walk_to_turf(T, null, FALSE))
@@ -339,6 +373,13 @@
 	last_error = "-"
 	last_error_code = null
 	return FALSE // still walking; the caller acts again when it arrives
+
+/// Every api_* entry starts with a clean error channel: a stale code from an earlier action must
+/// never be read as this action's outcome (design-correction I3).
+/datum/npc_actor/proc/clear_walk_error()
+	last_error = "-"
+	last_error_code = null
+	last_walk_result = NPC_WALK_FAILED
 
 /// TRUE when a goal was given up after repeated failures and is still in its retry window.
 /datum/npc_actor/proc/goal_abandoned(var/turf/goal)

@@ -113,6 +113,12 @@
 /// Extra search cost for one step that has to be dug through. An open route of the same length
 /// always wins over a tunnel.
 #define NPC_DIG_STEP_COST 8
+/// Walk result channel (I3): callers that only ask "did it not arrive" keep working, and callers
+/// that may give a goal up read last_walk_result to tell a definitive failure from a queued or
+/// still-moving route.
+#define NPC_WALK_FAILED 0
+#define NPC_WALK_ARRIVED 1
+#define NPC_WALK_MOVING 2
 /// How far from its parked ore box a miner may operate. One concept: the travel dig cap is tied to
 /// it, and the dump step re-parks the box when the work is farther than this.
 #define NPC_WORK_RADIUS_FROM_BOX 6

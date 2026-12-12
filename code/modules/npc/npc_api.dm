@@ -61,6 +61,7 @@
 /// One step onto a neighbouring tile: the move key. A bump into a door or rock runs the
 /// engine's own bump handler.
 /datum/npc_actor/proc/api_step(var/turf/T)
+	clear_walk_error()
 	if(!api_can_act() || !isturf(T))
 		return FALSE
 	if(get_dist(body, T) != 1)
@@ -75,6 +76,7 @@
 /// Walks onto a turf or up to a machine, at any distance (local A*, then the queued
 /// engine route). A dense target is approached from the tile beside it.
 /datum/npc_actor/proc/api_walk_to(var/atom/target, var/allow_engine = TRUE, var/mobs_block = TRUE)
+	clear_walk_error()
 	if(!api_can_act() || !target)
 		return FALSE
 	usr = body
@@ -84,6 +86,7 @@
 
 /// Walks until `Adjacent` to the target, the place a player stands to use it.
 /datum/npc_actor/proc/api_walk_beside(var/atom/target)
+	clear_walk_error()
 	if(!api_can_act() || !target)
 		return FALSE
 	usr = body
@@ -131,6 +134,7 @@
 /// from `api_dig_result()`. A server-side `Move` into rock does not reach `Bumped`, so the
 /// handler is called the way `perform_bump` would call it (`atoms_movable.dm:442`).
 /datum/npc_actor/proc/api_dig(var/turf/unsimulated/mineral/rock)
+	clear_walk_error()
 	if(!api_can_act() || digging)
 		return FALSE
 	if(!istype(rock))
@@ -170,6 +174,7 @@
 /// again, like pressing the two module keys around a click. With the satchel on an adjacent
 /// turf this gathers everything on it (`storage.dm:739`); on a box it empties the satchel.
 /datum/npc_actor/proc/api_use_with(var/obj/item/I, var/atom/target)
+	clear_walk_error()
 	if(!api_can_act() || !I || !target)
 		return FALSE
 	if(!body.activated(I))
@@ -227,6 +232,7 @@
 /// `start_pulling`. Pulling what is already pulled toggles it off for a client-less mob
 /// (`mob.dm:1027`), so a held thing is never pulled again.
 /datum/npc_actor/proc/api_pull(var/atom/movable/AM)
+	clear_walk_error()
 	if(!api_can_act() || !AM)
 		return FALSE
 	if(body.pulling == AM)
@@ -251,6 +257,7 @@
 /// the user able to act and `Adjacent` to the destination, then `Move_Pulled` applies its own
 /// checks. TRUE when the movable moved.
 /datum/npc_actor/proc/api_drag(var/atom/movable/AM, var/turf/dest)
+	clear_walk_error()
 	if(!api_can_act() || !AM || !isturf(dest))
 		return FALSE
 	if(!body.Adjacent(dest))
@@ -268,6 +275,7 @@
 /// `Move` does not always deliver the bump (as with a rock, `api_dig`), so a step that did
 /// not board calls the machine's `Bumped` the way the engine would.
 /datum/npc_actor/proc/api_enter(var/atom/A)
+	clear_walk_error()
 	if(!api_can_act() || !A)
 		return FALSE
 	if(body.loc == A)
