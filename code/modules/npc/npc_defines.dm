@@ -139,6 +139,9 @@
 /// How far from its parked ore box a miner may operate. One concept: the travel dig cap is tied to
 /// it, and the dump step re-parks the box when the work is farther than this.
 #define NPC_WORK_RADIUS_FROM_BOX 6
+/// Thinks one re-park of the box (the tow to the open ground nearest the work) may take before the unit
+/// leaves the box where it is and goes back to work.
+#define NPC_REPARK_THINKS 40
 /// Tiles counted as the approach to a line input: the input plus its nearest walkable tiles. A unit
 /// must hold the input claim before its box enters them, so the box never queues on the input.
 #define NPC_LINE_APPROACH_TILES 3

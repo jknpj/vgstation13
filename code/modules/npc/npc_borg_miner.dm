@@ -96,6 +96,14 @@
 	var/box_parked = FALSE
 	/// Where the unit was mining when it went to charge; it heads back there first.
 	var/turf/resume_turf = null
+	/// Where the unit last dug (the work the box should be near), the open ground the dump is towing the
+	/// box to, thinks spent on that tow, and whether this dump already decided about the box.
+	var/turf/work_turf = null
+	var/turf/repark_spot = null
+	var/repark_thinks = 0
+	var/box_repark_done = FALSE
+	/// GET_BOX entries since the last count reset (a fetch loop is visible here).
+	var/get_box_entries = 0
 	/// The measured walk home (tiles), when it was measured and to which dock.
 	var/return_route_len = 0
 	var/return_route_time = 0
@@ -124,6 +132,12 @@
 
 /datum/npc_borg_job/miner/proc/set_state(var/new_state)
 	state = new_state
+	if(new_state == MINER_STATE_DUMP)
+		box_repark_done = FALSE
+		repark_spot = null
+		repark_thinks = 0
+	if(new_state == MINER_STATE_GET_BOX)
+		get_box_entries++
 	// A shared input claim belongs to the haul and the delivery that follows it. Anything else
 	// (a recharge, a lost line, a new box) releases it at once.
 	if(new_state != MINER_STATE_HAUL && new_state != MINER_STATE_DELIVER)
@@ -478,6 +492,7 @@
 		if(!park_box())
 			return
 	npc_claim_box(face, brain)
+	work_turf = face
 	brain.set_intent(new /datum/npc_intent("mine", face, "mine rock at ([face.x],[face.y])"))
 	brain.actor.api_dig(face)
 
@@ -515,7 +530,60 @@
 	if(box_amount() >= NPC_BOX_FULL_AMOUNT)
 		set_state(MINER_STATE_GET_BOX)
 		return
+	if(!box_near_work())
+		return
 	set_state(MINER_STATE_MINE)
+
+/// Where the unit works: the point it resumes to after a charge, else the face it dug last.
+/datum/npc_borg_job/miner/proc/work_point()
+	return resume_turf ? resume_turf : work_turf
+
+/// Walking tiles from `from` to the tile beside the work point, null when the walk cannot get there.
+/datum/npc_borg_job/miner/proc/walk_len_to_work(var/turf/from, var/turf/work)
+	var/turf/stand = npc_standable_near(work)
+	if(!stand || !from)
+		return null
+	var/list/route = npc_find_path(body, stand, NPC_PATH_NODE_LIMIT, null, FALSE, null, from)
+	return isnull(route) ? null : length(route)
+
+/// DUMP, once the satchel is emptied: the box belongs near the work (RC2, I9). When the work is farther
+/// than NPC_WORK_RADIUS_FROM_BOX of walking from the box, the box is towed to the open ground nearest the
+/// work (the tunnel mouth) and left there, once per dump. MINE never fetches it, so a tunnel deeper than
+/// the radius is one re-park and not a fetch loop. TRUE when the box is where it should stay.
+/datum/npc_borg_job/miner/proc/box_near_work()
+	var/turf/work = work_point()
+	if(box_repark_done || !work || work.z != body.z || !ore_box || ore_box.gcDestroyed)
+		return TRUE
+	var/turf/box_turf = get_turf(ore_box)
+	if(!repark_spot)
+		var/box_len = walk_len_to_work(box_turf, work)
+		var/turf/stand = npc_standable_near(work)
+		if(!stand || (!isnull(box_len) && box_len <= NPC_WORK_RADIUS_FROM_BOX))
+			box_repark_done = TRUE
+			return TRUE
+		var/turf/spot = npc_nearest_open_ground(body, stand, box_turf)
+		var/spot_len = spot ? walk_len_to_work(spot, work) : null
+		// Moving the box must bring it nearer the work and be more than a step, or it stays: no tow for nothing.
+		if(isnull(spot_len) || get_dist(spot, box_turf) <= 1 || (!isnull(box_len) && spot_len >= box_len))
+			box_repark_done = TRUE
+			return TRUE
+		repark_spot = spot
+	if(++repark_thinks > NPC_REPARK_THINKS)
+		warn_once("repark", "could not tow its ore box to the open ground nearest the work; leaves it where it is.")
+		box_repark_done = TRUE
+		return TRUE
+	if(body.pulling != ore_box)
+		if(!brain.actor.api_pull(ore_box))
+			brain.actor.api_walk_beside(ore_box, NPC_ROUTE_WORK)
+		return FALSE
+	if(get_turf(body) != repark_spot)
+		brain.set_intent(new /datum/npc_intent("park", repark_spot, "take the box to the open ground nearest the work"))
+		brain.actor.api_walk_to(repark_spot, TRUE, TRUE, NPC_ROUTE_HAUL)
+		return FALSE
+	if(park_box())
+		box_repark_done = TRUE
+		return TRUE
+	return FALSE
 
 /// The box stands on the line's input tile.
 /datum/npc_borg_job/miner/proc/box_on_input()

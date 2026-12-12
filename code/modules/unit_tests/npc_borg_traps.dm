@@ -286,8 +286,30 @@
 	J.st_mine()
 	if(J.state == MINER_STATE_GET_BOX)
 		fail("mining fetched a far box: the fetch belongs to the dump step, not to MINE")
+	// The fetch is the dump's: with the satchel emptied and the work farther than the radius from the
+	// box, the box is towed to the open ground nearest the work and left there.
+	var/turf/face_t = locate(T.x + 1, T.y, T.z)
+	face_t.ChangeTurf(/turf/unsimulated/mineral)
+	var/turf/unsimulated/mineral/face = face_t
+	face.busy = FALSE
+	face.mineral = null
+	J.work_turf = face_t
+	J.box_parked = TRUE
+	J.brain.actor.api_release()
+	J.set_state(MINER_STATE_DUMP)
+	var/turf/box_before = get_turf(box)
+	var/got_box_state = FALSE
+	if(!npc_test_drive_dump(J))
+		fail("the dump did not finish re-parking the far box (state [J.state], err=[J.brain.actor.last_error])")
+	if(J.state == MINER_STATE_GET_BOX)
+		got_box_state = TRUE
+	if(got_box_state)
+		fail("the re-park went through GET_BOX")
+	if(J.walk_len_to_work(get_turf(box), face_t) > NPC_WORK_RADIUS_FROM_BOX || get_turf(box) == box_before)
+		fail("the far box was not brought within [NPC_WORK_RADIUS_FROM_BOX] tiles of the work (from [box_before.x] to [box.x], work at [face_t.x])")
 	qdel(box)
 	qdel(J.body)
+	face_t.ChangeTurf(/turf/simulated/floor)
 	npc_test_clear(T, 9)
 
 /*
@@ -527,3 +549,76 @@
 		fail("the long search crossed rock")
 	qdel(J.body)
 	npc_test_clear(T, 14)
+
+/// Drives a miner in DUMP the way the subsystem does, without the MC or a sleep: step a live walk,
+/// otherwise work. TRUE once the job leaves DUMP for MINE. Counts the GET_BOX entries on the way.
+/proc/npc_test_drive_dump(var/datum/npc_borg_job/miner/J, var/fires = 60)
+	var/datum/npc_actor/A = J.brain.actor
+	A.in_tick = TRUE
+	J.get_box_entries = 0
+	for(var/fire = 1 to fires)
+		A.paths_this_think = 0
+		if(A.walking)
+			A.step_path(NPC_STEPS_PER_TICK)
+		else if(!A.digging)
+			J.work()
+		if(J.state == MINER_STATE_MINE)
+			A.in_tick = FALSE
+			return TRUE
+	A.in_tick = FALSE
+	return FALSE
+
+/*
+	Case 14 (RC2, I9): a tunnel deeper than the work radius is a re-park at the dump, never a fetch loop.
+	The box waits in the open room; the work is the end of a 10-tile one-wide tunnel. The dump tows the
+	box to the open ground at the tunnel mouth once, and the next dump leaves it where it is.
+*/
+/datum/unit_test/npc_borg_trap_deep_tunnel_no_fetch_loop/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 16)
+	var/tunnel_depth = 2 * NPC_WORK_RADIUS_FROM_BOX - 2
+	var/mouth_x = T.x + 3
+	for(var/x = mouth_x + 1 to mouth_x + tunnel_depth + 1)
+		for(var/y in list(T.y - 1, T.y + 1))
+			locate(x, y, T.z).ChangeTurf(/turf/simulated/wall)
+	var/turf/face_t = locate(mouth_x + tunnel_depth + 1, T.y, T.z)
+	face_t.ChangeTurf(/turf/unsimulated/mineral)
+	var/turf/unsimulated/mineral/face = face_t
+	face.busy = FALSE
+	face.mineral = null
+	// Wall the far side of the face, so the only tile beside it is the tunnel's end: the walk to the work
+	// is the tunnel's, not a way round the outside.
+	locate(face_t.x + 1, T.y, T.z).ChangeTurf(/turf/simulated/wall)
+	var/turf/mouth = locate(mouth_x, T.y, T.z)
+	var/obj/structure/ore_box/box = new(locate(T.x - 2, T.y, T.z))
+	var/datum/npc_borg_job/miner/J = npc_test_miner(locate(T.x - 1, T.y, T.z), null, MINER_STATE_MINE)
+	J.ore_box = box
+	J.box_parked = TRUE
+	J.work_turf = face_t
+	// MINE never fetches the box.
+	J.st_mine()
+	if(J.state == MINER_STATE_GET_BOX)
+		fail("mining fetched the box")
+	J.set_state(MINER_STATE_DUMP)
+	var/turf/box_start = get_turf(box)
+	if(!npc_test_drive_dump(J))
+		fail("the dump never finished (state [J.state], err=[J.brain.actor.last_error])")
+	if(J.get_box_entries)
+		fail("re-parking went through GET_BOX [J.get_box_entries] times")
+	if(get_turf(box) == box_start)
+		fail("the box was left far from a tunnel that is deeper than the work radius")
+	else if(get_dist(box, mouth) > 1)
+		fail("the box was not left at the tunnel mouth (box at [box.x],[box.y], mouth at [mouth.x],[mouth.y])")
+	// The next dump finds the box at the mouth already: no second tow, no fetch loop.
+	var/turf/parked = get_turf(box)
+	J.set_state(MINER_STATE_DUMP)
+	if(!npc_test_drive_dump(J))
+		fail("the second dump never finished (state [J.state])")
+	if(get_turf(box) != parked || J.get_box_entries)
+		fail("the second dump moved the box again or fetched it (entries [J.get_box_entries])")
+	qdel(box)
+	qdel(J.body)
+	npc_test_clear(T, 16)
