@@ -122,6 +122,16 @@
 		return FALSE
 	return npc_can_dig(mover)
 
+/// The crossing class of one step: 0 blocked, 1 walk, 2 dig. Only the dig search uses class 2;
+/// every BFS helper, validator, repair, dock and line-approach check stays walk-only through
+/// npc_can_step. The mover must be able to drill for class 2.
+/proc/npc_step_class(var/atom/movable/mover, var/turf/from, var/turf/dest)
+	if(!dest)
+		return 0
+	if(npc_turf_diggable(mover, dest))
+		return 2
+	return npc_can_step(mover, from, dest, mover, FALSE) ? 1 : 0
+
 /// Can the mover walk from one turf to the adjacent one?
 /proc/npc_can_step(var/atom/movable/mover, var/turf/origin, var/turf/dest, var/mob/opener = null, var/mobs_block = FALSE, var/turf/exclude = null)
 	if(!dest || dest == exclude)
@@ -132,10 +142,6 @@
 		return FALSE
 	if(dest.z != origin.z)
 		return FALSE
-	// Asteroid rock is passable to a unit that can drill it; the search charges NPC_DIG_STEP_COST
-	// for the step, so an open route of the same length still wins.
-	if(dest.density && npc_turf_diggable(mover, dest))
-		return TRUE
 	if(dest.density)
 		return FALSE
 	// A diagonal step needs one of its two corner tiles open: the same corner rule that lets

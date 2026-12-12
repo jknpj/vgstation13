@@ -369,3 +369,42 @@
 			if(W)
 				W.ChangeTurf(/turf/simulated/floor)
 	npc_test_clear(T, 6)
+
+/*
+	Case 11: the walk crossing is walk-only. A step-aside or a parking BFS never treats asteroid
+	rock as open; only the dig search's class may dig it.
+*/
+/datum/unit_test/npc_borg_trap_park_never_into_rock/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/bx = T.x
+	var/by = T.y
+	var/bz = T.z
+	npc_test_clear(T, 4)
+	var/turf/here = locate(bx, by, bz)
+	var/turf/box_t = locate(bx - 1, by, bz)
+	var/turf/rock = locate(bx + 1, by, bz)
+	if(!here || !box_t || !rock)
+		fail("no test turfs")
+		return
+	rock.ChangeTurf(/turf/unsimulated/mineral)
+	var/turf/unsimulated/mineral/M = rock
+	M.busy = FALSE
+	M.mineral = null
+	for(var/turf/W in list(locate(bx, by - 1, bz), locate(bx, by + 1, bz)))
+		if(W)
+			W.ChangeTurf(/turf/simulated/wall)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(here, box_t, MINER_STATE_MINE)
+	if(npc_can_step(J.body, here, rock))
+		fail("the walk crossing still passes asteroid rock")
+	else if(npc_step_class(J.body, here, rock) != 2)
+		fail("the dig class lost the rock the dig search must cross")
+	var/turf/spot = npc_nearest_open_ground(J.body, here, box_t)
+	if(spot && istype(spot, /turf/unsimulated/mineral))
+		fail("the parking search returned a rock tile")
+	qdel(J.ore_box)
+	qdel(J.body)
+	rock.ChangeTurf(/turf/simulated/floor)
+	npc_test_clear(T, 4)
