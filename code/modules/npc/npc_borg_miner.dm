@@ -78,6 +78,8 @@
 	/// Cached bounded scans: the nearest ore (a tunnel aim) and the nearest face to walk to.
 	var/turf/aim = null
 	var/aim_time = null
+	/// Veins (ore faces) the unit has had in view: turf -> world.time last seen. What a player remembers.
+	var/list/ore_seen = list()
 	var/turf/explore_face = null
 	var/explore_time = 0
 	/// The nearest rock faces from the last scan, when it was made, and how many scans were made.
@@ -672,37 +674,64 @@
 			return M
 	return null
 
-/// The nearest known ore in a bounded scan, kept for a while: the tunnel aim.
+/// The nearest vein the unit has seen, kept for a while: the tunnel aim. Only ore that was in view counts, the
+/// way a player knows of a vein: the ore overlay is drawn on the face, and rock hides what is behind it.
 /datum/npc_borg_job/miner/proc/scan_aim()
 	var/stale = isnull(aim_time) || world.time - aim_time > NPC_ROCK_CACHE_TICKS
-	if(stale || (aim && (!istype(aim, /turf/unsimulated/mineral) || aim.gcDestroyed)))
-		aim = npc_find_ore_rock_near(get_turf(body), NPC_ROCK_SCAN_RADIUS)
-		aim_time = world.time // an empty result is cached too: no ore means no rescan every think
+	if(stale || (aim && (!istype(aim, /turf/unsimulated/mineral) || aim.gcDestroyed || !aim:GetScanState())))
+		aim = null
+		aim_time = world.time // an empty result is cached too: no ore seen means no rescan every think
+		var/best = 0
+		for(var/turf/unsimulated/mineral/M in ore_seen.Copy())
+			if(M.gcDestroyed || !M.GetScanState() || world.time - ore_seen[M] > NPC_ORE_MEMORY_DS)
+				ore_seen -= M
+				continue
+			var/d = get_dist(body, M)
+			if(!aim || d < best)
+				aim = M
+				best = d
 	return aim
+
+/// Remembers a vein that is in view.
+/datum/npc_borg_job/miner/proc/note_ore_seen(var/turf/unsimulated/mineral/M)
+	ore_seen -= M
+	ore_seen[M] = world.time
+	if(length(ore_seen) > NPC_ORE_MEMORY_MAX)
+		ore_seen.Cut(1, 2)
 
 /// The face to dig next. An ore face beside the unit wins; then the nearest visible ore
 /// face; with ore only far away, the visible face that leads toward it (a tunnel); with no
 /// ore known, the nearest face. Plain faces are never dug just because they are beside the unit.
 /datum/npc_borg_job/miner/proc/pick_face()
-	var/turf/unsimulated/mineral/ore
 	var/turf/unsimulated/mineral/nearest
 	var/list/faces = list()
-	var/checked = 0
+	var/list/veins = list()
+	var/list/plain = list()
+	// One pass over what is in view: every vein is seen and remembered (the overlay is on the face), but only
+	// the first few plain faces are looked at closely, so a crowd of plain rock never hides a vein.
 	for(var/turf/unsimulated/mineral/M in view(NPC_VIEW_RANGE, body))
-		if(++checked > NPC_ROCK_FACES_PER_THINK)
-			break
+		if(M.GetScanState())
+			if(!istype(M, /turf/unsimulated/mineral/gibtonite))
+				note_ore_seen(M)
+				veins += M
+		else if(length(plain) < NPC_ROCK_FACES_PER_THINK)
+			plain += M
+	// The nearest vein that can be reached is taken, nearest first.
+	var/looked = 0
+	while(length(veins) && ++looked <= NPC_ROCK_FACES_PER_THINK)
+		var/turf/unsimulated/mineral/closest = veins[1]
+		for(var/turf/unsimulated/mineral/V in veins)
+			if(get_dist(body, V) < get_dist(body, closest))
+				closest = V
+		veins -= closest
+		if(face_ok(closest))
+			return closest
+	for(var/turf/unsimulated/mineral/M in plain)
 		if(!face_ok(M))
 			continue
 		faces += M
-		if(M.GetScanState())
-			if(npc_in_reach(body, M))
-				return M
-			if(!ore || get_dist(body, M) < get_dist(body, ore))
-				ore = M
 		if(!nearest || get_dist(body, M) < get_dist(body, nearest))
 			nearest = M
-	if(ore)
-		return ore
 	var/turf/target = scan_aim()
 	if(!target || !length(faces))
 		return nearest
@@ -736,6 +765,9 @@
 			var/turf/unsimulated/mineral/candidate = explore_faces[1]
 			explore_faces.Cut(1, 2)
 			if(!istype(candidate) || candidate.gcDestroyed || candidate.busy || brain.memory.is_blacklisted(candidate))
+				continue
+			// Another unit may have claimed it since the scan.
+			if(SSnpc_units && SSnpc_units.dispatcher && SSnpc_units.dispatcher.taken(candidate, brain))
 				continue
 			// A face whose stand tile lies outside the area the unit has seen it can walk (and beyond a short dig
 			// of it) is a dead end already: remember it and take the next, not a search per face.

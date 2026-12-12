@@ -1134,3 +1134,96 @@
 	qdel(idle.body)
 	qdel(hauler.body)
 	npc_test_clear(T, 8)
+
+/// A rock tile carrying iron ore, like the vein a player sees as an overlay on the face.
+/proc/npc_test_ore_rock(var/turf/R)
+	R.ChangeTurf(/turf/unsimulated/mineral)
+	var/turf/unsimulated/mineral/M = R
+	M.busy = FALSE
+	M.mineral = new /mineral/iron
+	return M
+
+/*
+	Ore finding 1: a vein in view is taken over plain rock that happens to be nearer. Fourteen plain faces
+	crowd the unit; the iron face five tiles away is in view and has open floor beside it.
+*/
+/datum/unit_test/npc_borg_prefers_near_ore_face/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 8)
+	for(var/y = T.y - 3 to T.y + 3)
+		for(var/x in list(T.x - 1, T.x - 2))
+			var/turf/R = locate(x, y, T.z)
+			R.ChangeTurf(/turf/unsimulated/mineral)
+			var/turf/unsimulated/mineral/M = R
+			M.busy = FALSE
+			M.mineral = null
+	var/turf/unsimulated/mineral/ore = npc_test_ore_rock(locate(T.x + 5, T.y, T.z))
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	var/turf/picked = J.pick_face()
+	if(picked != ore)
+		fail("the unit picked [picked] at ([picked ? picked.x : 0],[picked ? picked.y : 0]) over the iron face in view")
+	qdel(J.body)
+	npc_test_clear(T, 8)
+
+/*
+	Ore finding 2: the tunnel aim is ore the unit has seen, not ore it can only know about through rock. A vein
+	twenty tiles away is outside the view: there is no aim. Once the unit has had it in view it remembers it.
+*/
+/datum/unit_test/npc_borg_aim_is_only_ore_seen/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 22)
+	npc_test_ore_rock(locate(T.x + 20, T.y, T.z))
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	if(J.scan_aim())
+		fail("the unit aims at ore twenty tiles away that it has never seen")
+	// Walk it into view of the vein, then away again: it remembers.
+	J.body.forceMove(locate(T.x + 15, T.y, T.z))
+	J.pick_face()
+	J.body.forceMove(T)
+	J.aim = null
+	J.aim_time = null
+	var/turf/aim = J.scan_aim()
+	if(!aim || aim.x != T.x + 20)
+		fail("the unit forgot a vein it had in view ([aim])")
+	qdel(J.body)
+	npc_test_clear(T, 22)
+
+/*
+	Ore finding 3: the explore list is not trusted blindly. A face on it that another unit has since claimed is
+	skipped; the next one is taken.
+*/
+/datum/unit_test/npc_borg_face_list_refreshes/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 8)
+	var/list/faces = list()
+	for(var/dx in list(3, 5))
+		var/turf/R = locate(T.x + dx, T.y, T.z)
+		R.ChangeTurf(/turf/unsimulated/mineral)
+		var/turf/unsimulated/mineral/M = R
+		M.busy = FALSE
+		M.mineral = null
+		faces += M
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	var/datum/npc_borg_job/miner/other = npc_test_miner(locate(T.x, T.y + 4, T.z), null, MINER_STATE_MINE)
+	npc_claim_box(faces[1], other.brain)
+	J.explore_faces = faces.Copy()
+	J.explore_scan_time = world.time
+	J.explore_face = null
+	J.explore()
+	if(J.explore_face == faces[1])
+		fail("explore took a face another unit has claimed")
+	else if(J.explore_face != faces[2])
+		fail("explore did not take the next face on its list ([J.explore_face])")
+	npc_release_box(faces[1], other.brain)
+	qdel(J.body)
+	qdel(other.body)
+	npc_test_clear(T, 8)

@@ -251,6 +251,9 @@
 /// Search budget for the nearest open-ground tile to leave a towed box on.
 #define NPC_PARK_SEARCH_NODES 200
 #define NPC_ROUTE_JOIN_RADIUS 12
+/// How long a vein the unit has seen stays in its memory (deciseconds), and how many it remembers.
+#define NPC_ORE_MEMORY_DS 3000
+#define NPC_ORE_MEMORY_MAX 64
 /// Rock faces one explore scan keeps, nearest first.
 #define NPC_EXPLORE_FACE_LIST 16
 /// Rock faces examined per think when choosing a dig target; the rest wait for later.
