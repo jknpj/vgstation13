@@ -490,6 +490,10 @@
 	last_error_code = null
 	last_walk_result = NPC_WALK_FAILED
 
+/// Drops what the actor remembered about plans that found nothing.
+/datum/npc_actor/proc/forget_plans()
+	plan_misses = list()
+
 /// TRUE when a goal was given up after repeated failures and is still in its retry window.
 /datum/npc_actor/proc/goal_abandoned(var/turf/goal)
 	if(!goal)

@@ -250,12 +250,17 @@
 		return api_refuse("[AM] cannot be pulled")
 	usr = body
 	AM.CtrlClick(body)
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.forget_component_at(get_turf(body))
 	return body.pulling == AM
 
 /// Lets go of whatever is pulled.
 /datum/npc_actor/proc/api_release()
 	if(!body || !body.pulling)
 		return TRUE
+	// A box that moves changes what the walkable area is: what was remembered of it is stale.
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.forget_component_at(get_turf(body))
 	body.stop_pulling()
 	return !body.pulling
 

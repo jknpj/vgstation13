@@ -48,6 +48,11 @@
 /datum/npc_borg_job/proc/route_to_recharge()
 	return
 
+/// Called by the brain when the walk to the dock has no route. TRUE when the job freed the way (let go of a
+/// box that pins the unit), so the brain looks again instead of reporting.
+/datum/npc_borg_job/proc/on_recharge_blocked()
+	return FALSE
+
 /// Called by the brain when the dock finished charging.
 /datum/npc_borg_job/proc/on_recharged()
 	return

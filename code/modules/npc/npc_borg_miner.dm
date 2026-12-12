@@ -102,6 +102,14 @@
 	var/turf/repark_spot = null
 	var/repark_thinks = 0
 	var/box_repark_done = FALSE
+	/// Re-parks a haul has spent on a route that does not exist, and the one in progress.
+	var/haul_reparks = 0
+	var/haul_reparking = FALSE
+	var/haul_repark_thinks = 0
+	/// Releases a blocked recharge has spent on its own box.
+	var/recharge_unblocks = 0
+	/// Re-parks and give-ups since the unit started (the smoke report reads it).
+	var/reparks = 0
 	/// GET_BOX entries since the last count reset (a fetch loop is visible here).
 	var/get_box_entries = 0
 	/// The measured walk home (tiles), when it was measured and to which dock.
@@ -389,6 +397,8 @@
 	if(!ore_box)
 		return
 	pull_failures = 0
+	haul_reparks = 0
+	haul_reparking = FALSE
 	warn_once(reason_key, "cannot reach or take hold of the ore box at ([ore_box.x],[ore_box.y]); trying another.")
 	var/turf/stand = npc_nearest_standable(get_turf(ore_box), body)
 	if(stand)
@@ -883,6 +893,11 @@
 	if(!ore_box || ore_box.gcDestroyed)
 		set_state(MINER_STATE_GET_BOX)
 		return
+	if(haul_reparking)
+	{
+		haul_repark_step()
+		return
+	}
 	if(box_on_input())
 		set_state(MINER_STATE_DELIVER)
 		return
@@ -916,7 +931,39 @@
 		// stepped off above, so the drag cannot pull the box under it.
 		if(!brain.actor.api_pull(ore_box) || brain.actor.api_drag(ore_box, endpoint_turf))
 			return
-	brain.actor.api_walk_to(endpoint_turf, TRUE, TRUE, NPC_ROUTE_HAUL)
+	if(!brain.actor.api_walk_to(endpoint_turf, TRUE, TRUE, NPC_ROUTE_HAUL) && brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
+		haul_no_route()
+
+/// The haul has no walking route to the line, definitively. Not retried forever: the box is taken to open
+/// ground on the unit's side and the haul tried once more; if that finds no route either, the box is given up.
+/datum/npc_borg_job/miner/proc/haul_no_route()
+	reparks++
+	if(haul_reparks >= NPC_HAUL_REPARK_LIMIT)
+		log_game("[NPC_TRACE_PREFIX] repark: unit=[body.name] gives up the box at ([ore_box ? ore_box.x : 0],[ore_box ? ore_box.y : 0]): still no route to the line")
+		warn_once("haul_blocked", "cannot get its ore box to the line even after leaving it on open ground; gives that box up.")
+		haul_reparks = 0
+		haul_reparking = FALSE
+		brain.actor.api_release()
+		give_up_box("haulblock")
+		set_state(MINER_STATE_GET_BOX)
+		return
+	haul_reparks++
+	haul_reparking = TRUE
+	haul_repark_thinks = 0
+	log_game("[NPC_TRACE_PREFIX] repark: unit=[body.name] re-parks the box at ([ore_box.x],[ore_box.y]): no route to the line")
+
+/// One think of the haul's re-park: take hold of the box, leave it on open ground (park_box), then fetch it again.
+/datum/npc_borg_job/miner/proc/haul_repark_step()
+	if(++haul_repark_thinks > NPC_REPARK_THINKS)
+		haul_reparking = FALSE // the next haul finds no route again and gives the box up
+		return
+	if(body.pulling != ore_box)
+		if(!brain.actor.api_pull(ore_box))
+			brain.actor.api_walk_beside(ore_box, NPC_ROUTE_WORK)
+		return
+	if(park_box())
+		haul_reparking = FALSE
+		set_state(MINER_STATE_GET_BOX)
 
 /// A failed haul. At the cap the line is marked bad for this unit and mining resumes with
 /// the box kept.
@@ -1295,5 +1342,18 @@
 		outpost_dock_turf = npc_turf_near_port(outpost_port)
 	ride(FALSE)
 
+/// A walk to the dock with no route while the unit tows its box: the box can be what pins it in a dead end,
+/// so it is let go once, and the walk looked at again.
+/datum/npc_borg_job/miner/on_recharge_blocked()
+	if(!ore_box || ore_box.gcDestroyed || body.pulling != ore_box || recharge_unblocks >= NPC_RECHARGE_UNBLOCK_LIMIT)
+		return FALSE
+	recharge_unblocks++
+	reparks++
+	log_game("[NPC_TRACE_PREFIX] repark: unit=[body.name] lets go of its box at ([ore_box.x],[ore_box.y]): no route to the dock")
+	brain.actor.api_release()
+	box_parked = TRUE
+	return TRUE
+
 /datum/npc_borg_job/miner/on_recharged()
+	recharge_unblocks = 0
 	set_state(MINER_STATE_GEAR)

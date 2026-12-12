@@ -251,6 +251,14 @@ var/datum/subsystem/npc_units/SSnpc_units
 			return turfs
 	return null
 
+/// Forgets the remembered walkable area holding this turf (a box was moved on it).
+/datum/npc_dispatcher/proc/forget_component_at(var/turf/T)
+	for(var/i = length(components) to 1 step -1)
+		var/list/entry = components[i]
+		var/list/turfs = entry[1]
+		if(turfs[T])
+			components.Cut(i, i + 1)
+
 /// TRUE when the start lies in a remembered walkable area that does not hold the goal.
 /datum/npc_dispatcher/proc/known_unreachable(var/turf/start, var/turf/goal)
 	if(!start || !goal)

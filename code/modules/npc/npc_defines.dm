@@ -146,6 +146,10 @@
 #define NPC_LANE_SEARCH_NODES 400
 /// A box farther than this from the line input cannot shut the way to it; the lane search is skipped.
 #define NPC_LANE_CHECK_RADIUS 16
+/// Re-parks of the box a haul may spend on a route that does not exist before the box is given up.
+#define NPC_HAUL_REPARK_LIMIT 1
+/// Releases of a towed box a blocked recharge may spend before it reports instead.
+#define NPC_RECHARGE_UNBLOCK_LIMIT 1
 /// Tiles counted as the approach to a line input: the input plus its nearest walkable tiles. A unit
 /// must hold the input claim before its box enters them, so the box never queues on the input.
 #define NPC_LINE_APPROACH_TILES 3

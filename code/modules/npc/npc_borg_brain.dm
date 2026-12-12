@@ -534,7 +534,16 @@
 			recharge_deadline = world.time + job.return_time_ds() * NPC_RETURN_MARGIN + NPC_RECHARGE_DEADLINE_SLACK
 		// A recharge never digs (I5): with no walking route to the dock the unit reports and stands by.
 		if(!actor.api_walk_to(body.npc_dock, TRUE, TRUE, NPC_ROUTE_RECHARGE) && actor.last_walk_result == NPC_WALK_FAILED && actor.last_error_code == NPC_FAIL_NO_ROUTE)
-			report_recharge("has no walking route to its recharge dock; standing by (a recharge never digs)")
+		{
+			// Something of the unit's own (a towed box) may be what pins it: free the way and look again.
+			if(job.on_recharge_blocked())
+			{
+				actor.forget_plans()
+				actor.forget_abandoned(npc_standable_near(get_turf(body.npc_dock)))
+			}
+			else
+				report_recharge("has no walking route to its recharge dock; standing by (a recharge never digs)")
+		}
 		else if(world.time > recharge_deadline)
 			report_recharge("did not reach its recharge dock in time ([actor.last_error])")
 		return

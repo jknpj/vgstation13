@@ -909,3 +909,88 @@
 		fail("a box in the bay beside the corridor was refused")
 	qdel(J.body)
 	npc_test_clear(T, 12)
+/*
+	Fix 2: a haul that finds no walking route at all is not retried forever. The first definitive miss takes
+	the box to open ground on the unit's side and retries once; the second gives the box up.
+*/
+/datum/unit_test/npc_borg_haul_repark_when_box_cuts_lane/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/turf/goal = npc_test_rock_rig(T, NPC_DIG_ROUTE_CAP + 1)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, get_step(T, WEST), MINER_STATE_HAUL)
+	var/datum/npc_actor/A = J.brain.actor
+	var/obj/structure/ore_box/box = J.ore_box
+	J.endpoint_turf = goal
+	SSnpc_units.path_queue = list()
+	A.in_tick = TRUE
+	J.haul_step() // the local walk misses and the engine route is queued
+	npc_test_serve_queue()
+	A.paths_this_think = 0
+	J.haul_step() // no walking route to the line: the box is re-parked first
+	if(J.haul_reparks != 1 || !J.haul_reparking)
+		fail("the first definitive miss did not start a re-park (reparks=[J.haul_reparks] reparking=[J.haul_reparking])")
+	var/steps = 0
+	while(J.haul_reparking && steps < NPC_REPARK_THINKS)
+		steps++
+		A.paths_this_think = 0
+		J.haul_repark_step()
+	if(J.haul_reparking || J.state != MINER_STATE_GET_BOX || !J.box_parked)
+		fail("the re-park did not leave the box and send the unit for it again (state [J.state], parked [J.box_parked])")
+	J.set_state(MINER_STATE_HAUL)
+	A.paths_this_think = 0
+	J.haul_step() // still no route: the box is given up, not retried
+	if(J.ore_box)
+		fail("the box was kept after the retry found no route either")
+	if(J.state != MINER_STATE_GET_BOX)
+		fail("the unit did not go for another box (state [J.state])")
+	A.in_tick = FALSE
+	qdel(box)
+	qdel(J.body)
+	npc_test_clear(T, 14)
+
+/*
+	Fix 2: a recharge that finds no walking route because the unit's own box pins it in a dead end lets go of
+	the box and looks again, instead of reporting and standing by until the cell is flat.
+*/
+/datum/unit_test/npc_borg_recharge_after_box_block/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/bx = T.x
+	var/by = T.y
+	for(var/x = bx - 1 to bx + 8)
+		for(var/y = by - 1 to by + 1)
+			locate(x, y, T.z).ChangeTurf(/turf/simulated/wall)
+	for(var/x = bx to bx + 6)
+		locate(x, by, T.z).ChangeTurf(/turf/simulated/floor)
+	var/obj/machinery/recharge_station/npc_dock/D = new(locate(bx + 7, by, T.z))
+	D.prepare()
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, locate(bx + 1, by, T.z), MINER_STATE_MINE)
+	var/datum/npc_borg_brain/B = J.brain
+	var/datum/npc_actor/A = B.actor
+	J.body.npc_dock = D
+	var/obj/item/weapon/cell/C = J.body.get_cell()
+	C.charge = C.maxcharge * NPC_RECHARGE_FRACTION / 2
+	SSnpc_units.path_queue = list()
+	A.in_tick = TRUE
+	B.do_recharge() // the box on the next tile is the unit's own tow: no way past it
+	npc_test_serve_queue()
+	A.paths_this_think = 0
+	B.do_recharge()
+	if(J.body.pulling)
+		fail("the unit kept towing the box that pins it")
+	if(B.recharge_blocked)
+		fail("the unit gave up on its dock with a box it could simply let go of ([B.recharge_blocked])")
+	A.paths_this_think = 0
+	B.do_recharge()
+	if(!A.walking)
+		fail("the unit did not head for its dock once the box was let go (err=[A.last_error])")
+	A.stop_walk()
+	A.in_tick = FALSE
+	qdel(J.ore_box)
+	qdel(D)
+	qdel(J.body)
+	npc_test_clear(T, 12)
