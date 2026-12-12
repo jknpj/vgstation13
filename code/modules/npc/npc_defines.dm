@@ -22,6 +22,8 @@
 #define NPC_CTRL_DROP_PARAMS "ctrl=1;icon-x=[WORLD_ICON_SIZE / 2];icon-y=[WORLD_ICON_SIZE / 2]"
 /// Structured refusal code: the object cannot do what was asked (never parse the reason text).
 #define NPC_FAIL_UNSUPPORTED "unsupported"
+/// Structured failure code: a module the action needs cannot be held (module lock, too little charge, no slot).
+#define NPC_FAIL_NO_TOOL "no tool"
 #define NPC_FAIL_BLOCKED "blocked" /// A step is blocked by something that can move (a box, a mob); retry later, the goal is not a dead end.
 #define NPC_ABANDON_RECHECK_DS 50 /// How often an abandoned goal is re-checked with a fresh local search.
 #define NPC_OUTPOST_DOCK_RADIUS 10 /// How far from the line the outpost recharge dock may be placed.

@@ -4213,9 +4213,12 @@
 	assert_eq(A.last_error_code, NPC_FAIL_GATE)
 	assert_eq(A.api_dig(far_rock), FALSE) // not next to it
 	assert_eq(A.last_error_code, NPC_FAIL_GATE)
-	J.body.module_active = null
-	assert_eq(A.api_dig(near_rock), FALSE) // no drill selected
-	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	// No drill can be held: the game strips every module at low charge, and a dig needs it in hand.
+	var/obj/item/weapon/cell/C = J.body.get_cell()
+	C.charge = ROBOT_LOW_POWER
+	J.body.uneq_all(TRUE)
+	assert_eq(A.api_dig(near_rock), FALSE)
+	assert_eq(A.last_error_code, NPC_FAIL_NO_TOOL)
 	if(A.digging)
 		fail("a refused dig left the actor digging")
 	near_rock.ChangeTurf(/turf/simulated/floor)
@@ -4989,3 +4992,60 @@
 		if(S.slices <= 1)
 			fail("the search was not sliced ([S.slices] slices)")
 	qdel(U)
+
+/*
+	I6: every dig is issued with the drill held. The game strips the modules at low charge, on a tip
+	and when the module lock lifts, and a player presses the module key again; the unit does the
+	same. When the key cannot be pressed (a lock, no charge) the refusal is counted as a pathing
+	failure, so the walk fails inside its limit instead of hanging, and the next plan is walk-only.
+*/
+/datum/unit_test/npc_borg_drill_restripped/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 4)
+	var/turf/rock = get_step(T, EAST)
+	rock.ChangeTurf(/turf/unsimulated/mineral)
+	var/turf/unsimulated/mineral/M = rock
+	M.busy = FALSE
+	M.mineral = null
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	var/datum/npc_actor/A = J.brain.actor
+	var/obj/item/weapon/pickaxe/P = J.drill()
+	var/obj/item/weapon/cell/C = J.body.get_cell()
+	var/full_charge = C.charge
+	// Too little charge: the strip stands, the dig is refused with the tool code and it is counted.
+	C.charge = ROBOT_LOW_POWER
+	J.body.uneq_all(TRUE)
+	A.in_tick = TRUE
+	A.route_purpose = NPC_ROUTE_WORK
+	A.begin_path(list(rock))
+	var/fires = 0
+	while(A.walking && fires <= NPC_MAX_PATHING_FAILURES)
+		fires++
+		A.step_path(NPC_STEPS_PER_TICK)
+	if(A.walking)
+		fail("a walk that cannot hold the drill hung past the pathing failure limit ([A.pathing_failures] failures)")
+	else if(A.last_error_code != NPC_FAIL_NO_TOOL)
+		fail("the walk failed without the tool code (code=[A.last_error_code] err=[A.last_error])")
+	if(A.digging)
+		fail("a dig started without the drill held")
+	if(length(A.plan_route(rock, NPC_ROUTE_WORK)) && npc_test_rock_count(A.plan_route(rock, NPC_ROUTE_WORK)))
+		fail("the next plan still crosses rock with no drill to hold")
+	// Charge back: the same strip is undone by the dig itself, like pressing the module key.
+	C.charge = full_charge
+	J.body.uneq_all()
+	if(J.body.activated(P))
+		fail("test setup: the drill stayed in its slot")
+	A.begin_path(list(rock))
+	A.step_path(NPC_STEPS_PER_TICK)
+	if(!A.digging)
+		fail("the stripped drill was not held again for the dig (err=[A.last_error])")
+	else if(J.body.module_active != P || !J.body.activated(P))
+		fail("the dig ran without the drill in a slot and selected")
+	A.dig_cancel = TRUE
+	A.in_tick = FALSE
+	A.stop_walk()
+	qdel(J.body)
+	npc_test_clear(T, 4)

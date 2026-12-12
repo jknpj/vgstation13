@@ -162,7 +162,7 @@
 ///  3. with neither, the result is null: a definitive miss for the caller to read.
 /datum/npc_actor/proc/plan_route(var/turf/goal, var/purpose = NPC_ROUTE_WALK, var/mobs_block = TRUE, var/turf/exclude = null, var/turf/from = null)
 	var/list/walk = npc_find_path(body, goal, NPC_PATH_NODE_LIMIT, null, mobs_block, exclude, from)
-	if(purpose != NPC_ROUTE_WORK || !goal || !npc_can_dig(body))
+	if(purpose != NPC_ROUTE_WORK || !goal || !npc_can_dig(body) || !dig_ready())
 		return walk
 	var/turf/start = from ? from : get_turf(body)
 	if(!start || start.z != goal.z)
@@ -477,8 +477,9 @@
 	pathing_failures = 0
 
 /// Counts a think in which the current walk could not take a step. At the limit the walk fails, so
-/// the job re-plans instead of holding `walking` forever (tg's consecutive pathing attempts).
-/datum/npc_actor/proc/note_walk_failure()
+/// the job re-plans instead of holding `walking` forever (tg's consecutive pathing attempts). The code
+/// names why, so a refused tool is not read as a dead end.
+/datum/npc_actor/proc/note_walk_failure(var/code = null)
 	if(!walking)
 		return FALSE
 	pathing_failures++
@@ -486,7 +487,7 @@
 		return FALSE
 	var/remaining = length(path)
 	stop_walk()
-	return fail("walk failed: [remaining] tiles still to go after [NPC_MAX_PATHING_FAILURES] thinks without a step")
+	return fail("walk failed: [remaining] tiles still to go after [NPC_MAX_PATHING_FAILURES] thinks without a step", code)
 
 /// A landed step resets the consecutive failures.
 /datum/npc_actor/proc/note_walk_step()
@@ -542,18 +543,22 @@
 				stop_walk()
 				return fail("a [route_purpose] route may not dig the rock at ([next_turf.x],[next_turf.y],[next_turf.z])", NPC_FAIL_GATE)
 			}
-			var/obj/item/weapon/pickaxe/P = module_item(/obj/item/weapon/pickaxe)
-			if(!P)
+			if(!module_item(/obj/item/weapon/pickaxe))
 			{
 				stop_walk()
-				return fail("no drill to open the rock at ([next_turf.x],[next_turf.y],[next_turf.z])")
+				return fail("no drill to open the rock at ([next_turf.x],[next_turf.y],[next_turf.z])", NPC_FAIL_NO_TOOL)
 			}
-			if(body.module_active != P && !select_module(P))
-				return FALSE // a stun or a lockdown: try again next think
 			if(api_dig(next_turf, TRUE))
 			{
 				// The dig is progress: a long tunnel must not feed the pathing-failure counter.
 				note_walk_step()
+				return FALSE
+			}
+			// The drill could not be held (a module lock, too little charge): a failed step, counted, so the
+			// walk fails inside NPC_MAX_PATHING_FAILURES instead of waiting out the wall timeout (I6).
+			if(last_error_code == NPC_FAIL_NO_TOOL)
+			{
+				note_walk_failure(NPC_FAIL_NO_TOOL)
 				return FALSE
 			}
 			break // out of reach for the drill: step closer first
@@ -751,10 +756,32 @@
 			return I
 	return null
 
+/// TRUE when the unit could hold a module now: the game refuses the module key under a module lock,
+/// and strips every module at or below ROBOT_LOW_POWER on each Life tick (`robot/life.dm:52-53`).
+/datum/npc_actor/proc/dig_ready()
+	return body && !body.modulelock && body.get_cell_charge(body) > ROBOT_LOW_POWER
+
+/// The module key (design-correction section 3): put the module in a slot when it is not in one, then
+/// select it. Every dig site holds the drill this way, so a strip by low power, a tip or a lock that
+/// lifted is undone the way a player would: by pressing the key again. A refusal carries NPC_FAIL_NO_TOOL.
+/datum/npc_actor/proc/hold_module(var/obj/item/I)
+	if(!body || !I)
+		return fail("no module to hold", NPC_FAIL_NO_TOOL)
+	if(body.modulelock)
+		return fail("modules are locked", NPC_FAIL_NO_TOOL)
+	if(body.get_cell_charge(body) <= ROBOT_LOW_POWER)
+		return fail("too little charge to hold [I]", NPC_FAIL_NO_TOOL)
+	if(!body.activated(I) && !activate_module(I))
+		return fail("no free module slot for [I]", NPC_FAIL_NO_TOOL)
+	body.module_active = I
+	return TRUE
+
 /// Puts a module item in a slot and makes it the active one.
 /datum/npc_actor/proc/activate_module(var/obj/item/I)
 	if(!body || !I || !body.module)
 		return fail("no module to activate [I]")
+	if(body.modulelock)
+		return fail("modules are locked", NPC_FAIL_NO_TOOL) // the game refuses the module key under a lock
 	if(body.activated(I))
 		return TRUE
 	if(!(locate(I) in body.module.modules))

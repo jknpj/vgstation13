@@ -139,10 +139,14 @@
 		return FALSE
 	if(!istype(rock))
 		return api_refuse("not a rock: [rock]")
-	if(!istype(body.get_active_hand(), /obj/item/weapon/pickaxe))
-		return api_refuse("no drill selected")
 	if(!body.Adjacent(rock))
 		return api_refuse("not next to the rock")
+	// The drill is held first, the module key before the click (I6): without it there is no dig.
+	var/obj/item/weapon/pickaxe/drill = module_item(/obj/item/weapon/pickaxe)
+	if(!drill)
+		return fail("this module has no drill", NPC_FAIL_NO_TOOL)
+	if(!hold_module(drill))
+		return FALSE
 	digging = TRUE
 	dig_cancel = FALSE
 	dig_result = NPC_DIG_NONE

@@ -290,9 +290,12 @@
 	set_state(resolve() ? MINER_STATE_GEAR : MINER_STATE_STANDBY)
 
 /datum/npc_borg_job/miner/proc/st_gear()
-	if(!ensure_gear())
+	if(!bag() || !drill())
+		brain.actor.fail("the supply module is missing its drill or ore satchel")
 		brain.halt("the supply module is missing its drill or ore satchel")
 		return
+	if(!ensure_gear())
+		return // a module lock or too little charge: the modules cannot be held yet, so wait for it
 	set_state(MINER_STATE_TO_OUTPOST)
 
 /datum/npc_borg_job/miner/proc/st_to_outpost()
@@ -430,12 +433,13 @@
 	if(body.z != outpost_z)
 		set_state(MINER_STATE_TO_OUTPOST)
 		return
-	var/obj/item/weapon/pickaxe/P = drill()
-	if(!P || !brain.actor.module_active(P))
+	if(!drill() || !bag())
 		set_state(MINER_STATE_GEAR)
 		return
-	if(body.module_active != P)
-		brain.actor.select_module(P) // an empty-hand click at the line deselected it
+	// The game strips the modules at low charge or on a tip, and an empty-hand click at the line
+	// deselects the drill: hold both again (the module key), and wait when that is refused.
+	if(!ensure_gear())
+		return
 	if(!box_parked && !box_in_tow())
 		set_state(MINER_STATE_GET_BOX)
 		return
@@ -970,24 +974,21 @@
 	var/obj/item/weapon/pickaxe/P = brain.actor.module_item(/obj/item/weapon/pickaxe)
 	return P
 
-/// Activates the drill and the ore satchel without touching the HUD, turns the satchel's
-/// auto-loader on (so ore is collected and the pulled box filled on the move) and selects
-/// the drill.
+/// Holds the ore satchel and the drill without touching the HUD, turns the satchel's auto-loader on
+/// (so ore is collected and the pulled box filled on the move) and ends with the drill selected. The
+/// game strips both with the other modules (`uneq_all`), so this puts each back the way the module
+/// key does. FALSE when an item is missing or the key is refused (a lock, too little charge).
 /datum/npc_borg_job/miner/proc/ensure_gear()
 	var/obj/item/weapon/storage/bag/ore/auto/B = bag()
 	var/obj/item/weapon/pickaxe/P = drill()
 	if(!B || !P)
 		brain.actor.fail("the supply module is missing its drill or ore satchel")
 		return FALSE
-	if(!brain.actor.module_active(P))
-		brain.actor.activate_module(P)
-	if(!brain.actor.module_active(B))
-		brain.actor.activate_module(B)
+	if(!brain.actor.hold_module(B))
+		return FALSE
 	if(!B.handling)
 		brain.actor.api_use_in_hand(B)
-	if(body.module_active != P)
-		brain.actor.select_module(P)
-	return body.module_active == P
+	return brain.actor.hold_module(P)
 
 /// Ore units in the satchel. Ore stacks merge by type inside the bag, so the number of
 /// entries stops growing long before the load is worth unloading.
