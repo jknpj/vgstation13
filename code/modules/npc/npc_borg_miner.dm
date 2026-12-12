@@ -362,13 +362,16 @@
 	if(++pull_failures >= NPC_PULL_FAIL_LIMIT)
 		give_up_box("nopull")
 
-/// Gives up the claimed box for another: release the claim, remember it as a dead end, and let
-/// the next think pick a different box.
+/// Gives up the claimed box for another: release the claim, remember the box and its stand tile as
+/// dead ends, and let the next think pick a different box.
 /datum/npc_borg_job/miner/proc/give_up_box(var/reason_key)
 	if(!ore_box)
 		return
 	pull_failures = 0
 	warn_once(reason_key, "cannot reach or take hold of the ore box at ([ore_box.x],[ore_box.y]); trying another.")
+	var/turf/stand = npc_nearest_standable(get_turf(ore_box), body)
+	if(stand)
+		brain.memory.note_unreachable(stand)
 	brain.memory.note_unreachable(ore_box)
 	npc_release_box(ore_box, brain)
 	ore_box = null
@@ -481,7 +484,13 @@
 		set_state(MINER_STATE_GET_BOX)
 		return
 	if(!npc_in_reach(body, ore_box))
-		brain.actor.api_walk_beside(ore_box)
+		// A box that cannot be reached, even by digging through rock, is given up once: retrying
+		// the same dead end forever is what starved the dump loop.
+		if(!brain.actor.api_walk_beside(ore_box) && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
+		{
+			give_up_box("noreach")
+			set_state(MINER_STATE_GET_BOX)
+		}
 		return
 	// A box on a running conveyor is not steady: it slides off mid-dump. Take it off the belt
 	// first, then dump into it where it stops.

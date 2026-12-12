@@ -205,7 +205,12 @@
 		if(claimant && claimant:memory && claimant:memory:is_blacklisted(B))
 			continue
 		// A box nobody can stand beside can never be picked up: skip it for a reachable one.
-		if(!npc_nearest_standable(get_turf(B), around))
+		var/turf/stand = npc_nearest_standable(get_turf(B), around)
+		if(!stand)
+			continue
+		// A stand tile that was given up as unreachable is not re-picked either: otherwise the
+		// same dead end comes back with the next box beside it.
+		if(claimant && claimant:memory && claimant:memory:is_blacklisted(stand))
 			continue
 		if(!best || get_dist(around, B) < get_dist(around, best))
 			best = B

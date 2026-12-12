@@ -2629,6 +2629,68 @@
 			R.ChangeTurf(/turf/simulated/floor)
 	npc_test_clear(T, 5)
 
+/// A dump box that cannot be reached even by digging is given up once, not retried forever.
+/datum/unit_test/npc_borg_dump_unreachable_box_gives_up/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/turf/box_t = locate(T.x + 3, T.y, T.z)
+	if(!box_t)
+		fail("no test turf")
+		return
+	// The box is sealed in a wall pocket: no route, no dig (station walls are not diggable).
+	for(var/turf/W in list(locate(T.x + 3, T.y - 1, T.z), locate(T.x + 3, T.y + 1, T.z), locate(T.x + 2, T.y, T.z), locate(T.x + 4, T.y, T.z)))
+		if(W)
+			W.ChangeTurf(/turf/simulated/wall)
+	var/obj/structure/ore_box/box = new(box_t)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_DUMP)
+	J.ore_box = box
+	J.brain.actor.in_tick = TRUE
+	var/old_state = SSnpc_units.state
+	SSnpc_units.state = SS_RUNNING
+	J.st_dump() // the local search fails and the engine route is queued
+	var/guard = 0
+	while(length(SSnpc_units.path_queue) && guard < 20)
+		guard++
+		SSnpc_units.serve_path_queue(1)
+	J.st_dump() // the queued route failed: the box is given up
+	SSnpc_units.state = old_state
+	J.brain.actor.in_tick = FALSE
+	if(J.ore_box)
+		fail("an unreachable dump box stayed claimed (err=[J.brain.actor.last_error])")
+	else if(J.state != MINER_STATE_GET_BOX)
+		fail("the unit did not go for another box ([J.state])")
+	else if(!J.brain.memory.is_blacklisted(box))
+		fail("the unreachable box was not remembered as a dead end")
+	qdel(box)
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
+/// A stand tile given up as unreachable is not re-picked with the next box beside it.
+/datum/unit_test/npc_borg_unreachable_stand_not_rechosen/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 6)
+	var/turf/bad_box_t = locate(T.x + 2, T.y, T.z)
+	var/obj/structure/ore_box/bad = new(bad_box_t)
+	var/turf/stand = npc_nearest_standable(bad_box_t, T)
+	var/obj/structure/ore_box/far = new(locate(T.x - 4, T.y, T.z))
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_GET_BOX)
+	J.brain.memory.note_unreachable(stand)
+	var/obj/structure/ore_box/picked = npc_find_ore_box_near(T, T.z, J.brain)
+	if(picked == bad)
+		fail("the box whose stand tile was given up was re-picked")
+	else if(picked != far)
+		fail("the reachable spare box was not picked ([picked])")
+	qdel(bad)
+	qdel(far)
+	qdel(J.body)
+	npc_test_clear(T, 6)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)
