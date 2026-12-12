@@ -265,3 +265,107 @@
 		qdel(J.body)
 	qdel(M)
 	npc_test_clear(T, 7)
+
+/*
+	Case 8: a box left far behind is not mined away from: the unit fetches it first.
+*/
+/datum/unit_test/npc_borg_trap_box_left_far_behind/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 9)
+	var/turf/box_t = locate(T.x - (NPC_WORK_RADIUS_FROM_BOX + 2), T.y, T.z)
+	if(!box_t)
+		fail("no test turf")
+		return
+	var/obj/structure/ore_box/box = new(box_t)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	J.ore_box = box
+	J.box_parked = TRUE
+	J.st_mine()
+	if(J.state != MINER_STATE_GET_BOX)
+		fail("the unit mined on with its box beyond the work radius (state=[J.state])")
+	qdel(box)
+	qdel(J.body)
+	npc_test_clear(T, 9)
+
+/*
+	Case 9: a spare box with no route even by digging is not chosen twice.
+*/
+/datum/unit_test/npc_borg_trap_spare_box_no_route/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 6)
+	var/turf/sealed_t = locate(T.x + 2, T.y, T.z)
+	var/obj/structure/ore_box/sealed = new(sealed_t)
+	// The box seals its only stand tile (east) from the unit, which is walled off on the west.
+	for(var/turf/W in list(locate(T.x + 2, T.y - 1, T.z), locate(T.x + 2, T.y + 1, T.z), locate(T.x + 1, T.y, T.z), locate(T.x + 3, T.y - 1, T.z), locate(T.x + 3, T.y + 1, T.z), locate(T.x + 4, T.y, T.z)))
+		if(W)
+			W.ChangeTurf(/turf/simulated/wall)
+	var/obj/structure/ore_box/spare = new(locate(T.x - 4, T.y, T.z))
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_GET_BOX)
+	var/turf/stand = npc_nearest_standable(sealed_t, T)
+	if(!stand)
+		fail("test setup: the sealed box has no stand tile to remember")
+		return
+	J.brain.memory.note_unreachable(stand)
+	J.brain.memory.note_unreachable(sealed)
+	if(npc_find_ore_box_near(T, T.z, J.brain) == sealed)
+		fail("the spare box with no route was chosen again")
+	qdel(sealed)
+	qdel(spare)
+	qdel(J.body)
+	npc_test_clear(T, 6)
+
+/*
+	Case 10: a box behind rock: the unit digs to it.
+*/
+/datum/unit_test/npc_borg_trap_box_behind_rock/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 6)
+	var/turf/rock1 = locate(T.x + 1, T.y, T.z)
+	var/turf/rock2 = locate(T.x + 2, T.y, T.z)
+	var/turf/rock3 = locate(T.x + 3, T.y, T.z)
+	if(!rock1 || !rock2 || !rock3)
+		fail("no test turfs")
+		return
+	for(var/turf/R in list(rock1, rock2, rock3))
+		R.ChangeTurf(/turf/unsimulated/mineral)
+		var/turf/unsimulated/mineral/M = R
+		M.busy = FALSE
+		M.mineral = null
+	for(var/x = T.x + 1 to T.x + 3)
+		for(var/y in list(T.y - 1, T.y + 1))
+			var/turf/W = locate(x, y, T.z)
+			if(W)
+				W.ChangeTurf(/turf/simulated/wall)
+	var/obj/structure/ore_box/box = new(locate(T.x + 4, T.y, T.z))
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_GET_BOX)
+	var/datum/npc_actor/A = J.brain.actor
+	if(!npc_turf_diggable(J.body, rock1))
+		fail("the rock sealing the box was not diggable")
+		return
+	if(!length(npc_find_path(J.body, rock3, NPC_PATH_NODE_LIMIT, J.body)))
+		fail("no route through the rock to the box")
+	A.in_tick = TRUE
+	A.begin_path(list(rock1))
+	A.step_path(NPC_STEPS_PER_TICK)
+	if(!A.digging)
+		fail("the unit did not dig the rock in the way")
+	A.dig_cancel = TRUE
+	A.in_tick = FALSE
+	A.stop_walk()
+	qdel(box)
+	qdel(J.body)
+	for(var/x = T.x + 1 to T.x + 3)
+		for(var/y in list(T.y - 1, T.y, T.y + 1))
+			var/turf/W = locate(x, y, T.z)
+			if(W)
+				W.ChangeTurf(/turf/simulated/floor)
+	npc_test_clear(T, 6)
