@@ -20,6 +20,7 @@
 	if(G.active)
 		fail("Pressing the selected generator's action button again did not turn it off.")
 
+	unit_test_mecha_clean(M.equipment)
 	qdel(M)
 
 /datum/unit_test/mecha_equipment_cooldown/start()
@@ -36,6 +37,7 @@
 	if(M.get_equipment_cooldown(A.type) <= 0)
 		fail("The chassis did not record a cooldown for the equipment type.")
 
+	unit_test_mecha_clean(M.equipment)
 	qdel(M)
 
 /datum/unit_test/mecha_generator_critfail_deactivates/start()
@@ -53,6 +55,7 @@
 		fail("The generator still reported active after critfailing, so the cockpit would keep offering Deactivate.")
 	if(iterator.active())
 		fail("The generator's iterator kept running after critfailing.")
+	unit_test_mecha_clean(M.equipment)
 	qdel(M)
 
 /datum/unit_test/mecha_wormhole_lifetime_includes_cooldown/start()
@@ -63,6 +66,7 @@
 		var/lifetime = W.get_wormhole_lifetime()
 		if(lifetime < W.equip_cooldown + WORMHOLE_LIFETIME_MIN || lifetime > W.equip_cooldown + WORMHOLE_LIFETIME_MAX)
 			fail("A wormhole lifetime of [lifetime] is outside the equip cooldown plus the base lifetime range.")
+	unit_test_mecha_clean(M.equipment)
 	qdel(M)
 
 /// Captures the cockpit messages the mecha equipment sends: a mech with no
@@ -123,6 +127,7 @@
 	if(!S.is_ready())
 		fail("The syringe gun stayed busy after the analysis chain finished.")
 	qdel(B)
+	unit_test_mecha_clean(M.equipment)
 	qdel(M)
 
 /datum/unit_test/mecha_syringe_analysis_abort_restores_ready/start()
@@ -150,6 +155,7 @@
 		fail("The aborted analysis left the chain pending.")
 	if(!S.is_ready())
 		fail("The gun is not ready after the aborted analysis.")
+	unit_test_mecha_clean(M.equipment)
 	qdel(M)
 
 /datum/unit_test/mecha_collector_starts_inactive/start()
@@ -187,18 +193,20 @@
 				fail("Gygax overload did not turn back off and restore the step time.")
 
 		M.occupant = null
+		unit_test_mecha_clean(M.equipment)
 		qdel(M)
 
 	//An ability that does belong to a module must still require that module to be fitted.
-	var/obj/mecha/working/ripley/M = new(T)
-	var/obj/item/mecha_parts/mecha_equipment/generator/G = new(M)
-	M.occupant = H
+	var/obj/mecha/working/ripley/RM = new(T)
+	var/obj/item/mecha_parts/mecha_equipment/generator/G = new(RM)
+	RM.occupant = H
 	if(!G.linked_spell.cast_check(0, H))
 		fail("A fitted module's ability stopped casting for its pilot.")
 	G.detach(T)
-	M.occupant = null
+	RM.occupant = null
 	qdel(G)
-	qdel(M)
+	unit_test_mecha_clean(RM.equipment)
+	qdel(RM)
 	qdel(H)
 
 /datum/unit_test/mecha_detached_jetpack_switches_off/start()
@@ -212,6 +220,7 @@
 	if(J.active)
 		fail("A detached jetpack stayed switched on.")
 	qdel(J)
+	unit_test_mecha_clean(M.equipment)
 	qdel(M)
 
 /datum/unit_test/mecha_detached_cable_layer_switches_off/start()
@@ -231,6 +240,7 @@
 	if(!C.active)
 		fail("A reattached cable layer could no longer be switched on.")
 	qdel(C)
+	unit_test_mecha_clean(M.equipment)
 	qdel(M)
 	qdel(M2)
 
@@ -254,6 +264,7 @@
 	R.detach()
 	qdel(R)
 	qdel(WR)
+	unit_test_mecha_clean(M.equipment)
 	qdel(M)
 
 /datum/unit_test/mecha_relay_without_cell/start()
@@ -272,6 +283,7 @@
 	if(M.give_power(1))
 		fail("A mech with no cell reported gaining power.")
 	A.power_equip = power_equip
+	unit_test_mecha_clean(M.equipment)
 	qdel(M)
 
 /datum/unit_test/mecha_relay_with_cell_overrides_charge/start()
@@ -289,6 +301,7 @@
 	if(M.get_charge() != relay_charge)
 		fail("A mech with an active relay used the cell's [M.cell.charge] instead of the relay's [relay_charge].")
 	A.power_equip = power_equip
+	unit_test_mecha_clean(M.equipment)
 	qdel(M)
 
 /// Captures the cockpit messages the mecha equipment sends.
@@ -324,6 +337,8 @@
 		fail("The drill reported for a target that went away.")
 	if(!D.is_ready())
 		fail("The drill is not ready after its target went away.")
+	get_step(T, NORTH).ChangeTurf(/turf/simulated/floor)
+	unit_test_mecha_clean(M.equipment)
 	qdel(M)
 
 /datum/unit_test/mecha_hydraulic_clamp_timer/start()
@@ -351,6 +366,7 @@
 		fail("The clamp loaded a crate that went away.")
 	if(!C.is_ready())
 		fail("The clamp is not ready after its target went away.")
+	unit_test_mecha_clean(M.equipment)
 	qdel(M)
 
 /datum/unit_test/mecha_safety_clamp_timer/start()
@@ -378,6 +394,7 @@
 		fail("The safety clamp loaded a crate that went away.")
 	if(!S.is_ready())
 		fail("The safety clamp is not ready after its target went away.")
+	unit_test_mecha_clean(M.equipment)
 	qdel(M)
 
 /datum/unit_test/mecha_jetpack_timer/start()
@@ -409,6 +426,7 @@
 	J.jetpack_thrust_finished()
 	if(J.wait)
 		fail("The detached jetpack stayed on cooldown.")
+	unit_test_mecha_clean(M.equipment)
 	qdel(M)
 
 /datum/unit_test/mecha_extinguisher_timer/start()
@@ -438,6 +456,7 @@
 		fail("The extinguisher refilled from a tank that went away.")
 	if(!E.is_ready())
 		fail("The extinguisher is not ready after its target went away.")
+	unit_test_mecha_clean(M.equipment)
 	qdel(M)
 
 /datum/unit_test/mecha_scythe_timer/start()
@@ -463,6 +482,7 @@
 	S.scythe_tray_finished(H2)
 	if(!S.is_ready())
 		fail("The scythe is not ready after its target went away.")
+	unit_test_mecha_clean(M.equipment)
 	qdel(M)
 
 /datum/unit_test/mecha_abductor_timer/start()
@@ -470,7 +490,9 @@
 	var/obj/mecha/combat/roswell/M = new(T)
 	var/obj/item/mecha_parts/mecha_equipment/tool/ayy/abductor/A = new(M)
 	var/mob/living/carbon/human/H = new(T)
-	A.action(H)
+	var/started = A.action(H)
+	if(started != 1)
+		fail("The abductor action did not return 1 on a successful start ([started]).")
 	if(A.occupant)
 		fail("The abductor abducted the target before its cooldown.")
 	if(A.is_ready())
@@ -491,6 +513,7 @@
 		fail("The abductor abducted a target that went away.")
 	if(!A.is_ready())
 		fail("The abductor is not ready after its target went away.")
+	unit_test_mecha_clean(M.equipment)
 	qdel(M)
 
 /datum/unit_test/mecha_jail_timer/start()
@@ -518,6 +541,7 @@
 	J.jail_load_finished(H2, M.loc, M.loc)
 	if(!J.is_ready())
 		fail("The jail is not ready after its target went away.")
+	unit_test_mecha_clean(M.equipment)
 	qdel(M)
 
 /datum/unit_test/mecha_sleeper_timer/start()
@@ -548,4 +572,323 @@
 		fail("The sleeper took a patient that went away.")
 	if(!S.is_ready())
 		fail("The sleeper is not ready after its target went away.")
+	unit_test_mecha_clean(M.equipment)
 	qdel(M)
+
+/// Deletes a mech's equipment before the mech, so their timers are cleaned.
+/proc/unit_test_mecha_clean(list/equipment)
+	for(var/obj/item/mecha_parts/mecha_equipment/E in equipment.Copy())
+		qdel(E)
+
+/// The waits of the timers an equipment datum currently owns.
+/proc/unit_test_mecha_timer_waits(datum/owner)
+	var/list/waits = list()
+	if(owner.active_timers)
+		for(var/datum/timedevent/event in owner.active_timers)
+			waits += event.wait
+	return waits
+
+/// Deletes the timers an equipment datum currently owns.
+/proc/unit_test_mecha_drop_timers(datum/owner)
+	if(!owner.active_timers)
+		return
+	var/list/timers = owner.active_timers.Copy()
+	for(var/datum/timedevent/event in timers)
+		deltimer(event)
+
+/proc/unit_test_mecha_has_wait(list/waits, want)
+	for(var/w in waits)
+		if(abs(w - want) <= world.tick_lag)
+			return TRUE
+	return FALSE
+
+/proc/unit_test_mecha_assert_scheduled(datum/owner, want, what)
+	var/list/waits = unit_test_mecha_timer_waits(owner)
+	if(!unit_test_mecha_has_wait(waits, want))
+		return "[what] scheduled waits [waits.Join(", ")] instead of [want]."
+	return null
+
+/datum/unit_test/mecha_timer_wiring/start()
+	var/turf/T = locate(100, 100, 1)
+	//Drill: 15 * 10 for a reinforced wall, 15 * 2 for a wall, 15 * 1/3 rock, 15 * 1/2 sand.
+	var/obj/mecha/working/ripley/M = new(T)
+	var/obj/item/mecha_parts/mecha_equipment/tool/drill/diamonddrill/D = new(M)
+	D.action(get_step(T, NORTH).ChangeTurf(/turf/simulated/wall/r_wall))
+	var/err = unit_test_mecha_assert_scheduled(D, 15 * 10, "The drill reinforced wall")
+	if(err)
+		fail(err)
+	unit_test_mecha_drop_timers(D)
+	M.equipment_cooldowns["[D.type]"] = world.time - 1
+	D.action(get_step(T, EAST).ChangeTurf(/turf/simulated/wall))
+	err = unit_test_mecha_assert_scheduled(D, 15 * 2, "The drill wall")
+	if(err)
+		fail(err)
+	unit_test_mecha_drop_timers(D)
+	M.equipment_cooldowns["[D.type]"] = world.time - 1
+	M.dir = SOUTH
+	D.action(get_step(T, SOUTH).ChangeTurf(/turf/unsimulated/mineral))
+	err = unit_test_mecha_assert_scheduled(D, 15 * (1/3), "The drill rock")
+	if(err)
+		fail(err)
+	unit_test_mecha_drop_timers(D)
+	M.equipment_cooldowns["[D.type]"] = world.time - 1
+	M.dir = WEST
+	D.action(get_step(T, WEST).ChangeTurf(/turf/unsimulated/floor/asteroid))
+	err = unit_test_mecha_assert_scheduled(D, 15 * (1/2), "The drill sand")
+	if(err)
+		fail(err)
+	unit_test_mecha_drop_timers(D)
+	unit_test_mecha_clean(M.equipment)
+	qdel(M)
+
+	//The rest of the equipment: one cooldown, or the scaled sleep for the sleeper.
+	M = new(T)
+	var/obj/item/mecha_parts/mecha_equipment/tool/hydraulic_clamp/C = new(M)
+	C.action(new /obj/structure/closet/crate(get_step(T, NORTH)))
+	err = unit_test_mecha_assert_scheduled(C, 15, "The hydraulic clamp")
+	if(err)
+		fail(err)
+	unit_test_mecha_drop_timers(C)
+	unit_test_mecha_clean(M.equipment)
+	qdel(M)
+
+	M = new(T)
+	var/obj/item/mecha_parts/mecha_equipment/tool/safety_clamp/SC = new(M)
+	SC.action(new /obj/structure/closet/crate(get_step(T, NORTH)))
+	err = unit_test_mecha_assert_scheduled(SC, 15, "The safety clamp")
+	if(err)
+		fail(err)
+	unit_test_mecha_drop_timers(SC)
+	unit_test_mecha_clean(M.equipment)
+	qdel(M)
+
+	var/obj/mecha/working/ripley/mk2/firefighter/FM = new(T)
+	var/obj/item/mecha_parts/mecha_equipment/tool/extinguisher/EX = new(FM)
+	EX.action(new /obj/structure/reagent_dispensers/watertank(get_step(T, NORTH)))
+	err = unit_test_mecha_assert_scheduled(EX, 15, "The extinguisher")
+	if(err)
+		fail(err)
+	unit_test_mecha_drop_timers(EX)
+	unit_test_mecha_clean(FM.equipment)
+	qdel(FM)
+
+	M = new(T)
+	var/obj/item/mecha_parts/mecha_equipment/tool/scythe/SY = new(M)
+	SY.action(new /obj/machinery/portable_atmospherics/hydroponics(get_step(T, NORTH)))
+	err = unit_test_mecha_assert_scheduled(SY, 20 * (1/2), "The scythe")
+	if(err)
+		fail(err)
+	unit_test_mecha_drop_timers(SY)
+	unit_test_mecha_clean(M.equipment)
+	qdel(M)
+
+	M = new(T)
+	var/obj/item/mecha_parts/mecha_equipment/jetpack/J = new(M)
+	J.active = TRUE
+	J.energy_drain = 0
+	var/turf/S = get_step(T, WEST)
+	for(var/turf/N in orange(1, S))
+		N.ChangeTurf(/turf/space)
+	S.ChangeTurf(/turf/space)
+	M.forceMove(S)
+	M.dir = WEST
+	J.on_mech_domove(EAST)
+	err = unit_test_mecha_assert_scheduled(J, 5, "The jetpack")
+	if(err)
+		fail(err)
+	unit_test_mecha_drop_timers(J)
+	unit_test_mecha_clean(M.equipment)
+	qdel(M)
+	S.ChangeTurf(/turf/simulated/floor)
+
+	var/obj/mecha/combat/gygax/GM = new(T)
+	var/obj/item/mecha_parts/mecha_equipment/tool/jail/JL = new(GM)
+	var/mob/living/carbon/human/JH = new(T)
+	JH.handcuffed = 1
+	JL.action(JH)
+	err = unit_test_mecha_assert_scheduled(JL, 50, "The jail")
+	if(err)
+		fail(err)
+	unit_test_mecha_drop_timers(JL)
+	unit_test_mecha_clean(GM.equipment)
+	qdel(JH)
+	qdel(GM)
+
+	var/obj/mecha/medical/odysseus/OM = new(T)
+	var/obj/item/mecha_parts/mecha_equipment/tool/sleeper/SL = new(OM)
+	var/mob/living/carbon/human/SH = new(T)
+	SL.action(SH)
+	err = unit_test_mecha_assert_scheduled(SL, 20 * 2, "The sleeper")
+	if(err)
+		fail(err)
+	unit_test_mecha_drop_timers(SL)
+	unit_test_mecha_clean(OM.equipment)
+	qdel(SH)
+	qdel(OM)
+
+	var/obj/mecha/combat/roswell/RM = new(T)
+	var/obj/item/mecha_parts/mecha_equipment/tool/ayy/abductor/AB = new(RM)
+	var/mob/living/carbon/human/AH = new(T)
+	AB.action(AH)
+	err = unit_test_mecha_assert_scheduled(AB, 50, "The abductor")
+	if(err)
+		fail(err)
+	unit_test_mecha_drop_timers(AB)
+	unit_test_mecha_clean(RM.equipment)
+	qdel(AH)
+	qdel(RM)
+
+	var/obj/mecha/combat/roswell/PM = new(T)
+	var/obj/item/mecha_parts/mecha_equipment/tool/ayy/abductor/PA = new(PM)
+	var/obj/item/mecha_parts/mecha_equipment/tool/ayy/prober/PP = new(PM)
+	var/mob/living/carbon/human/PH = new(T)
+	PH.forceMove(PA)
+	PA.occupant = PH
+	PP.probe_item = new /obj/item/weapon/paper(T)
+	PP.action(PM)
+	err = unit_test_mecha_assert_scheduled(PP, 20 * 2.5, "The human prober")
+	if(err)
+		fail(err)
+	unit_test_mecha_drop_timers(PP)
+	unit_test_mecha_clean(PM.equipment)
+	qdel(PH)
+	qdel(PM)
+
+	//Put the turfs the wiring test touched back.
+	get_step(T, NORTH).ChangeTurf(/turf/simulated/floor)
+	get_step(T, EAST).ChangeTurf(/turf/simulated/floor)
+	get_step(T, SOUTH).ChangeTurf(/turf/simulated/floor)
+	get_step(T, WEST).ChangeTurf(/turf/simulated/floor)
+
+/datum/unit_test/mecha_prober_cattle_occupant/start()
+	var/turf/T = locate(100, 100, 1)
+	var/obj/mecha/combat/roswell/M = new(T)
+	var/obj/item/mecha_parts/mecha_equipment/tool/ayy/abductor/A = new(M)
+	var/obj/item/mecha_parts/mecha_equipment/tool/ayy/prober/P = new(M)
+	var/mob/living/simple_animal/cow/C = new(T)
+	A.occupant = C
+	C.forceMove(A)
+	//The occupant is ejected before the scheduled callback runs.
+	A.occupant = null
+	var/health_before = C.health
+	P.probe_cattle_finished(C, A)
+	if(C.health != health_before)
+		fail("The prober hurt a cow that was no longer in the abductor.")
+	if(P.probing)
+		fail("The prober left its probing flag set after the occupant went away.")
+	unit_test_mecha_clean(M.equipment)
+	qdel(C)
+	qdel(M)
+
+/datum/unit_test/mecha_drill_callbacks/start()
+	var/turf/T = locate(100, 100, 1)
+	var/obj/mecha/working/ripley/unit_test_message_sink/M = new(T)
+	var/obj/item/mecha_parts/mecha_equipment/tool/drill/diamonddrill/D = new(M)
+	var/turf/W = get_step(T, NORTH).ChangeTurf(/turf/simulated/wall)
+	D.action(W)
+	M.equipment_cooldowns["[D.type]"] = world.time - 1
+	D.drill_wall_finished(W, M.loc)
+	if(!findtext(M.shown_messages.Join(" "), "tears through the last"))
+		fail("The drill wall callback did not report the wall.")
+	get_step(T, NORTH).ChangeTurf(/turf/simulated/floor)
+	var/obj/structure/girder/G = new(get_step(T, EAST))
+	D.drill_girder_finished(G, M.loc)
+	if(!findtext(M.shown_messages.Join(" "), "Your drill destroys"))
+		fail("The drill girder callback did not report the girder.")
+	qdel(G)
+	var/turf/MT = get_step(T, SOUTH).ChangeTurf(/turf/unsimulated/mineral)
+	M.dir = SOUTH
+	D.action(MT)
+	M.equipment_cooldowns["[D.type]"] = world.time - 1
+	D.drill_mineral_finished(MT, M.loc)
+	if(istype(MT, /turf/unsimulated/mineral))
+		fail("The drill mineral callback did not dig the rock.")
+	var/turf/unsimulated/floor/asteroid/ST = get_step(T, WEST).ChangeTurf(/turf/unsimulated/floor/asteroid)
+	M.dir = WEST
+	D.action(ST)
+	M.equipment_cooldowns["[D.type]"] = world.time - 1
+	D.drill_sand_finished(ST, M.loc)
+	if(!ST.dug)
+		fail("The drill sand callback did not dig the sand.")
+	get_step(T, SOUTH).ChangeTurf(/turf/simulated/floor)
+	get_step(T, WEST).ChangeTurf(/turf/simulated/floor)
+	unit_test_mecha_clean(M.equipment)
+	qdel(M)
+
+/datum/unit_test/mecha_clamp_unload/start()
+	var/turf/T = locate(100, 100, 1)
+	var/obj/mecha/working/ripley/M = new(T)
+	var/obj/item/mecha_parts/mecha_equipment/tool/hydraulic_clamp/C = new(M)
+	var/obj/structure/rack/crate_shelf/S = new(get_step(T, NORTH))
+	var/obj/structure/closet/crate/O = new(M)
+	M.cargo += O
+	C.clamp_unload_finished(S, O)
+	if(O in M.cargo)
+		fail("The clamp unload callback left the crate in the cargo hold.")
+	if(O.loc != S)
+		fail("The clamp unload callback did not move the crate onto the shelf.")
+	unit_test_mecha_clean(M.equipment)
+	qdel(M)
+
+/datum/unit_test/mecha_prober_callbacks/start()
+	var/turf/T = locate(100, 100, 1)
+	var/obj/mecha/combat/roswell/M = new(T)
+	var/obj/item/mecha_parts/mecha_equipment/tool/ayy/abductor/A = new(M)
+	var/obj/item/mecha_parts/mecha_equipment/tool/ayy/prober/P = new(M)
+	var/mob/living/carbon/human/H = new(T)
+	H.forceMove(A)
+	A.occupant = H
+	var/datum/organ/external/chest/affected = H.get_organ(LIMB_CHEST)
+	var/obj/item/weapon/paper/I = new(T)
+	P.probe_item = I
+	P.probe_human_finished(H, affected, A)
+	if(P.probe_item)
+		fail("The human probe callback did not consume the probe item.")
+	if(affected.hidden != I)
+		fail("The human probe callback did not hide the probe item.")
+	if(P.probing)
+		fail("The human probe callback left its probing flag set.")
+	if(A.occupant)
+		fail("The human probe callback did not eject the crew.")
+	var/mob/living/simple_animal/cow/C = new(T)
+	A.occupant = C
+	C.forceMove(A)
+	var/health_before = C.health
+	P.probe_cattle_finished(C, A)
+	if(C.health >= health_before)
+		fail("The cattle probe callback did not hurt the cow.")
+	unit_test_mecha_clean(M.equipment)
+	qdel(H)
+	qdel(C)
+	qdel(M)
+
+/datum/unit_test/mecha_clamp_detach/start()
+	var/turf/T = locate(100, 100, 1)
+	var/obj/mecha/working/ripley/M = new(T)
+	var/obj/item/mecha_parts/mecha_equipment/tool/hydraulic_clamp/C = new(M)
+	var/obj/structure/closet/crate/O = new(get_step(T, NORTH))
+	C.action(O)
+	C.detach()
+	M.equipment_cooldowns["[C.type]"] = world.time - 1
+	C.clamp_load_finished(O, M.loc)
+	if(O.anchored)
+		fail("The detached clamp did not restore the crate's anchored state.")
+	if(O in M.cargo)
+		fail("The detached clamp moved the crate.")
+	var/obj/mecha/working/ripley/M2 = new(T)
+	var/obj/item/mecha_parts/mecha_equipment/tool/safety_clamp/S = new(M2)
+	var/obj/structure/closet/crate/O2 = new(get_step(T, SOUTH))
+	S.action(O2)
+	S.detach()
+	M2.equipment_cooldowns["[S.type]"] = world.time - 1
+	S.safety_clamp_load_finished(O2, M2.loc)
+	if(O2.anchored)
+		fail("The detached safety clamp did not restore the crate's anchored state.")
+	if(O2 in M2.cargo)
+		fail("The detached safety clamp moved the crate.")
+	unit_test_mecha_clean(M.equipment)
+	unit_test_mecha_clean(M2.equipment)
+	qdel(O)
+	qdel(O2)
+	qdel(M)
+	qdel(M2)
