@@ -2648,15 +2648,11 @@
 	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_DUMP)
 	J.ore_box = box
 	J.brain.actor.in_tick = TRUE
-	var/old_state = SSnpc_units.state
-	SSnpc_units.state = SS_RUNNING
 	J.st_dump() // the local search fails and the engine route is queued
-	var/guard = 0
-	while(length(SSnpc_units.path_queue) && guard < 20)
-		guard++
-		SSnpc_units.serve_path_queue(1)
+	// The give-up now waits for the queued route to fail (design-correction I3); the queue is served
+	// with the tick budget open, so the outcome does not depend on how busy the server tick is.
+	npc_test_serve_queue()
 	J.st_dump() // the queued route failed: the box is given up
-	SSnpc_units.state = old_state
 	J.brain.actor.in_tick = FALSE
 	if(J.ore_box)
 		fail("an unreachable dump box stayed claimed (err=[J.brain.actor.last_error])")
@@ -3655,13 +3651,7 @@
 		qdel(key)
 		qdel(U)
 		return
-	var/old_state = SSnpc_units.state
-	SSnpc_units.state = SS_RUNNING
-	var/guard = 0
-	while(length(SSnpc_units.path_queue) && guard < 20)
-		guard++
-		SSnpc_units.serve_path_queue(1)
-	SSnpc_units.state = old_state
+	npc_test_serve_queue()
 	if(length(SSnpc_units.path_queue))
 		fail("the rejected engine route stayed queued forever (len=[length(SSnpc_units.path_queue)] error=[A.last_error])")
 	if(!A.path_queue_given_up(goal))
@@ -3897,6 +3887,25 @@
 		J.ore_box = box
 		body_start_pull(U, box)
 	return J
+
+/// Tick budget that never trips: the percent of the tick a test may use before the queue pauses.
+#define NPC_TEST_TICK_OPEN 10000
+/// Fires the subsystem would spend on one queued route before a test calls it stuck.
+#define NPC_TEST_QUEUE_FIRES 40
+
+/// Serves the engine path queue the way the subsystem does, with the tick budget wide open, so the
+/// outcome never depends on how busy the server tick is when the test runs (MC_TICK_CHECK).
+/proc/npc_test_serve_queue()
+	var/old_state = SSnpc_units.state
+	var/old_limit = CURRENT_TICKLIMIT
+	SSnpc_units.state = SS_RUNNING
+	CURRENT_TICKLIMIT = NPC_TEST_TICK_OPEN
+	var/fires = 0
+	while(length(SSnpc_units.path_queue) && fires < NPC_TEST_QUEUE_FIRES)
+		fires++
+		SSnpc_units.serve_path_queue(1)
+	CURRENT_TICKLIMIT = old_limit
+	SSnpc_units.state = old_state
 
 /// Runs the brain's loop the way the subsystem does, without the MC: walk a live path,
 /// wait out a dig, otherwise work. Stops when `done` (a proc name on `J`) says so or after
