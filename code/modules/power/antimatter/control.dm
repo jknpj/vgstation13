@@ -50,6 +50,8 @@
 
 
 /obj/machinery/power/am_control_unit/process()
+	SStgui.update_uis(src)
+
 	if(exploding && !exploded)
 		message_admins("AME explosion at ([x],[y],[z] - <A HREF='?_src_=holder;adminplayerobservecoodjump=1;X=[x];Y=[y];Z=[z]'>JMP</a>) - Last touched by [fingerprintslast]",0,1)
 		exploded=1
@@ -341,28 +343,31 @@
 /obj/machinery/power/am_control_unit/interact(mob/user)
 	if((get_dist(src, user) > 1) || (stat & (FORCEDISABLE|BROKEN|NOPOWER)))
 		if(!istype(user, /mob/living/silicon/ai))
-			user.unset_machine()
-			user << browse(null, "window=AMcontrol")
+			SStgui.close_user_uis(user, src)
 			return
-	return ui_interact(user)
+	return tgui_interact(user)
 
-
-
-/obj/machinery/power/am_control_unit/ui_interact(mob/user, ui_key = "main", var/datum/nanoui/ui = null, var/force_open=NANOUI_FOCUS)
+/obj/machinery/power/am_control_unit/tgui_interact(mob/user, datum/tgui/ui)
 	if(!user)
 		return
 
-	var/list/fueljar_data=null
+	ui = SStgui.try_update_ui(user, src, ui)
+	if(!ui)
+		ui = new(user, src, "Ame", "Antimatter Control Unit")
+		ui.open()
+		ui.set_autoupdate(TRUE)
+
+/obj/machinery/power/am_control_unit/ui_data(mob/user)
+	var/list/fueljar_data = null
 	if(fueljar)
-		fueljar_data=list(
-			"fuel"=fueljar.fuel,
-			"fuel_max"=fueljar.fuel_max,
-			"injecting"=fuel_injection
+		fueljar_data = list(
+			"fuel" = fueljar.fuel,
+			"fuel_max" = fueljar.fuel_max,
+			"injecting" = fuel_injection
 		)
 
 	var/list/data = list(
 		"active" = active,
-		//"stability" = stability,
 		"linked_shields" = linked_shielding.len,
 		"linked_cores" = linked_cores.len,
 		"efficiency" = reported_core_efficiency,
@@ -372,66 +377,42 @@
 		"siliconUser" = istype(user, /mob/living/silicon),
 	)
 
-	ui = nanomanager.try_update_ui(user, src, ui_key, ui, data, force_open)
-	if (!ui)
-		// the ui does not exist, so we'll create a new one
-		ui = new(user, src, ui_key, "ame.tmpl", "Antimatter Control Unit", 500, data["siliconUser"] ? 465 : 390)
-		// When the UI is first opened this is the data it will use
-		ui.set_initial_data(data)
-		ui.open()
-		// Auto update every Master Controller tick
-		ui.set_auto_update(1)
+	return data
 
+/obj/machinery/power/am_control_unit/ui_act(action, list/params, datum/tgui/ui, datum/ui_state/state)
+	. = ..()
+	if(.)
+		return
 
-/obj/machinery/power/am_control_unit/Topic(href, href_list)
-	if(..())
-		return 1
-	if(href_list["close"])
-		if(usr.machine == src)
-			usr.unset_machine()
-		return 1
-	//Ignore input if we are broken or guy is not touching us, AI can control from a ways away
 	if(stat & (BROKEN|NOPOWER|FORCEDISABLE))
-		usr.unset_machine()
-		usr << browse(null, "window=AMcontrol")
-		return
+		SStgui.close_user_uis(usr, src)
+		return TRUE
 
-	if(href_list["close"])
-		usr << browse(null, "window=AMcontrol")
-		usr.unset_machine()
-		return
+	switch(action)
+		if("togglestatus")
+			toggle_power()
+			message_admins("AME toggled [active?"on":"off"] by [usr.real_name] ([usr.key]) at ([x],[y],[z] - <A HREF='?_src_=holder;adminplayerobservecoodjump=1;X=[x];Y=[y];Z=[z]'>JMP</a>)",0,1)
+		if("refreshicons")
+			update_shield_icons = 2
+		if("ejectjar")
+			if(fueljar)
+				message_admins("AME fuel jar ejected by [usr.real_name] ([usr.key]) at ([x],[y],[z] - <A HREF='?_src_=holder;adminplayerobservecoodjump=1;X=[x];Y=[y];Z=[z]'>JMP</a>)",0,1)
+				fueljar.forceMove(src.loc)
+				fueljar = null
+				overlays.len = 0
+				playsound(src, 'sound/machines/click.ogg', 50, 1)
+		if("set_strength")
+			var/newval = tgui_input_number(usr, "Enter new injection strength", "AME Fuel Injection", fuel_injection, 100000, 1)
+			if(isnull(newval))
+				return FALSE
+			fuel_injection = max(1, newval)
+			message_admins("AME injection strength set to [fuel_injection] by [usr.real_name] ([usr.key]) at ([x],[y],[z] - <A HREF='?_src_=holder;adminplayerobservecoodjump=1;X=[x];Y=[y];Z=[z]'>JMP</a>)",0,1)
+		if("refreshstability")
+			check_core_stability()
+		else
+			return FALSE
 
-	if(href_list["togglestatus"])
-		toggle_power()
-		message_admins("AME toggled [active?"on":"off"] by [usr.real_name] ([usr.key]) at ([x],[y],[z] - <A HREF='?_src_=holder;adminplayerobservecoodjump=1;X=[x];Y=[y];Z=[z]'>JMP</a>)",0,1)
-
-	if(href_list["refreshicons"])
-		update_shield_icons = 2 // Fuck it
-
-	if(href_list["ejectjar"])
-		if(fueljar)
-			message_admins("AME fuel jar ejected by [usr.real_name] ([usr.key]) at ([x],[y],[z] - <A HREF='?_src_=holder;adminplayerobservecoodjump=1;X=[x];Y=[y];Z=[z]'>JMP</a>)",0,1)
-			fueljar.forceMove(src.loc)
-			fueljar = null
-			overlays.len = 0
-			playsound(src, 'sound/machines/click.ogg', 50, 1)
-			//fueljar.control_unit = null currently it does not care where it is
-			//update_icon() when we have the icon for it
-
-	if(href_list["set_strength"])
-		var/newval = input("Enter new injection strength") as num|null
-		if(isnull(newval))
-			updateDialog()
-			return
-		fuel_injection=newval
-		fuel_injection=max(1,fuel_injection)
-		message_admins("AME injection strength set to [fuel_injection] by [usr.real_name] ([usr.key]) at ([x],[y],[z] - <A HREF='?_src_=holder;adminplayerobservecoodjump=1;X=[x];Y=[y];Z=[z]'>JMP</a>)",0,1)
-
-	if(href_list["refreshstability"])
-		check_core_stability()
-
-	updateDialog()
-	return 1
+	return TRUE
 
 /obj/machinery/power/am_control_unit/npc_tamper_act(mob/living/L)
 	if(prob(50)) //Toggle on/off

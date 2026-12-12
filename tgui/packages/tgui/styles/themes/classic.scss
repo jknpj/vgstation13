@@ -208,6 +208,21 @@
   border: none;
 }
 
+/* NanoUI tables used the browser defaults, not tgui-core's reset. */
+.theme-classic table {
+  border-collapse: separate;
+  border-spacing: 2px;
+}
+
+.theme-classic th {
+  font-weight: bold;
+  text-align: center;
+}
+
+.theme-classic td {
+  text-align: left;
+}
+
 /* Notices and blocks ---------------------------------------------------- */
 
 .theme-classic .notice {

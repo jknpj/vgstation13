@@ -22,7 +22,13 @@ export const ClassicWindow = (props: ClassicWindowProps) => {
   const { buttons, height, scrollable, width, children } = props;
 
   return (
-    <Window theme="classic" width={width} height={height} buttons={buttons}>
+    <Window
+      theme="classic"
+      width={width}
+      height={height}
+      buttons={buttons}
+      titleCase={false}
+    >
       <Window.Content scrollable={scrollable}>
         <div className="Classic">{children}</div>
       </Window.Content>

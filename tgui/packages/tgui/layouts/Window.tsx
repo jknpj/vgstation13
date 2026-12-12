@@ -38,6 +38,7 @@ type Props = Partial<{
   height: number;
   theme: string;
   title: string;
+  titleCase: boolean;
   width: number;
 }> &
   PropsWithChildren;
@@ -47,6 +48,7 @@ export const Window = (props: Props) => {
     canClose = true,
     theme,
     title,
+    titleCase,
     children,
     buttons,
     width,
@@ -115,6 +117,7 @@ export const Window = (props: Props) => {
     <Layout className="Window" theme={theme}>
       <TitleBar
         title={title || decodeHtmlEntities(config.title)}
+        titleCase={titleCase}
         status={config.status}
         fancy={fancy}
         onDragStart={dragStartHandler}
