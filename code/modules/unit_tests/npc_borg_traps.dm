@@ -267,7 +267,7 @@
 	npc_test_clear(T, 7)
 
 /*
-	Case 8: a box left far behind is not mined away from: the unit fetches it first.
+	Case 8: a box left far behind is not fetched by MINE: the fetch belongs to the dump step.
 */
 /datum/unit_test/npc_borg_trap_box_left_far_behind/start()
 	var/turf/T = npc_test_spot(0, 0)
@@ -284,8 +284,8 @@
 	J.ore_box = box
 	J.box_parked = TRUE
 	J.st_mine()
-	if(J.state != MINER_STATE_GET_BOX)
-		fail("the unit mined on with its box beyond the work radius (state=[J.state])")
+	if(J.state == MINER_STATE_GET_BOX)
+		fail("mining fetched a far box: the fetch belongs to the dump step, not to MINE")
 	qdel(box)
 	qdel(J.body)
 	npc_test_clear(T, 9)

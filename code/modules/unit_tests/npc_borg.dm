@@ -2691,36 +2691,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 6)
 
-/// The box rides with the work: a parked box beyond the work radius is fetched before the next rock.
-/datum/unit_test/npc_borg_tows_box_to_work_face/start()
-	var/turf/T = npc_test_spot(0, 0)
-	if(!T)
-		fail("no test turf")
-		return
-	npc_test_clear(T, 9)
-	var/turf/box_t = locate(T.x - (NPC_WORK_RADIUS_FROM_BOX + 2), T.y, T.z)
-	var/turf/near_t = locate(T.x - (NPC_WORK_RADIUS_FROM_BOX - 1), T.y, T.z)
-	if(!box_t || !near_t)
-		fail("no test turfs")
-		return
-	var/obj/structure/ore_box/box = new(box_t)
-	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
-	J.ore_box = box
-	J.box_parked = TRUE
-	J.st_mine()
-	if(J.state != MINER_STATE_GET_BOX)
-		fail("the unit kept mining with its box beyond the work radius (state=[J.state])")
-	// A box already within the radius does not pull the unit off the rock.
-	box.forceMove(near_t)
-	J.state = MINER_STATE_MINE
-	J.box_parked = TRUE
-	J.st_mine()
-	if(J.state == MINER_STATE_GET_BOX)
-		fail("the unit fetched a box that was already within the work radius")
-	qdel(box)
-	qdel(J.body)
-	npc_test_clear(T, 9)
-
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)
