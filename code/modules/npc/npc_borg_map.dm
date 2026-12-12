@@ -560,9 +560,9 @@
 		return FALSE
 	if(npc_turf_moves_objects(box_turf))
 		return FALSE
-	// Never park across the corridor to the line input (scoped to the input; the general passage check is later).
-	var/turf/input = npc_line_input_of(mover)
-	if(input && npc_box_cuts_lane(mover, here, box_turf, input))
+	// Never park across the corridor to the line input or the unit's dock (scoped to those two; the general
+	// passage check is later).
+	if(npc_box_cuts_lane(mover, here, box_turf))
 		return FALSE
 	if(npc_open_exits(here, box_turf) < NPC_MIN_RELEASE_EXITS)
 		return FALSE
@@ -598,14 +598,36 @@
 			queue += N
 	return 0
 
-/// TRUE when a box left on `box_turf` shuts the only way from the unit's side to the line input: the input
-/// is reachable with the box tile open and provably not with it closed.
-/proc/npc_box_cuts_lane(var/atom/movable/mover, var/turf/here, var/turf/box_turf, var/turf/input)
-	if(get_dist(box_turf, input) > NPC_LANE_CHECK_RADIUS || here.z != input.z)
+/// The walkable tile beside the unit's dock, or null.
+/proc/npc_dock_stand_of(var/atom/movable/mover)
+	var/mob/living/silicon/robot/npc_unit/U = mover
+	if(!istype(U) || !U.npc_dock || U.npc_dock.gcDestroyed)
+		return null
+	return npc_standable_near(get_turf(U.npc_dock))
+
+/// TRUE when a box left on `box_turf` shuts a side off from the line input or the unit's dock: a target is
+/// reachable from that side with the box tile open and provably not with it closed. Both sides are judged:
+/// the tile the unit stands on and the tile beyond the box.
+/proc/npc_box_cuts_lane(var/atom/movable/mover, var/turf/here, var/turf/box_turf)
+	var/list/targets = list()
+	var/turf/input = npc_line_input_of(mover)
+	if(input)
+		targets += input
+	var/turf/dock_stand = npc_dock_stand_of(mover)
+	if(dock_stand)
+		targets += dock_stand
+	if(!length(targets))
 		return FALSE
-	if(npc_lane_reaches(mover, here, input, box_turf) != 0)
-		return FALSE
-	return npc_lane_reaches(mover, here, input, null) == 1
+	var/turf/beyond = get_step(box_turf, get_dir(here, box_turf))
+	for(var/turf/target in targets)
+		if(get_dist(box_turf, target) > NPC_LANE_CHECK_RADIUS || here.z != target.z)
+			continue
+		for(var/turf/side in list(here, beyond))
+			if(!side || !npc_turf_walkable(side))
+				continue
+			if(npc_lane_reaches(mover, side, target, box_turf) == 0 && npc_lane_reaches(mover, side, target, null) == 1)
+				return TRUE
+	return FALSE
 
 /// TRUE when the ore satchel has no free slot left (`storage_slots`, bags.dm:132).
 /proc/npc_satchel_full(var/obj/item/weapon/storage/bag/ore/B)
