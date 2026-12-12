@@ -2518,6 +2518,117 @@
 	qdel(M)
 	npc_test_clear(T, 6)
 
+/// A box sealed behind three rocks is reached: the route crosses the rock and the step digs it.
+/datum/unit_test/npc_borg_digs_through_rock_to_box/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 6)
+	var/turf/box_t = locate(T.x + 4, T.y, T.z)
+	var/turf/rock1 = locate(T.x + 1, T.y, T.z)
+	var/turf/rock2 = locate(T.x + 2, T.y, T.z)
+	var/turf/rock3 = locate(T.x + 3, T.y, T.z)
+	if(!box_t || !rock1 || !rock2 || !rock3)
+		fail("no test turfs")
+		return
+	// The box is sealed behind the rock row; the rock is walled above and below so no detour exists.
+	for(var/turf/R in list(rock1, rock2, rock3))
+		R.ChangeTurf(/turf/unsimulated/mineral)
+		var/turf/unsimulated/mineral/M = R
+		M.busy = FALSE
+		M.mineral = null
+	for(var/x = T.x + 1 to T.x + 3)
+		for(var/y in list(T.y - 1, T.y + 1))
+			var/turf/W = locate(x, y, T.z)
+			if(W)
+				W.ChangeTurf(/turf/simulated/wall)
+	var/obj/structure/ore_box/box = new(box_t)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_GET_BOX)
+	var/datum/npc_actor/A = J.brain.actor
+	if(!npc_turf_diggable(J.body, rock1))
+		fail("the asteroid rock in the way was not diggable")
+		return
+	var/list/route = npc_find_path(J.body, rock3, NPC_PATH_NODE_LIMIT, J.body)
+	if(!length(route))
+		fail("no route through the rock to the sealed box")
+	else if(!istype(route[length(route)], /turf/unsimulated/mineral))
+		fail("the route to the sealed box does not end at the rock")
+	A.in_tick = TRUE
+	A.begin_path(list(rock1, rock2, rock3))
+	A.step_path(NPC_STEPS_PER_TICK)
+	if(!A.digging)
+		fail("the unit did not start digging the rock in its way")
+	A.dig_cancel = TRUE
+	A.in_tick = FALSE
+	A.stop_walk()
+	qdel(box)
+	qdel(J.body)
+	for(var/x = T.x + 1 to T.x + 3)
+		for(var/y in list(T.y - 1, T.y, T.y + 1))
+			var/turf/W = locate(x, y, T.z)
+			if(W)
+				W.ChangeTurf(/turf/simulated/floor)
+	npc_test_clear(T, 6)
+
+/// A station wall is not diggable: the unit never tunnels through the outpost hull.
+/datum/unit_test/npc_borg_never_digs_station_wall/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/turf/box_t = locate(T.x + 3, T.y, T.z)
+	var/list/walls = list()
+	for(var/x = T.x + 1 to T.x + 4)
+		for(var/y = T.y - 1 to T.y + 1)
+			if(x == T.x + 3 && y == T.y)
+				continue
+			walls += locate(x, y, T.z)
+	for(var/turf/W in walls)
+		if(W)
+			W.ChangeTurf(/turf/simulated/wall)
+	var/obj/structure/ore_box/box = new(box_t)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_GET_BOX)
+	var/turf/wall = locate(T.x + 1, T.y, T.z)
+	if(npc_turf_diggable(J.body, wall))
+		fail("the station wall was diggable")
+	else if(length(npc_find_path(J.body, box_t, NPC_PATH_NODE_LIMIT, J.body)))
+		fail("a route through the station wall was found")
+	qdel(box)
+	qdel(J.body)
+	for(var/turf/W in walls)
+		if(W)
+			W.ChangeTurf(/turf/simulated/floor)
+	npc_test_clear(T, 5)
+
+/// Gibtonite detonates: the unit never digs through it.
+/datum/unit_test/npc_borg_never_digs_gibtonite/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/turf/box_t = locate(T.x + 4, T.y, T.z)
+	var/list/rock = list()
+	for(var/x = T.x + 1 to T.x + 3)
+		rock += locate(x, T.y, T.z)
+	for(var/turf/R in rock)
+		if(!R)
+			fail("no test turfs")
+			return
+		R.ChangeTurf(/turf/unsimulated/mineral/gibtonite)
+	var/obj/structure/ore_box/box = new(box_t)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_GET_BOX)
+	if(npc_turf_diggable(J.body, locate(T.x + 1, T.y, T.z)))
+		fail("the gibtonite deposit was diggable")
+	qdel(box)
+	qdel(J.body)
+	for(var/turf/R in rock)
+		if(R)
+			R.ChangeTurf(/turf/simulated/floor)
+	npc_test_clear(T, 5)
+
 /// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)

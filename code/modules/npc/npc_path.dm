@@ -98,15 +98,45 @@
 			return FALSE
 	return TRUE
 
+/// TRUE when the mover has a drill it can use on asteroid rock (a mining unit's module).
+/proc/npc_can_dig(var/atom/movable/mover)
+	if(!istype(mover, /mob/living/silicon/robot/npc_unit))
+		return FALSE
+	var/mob/living/silicon/robot/npc_unit/U = mover
+	if(!U.module || !U.module.modules)
+		return FALSE
+	for(var/obj/item/weapon/pickaxe/P in U.module.modules)
+		return TRUE
+	return FALSE
+
+/// TRUE when a unit with a drill can open this turf: asteroid mineral the drill's attackby can
+/// break. Dangerous deposits (gibtonite detonates), the space-like and jungle variants, and the
+/// rock that seals the outpost into space are never diggable. Everything else the pathfinder may
+/// cross at NPC_DIG_STEP_COST, so open routes stay preferred.
+/proc/npc_turf_diggable(var/atom/movable/mover, var/turf/T)
+	if(!T || !T.density || !istype(T, /turf/unsimulated/mineral))
+		return FALSE
+	if(istype(T, /turf/unsimulated/mineral/gibtonite) || istype(T, /turf/unsimulated/mineral/air) || istype(T, /turf/unsimulated/mineral/internal/air) || istype(T, /turf/unsimulated/mineral/jungle_underground) || istype(T, /turf/unsimulated/mineral/hive))
+		return FALSE
+	if(npc_rock_seals_outpost(T))
+		return FALSE
+	return npc_can_dig(mover)
+
 /// Can the mover walk from one turf to the adjacent one?
 /proc/npc_can_step(var/atom/movable/mover, var/turf/origin, var/turf/dest, var/mob/opener = null, var/mobs_block = FALSE, var/turf/exclude = null)
-	if(!dest || dest.density || dest == exclude)
+	if(!dest || dest == exclude)
 		return FALSE
 	if(istype(dest, /turf/space))
 		return FALSE
 	if(istype(dest, /turf/unsimulated/wall))
 		return FALSE
 	if(dest.z != origin.z)
+		return FALSE
+	// Asteroid rock is passable to a unit that can drill it; the search charges NPC_DIG_STEP_COST
+	// for the step, so an open route of the same length still wins.
+	if(dest.density && npc_turf_diggable(mover, dest))
+		return TRUE
+	if(dest.density)
 		return FALSE
 	// A diagonal step needs one of its two corner tiles open: the same corner rule that lets
 	// a pulled object follow (`/turf/Adjacent`, adjacent.dm:36-72; living.dm:691).

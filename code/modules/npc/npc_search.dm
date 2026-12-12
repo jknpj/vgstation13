@@ -138,7 +138,8 @@
 				continue
 			if(!can_pass(cur, next))
 				continue
-			push(next, cur, g[cur] + 1)
+			// A dig through rock costs more than an open step, so open routes stay preferred.
+			push(next, cur, g[cur] + 1 + (npc_turf_diggable(mover, next) ? NPC_DIG_STEP_COST : 0))
 	done = TRUE
 	return TRUE
 

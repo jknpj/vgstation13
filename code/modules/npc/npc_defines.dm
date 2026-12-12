@@ -110,6 +110,9 @@
 #define NPC_DIG_SKIP_TIME 50
 /// Haul waits before an input held by another unit's box is treated as a bad line.
 #define NPC_LINE_BUSY_WAITS 30
+/// Extra search cost for one step that has to be dug through. An open route of the same length
+/// always wins over a tunnel.
+#define NPC_DIG_STEP_COST 8
 /// Tiles counted as the approach to a line input: the input plus its nearest walkable tiles. A unit
 /// must hold the input claim before its box enters them, so the box never queues on the input.
 #define NPC_LINE_APPROACH_TILES 3

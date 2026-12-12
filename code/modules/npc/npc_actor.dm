@@ -448,6 +448,25 @@
 		if(istype(next_turf, /turf/space))
 			stop_walk()
 			return fail("refusing to step into space")
+		// Rock in the way is dug, not given up on: open it the player's way, then step next think.
+		if(npc_turf_diggable(body, next_turf))
+		{
+			var/obj/item/weapon/pickaxe/P = module_item(/obj/item/weapon/pickaxe)
+			if(!P)
+			{
+				stop_walk()
+				return fail("no drill to open the rock at ([next_turf.x],[next_turf.y],[next_turf.z])")
+			}
+			if(body.module_active != P && !select_module(P))
+				return FALSE // a stun or a lockdown: try again next think
+			if(api_dig(next_turf))
+			{
+				// The dig is progress: a long tunnel must not feed the pathing-failure counter.
+				note_walk_step()
+				return FALSE
+			}
+			break // out of reach for the drill: step closer first
+		}
 		if(get_turf(body) == next_turf)
 			path.Cut(1, 2)
 			continue
