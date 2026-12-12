@@ -159,6 +159,9 @@
 	for(var/mob/living/simple_animal/hostile/H in range(NPC_VIEW_RANGE, body))
 		if(H.stat == DEAD || H.z != body.z)
 			continue
+		// A mob that can do no harm (a goldgrub: no melee damage, no ranged attack) is no reason to run.
+		if(!npc_hostile_can_hurt(H))
+			continue
 		// A retaliating animal (a goat, a bear in a pen) is no threat until this unit is its enemy.
 		if(istype(H, /mob/living/simple_animal/hostile/retaliate))
 			var/mob/living/simple_animal/hostile/retaliate/R = H
@@ -170,10 +173,16 @@
 		threat = TRUE
 		break
 	if(threat)
+		if(!retreating)
+			log_game("[NPC_TRACE_PREFIX] threat: unit=[body.name] at=([body.x],[body.y],[body.z])")
 		threat_last_seen = world.time
 	var/recent = threat_last_seen && (world.time - threat_last_seen) <= NPC_THREAT_CLEAR_TICKS
 	retreating = low || recent
 	return retreating
+
+/// A hostile that can hurt: it has a melee attack, or a ranged one.
+/proc/npc_hostile_can_hurt(var/mob/living/simple_animal/hostile/H)
+	return H.melee_damage_upper > 0 || H.ranged || H.projectiletype
 
 /// Retreat toward the job's safe turf (the outpost dock for the miner) and stand by there
 /// while the threat lasts. No fighting; the damage case tells admins once.

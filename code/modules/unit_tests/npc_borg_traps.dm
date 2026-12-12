@@ -1227,3 +1227,26 @@
 	qdel(J.body)
 	qdel(other.body)
 	npc_test_clear(T, 8)
+/*
+	Retreat 1: a mob that can do no harm is no reason to run. A goldgrub has no melee damage and no ranged
+	attack and wanders to ore; it sent two tg units back to the dock again and again. A goliath still does.
+*/
+/datum/unit_test/npc_borg_harmless_mob_is_no_threat/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 8)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	var/mob/living/simple_animal/hostile/asteroid/goldgrub/G = new(locate(T.x + 3, T.y, T.z))
+	if(J.brain.should_retreat())
+		fail("the unit retreated from a goldgrub")
+	qdel(G)
+	J.brain.retreating = FALSE
+	J.brain.threat_last_seen = 0
+	var/mob/living/simple_animal/hostile/G2 = new /mob/living/simple_animal/hostile/asteroid/goliath(locate(T.x + 3, T.y, T.z))
+	if(!J.brain.should_retreat())
+		fail("the unit did not retreat from a goliath")
+	qdel(G2)
+	qdel(J.body)
+	npc_test_clear(T, 8)
