@@ -59,7 +59,10 @@ export function TitleBar(props: TitleBarProps) {
         <Icon className="TitleBar__statusIcon" name="tools" opacity={0.5} />
       ) : (
         <Icon
-          className="TitleBar__statusIcon"
+          className={classes([
+            'TitleBar__statusIcon',
+            `TitleBar__statusIcon--${statusToColor(status)}`,
+          ])}
           color={statusToColor(status)}
           name={status === UI_DISABLED ? 'eye-slash' : 'eye'}
         />

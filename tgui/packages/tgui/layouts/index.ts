@@ -4,6 +4,13 @@
  * @license MIT
  */
 
+export {
+  ClassicButton,
+  ClassicDisplayBar,
+  ClassicItem,
+  ClassicNotice,
+  ClassicWindow,
+} from './Classic';
 export { Layout } from './Layout';
 export { NtosWindow } from './NtosWindow';
 export { Pane } from './Pane';
