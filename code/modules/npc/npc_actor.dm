@@ -86,6 +86,8 @@
 	/// The next step that failed and how many consecutive fires it has failed.
 	var/turf/failed_step
 	var/failed_step_tries = 0
+	/// world.time a unit or a loose box last blocked a step: a wait, never a dead end.
+	var/mover_block_time = -NPC_MOVER_BLOCK_MEMORY
 	/// Re-plans spent on the current path after blocked steps.
 	var/step_repaths = 0
 	/// A goal abandoned after repeated blocked steps, with the retry window.
@@ -682,12 +684,19 @@
 			path = fresh
 			return FALSE
 	var/atom/blocker = npc_blocking_atom(blocked_turf, body)
-	// Something that can move (a loose ore box, a mob) is not a wall: wait and plan again later
+	// npc_blocking_atom skips mobs: a unit standing on the tile is the commonest mover of all.
+	var/mob/living/in_way = null
+	for(var/mob/living/M in blocked_turf)
+		if(M != body && M.density)
+			in_way = M
+			break
+	// Something that can move (a loose ore box, a unit) is not a wall: wait and plan again later
 	// instead of marking the goal a dead end for every unit's next try.
-	if(istype(blocker, /atom/movable) && !blocker:anchored)
+	if(in_way || (istype(blocker, /atom/movable) && !blocker:anchored))
 		step_repaths = 0
+		mover_block_time = world.time
 		stop_walk()
-		return fail("waiting for \the [blocker] at ([blocked_turf.x],[blocked_turf.y],[blocked_turf.z]) to move", NPC_FAIL_BLOCKED)
+		return fail("waiting for \the [in_way ? in_way : blocker] at ([blocked_turf.x],[blocked_turf.y],[blocked_turf.z]) to move", NPC_FAIL_BLOCKED)
 	abandon_goal(path_goal, "step blocked at ([blocked_turf.x],[blocked_turf.y],[blocked_turf.z]) by [blocker]; goal abandoned")
 	return FALSE
 

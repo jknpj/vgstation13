@@ -924,6 +924,9 @@
 	haul_stall = 0
 	haul_box_turf = null
 	brain.actor.fail(message)
+	// A unit or a loose box in the way is a wait: the line is no worse for it.
+	if(world.time - brain.actor.mover_block_time <= NPC_MOVER_BLOCK_MEMORY)
+		return
 	if(++haul_failures >= NPC_PULL_FAIL_LIMIT)
 		mark_line_bad(message)
 
@@ -932,6 +935,9 @@
 /datum/npc_borg_job/miner/proc/mark_line_bad(var/reason)
 	if(endpoint && SSnpc_units && SSnpc_units.dispatcher)
 		SSnpc_units.dispatcher.mark_endpoint_bad(endpoint, brain)
+		// With no other line the mark is only a pause: the same line is tried again after the claim timeout.
+		if(!npc_find_processing_endpoint(outpost_z, outpost_turf, brain))
+			SSnpc_units.dispatcher.mark_endpoint_bad(endpoint, brain, world.time + NPC_LINE_CLAIM_TIMEOUT)
 	warn_once("badline", "[reason] at ([endpoint_turf ? "[endpoint_turf.x],[endpoint_turf.y]" : "?"]); trying another line.")
 	resolved = FALSE
 	endpoint = null

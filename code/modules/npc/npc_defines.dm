@@ -166,6 +166,9 @@
 #define NPC_CLAIM_PRUNE_TICKS 100
 /// Consecutive obstacle waits allowed before the walk reports the tile blocked.
 #define NPC_OBSTACLE_WAIT_LIMIT 5
+/// How long after a unit or a loose box blocked a step a stalled haul is not held against the line
+/// (deciseconds): twice the stall window.
+#define NPC_MOVER_BLOCK_MEMORY (2 * NPC_HAUL_STALL_TICKS * NPC_THINK_WAIT)
 /// Thinks a unit may stand still on a one-wide passage before it yields the tile to a unit that needs
 /// it: the other unit's obstacle wait, so the waiting unit is given way before that wait runs out.
 #define NPC_YIELD_THINKS NPC_OBSTACLE_WAIT_LIMIT

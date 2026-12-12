@@ -756,3 +756,57 @@
 	A.in_tick = FALSE
 	qdel(J.body)
 	npc_test_clear(T, 8)
+
+/*
+	Fix 2: a unit in the way is a wait, not a dead end. A step blocked by another unit does not abandon the
+	goal, and a haul that stalls behind it is not held against the line.
+*/
+/datum/unit_test/npc_borg_mob_block_is_not_a_bad_line/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 4)
+	var/turf/next_t = get_step(T, EAST)
+	var/mob/living/silicon/robot/npc_unit/other = new(next_t)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_HAUL)
+	var/datum/npc_actor/A = J.brain.actor
+	A.in_tick = TRUE
+	A.begin_path(list(next_t))
+	for(var/i = 1 to NPC_STEP_RETRY_EXCLUDE * (NPC_STEP_REPATH_LIMIT + 2))
+		if(A.walking)
+			A.step_failed(next_t)
+	if(A.goal_abandoned(next_t))
+		fail("a step blocked by another unit abandoned the goal")
+	if(A.last_error_code != NPC_FAIL_BLOCKED)
+		fail("the block by another unit was not reported as a wait (code=[A.last_error_code])")
+	J.haul_failures = 0
+	J.haul_failed("the ore box stopped making progress")
+	if(J.haul_failures)
+		fail("a stall behind another unit counted against the line")
+	A.in_tick = FALSE
+	qdel(other)
+	qdel(J.body)
+	npc_test_clear(T, 4)
+
+/// Fix 2: with no other line to use, a bad mark expires after the claim timeout, not the endpoint window.
+/datum/unit_test/npc_borg_single_line_bad_mark_expires/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 4)
+	var/obj/machinery/mineral/unloading_machine/M = new(get_step(T, SOUTH))
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_HAUL)
+	J.endpoint = M
+	J.endpoint_turf = get_step(T, EAST)
+	J.mark_line_bad("test")
+	var/list/owned = SSnpc_units.dispatcher.bad_endpoints[J.brain]
+	var/until = owned ? owned[M] : null
+	if(!until)
+		fail("the line was not marked bad")
+	else if(until > world.time + NPC_LINE_CLAIM_TIMEOUT)
+		fail("the only line stays bad for [(until - world.time) / 10] s, longer than the claim timeout")
+	qdel(M)
+	qdel(J.body)
+	npc_test_clear(T, 4)
