@@ -36,16 +36,8 @@
 				chassis.use_power(energy_drain)
 				O.anchored = 1
 				var/T = chassis.loc
-				if(do_after_cooldown(target))
-					if(T == chassis.loc && src == chassis.selected)
-						cargo_holder.cargo += O
-						O.forceMove(chassis)
-						O.anchored = 0
-						chassis.occupant_message("<span class='notice'>[target] successfully loaded.</span>")
-						chassis.log_message("Loaded [O]. Cargo compartment capacity: [cargo_holder.cargo_capacity - cargo_holder.cargo.len]")
-					else
-						chassis.occupant_message("<span class='red'>You must hold still while handling objects.</span>")
-						O.anchored = initial(O.anchored)
+				start_cooldown()
+				addtimer(new /callback(src, nameof(src::safety_clamp_load_finished()), O, T), equip_cooldown)
 			else
 				chassis.occupant_message("<span class='red'>Not enough room in cargo compartment.</span>")
 		else
@@ -69,3 +61,21 @@
 		chassis.use_power(energy_drain)
 		start_cooldown()
 	return 1
+
+/// Finishes loading an object into the cargo compartment after the cooldown.
+/obj/item/mecha_parts/mecha_equipment/tool/safety_clamp/proc/safety_clamp_load_finished(obj/O, turf/chassis_loc)
+	set_ready_state(1)
+	if(QDELETED(O) || !cargo_holder)
+		return
+	if(!chassis)
+		O.anchored = initial(O.anchored)
+		return
+	if(chassis_loc == chassis.loc && src == chassis.selected)
+		cargo_holder.cargo += O
+		O.forceMove(chassis)
+		O.anchored = 0
+		chassis.occupant_message("<span class='notice'>[O] successfully loaded.</span>")
+		chassis.log_message("Loaded [O]. Cargo compartment capacity: [cargo_holder.cargo_capacity - cargo_holder.cargo.len]")
+	else
+		chassis.occupant_message("<span class='red'>You must hold still while handling objects.</span>")
+		O.anchored = initial(O.anchored)
