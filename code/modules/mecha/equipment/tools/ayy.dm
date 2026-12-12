@@ -58,7 +58,7 @@
 	playsound(chassis.loc, 'sound/mecha/abduct.ogg', 100, 1)
 	start_cooldown()
 	addtimer(new /callback(src, nameof(src::abductor_finished()), target, C, T), equip_cooldown)
-	return
+	return 1
 
 /// Finishes abducting the target after the cooldown, if both held still.
 /obj/item/mecha_parts/mecha_equipment/tool/ayy/abductor/proc/abductor_finished(mob/living/target, turf/chassis_loc, turf/target_loc)
@@ -277,7 +277,7 @@
 	if(!chassis)
 		probing = 0
 		return
-	if(target && !QDELETED(target))
+	if(target && !QDELETED(target) && abd && abd.occupant == target)
 		target.adjustBruteLoss(target.maxHealth) // the thing UFOs do to cattle
 	if(abd && !QDELETED(abd))
 		abd.go_out()
