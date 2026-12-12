@@ -3,3 +3,4 @@ delete-after: true
 changes:
 - tweak: "The APC interface now runs on TGUI while keeping its NanoUI look."
 - tweak: "The SMES, AME, R-UST core monitor/fuel injector, shield generator/capacitor and supermatter computer now use TGUI while keeping their NanoUI look."
+- tweak: "The canister, portable pump, portable scrubber, industrial vaporizer and area atmos computer now use TGUI while keeping their NanoUI look."

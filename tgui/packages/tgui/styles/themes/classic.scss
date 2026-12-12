@@ -527,3 +527,16 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+/* Legacy text colors. Keep these last so they can recolor links too. */
+.theme-classic .red {
+  color: red;
+}
+
+.theme-classic .green {
+  color: #3adf00;
+}
+
+.theme-classic .blue {
+  color: #6698ff;
+}
