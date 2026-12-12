@@ -346,7 +346,7 @@
 /// with one rock row through its middle, and a right room holding the goal. Everything is ringed by
 /// wall, so the rock row is the only way across, unless `loop`: then the column is open at its top
 /// and a walk of about 2 * half_height + gap + 1 tiles joins the rooms. Returns the goal turf.
-/proc/npc_test_rock_rig(var/turf/base, var/gap, var/half_height = 2, var/loop = FALSE)
+/proc/npc_test_rock_rig(var/turf/base, var/gap, var/half_height = 2, var/loop = FALSE, var/open = FALSE)
 	var/bx = base.x
 	var/by = base.y
 	var/bz = base.z
@@ -360,7 +360,9 @@
 		for(var/y = by - half_height to by + half_height)
 			var/turf/F = locate(x, y, bz)
 			var/in_column = (x >= bx + 1 && x <= bx + gap)
-			if(in_column && y == by)
+			if(in_column && y == by && open)
+				F.ChangeTurf(/turf/simulated/floor) // a one-wide floor corridor instead of the rock row
+			else if(in_column && y == by)
 				F.ChangeTurf(/turf/unsimulated/mineral)
 				var/turf/unsimulated/mineral/M = F
 				M.busy = FALSE
@@ -622,3 +624,53 @@
 	qdel(box)
 	qdel(J.body)
 	npc_test_clear(T, 16)
+
+/*
+	Case 15 (RC4, I7): a unit idle in a one-wide passage steps off it when another unit's walk needs the tile.
+	One unit stands in the middle of a five-tile corridor; the other hauls through it. The idle unit yields
+	inside the other's obstacle wait, and the haul reaches the far room.
+*/
+/datum/unit_test/npc_borg_trap_corridor_yield/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/turf/goal = npc_test_rock_rig(T, 5, 4, FALSE, TRUE)
+	var/turf/mid = locate(T.x + 3, T.y, T.z)
+	var/datum/npc_borg_job/miner/idle = npc_test_miner(mid, null, MINER_STATE_STANDBY)
+	var/datum/npc_borg_job/miner/hauler = npc_test_miner(T, null, MINER_STATE_HAUL)
+	if(!npc_turf_one_wide_passage(mid))
+		fail("test setup: the corridor tile is not a one-wide passage")
+	var/datum/npc_actor/IA = idle.brain.actor
+	var/datum/npc_actor/HA = hauler.brain.actor
+	// A live unit is registered with the subsystem, which is where a unit looks for the other units.
+	SSnpc_units.units |= idle.brain
+	SSnpc_units.units |= hauler.brain
+	IA.in_tick = TRUE
+	HA.in_tick = TRUE
+	HA.api_walk_to(goal, FALSE, FALSE, NPC_ROUTE_HAUL)
+	var/fires = 0
+	while(fires < 6 * NPC_YIELD_THINKS && get_turf(hauler.body) != goal)
+		fires++
+		IA.paths_this_think = 0
+		HA.paths_this_think = 0
+		if(HA.walking)
+			HA.step_path(NPC_STEPS_PER_TICK)
+		if(IA.walking)
+			IA.step_path(NPC_STEPS_PER_TICK)
+		else
+			idle.brain.maybe_yield()
+	if(get_turf(hauler.body) != goal)
+		fail("the haul never got through the corridor the idle unit held (at [hauler.body.x],[hauler.body.y] after [fires] fires)")
+	else if(fires > 6 * NPC_YIELD_THINKS)
+		fail("the haul took [fires] fires")
+	// The idle unit kept off the haul's way: it is neither in the corridor nor on the goal tile.
+	if(get_turf(idle.body) == goal || npc_turf_one_wide_passage(get_turf(idle.body)))
+		fail("the unit that yielded stopped on the passage or the haul's goal")
+	IA.in_tick = FALSE
+	HA.in_tick = FALSE
+	SSnpc_units.units -= idle.brain
+	SSnpc_units.units -= hauler.brain
+	qdel(idle.body)
+	qdel(hauler.body)
+	npc_test_clear(T, 14)

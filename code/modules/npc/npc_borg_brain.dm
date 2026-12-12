@@ -56,6 +56,11 @@
 	/// which the walk should have arrived (0 while no recharge walk runs).
 	var/recharge_blocked = null
 	var/recharge_deadline = 0
+	/// Where the unit stood at the last think and for how many thinks it has not moved, and the world.time
+	/// until which a unit that yielded a passage keeps off it.
+	var/turf/still_turf = null
+	var/still_thinks = 0
+	var/yield_until = 0
 	/// TRUE once the damage retreat was reported.
 	var/retreat_warned = FALSE
 	/// TRUE once the disabled-by-damage admin message was sent.
@@ -353,6 +358,9 @@
 	actor.last_walk_ms = 0
 	think_count++
 
+	if(maybe_yield())
+		trace()
+		return
 	if(should_recharge())
 		do_recharge()
 	else if(job)
@@ -363,6 +371,66 @@
 	if(halted || !body || body.gcDestroyed)
 		return
 	trace()
+
+/// RC4, I7: a unit that has not moved for NPC_YIELD_THINKS and stands on a one-wide passage steps off it
+/// to the nearest tile that is not one, when another unit's walk needs its tile (its next step, or the
+/// step that keeps failing). A unit whose own goal is on the passage yields only when its ref is the
+/// lower of the two, so two units never give way to each other. After the step the unit stays off the
+/// passage for NPC_YIELD_HOLD_DS. TRUE while this think is spent yielding or holding.
+/datum/npc_borg_brain/proc/maybe_yield()
+	if(!body || !isturf(body.loc))
+		return FALSE
+	var/turf/here = get_turf(body)
+	if(here != still_turf || actor.walking || actor.digging)
+		still_turf = here
+		still_thinks = 0
+		return FALSE
+	still_thinks++
+	if(world.time < yield_until)
+		return TRUE
+	if(still_thinks < NPC_YIELD_THINKS || !npc_turf_one_wide_passage(here))
+		return FALSE
+	var/datum/npc_borg_brain/other = unit_needing_tile(here)
+	if(!other)
+		return FALSE
+	var/goal_here = intent && isturf(intent.target) && npc_turf_one_wide_passage(intent.target)
+	if(goal_here && !("\ref[src]" < "\ref[other]"))
+		return FALSE
+	var/turf/spot = yield_spot(here, other)
+	if(!spot)
+		return FALSE
+	yield_until = world.time + NPC_YIELD_HOLD_DS
+	log_game("[NPC_TRACE_PREFIX] yield: unit=[body.name] to=[other.body ? other.body.name : "?"] from=([here.x],[here.y],[here.z]) onto=([spot.x],[spot.y],[spot.z])")
+	actor.api_walk_to(spot, TRUE, TRUE, NPC_ROUTE_WALK)
+	return TRUE
+
+/// Another unit whose walk has this tile as its next step, or as the step that keeps failing.
+/datum/npc_borg_brain/proc/unit_needing_tile(var/turf/here)
+	for(var/datum/npc_borg_brain/B in SSnpc_units.units)
+		if(B == src || !B.actor || !B.actor.walking || !length(B.actor.path))
+			continue
+		if(B.actor.path[1] == here || B.actor.failed_step == here)
+			return B
+	return null
+
+/// The nearest tile off every one-wide passage that the other unit's walk does not need, by a
+/// breadth-first walk over this unit's own crossing rules with mobs in the way.
+/datum/npc_borg_brain/proc/yield_spot(var/turf/here, var/datum/npc_borg_brain/other)
+	var/list/queue = list(here)
+	var/list/seen = list()
+	seen[here] = TRUE
+	var/i = 1
+	while(i <= length(queue) && i <= NPC_PARK_SEARCH_NODES)
+		var/turf/T = queue[i++]
+		if(T != here && !npc_turf_one_wide_passage(T) && !(T in other.actor.path) && T != other.actor.path_goal && T != get_turf(other.body))
+			return T
+		for(var/dir in cardinal)
+			var/turf/N = get_step(T, dir)
+			if(!N || seen[N] || !npc_can_step(body, T, N, body, TRUE))
+				continue
+			seen[N] = TRUE
+			queue += N
+	return null
 
 /datum/npc_borg_brain/proc/should_recharge()
 	if(!body)
