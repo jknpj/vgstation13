@@ -994,3 +994,27 @@
 	qdel(D)
 	qdel(J.body)
 	npc_test_clear(T, 12)
+/// Fix 3: a dig far from a remembered walkable area leaves it alone; one beside it retires it.
+/datum/unit_test/npc_reach_cache_survives_far_dig/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/turf/pocket = npc_test_pocket_rig(T)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	var/datum/npc_actor/A = J.brain.actor
+	SSnpc_units.path_queue = list()
+	A.in_tick = TRUE
+	A.api_walk_to(pocket, TRUE, TRUE, NPC_ROUTE_WORK)
+	npc_test_serve_queue()
+	A.in_tick = FALSE
+	if(!SSnpc_units.dispatcher.component_of(T))
+		fail("test setup: no walkable area was remembered")
+	SSnpc_units.dispatcher.map_changed(locate(T.x + 40, T.y, T.z))
+	if(!SSnpc_units.dispatcher.component_of(T))
+		fail("a dig far from the walkable area made the unit forget it")
+	SSnpc_units.dispatcher.map_changed(locate(T.x - 4, T.y, T.z))
+	if(SSnpc_units.dispatcher.component_of(T))
+		fail("a dig at the edge of the walkable area did not retire it")
+	qdel(J.body)
+	npc_test_clear(T, 8)

@@ -269,7 +269,8 @@
 #define NPC_REACH_CACHE_TTL 600
 /// Walkable areas remembered at once.
 #define NPC_REACH_CACHE_MAX 6
-/// Bumped by every dig of ours that opens rock: a remembered walkable area older than it is stale.
+/// Bumped when the map changes everywhere at once (a rebuilt fixture in a test): every remembered walkable
+/// area older than it is stale. A dig retires only the areas it touches (dispatcher map_changed).
 var/global/npc_map_version = 0
 
 /// How long a walk search that missed is not repeated for the same goal from the same tile (deciseconds).

@@ -172,7 +172,10 @@
 	var/turf/now = locate(rock.x, rock.y, rock.z)
 	dig_result = (istype(now, /turf/unsimulated/mineral) && now.density) ? NPC_DIG_FAILED : NPC_DIG_DONE
 	if(dig_result == NPC_DIG_DONE)
-		npc_map_version++ // an opened rock can join walkable areas: what was remembered of them is stale
+		// An opened rock can join walkable areas: the ones it touches are stale, the rest are not.
+		if(SSnpc_units && SSnpc_units.dispatcher)
+			SSnpc_units.dispatcher.map_changed(rock)
+		forget_plans()
 	log_game("[NPC_TRACE_PREFIX] dig: unit=[body.name] purpose=[travel ? route_purpose : NPC_ROUTE_WORK] at=([rock.x],[rock.y],[rock.z]) result=[dig_result]")
 	if(owner && owner:job)
 		owner:job:dig_ended(rock, dig_result == NPC_DIG_DONE, now, travel)

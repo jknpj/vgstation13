@@ -233,7 +233,18 @@ var/datum/subsystem/npc_units/SSnpc_units
 /datum/npc_dispatcher/proc/remember_component(var/list/reached)
 	if(!length(reached))
 		return
-	components += list(list(reached, npc_map_version, world.time))
+	var/min_x = world.maxx
+	var/max_x = 0
+	var/min_y = world.maxy
+	var/max_y = 0
+	var/zed = 0
+	for(var/turf/T in reached)
+		min_x = min(min_x, T.x)
+		max_x = max(max_x, T.x)
+		min_y = min(min_y, T.y)
+		max_y = max(max_y, T.y)
+		zed = T.z
+	components += list(list(reached, npc_map_version, world.time, min_x, max_x, min_y, max_y, zed))
 	while(length(components) > NPC_REACH_CACHE_MAX)
 		components.Cut(1, 2)
 
@@ -250,6 +261,16 @@ var/datum/subsystem/npc_units/SSnpc_units
 		if(turfs[T])
 			return turfs
 	return null
+
+/// A dig opened a rock here: a remembered walkable area whose box (one tile wider) holds the turf is stale.
+/// Areas elsewhere are untouched, so one unit's digging does not blind the other.
+/datum/npc_dispatcher/proc/map_changed(var/turf/T)
+	if(!T)
+		return
+	for(var/i = length(components) to 1 step -1)
+		var/list/entry = components[i]
+		if(T.z == entry[8] && T.x >= entry[4] - 1 && T.x <= entry[5] + 1 && T.y >= entry[6] - 1 && T.y <= entry[7] + 1)
+			components.Cut(i, i + 1)
 
 /// Forgets the remembered walkable area holding this turf (a box was moved on it).
 /datum/npc_dispatcher/proc/forget_component_at(var/turf/T)
