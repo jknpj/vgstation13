@@ -810,3 +810,33 @@
 	qdel(M)
 	qdel(J.body)
 	npc_test_clear(T, 4)
+
+/*
+	Case 12 (fix 3): never park across the line corridor. A one-wide corridor runs to the line input with a
+	bay beside it; a box released in the corridor's middle, with the unit on the side away from the
+	input, shuts the corridor. The same box with the unit on the input's side is fine.
+*/
+/datum/unit_test/npc_borg_trap_box_across_line_corridor/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/bx = T.x
+	var/by = T.y
+	for(var/x = bx - 1 to bx + 11)
+		for(var/y = by - 1 to by + 2)
+			locate(x, y, T.z).ChangeTurf(/turf/simulated/wall)
+	for(var/x = bx to bx + 10)
+		locate(x, by, T.z).ChangeTurf(/turf/simulated/floor)
+	locate(bx + 4, by + 1, T.z).ChangeTurf(/turf/simulated/floor) // the bay: the box's tile is not a one-wide passage
+	var/turf/west = locate(bx + 3, by, T.z)
+	var/turf/box_t = locate(bx + 4, by, T.z)
+	var/turf/east = locate(bx + 5, by, T.z)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(west, null, MINER_STATE_MINE)
+	J.endpoint_turf = locate(bx + 10, by, T.z)
+	if(npc_can_release_box(J.body, west, box_t))
+		fail("a box was released across the corridor that leads to the line input")
+	if(!npc_can_release_box(J.body, east, box_t))
+		fail("a box was refused although the unit stands on the input's side")
+	qdel(J.body)
+	npc_test_clear(T, 12)

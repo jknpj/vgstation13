@@ -560,9 +560,52 @@
 		return FALSE
 	if(npc_turf_moves_objects(box_turf))
 		return FALSE
+	// Never park across the corridor to the line input (scoped to the input; the general passage check is later).
+	var/turf/input = npc_line_input_of(mover)
+	if(input && npc_box_cuts_lane(mover, here, box_turf, input))
+		return FALSE
 	if(npc_open_exits(here, box_turf) < NPC_MIN_RELEASE_EXITS)
 		return FALSE
 	return !npc_turf_one_wide_passage(box_turf)
+
+/// The line input this unit hauls to, or null.
+/proc/npc_line_input_of(var/atom/movable/mover)
+	var/mob/living/silicon/robot/npc_unit/U = mover
+	if(!istype(U) || !U.npc_brain)
+		return null
+	var/datum/npc_borg_brain/B = U.npc_brain
+	var/datum/npc_borg_job/miner/J = B.job
+	return istype(J) ? J.endpoint_turf : null
+
+/// 1 when a walk over the unit's own crossing rules leads from `from` to `input` with `blocked` taken out,
+/// 0 when the search ran out of tiles first, -1 when it ran out of nodes (nothing is proved).
+/proc/npc_lane_reaches(var/atom/movable/mover, var/turf/from, var/turf/input, var/turf/blocked)
+	var/list/queue = list(from)
+	var/list/seen = list()
+	seen[from] = TRUE
+	var/i = 1
+	while(i <= length(queue))
+		if(i > NPC_LANE_SEARCH_NODES)
+			return -1
+		var/turf/T = queue[i++]
+		if(T == input)
+			return 1
+		for(var/dir in cardinal)
+			var/turf/N = get_step(T, dir)
+			if(!N || seen[N] || N == blocked || !npc_can_step(mover, T, N, mover))
+				continue
+			seen[N] = TRUE
+			queue += N
+	return 0
+
+/// TRUE when a box left on `box_turf` shuts the only way from the unit's side to the line input: the input
+/// is reachable with the box tile open and provably not with it closed.
+/proc/npc_box_cuts_lane(var/atom/movable/mover, var/turf/here, var/turf/box_turf, var/turf/input)
+	if(get_dist(box_turf, input) > NPC_LANE_CHECK_RADIUS || here.z != input.z)
+		return FALSE
+	if(npc_lane_reaches(mover, here, input, box_turf) != 0)
+		return FALSE
+	return npc_lane_reaches(mover, here, input, null) == 1
 
 /// TRUE when the ore satchel has no free slot left (`storage_slots`, bags.dm:132).
 /proc/npc_satchel_full(var/obj/item/weapon/storage/bag/ore/B)

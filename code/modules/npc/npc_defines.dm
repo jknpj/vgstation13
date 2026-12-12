@@ -142,6 +142,10 @@
 /// Thinks one re-park of the box (the tow to the open ground nearest the work) may take before the unit
 /// leaves the box where it is and goes back to work.
 #define NPC_REPARK_THINKS 40
+/// Nodes the lane search may expand when it asks whether a released box shuts the way to the line input.
+#define NPC_LANE_SEARCH_NODES 400
+/// A box farther than this from the line input cannot shut the way to it; the lane search is skipped.
+#define NPC_LANE_CHECK_RADIUS 16
 /// Tiles counted as the approach to a line input: the input plus its nearest walkable tiles. A unit
 /// must hold the input claim before its box enters them, so the box never queues on the input.
 #define NPC_LINE_APPROACH_TILES 3
