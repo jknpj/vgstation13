@@ -268,6 +268,11 @@
 /// Bumped by every dig of ours that opens rock: a remembered walkable area older than it is stale.
 var/global/npc_map_version = 0
 
+/// How long a walk search that missed is not repeated for the same goal from the same tile (deciseconds).
+#define NPC_WALK_MISS_TTL 50
+/// Goals whose miss one actor remembers.
+#define NPC_WALK_MISS_MAX 8
+
 /// Every live unit, so spawn/despawn and the lowpop policy have one registry.
 var/global/list/npc_units = list()
 /// Every recharge dock in the world, so a unit can be moved to a surviving one.

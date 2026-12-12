@@ -55,6 +55,11 @@
 	/// Outcome of the last walk API call: NPC_WALK_FAILED, ARRIVED or MOVING. A queued engine
 	/// route or a retarget is MOVING, never a failure (design-correction I3).
 	var/last_walk_result = NPC_WALK_FAILED
+	/// Searches run by plan_route (the cheap-planning rules are tested against these).
+	var/walk_searches = 0
+	var/dig_searches = 0
+	/// goal -> list(start, purpose, exclude, mobs_block, map version, world.time) of a plan that found nothing.
+	var/list/plan_misses = list()
 	/// Rock tiles in the current path, and the purpose the path was planned for.
 	var/route_dug = 0
 	var/route_purpose = NPC_ROUTE_WALK
@@ -163,6 +168,24 @@
 ///     and goal) runs, and its route wins when it is cheaper than the walk or no walk exists;
 ///  3. with neither, the result is null: a definitive miss for the caller to read.
 /datum/npc_actor/proc/plan_route(var/turf/goal, var/purpose = NPC_ROUTE_WALK, var/mobs_block = TRUE, var/turf/exclude = null, var/turf/from = null)
+	var/turf/origin = from ? from : get_turf(body)
+	// A plan that found nothing is not searched again from the same tile for the same goal until its time
+	// is up or the map changed: a unit waiting on the engine queue asked this every think.
+	var/list/miss = goal ? plan_misses[goal] : null
+	if(miss && miss[1] == origin && miss[2] == purpose && miss[3] == exclude && miss[4] == mobs_block && miss[5] == npc_map_version && world.time < miss[6] + NPC_WALK_MISS_TTL)
+		return null
+	var/list/found = search_route(goal, purpose, mobs_block, exclude, from)
+	if(goal && isnull(found))
+		plan_misses[goal] = list(origin, purpose, exclude, mobs_block, npc_map_version, world.time)
+		if(length(plan_misses) > NPC_WALK_MISS_MAX)
+			plan_misses.Cut(1, 2)
+	else if(goal)
+		plan_misses -= goal
+	return found
+
+/// The searches behind plan_route.
+/datum/npc_actor/proc/search_route(var/turf/goal, var/purpose, var/mobs_block, var/turf/exclude, var/turf/from)
+	walk_searches++
 	var/list/walk = npc_find_path(body, goal, NPC_PATH_NODE_LIMIT, null, mobs_block, exclude, from)
 	if(purpose != NPC_ROUTE_WORK || !goal || !npc_can_dig(body) || !dig_ready())
 		return walk
@@ -171,6 +194,12 @@
 		return walk
 	if(length(walk) && length(walk) <= NPC_DIG_DETOUR_FACTOR * npc_heuristic(start, goal) + NPC_DIG_DETOUR_SLACK)
 		return walk
+	// A goal whose padded box holds more tiles than the dig search can expand is not for a dig: it would only
+	// be cut off by the node cap.
+	var/box_pad = 2 * NPC_DIG_ROUTE_CAP + 1
+	if((abs(start.x - goal.x) + box_pad) * (abs(start.y - goal.y) + box_pad) > NPC_DIG_SEARCH_NODES)
+		return walk
+	dig_searches++
 	var/datum/npc_search/S = new /datum/npc_search(body, goal, NPC_DIG_SEARCH_NODES, null, mobs_block, exclude, from, 1, NPC_DIG_ROUTE_CAP)
 	S.advance(NPC_DIG_SEARCH_NODES + 1)
 	if(!length(S.result))

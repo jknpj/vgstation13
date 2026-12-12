@@ -840,3 +840,41 @@
 		fail("a box was refused although the unit stands on the input's side")
 	qdel(J.body)
 	npc_test_clear(T, 12)
+
+/*
+	Fix 4: planning is cheap. A walk search that missed is not repeated for the same goal from the same tile
+	until its time is up or the map changes, and a goal beyond the padded box gets no dig search.
+*/
+/datum/unit_test/npc_borg_plan_route_caches_misses/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/turf/goal = npc_test_rock_rig(T, NPC_DIG_ROUTE_CAP + 1)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	var/datum/npc_actor/A = J.brain.actor
+	A.plan_route(goal, NPC_ROUTE_WORK)
+	A.plan_route(goal, NPC_ROUTE_WORK)
+	if(A.walk_searches != 1 || A.dig_searches != 1)
+		fail("the same miss was searched again (walk [A.walk_searches], dig [A.dig_searches] searches for two plans)")
+	npc_map_version++
+	A.plan_route(goal, NPC_ROUTE_WORK)
+	if(A.walk_searches != 2)
+		fail("the cached miss survived a change of the map (walk [A.walk_searches])")
+	qdel(J.body)
+	npc_test_clear(T, 14)
+
+/// Fix 4: a goal whose padded box is larger than the dig search can cover gets no dig search.
+/datum/unit_test/npc_borg_plan_route_skips_far_dig/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/turf/goal = npc_test_rock_rig(T, NPC_DIG_ROUTE_CAP + 8)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	var/datum/npc_actor/A = J.brain.actor
+	A.plan_route(goal, NPC_ROUTE_WORK)
+	if(A.dig_searches)
+		fail("a dig search ran for a goal beyond its padded box ([A.dig_searches])")
+	qdel(J.body)
+	npc_test_clear(T, 20)
