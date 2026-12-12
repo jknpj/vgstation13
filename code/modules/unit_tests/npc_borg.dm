@@ -424,6 +424,8 @@
 	var/turf/base = locate(30, 30, 1)
 	if(!base)
 		return null
+	// A test starts on a rebuilt fixture block: what units remembered of the walkable area is stale.
+	npc_map_version++
 	return locate(base.x + dx, base.y + dy, base.z)
 
 /// Floors a square around `base` so the test has room to walk and drag. Only ever called
@@ -431,6 +433,7 @@
 /proc/npc_test_clear(var/turf/base, var/radius = 3)
 	if(!base)
 		return
+	npc_map_version++ // the block is rebuilt: remembered walkable areas are stale
 	for(var/turf/T in range(radius, base))
 		T.ChangeTurf(/turf/simulated/floor)
 		for(var/atom/movable/AM in T)

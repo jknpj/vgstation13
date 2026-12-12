@@ -87,6 +87,9 @@ var/datum/subsystem/npc_units/SSnpc_units
 		return FALSE
 	if(A.path_queue_given_up(goal))
 		return FALSE
+	// A goal outside the area an earlier exhaustive search showed this unit can walk has no route.
+	if(dispatcher && A.body && dispatcher.known_unreachable(get_turf(A.body), goal))
+		return FALSE
 	for(var/list/entry in path_queue)
 		if(entry[1] == A)
 			if(entry[2] != goal)
@@ -131,6 +134,14 @@ var/datum/subsystem/npc_units/SSnpc_units
 			A.begin_path(cached)
 			continue
 		var/datum/npc_search/S = entry[5]
+		if(!S && dispatcher && dispatcher.known_unreachable(get_turf(A.body), entry[2]))
+		{
+			// Another search proved the goal is outside the area this unit can walk: no second flood.
+			path_queue.Cut(1, 2)
+			served++
+			A.path_queue_failed(entry[2])
+			continue
+		}
 		if(!S)
 			S = npc_new_long_search(A.body, entry[2], A.body, A.path_exclude_turf)
 			entry[5] = S
@@ -180,6 +191,9 @@ var/datum/subsystem/npc_units/SSnpc_units
 				dispatcher.remember_route(goal, path)
 			A.begin_path(path)
 		else
+			// A search that ran out of tiles, not of budget, has seen every tile the unit can walk to.
+			if(dispatcher && isnull(S.result) && !S.exclude && S.expanded < S.max_nodes)
+				dispatcher.remember_component(S.closed)
 			A.last_error = "no engine route to ([goal.x],[goal.y],[goal.z])"
 			A.last_path_ms = 0
 			A.path_queue_failed(goal)
@@ -195,6 +209,8 @@ var/datum/subsystem/npc_units/SSnpc_units
 	var/list/claim_deadline = list()
 	/// key (string, includes z) -> list(value, world.time)
 	var/list/map_cache = list()
+	/// Walkable areas seen whole by exhaustive long searches: list(turfs reached, npc_map_version, world.time).
+	var/list/components = list()
 	/// goal turf -> validated route ending at it, shared by all units.
 	var/list/route_cache = list()
 	/// world.time before which the latejoin scan is not repeated.
@@ -212,6 +228,35 @@ var/datum/subsystem/npc_units/SSnpc_units
 	/// Test seam: let a fixture line be considered without building map areas.
 	var/allow_any_line_area = FALSE
 	#endif
+
+/// A walkable area from an exhaustive long-search miss: the turfs the search could reach.
+/datum/npc_dispatcher/proc/remember_component(var/list/reached)
+	if(!length(reached))
+		return
+	components += list(list(reached, npc_map_version, world.time))
+	while(length(components) > NPC_REACH_CACHE_MAX)
+		components.Cut(1, 2)
+
+/// The remembered walkable area holding this turf, or null. Stale ones (a dig since, or too old) are dropped.
+/datum/npc_dispatcher/proc/component_of(var/turf/T)
+	if(!T)
+		return null
+	for(var/i = length(components) to 1 step -1)
+		var/list/entry = components[i]
+		if(entry[2] != npc_map_version || world.time > entry[3] + NPC_REACH_CACHE_TTL)
+			components.Cut(i, i + 1)
+			continue
+		var/list/turfs = entry[1]
+		if(turfs[T])
+			return turfs
+	return null
+
+/// TRUE when the start lies in a remembered walkable area that does not hold the goal.
+/datum/npc_dispatcher/proc/known_unreachable(var/turf/start, var/turf/goal)
+	if(!start || !goal)
+		return FALSE
+	var/list/area_walkable = component_of(start)
+	return area_walkable && !area_walkable[goal]
 
 /datum/npc_dispatcher/proc/claim(var/atom/A, var/datum/owner, var/stale = null)
 	if(!A || !owner)

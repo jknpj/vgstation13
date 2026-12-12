@@ -674,3 +674,85 @@
 	qdel(idle.body)
 	qdel(hauler.body)
 	npc_test_clear(T, 14)
+
+/// Two sealed rooms side by side and one more beyond: the unit's room (x -3..0, a rock face at its west
+/// end), a pocket of rock faces next to it behind a wall (x 2..4), nothing joins them. Returns the
+/// pocket's stand turf. The unit's room is closed, so a long search from it is exhaustive and cheap.
+/proc/npc_test_pocket_rig(var/turf/base)
+	var/bx = base.x
+	var/by = base.y
+	var/bz = base.z
+	for(var/x = bx - 5 to bx + 5)
+		for(var/y = by - 2 to by + 2)
+			var/turf/W = locate(x, y, bz)
+			W.ChangeTurf(/turf/simulated/wall)
+			for(var/atom/movable/AM in W)
+				qdel(AM)
+	for(var/x in list(bx - 3, bx - 2, bx - 1, bx, bx + 2, bx + 3, bx + 4))
+		for(var/y = by - 1 to by + 1)
+			locate(x, y, bz).ChangeTurf(/turf/simulated/floor)
+	for(var/turf/R in list(locate(bx - 4, by, bz), locate(bx + 3, by, bz)))
+		R.ChangeTurf(/turf/unsimulated/mineral)
+		var/turf/unsimulated/mineral/M = R
+		M.busy = FALSE
+		M.mineral = null
+	return locate(bx + 2, by, bz)
+
+/*
+	Case 16 (fix 1): after an exhaustive long-search miss the unit knows the area it can walk, and
+	explore does not pick a face whose stand tile lies outside it. The pocket's face is nearer than the
+	face in the unit's own room; the unit must take the reachable one and queue no search.
+*/
+/datum/unit_test/npc_borg_explore_skips_unreachable_pocket/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/turf/pocket = npc_test_pocket_rig(T)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	var/datum/npc_actor/A = J.brain.actor
+	SSnpc_units.path_queue = list()
+	A.in_tick = TRUE
+	A.api_walk_to(pocket, TRUE, TRUE, NPC_ROUTE_WORK) // the local walk misses and the engine route is queued
+	npc_test_serve_queue() // exhaustive miss: the unit's room is all it can walk
+	A.paths_this_think = 0
+	J.explore()
+	var/turf/own_face = locate(T.x - 4, T.y, T.z)
+	if(J.explore_face != own_face)
+		fail("explore picked [J.explore_face] at ([J.explore_face ? J.explore_face.x : 0],[J.explore_face ? J.explore_face.y : 0]) instead of the face in its own room")
+	if(length(SSnpc_units.path_queue))
+		fail("explore queued a search into the pocket it cannot walk to")
+	A.in_tick = FALSE
+	qdel(J.body)
+	npc_test_clear(T, 8)
+
+/// Fix 1: a goal outside the remembered walkable area is refused without a search, and a dig of our own
+/// (the map version) makes the unit look again.
+/datum/unit_test/npc_borg_reach_cache_rejects_without_search/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/turf/pocket = npc_test_pocket_rig(T)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	var/datum/npc_actor/A = J.brain.actor
+	SSnpc_units.path_queue = list()
+	A.in_tick = TRUE
+	A.api_walk_to(pocket, TRUE, TRUE, NPC_ROUTE_WORK)
+	npc_test_serve_queue()
+	A.paths_this_think = 0
+	var/turf/second = locate(pocket.x + 2, pocket.y, pocket.z)
+	var/result = A.api_walk_to(second, TRUE, TRUE, NPC_ROUTE_WORK)
+	if(result || A.last_walk_result != NPC_WALK_FAILED || A.last_error_code != NPC_FAIL_NO_ROUTE)
+		fail("a goal outside the known walkable area was not refused (result=[A.last_walk_result] code=[A.last_error_code])")
+	if(length(SSnpc_units.path_queue))
+		fail("a goal outside the known walkable area was searched for")
+	npc_map_version++
+	A.paths_this_think = 0
+	A.api_walk_to(locate(pocket.x + 1, pocket.y + 1, pocket.z), TRUE, TRUE, NPC_ROUTE_WORK)
+	if(!length(SSnpc_units.path_queue))
+		fail("the unit did not look again after the map changed")
+	SSnpc_units.path_queue = list()
+	A.in_tick = FALSE
+	qdel(J.body)
+	npc_test_clear(T, 8)

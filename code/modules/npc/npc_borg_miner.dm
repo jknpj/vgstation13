@@ -712,6 +712,15 @@
 	if(!istype(explore_face, /turf/unsimulated/mineral) || explore_face.gcDestroyed || world.time - explore_time > NPC_ROCK_CACHE_TICKS)
 		explore_face = npc_find_rock_face_near(get_turf(body), NPC_ROCK_SCAN_RADIUS, brain.memory)
 		explore_time = world.time
+		// A face whose stand tile lies outside the area the unit has seen it can walk (and beyond a short dig
+		// of it) is a dead end already: remember it and take the next, not a search per face.
+		var/tries = 0
+		while(explore_face && ++tries <= NPC_ROCK_FACES_PER_THINK)
+			var/turf/reach_stand = npc_standable_near(explore_face)
+			if(!reach_stand || brain.actor.goal_reachable(reach_stand, TRUE))
+				break
+			brain.memory.note_unreachable(explore_face)
+			explore_face = npc_find_rock_face_near(get_turf(body), NPC_ROCK_SCAN_RADIUS, brain.memory)
 	if(!explore_face)
 		exhausted()
 		return

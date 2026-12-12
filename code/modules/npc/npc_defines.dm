@@ -253,6 +253,14 @@
 /// Chassis mark shown in the unit's examine text.
 #define NPC_UNIT_SERVICE_TAG "autonomous operation"
 
+/// How long a remembered walkable area is trusted (deciseconds). A dig of our own retires it at once
+/// (npc_map_version), a door or another change of the map only when this runs out.
+#define NPC_REACH_CACHE_TTL 600
+/// Walkable areas remembered at once.
+#define NPC_REACH_CACHE_MAX 6
+/// Bumped by every dig of ours that opens rock: a remembered walkable area older than it is stale.
+var/global/npc_map_version = 0
+
 /// Every live unit, so spawn/despawn and the lowpop policy have one registry.
 var/global/list/npc_units = list()
 /// Every recharge dock in the world, so a unit can be moved to a surviving one.

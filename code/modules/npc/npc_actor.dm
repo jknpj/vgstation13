@@ -177,6 +177,35 @@
 		return walk
 	return S.result
 
+/// TRUE unless the unit has seen the whole area it can walk and the goal lies outside it. With `allow_dig`
+/// a goal within the dig cap of that area still counts (a short dig into a pocket is work, section 2).
+/datum/npc_actor/proc/goal_reachable(var/turf/goal, var/allow_dig = FALSE)
+	if(!goal || !SSnpc_units || !SSnpc_units.dispatcher)
+		return TRUE
+	var/list/area_walkable = SSnpc_units.dispatcher.component_of(get_turf(body))
+	if(!area_walkable || area_walkable[goal])
+		return TRUE
+	if(!allow_dig || !npc_can_dig(body))
+		return FALSE
+	// Within the dig cap means through rock a drill opens: a breadth-first walk from the goal over diggable
+	// rock, at most NPC_DIG_ROUTE_CAP tiles, that meets the walkable area.
+	var/list/queue = list(goal)
+	var/list/depth = list()
+	depth[goal] = 0
+	var/i = 1
+	while(i <= length(queue))
+		var/turf/T = queue[i++]
+		for(var/dir in cardinal)
+			var/turf/N = get_step(T, dir)
+			if(!N || !isnull(depth[N]))
+				continue
+			if(area_walkable[N])
+				return TRUE
+			if(depth[T] < NPC_DIG_ROUTE_CAP && npc_rock_diggable(N))
+				depth[N] = depth[T] + 1
+				queue += N
+	return FALSE
+
 /// Walks until ADJACENT to the target (what a player does before acting on it).
 /datum/npc_actor/proc/step_off_door()
 	// A door on the source tile makes some path searches (the engine's border check) and
@@ -339,9 +368,15 @@
 		if(length(cached))
 			return begin_path(cached)
 		if(goal_abandoned(T) || path_queue_given_up(T))
+		{
+			last_walk_result = NPC_WALK_FAILED
 			return fail("no route to ([T.x],[T.y],[T.z]) after repeated failures", NPC_FAIL_NO_ROUTE)
+		}
 		if(!SSnpc_units.queue_path(src, T, access_key))
-			return fail("no engine path key for ([T.x],[T.y],[T.z])", NPC_FAIL_NO_ROUTE)
+		{
+			last_walk_result = NPC_WALK_FAILED
+			return fail("no engine path to ([T.x],[T.y],[T.z]): no path key, or outside the area the unit can walk", NPC_FAIL_NO_ROUTE)
+		}
 		last_error = "engine path queued"
 		last_error_code = null
 		last_walk_result = NPC_WALK_MOVING
