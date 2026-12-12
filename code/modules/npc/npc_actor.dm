@@ -55,12 +55,18 @@
 	/// Outcome of the last walk API call: NPC_WALK_FAILED, ARRIVED or MOVING. A queued engine
 	/// route or a retarget is MOVING, never a failure (design-correction I3).
 	var/last_walk_result = NPC_WALK_FAILED
+	/// Rock tiles in the current path, and the purpose the path was planned for.
+	var/route_dug = 0
+	var/route_purpose = NPC_ROUTE_WALK
+	/// Routes begun whose purpose may not dig but whose path held rock (must stay 0, I1).
+	var/route_violations = 0
 	/// Consecutive thinks without a successful step in the current walk (tg's pathing failures).
 	var/pathing_failures = 0
 	/// A walk target requested while another walk was active: it replaces the walk next think,
 	/// inside that think's path budget (tg's update_movement_target).
 	var/turf/retarget_target
 	var/retarget_mobs_block = TRUE
+	var/retarget_purpose = NPC_ROUTE_WALK
 	/// Fires spent waiting for a dense obstacle (a mob, a door) to clear.
 	var/obstacle_wait = 0
 	/// Set by the brain when a retreat must abort the spawned dig.
@@ -147,6 +153,30 @@
 	Movement.
 */
 
+/// The local route to a goal for a purpose (design-correction section 2.2). Walking is travel and
+/// digging is work, so only NPC_ROUTE_WORK may cross rock, and only when the walk is no answer:
+///  1. the walk search (rock impassable) answers when its route is within DETOUR_FACTOR times the
+///     straight line plus the slack;
+///  2. otherwise the bounded dig search (at most NPC_DIG_ROUTE_CAP rocks, inside the padded box of start
+///     and goal) runs, and its route wins when it is cheaper than the walk or no walk exists;
+///  3. with neither, the result is null: a definitive miss for the caller to read.
+/datum/npc_actor/proc/plan_route(var/turf/goal, var/purpose = NPC_ROUTE_WALK, var/mobs_block = TRUE, var/turf/exclude = null, var/turf/from = null)
+	var/list/walk = npc_find_path(body, goal, NPC_PATH_NODE_LIMIT, null, mobs_block, exclude, from)
+	if(purpose != NPC_ROUTE_WORK || !goal || !npc_can_dig(body))
+		return walk
+	var/turf/start = from ? from : get_turf(body)
+	if(!start || start.z != goal.z)
+		return walk
+	if(length(walk) && length(walk) <= NPC_DIG_DETOUR_FACTOR * npc_heuristic(start, goal) + NPC_DIG_DETOUR_SLACK)
+		return walk
+	var/datum/npc_search/S = new /datum/npc_search(body, goal, NPC_DIG_SEARCH_NODES, null, mobs_block, exclude, from, 1, NPC_DIG_ROUTE_CAP)
+	S.advance(NPC_DIG_SEARCH_NODES + 1)
+	if(!length(S.result))
+		return walk
+	if(length(walk) && length(walk) <= S.g[goal])
+		return walk
+	return S.result
+
 /// Walks until ADJACENT to the target (what a player does before acting on it).
 /datum/npc_actor/proc/step_off_door()
 	// A door on the source tile makes some path searches (the engine's border check) and
@@ -162,21 +192,22 @@
 			return TRUE
 	return FALSE
 
-/datum/npc_actor/proc/approach(var/atom/target, var/timeout = null)
+/datum/npc_actor/proc/approach(var/atom/target, var/timeout = null, var/purpose = NPC_ROUTE_WALK)
 	if(!usable() || !target)
 		return FALSE
 	if(npc_in_reach(body, target))
 		return TRUE
+	route_purpose = purpose
 	// Long approaches are not local A* work: the 250-node cap cannot cross a station, and
 	// the engine path is queued by the subsystem. Short hops stay on the local A*.
 	if(get_dist(body, target) > NPC_LONG_PATH_DISTANCE)
 		var/key = owner ? owner:access_key : null
-		return travel_to(target, key)
+		return travel_to(target, key, purpose)
 	var/turf/goal = npc_nearest_standable(get_turf(target), body) || get_turf(target)
 	if(!path_allowed(goal))
 		return fail("path budget spent for this think")
 	var/start = REALTIMEOFDAY
-	var/list/new_path = npc_find_path(body, goal, NPC_PATH_NODE_LIMIT, null, TRUE)
+	var/list/new_path = plan_route(goal, purpose, TRUE)
 	last_path_ms = (REALTIMEOFDAY - start) * NPC_TICK_TO_MS
 	if(length(new_path) && target.density && length(new_path) > 1 && goal == get_turf(target))
 		new_path.Cut(length(new_path), length(new_path) + 1) // stop beside a dense thing
@@ -184,7 +215,7 @@
 		// The engine queue is still an option: a local miss is a moving route, not a failure
 		// (design-correction I3). Only a final NO_ROUTE may give the target up.
 		if(owner && owner:access_key)
-			return travel_to(target, owner:access_key)
+			return travel_to(target, owner:access_key, purpose)
 		if(owner && owner:memory)
 			owner:memory:note_unreachable(target)
 		return fail("no path to [target] at ([target.x],[target.y],[target.z])", NPC_FAIL_NO_ROUTE)
@@ -196,7 +227,7 @@
 /// Walks until standing exactly on the given turf. `definitive` is FALSE while an engine route may
 /// still serve the goal: a local miss then leaves the error channel clean instead of reporting a
 /// no-route the engine queue is about to disprove (design-correction I3).
-/datum/npc_actor/proc/walk_to_turf(var/turf/T, var/timeout = null, var/allow_engine = TRUE, var/mobs_block = TRUE, var/definitive = TRUE)
+/datum/npc_actor/proc/walk_to_turf(var/turf/T, var/timeout = null, var/allow_engine = TRUE, var/mobs_block = TRUE, var/definitive = TRUE, var/purpose = NPC_ROUTE_WALK)
 	if(!usable() || !isturf(T))
 		return fail("walk_to_turf got a non-turf target: [T]")
 	step_off_door()
@@ -217,14 +248,16 @@
 		}
 		retarget_target = T
 		retarget_mobs_block = mobs_block
+		retarget_purpose = purpose
 		stop_walk()
 		last_walk_result = NPC_WALK_MOVING
 		return FALSE
 	if(!path_allowed(T))
 		return fail("path budget spent for this think")
 
+	route_purpose = purpose
 	var/start = REALTIMEOFDAY
-	var/list/new_path = npc_find_path(body, T, NPC_PATH_NODE_LIMIT, null, mobs_block)
+	var/list/new_path = plan_route(T, purpose, mobs_block)
 	last_path_ms = (REALTIMEOFDAY - start) * NPC_TICK_TO_MS
 
 	if(!length(new_path))
@@ -232,12 +265,12 @@
 		if(!npc_turf_walkable(T))
 			var/turf/beside = npc_standable_near(T)
 			if(beside && beside != T)
-				new_path = npc_find_path(body, beside)
+				new_path = plan_route(beside, purpose, FALSE)
 		if(!length(new_path))
 			// Local A* failed: try the queued engine path before declaring it unreachable.
 			// A near-straight-line target can still be a long route around a hull.
 			if(allow_engine && owner && owner:access_key)
-				return travel_to(T, owner:access_key)
+				return travel_to(T, owner:access_key, purpose)
 			if(!definitive)
 			{
 				// The engine queue is still an option: this is not a failure, only a wait.
@@ -267,9 +300,11 @@
 
 /// Walks to an atom, using the engine pathfinder when it is far away and the local A*
 /// otherwise. `access_key` is the unit's synthetic ID, used only as a pathfinding key.
-/datum/npc_actor/proc/travel_to(var/atom/target, var/obj/item/weapon/card/id/access_key)
+/datum/npc_actor/proc/travel_to(var/atom/target, var/obj/item/weapon/card/id/access_key, var/purpose = NPC_ROUTE_WALK)
 	if(!usable() || !target)
 		return FALSE
+	if(!walking)
+		route_purpose = purpose
 	step_off_door()
 	var/turf/T = get_turf(target)
 	if(!T)
@@ -294,7 +329,7 @@
 		// Local first, always: a straight long route is still within the local budget, and
 		// the local search starts correctly on a door tile, unlike the engine border check.
 		// A local miss here is not definitive: the engine queue may still serve the goal.
-		walk_to_turf(T, null, FALSE, TRUE, FALSE)
+		walk_to_turf(T, null, FALSE, TRUE, FALSE, purpose)
 		if(walking)
 		{
 			last_walk_result = NPC_WALK_MOVING
@@ -312,7 +347,7 @@
 		last_walk_result = NPC_WALK_MOVING
 		return FALSE
 	// Outside a tick: local try, then the blocking sliced search.
-	if(walk_to_turf(T, null, FALSE))
+	if(walk_to_turf(T, null, FALSE, TRUE, TRUE, purpose))
 		return TRUE
 	if(access_key)
 		// A search may cross tiles this body cannot (plastic flaps, windows), so validate the
@@ -355,7 +390,7 @@
 		else
 			path_exclude_turf = null
 			path_exclude_tries = 0
-	return walk_to_turf(T, null, FALSE)
+	return walk_to_turf(T, null, FALSE, TRUE, TRUE, purpose)
 
 /// One tile per tick. Deterministic and cheap. Re-checks `usable()` every step, so a
 /// client taking the chassis over, an emag or a despawn stops the walk at the next tick.
@@ -372,6 +407,14 @@
 	retarget_target = null
 	last_error = "-"
 	last_error_code = null
+	// I1: only a work route may hold rock. A violation is counted and traced, never silent.
+	route_dug = 0
+	for(var/turf/T in new_path)
+		if(T.density && istype(T, /turf/unsimulated/mineral))
+			route_dug++
+	if(route_dug && route_purpose != NPC_ROUTE_WORK)
+		route_violations++
+		log_game("[NPC_TRACE_PREFIX] route violation: unit=[body ? body.name : "?"] purpose=[route_purpose] dug=[route_dug]")
 	return FALSE // still walking; the caller acts again when it arrives
 
 /// Every api_* entry starts with a clean error channel: a stale code from an earlier action must
@@ -455,10 +498,11 @@
 		return FALSE
 	var/turf/T = retarget_target
 	var/mobs = retarget_mobs_block
+	var/purpose = retarget_purpose
 	retarget_target = null
 	if(!T || T.gcDestroyed)
 		return FALSE
-	walk_to_turf(T, null, FALSE, mobs)
+	walk_to_turf(T, null, FALSE, mobs, TRUE, purpose)
 	return TRUE
 
 /// Advances an incremental walk by up to `steps` tiles, without sleeping. Called by the
@@ -492,6 +536,12 @@
 		// Rock in the way is dug, not given up on: open it the player's way, then step next think.
 		if(npc_turf_diggable(body, next_turf))
 		{
+			// Only a work route may dig (I1): any other purpose that meets rock is refused.
+			if(route_purpose != NPC_ROUTE_WORK)
+			{
+				stop_walk()
+				return fail("a [route_purpose] route may not dig the rock at ([next_turf.x],[next_turf.y],[next_turf.z])", NPC_FAIL_GATE)
+			}
 			var/obj/item/weapon/pickaxe/P = module_item(/obj/item/weapon/pickaxe)
 			if(!P)
 			{
@@ -500,7 +550,7 @@
 			}
 			if(body.module_active != P && !select_module(P))
 				return FALSE // a stun or a lockdown: try again next think
-			if(api_dig(next_turf))
+			if(api_dig(next_turf, TRUE))
 			{
 				// The dig is progress: a long tunnel must not feed the pathing-failure counter.
 				note_walk_step()
@@ -587,7 +637,7 @@
 	failed_step_tries = 0
 	step_repaths++
 	if(step_repaths <= NPC_STEP_REPATH_LIMIT)
-		var/list/fresh = npc_find_path(body, path_goal, NPC_PATH_NODE_LIMIT, null, TRUE, blocked_turf)
+		var/list/fresh = plan_route(path_goal, route_purpose, TRUE, blocked_turf)
 		if(length(fresh))
 			path = fresh
 			return FALSE

@@ -454,7 +454,7 @@
 	if(!actor.usable())
 		return
 	if(!npc_in_reach(body, body.npc_dock))
-		actor.api_walk_to(body.npc_dock)
+		actor.api_walk_to(body.npc_dock, TRUE, TRUE, NPC_ROUTE_RECHARGE)
 		return
 	actor.api_enter(body.npc_dock)
 

@@ -320,6 +320,43 @@
 	qdel(J.body)
 	npc_test_clear(T, 6)
 
+/// A sealed rig for the route tests: a left room holding the unit at base, a column `gap` tiles thick
+/// with one rock row through its middle, and a right room holding the goal. Everything is ringed by
+/// wall, so the rock row is the only way across, unless `loop`: then the column is open at its top
+/// and a walk of about 2 * half_height + gap + 1 tiles joins the rooms. Returns the goal turf.
+/proc/npc_test_rock_rig(var/turf/base, var/gap, var/half_height = 2, var/loop = FALSE)
+	var/bx = base.x
+	var/by = base.y
+	var/bz = base.z
+	for(var/x = bx - 2 to bx + gap + 3)
+		for(var/y = by - half_height - 1 to by + half_height + 1)
+			var/turf/W = locate(x, y, bz)
+			W.ChangeTurf(/turf/simulated/wall)
+			for(var/atom/movable/AM in W)
+				qdel(AM)
+	for(var/x = bx - 1 to bx + gap + 2)
+		for(var/y = by - half_height to by + half_height)
+			var/turf/F = locate(x, y, bz)
+			var/in_column = (x >= bx + 1 && x <= bx + gap)
+			if(in_column && y == by)
+				F.ChangeTurf(/turf/unsimulated/mineral)
+				var/turf/unsimulated/mineral/M = F
+				M.busy = FALSE
+				M.mineral = null
+			else if(in_column && !(loop && y == by + half_height))
+				continue
+			else
+				F.ChangeTurf(/turf/simulated/floor)
+	return locate(bx + gap + 1, by, bz)
+
+/// Rock tiles in a route.
+/proc/npc_test_rock_count(var/list/route)
+	var/n = 0
+	for(var/turf/T in route)
+		if(T.density && istype(T, /turf/unsimulated/mineral))
+			n++
+	return n
+
 /*
 	Case 10: a box behind rock: the unit digs to it.
 */
@@ -328,47 +365,70 @@
 	if(!T)
 		fail("no test turf")
 		return
-	npc_test_clear(T, 6)
-	var/turf/rock1 = locate(T.x + 1, T.y, T.z)
-	var/turf/rock2 = locate(T.x + 2, T.y, T.z)
-	var/turf/rock3 = locate(T.x + 3, T.y, T.z)
-	if(!rock1 || !rock2 || !rock3)
-		fail("no test turfs")
-		return
-	for(var/turf/R in list(rock1, rock2, rock3))
-		R.ChangeTurf(/turf/unsimulated/mineral)
-		var/turf/unsimulated/mineral/M = R
-		M.busy = FALSE
-		M.mineral = null
-	for(var/x = T.x + 1 to T.x + 3)
-		for(var/y in list(T.y - 1, T.y + 1))
-			var/turf/W = locate(x, y, T.z)
-			if(W)
-				W.ChangeTurf(/turf/simulated/wall)
-	var/obj/structure/ore_box/box = new(locate(T.x + 4, T.y, T.z))
+	var/turf/goal = npc_test_rock_rig(T, 3)
+	var/obj/structure/ore_box/box = new(locate(goal.x + 1, goal.y, goal.z))
 	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_GET_BOX)
+	J.ore_box = box
+	npc_claim_box(box, J.brain)
 	var/datum/npc_actor/A = J.brain.actor
-	if(!npc_turf_diggable(J.body, rock1))
-		fail("the rock sealing the box was not diggable")
-		return
-	if(!length(npc_find_path(J.body, rock3, NPC_PATH_NODE_LIMIT, J.body)))
-		fail("no route through the rock to the box")
 	A.in_tick = TRUE
-	A.begin_path(list(rock1))
-	A.step_path(NPC_STEPS_PER_TICK)
-	if(!A.digging)
-		fail("the unit did not dig the rock in the way")
+	J.st_get_box()
+	if(!A.walking)
+		fail("the unit planned no route to a box sealed behind rock (err=[A.last_error])")
+	else if(A.route_dug != 3)
+		fail("the route to the box digs [A.route_dug] rock tiles, not the 3 in the way")
+	else
+		A.step_path(NPC_STEPS_PER_TICK)
+		if(!A.digging)
+			fail("the unit did not dig the rock in the way")
 	A.dig_cancel = TRUE
 	A.in_tick = FALSE
 	A.stop_walk()
 	qdel(box)
 	qdel(J.body)
-	for(var/x = T.x + 1 to T.x + 3)
-		for(var/y in list(T.y - 1, T.y, T.y + 1))
-			var/turf/W = locate(x, y, T.z)
-			if(W)
-				W.ChangeTurf(/turf/simulated/floor)
-	npc_test_clear(T, 6)
+	npc_test_clear(T, 14)
+
+/*
+	Case 12 (I2): a walk within the detour allowance beats a cheaper dig. The rooms join by a walk of
+	10 tiles or by one rock; the straight line is 2, so the allowance is 11 and the unit walks.
+*/
+/datum/unit_test/npc_borg_trap_dig_vs_detour/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/turf/goal = npc_test_rock_rig(T, 1, 4, TRUE)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	var/list/route = J.brain.actor.plan_route(goal, NPC_ROUTE_WORK)
+	if(!length(route))
+		fail("no route across the detour rig")
+	else if(npc_test_rock_count(route))
+		fail("the unit dug [npc_test_rock_count(route)] rock for a target a [length(route)]-tile walk reaches")
+	qdel(J.body)
+	npc_test_clear(T, 14)
+
+/*
+	Case 13 (I2): a rock field wider than the dig cap is no route; one exactly at the cap is.
+*/
+/datum/unit_test/npc_borg_trap_rock_field/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/turf/goal = npc_test_rock_rig(T, NPC_DIG_ROUTE_CAP)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	var/list/at_cap = J.brain.actor.plan_route(goal, NPC_ROUTE_WORK)
+	if(npc_test_rock_count(at_cap) != NPC_DIG_ROUTE_CAP)
+		fail("a gap of exactly the cap was not dug ([length(at_cap)] tiles, [npc_test_rock_count(at_cap)] rock)")
+	qdel(J.body)
+	npc_test_clear(T, 14)
+	goal = npc_test_rock_rig(T, NPC_DIG_ROUTE_CAP + 1)
+	J = npc_test_miner(T, null, MINER_STATE_MINE)
+	var/list/past_cap = J.brain.actor.plan_route(goal, NPC_ROUTE_WORK)
+	if(length(past_cap))
+		fail("a rock field past the cap was crossed ([npc_test_rock_count(past_cap)] rock tiles)")
+	qdel(J.body)
+	npc_test_clear(T, 14)
 
 /*
 	Case 11: the walk crossing is walk-only. A step-aside or a parking BFS never treats asteroid
@@ -408,3 +468,62 @@
 	qdel(J.body)
 	rock.ChangeTurf(/turf/simulated/floor)
 	npc_test_clear(T, 4)
+
+/*
+	I1 / I10: only the work purpose digs. The rooms join by a 30-tile walk or by 3 rock tiles:
+	haul, recharge, shuttle and line walk it; the long search never carries a dig cap.
+*/
+/datum/unit_test/npc_borg_route_purpose_walk_only/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/turf/goal = npc_test_rock_rig(T, 3, 13, TRUE)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	var/datum/npc_actor/A = J.brain.actor
+	for(var/purpose in list(NPC_ROUTE_HAUL, NPC_ROUTE_RECHARGE, NPC_ROUTE_SHUTTLE, NPC_ROUTE_LINE))
+		var/list/route = A.plan_route(goal, purpose)
+		if(!length(route))
+			fail("[purpose]: no walk route although the rooms join by walking")
+		else if(npc_test_rock_count(route))
+			fail("[purpose]: the route holds [npc_test_rock_count(route)] rock tiles")
+	var/list/work = A.plan_route(goal, NPC_ROUTE_WORK)
+	if(npc_test_rock_count(work) != 3)
+		fail("work: a 30-tile walk against 3 rock tiles should dig (route [length(work)] tiles, [npc_test_rock_count(work)] rock)")
+	A.in_tick = TRUE
+	A.api_walk_to(goal, FALSE, TRUE, NPC_ROUTE_RECHARGE)
+	if(!A.walking || A.route_dug || A.route_violations)
+		fail("the recharge walk was not a rock-free walk (walking=[A.walking] dug=[A.route_dug] violations=[A.route_violations])")
+	A.stop_walk()
+	A.in_tick = FALSE
+	qdel(J.body)
+	npc_test_clear(T, 14)
+	// With no walk at all, only work may cross, and a recharge reports instead of tunnelling.
+	goal = npc_test_rock_rig(T, 3)
+	J = npc_test_miner(T, null, MINER_STATE_MINE)
+	A = J.brain.actor
+	for(var/purpose in list(NPC_ROUTE_HAUL, NPC_ROUTE_RECHARGE, NPC_ROUTE_SHUTTLE, NPC_ROUTE_LINE))
+		if(length(A.plan_route(goal, purpose)))
+			fail("[purpose]: a route was found across rock alone")
+	if(npc_test_rock_count(A.plan_route(goal, NPC_ROUTE_WORK)) != 3)
+		fail("work: the sealed rooms were not joined by digging")
+	qdel(J.body)
+	npc_test_clear(T, 14)
+
+/// I10: the long search is walk-only, so it can never flood the asteroid.
+/datum/unit_test/npc_borg_long_search_never_digs/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/turf/goal = npc_test_rock_rig(T, 3)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	var/datum/npc_search/S = npc_new_long_search(J.body, goal, J.body, null)
+	if(S.dig_cap)
+		fail("the long search carries a dig cap of [S.dig_cap]")
+	while(!S.advance(NPC_SEARCH_NODES_PER_FIRE))
+		continue
+	if(length(S.result))
+		fail("the long search crossed rock")
+	qdel(J.body)
+	npc_test_clear(T, 14)

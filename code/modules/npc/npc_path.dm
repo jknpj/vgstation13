@@ -111,16 +111,19 @@
 
 /// TRUE when a unit with a drill can open this turf: asteroid mineral the drill's attackby can
 /// break. Dangerous deposits (gibtonite detonates), the space-like and jungle variants, and the
-/// rock that seals the outpost into space are never diggable. Everything else the pathfinder may
-/// cross at NPC_DIG_STEP_COST, so open routes stay preferred.
+/// rock that seals the outpost into space are never diggable. Only a work route may cross it, at a
+/// search cost derived from the drill (npc_search `dig_step_cost`), so open routes stay preferred.
 /proc/npc_turf_diggable(var/atom/movable/mover, var/turf/T)
+	return npc_rock_diggable(T) && npc_can_dig(mover)
+
+/// The rock half of `npc_turf_diggable`: a drill could open this tile. The dig search checks the
+/// mover's drill once, up front, and asks this per tile.
+/proc/npc_rock_diggable(var/turf/T)
 	if(!T || !T.density || !istype(T, /turf/unsimulated/mineral))
 		return FALSE
 	if(istype(T, /turf/unsimulated/mineral/gibtonite) || istype(T, /turf/unsimulated/mineral/air) || istype(T, /turf/unsimulated/mineral/internal/air) || istype(T, /turf/unsimulated/mineral/jungle_underground) || istype(T, /turf/unsimulated/mineral/hive))
 		return FALSE
-	if(npc_rock_seals_outpost(T))
-		return FALSE
-	return npc_can_dig(mover)
+	return !npc_rock_seals_outpost(T)
 
 /// The crossing class of one step: 0 blocked, 1 walk, 2 dig. Only the dig search uses class 2;
 /// every BFS helper, validator, repair, dock and line-approach check stays walk-only through

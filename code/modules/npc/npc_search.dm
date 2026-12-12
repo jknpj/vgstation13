@@ -11,6 +11,18 @@
 	var/max_nodes = NPC_PATH_NODE_LIMIT
 	/// Heuristic weight; above 1 trades a slightly longer route for far fewer nodes.
 	var/weight = 1
+	/// Rock tiles a route may dig; 0 is walk-only (every long search). Set only for a mover that holds a
+	/// drill, and then the search is confined to the padded box around start and goal (design 2.4).
+	/// The dig count is label-setting: a cheaper path with more digs can shadow one with fewer. The cap
+	/// is a safety bound, not an optimisation target, and walking first (plan_route) covers the common case.
+	var/dig_cap = 0
+	var/obj/item/weapon/pickaxe/drill = null
+	var/min_x = 0
+	var/max_x = 0
+	var/min_y = 0
+	var/max_y = 0
+	/// Rock tiles dug on the best path to each turf.
+	var/list/dug = list()
 	var/expanded = 0
 	/// advance() calls that did work (for the long-search log line).
 	var/slices = 0
@@ -27,7 +39,7 @@
 
 #define NPC_SEARCH_BEFORE(A, B) (f[A] < f[B] || (f[A] == f[B] && g[A] > g[B]))
 
-/datum/npc_search/New(var/atom/movable/mover, var/turf/goal, var/max_nodes = NPC_PATH_NODE_LIMIT, var/mob/opener = null, var/mobs_block = FALSE, var/turf/exclude = null, var/turf/from = null, var/weight = 1)
+/datum/npc_search/New(var/atom/movable/mover, var/turf/goal, var/max_nodes = NPC_PATH_NODE_LIMIT, var/mob/opener = null, var/mobs_block = FALSE, var/turf/exclude = null, var/turf/from = null, var/weight = 1, var/dig_cap = 0)
 	src.mover = mover
 	src.goal = goal
 	src.max_nodes = max_nodes
@@ -43,15 +55,26 @@
 		result = list()
 		done = TRUE
 		return
-	push(start, null, 0)
+	if(dig_cap && npc_can_dig(mover))
+		src.dig_cap = dig_cap
+		var/mob/living/silicon/robot/npc_unit/driller = mover
+		for(var/obj/item/weapon/pickaxe/P in driller.module.modules)
+			drill = P
+			break
+		min_x = min(start.x, goal.x) - dig_cap
+		max_x = max(start.x, goal.x) + dig_cap
+		min_y = min(start.y, goal.y) - dig_cap
+		max_y = max(start.y, goal.y) + dig_cap
+	push(start, null, 0, 0)
 
-/datum/npc_search/proc/push(var/turf/T, var/turf/from_turf, var/cost)
+/datum/npc_search/proc/push(var/turf/T, var/turf/from_turf, var/cost, var/dug_count = 0)
 	if(closed[T])
 		return
 	var/old = g[T]
 	if(!isnull(old) && cost >= old)
 		return
 	g[T] = cost
+	dug[T] = dug_count
 	f[T] = cost + weight * npc_heuristic(T, goal)
 	parent[T] = from_turf
 	var/i = heap_pos[T]
@@ -103,15 +126,25 @@
 	closed[top] = TRUE
 	return top
 
-/// Cardinal crossing, cached per destination. A tile holding an ore box is not cached:
-/// whether it can be pushed depends on the direction of the step.
+/// Cardinal crossing class, cached per destination: 0 blocked, 1 walk, 2 dig (rock the drill opens,
+/// only in a dig search). A tile holding an ore box is not cached: whether it can be pushed depends
+/// on the direction of the step.
 /datum/npc_search/proc/can_pass(var/turf/cur, var/turf/next)
 	var/cached = pass[next]
 	if(!isnull(cached))
 		return cached
-	. = npc_can_step(mover, cur, next, opener, mobs_block, exclude)
+	if(dig_cap && next != exclude && next.density && npc_rock_diggable(next))
+		. = 2
+	else
+		. = npc_can_step(mover, cur, next, opener, mobs_block, exclude) ? 1 : 0
 	if(!(locate(/obj/structure/ore_box) in next))
 		pass[next] = .
+
+/// Extra search cost, in walked tiles, of digging one rock: the drill's dig (a floor of the rock's own
+/// minimum, `mine_turfs.dm:347`), the settle after the bump and the think the walk waits to resume.
+/datum/npc_search/proc/dig_step_cost(var/turf/unsimulated/mineral/rock)
+	var/ds = max(MINE_DURATION * drill.toolspeed, rock.minimum_mine_time) + NPC_OBSTACLE_SETTLE * world.tick_lag + NPC_THINK_WAIT
+	return ceil(ds / NPC_WALK_DS_PER_TILE)
 
 /// Expands up to `budget` nodes. TRUE when finished (`result` holds the route or null),
 /// FALSE when it needs another call. With `check_tick`, it also stops when the tick is full.
@@ -136,10 +169,20 @@
 			var/turf/next = get_step(cur, dir)
 			if(!next || closed[next])
 				continue
-			if(!can_pass(cur, next))
+			if(dig_cap && (next.x < min_x || next.x > max_x || next.y < min_y || next.y > max_y))
 				continue
-			// A dig through rock costs more than an open step, so open routes stay preferred.
-			push(next, cur, g[cur] + 1 + (npc_turf_diggable(mover, next) ? NPC_DIG_STEP_COST : 0))
+			var/step_class = can_pass(cur, next)
+			if(!step_class)
+				continue
+			var/dug_count = dug[cur]
+			var/step_cost = 1
+			if(step_class == 2)
+				// A dig costs more than an open step, so an open route of similar length stays preferred.
+				dug_count++
+				if(dug_count > dig_cap)
+					continue
+				step_cost += dig_step_cost(next)
+			push(next, cur, g[cur] + step_cost, dug_count)
 	done = TRUE
 	return TRUE
 
@@ -156,9 +199,13 @@
 
 #undef NPC_SEARCH_BEFORE
 
+/// The one long (engine-queue) search: walk-only by construction, whatever the purpose of the walk.
+/proc/npc_new_long_search(var/atom/movable/mover, var/turf/goal, var/mob/opener = null, var/turf/exclude = null)
+	return new /datum/npc_search(mover, goal, NPC_LONG_SEARCH_NODES, opener, FALSE, exclude, null, NPC_LONG_SEARCH_WEIGHT)
+
 /// Runs a long search to completion outside a subsystem tick, yielding between slices.
 /proc/npc_search_path_blocking(var/atom/movable/mover, var/turf/goal, var/mob/opener = null, var/turf/exclude = null)
-	var/datum/npc_search/S = new(mover, goal, NPC_LONG_SEARCH_NODES, opener, FALSE, exclude, null, NPC_LONG_SEARCH_WEIGHT)
+	var/datum/npc_search/S = npc_new_long_search(mover, goal, opener, exclude)
 	while(!S.advance(NPC_SEARCH_NODES_PER_FIRE, TRUE))
 		sleep(world.tick_lag)
 	return S.result

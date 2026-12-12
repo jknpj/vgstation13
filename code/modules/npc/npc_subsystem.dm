@@ -132,7 +132,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 			continue
 		var/datum/npc_search/S = entry[5]
 		if(!S)
-			S = new /datum/npc_search(A.body, entry[2], NPC_LONG_SEARCH_NODES, A.body, FALSE, A.path_exclude_turf, null, NPC_LONG_SEARCH_WEIGHT)
+			S = npc_new_long_search(A.body, entry[2], A.body, A.path_exclude_turf)
 			entry[5] = S
 		if(!S.advance(NPC_SEARCH_NODES_PER_FIRE, TRUE))
 			break // stays at the head of the queue; the search resumes next fire

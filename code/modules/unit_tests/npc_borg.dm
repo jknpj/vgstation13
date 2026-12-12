@@ -2518,44 +2518,31 @@
 	qdel(M)
 	npc_test_clear(T, 6)
 
-/// A box sealed behind three rocks is reached: the route crosses the rock and the step digs it.
+/// A box sealed behind three rocks is reached: the work route crosses the rock and the step digs it. The
+/// walk search alone never crosses it (walking is travel; digging is work).
 /datum/unit_test/npc_borg_digs_through_rock_to_box/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
 		fail("no test turf")
 		return
-	npc_test_clear(T, 6)
-	var/turf/box_t = locate(T.x + 4, T.y, T.z)
-	var/turf/rock1 = locate(T.x + 1, T.y, T.z)
-	var/turf/rock2 = locate(T.x + 2, T.y, T.z)
-	var/turf/rock3 = locate(T.x + 3, T.y, T.z)
-	if(!box_t || !rock1 || !rock2 || !rock3)
-		fail("no test turfs")
-		return
-	// The box is sealed behind the rock row; the rock is walled above and below so no detour exists.
-	for(var/turf/R in list(rock1, rock2, rock3))
-		R.ChangeTurf(/turf/unsimulated/mineral)
-		var/turf/unsimulated/mineral/M = R
-		M.busy = FALSE
-		M.mineral = null
-	for(var/x = T.x + 1 to T.x + 3)
-		for(var/y in list(T.y - 1, T.y + 1))
-			var/turf/W = locate(x, y, T.z)
-			if(W)
-				W.ChangeTurf(/turf/simulated/wall)
-	var/obj/structure/ore_box/box = new(box_t)
+	var/turf/goal = npc_test_rock_rig(T, 3)
+	var/obj/structure/ore_box/box = new(locate(goal.x + 1, goal.y, goal.z))
 	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_GET_BOX)
 	var/datum/npc_actor/A = J.brain.actor
+	var/turf/rock1 = locate(T.x + 1, T.y, T.z)
 	if(!npc_turf_diggable(J.body, rock1))
 		fail("the asteroid rock in the way was not diggable")
 		return
-	var/list/route = npc_find_path(J.body, rock3, NPC_PATH_NODE_LIMIT, J.body)
+	if(length(npc_find_path(J.body, goal, NPC_PATH_NODE_LIMIT, J.body)))
+		fail("the walk search crossed the rock")
+	var/list/route = A.plan_route(goal, NPC_ROUTE_WORK)
 	if(!length(route))
 		fail("no route through the rock to the sealed box")
-	else if(!istype(route[length(route)], /turf/unsimulated/mineral))
-		fail("the route to the sealed box does not end at the rock")
+	else if(npc_test_rock_count(route) != 3 || route[length(route)] != goal)
+		fail("the work route does not cross exactly the 3 rocks and end at the box ([length(route)] tiles, [npc_test_rock_count(route)] rock)")
 	A.in_tick = TRUE
-	A.begin_path(list(rock1, rock2, rock3))
+	A.route_purpose = NPC_ROUTE_WORK
+	A.begin_path(route)
 	A.step_path(NPC_STEPS_PER_TICK)
 	if(!A.digging)
 		fail("the unit did not start digging the rock in its way")
@@ -2564,12 +2551,7 @@
 	A.stop_walk()
 	qdel(box)
 	qdel(J.body)
-	for(var/x = T.x + 1 to T.x + 3)
-		for(var/y in list(T.y - 1, T.y, T.y + 1))
-			var/turf/W = locate(x, y, T.z)
-			if(W)
-				W.ChangeTurf(/turf/simulated/floor)
-	npc_test_clear(T, 6)
+	npc_test_clear(T, 14)
 
 /// A station wall is not diggable: the unit never tunnels through the outpost hull.
 /datum/unit_test/npc_borg_never_digs_station_wall/start()

@@ -75,22 +75,22 @@
 
 /// Walks onto a turf or up to a machine, at any distance (local A*, then the queued
 /// engine route). A dense target is approached from the tile beside it.
-/datum/npc_actor/proc/api_walk_to(var/atom/target, var/allow_engine = TRUE, var/mobs_block = TRUE)
+/datum/npc_actor/proc/api_walk_to(var/atom/target, var/allow_engine = TRUE, var/mobs_block = TRUE, var/purpose = NPC_ROUTE_WALK)
 	clear_walk_error()
 	if(!api_can_act() || !target)
 		return FALSE
 	usr = body
 	if(!allow_engine && isturf(target))
-		return walk_to_turf(target, null, FALSE, mobs_block)
-	return travel_to(target, owner ? owner:access_key : null)
+		return walk_to_turf(target, null, FALSE, mobs_block, TRUE, purpose)
+	return travel_to(target, owner ? owner:access_key : null, purpose)
 
 /// Walks until `Adjacent` to the target, the place a player stands to use it.
-/datum/npc_actor/proc/api_walk_beside(var/atom/target)
+/datum/npc_actor/proc/api_walk_beside(var/atom/target, var/purpose = NPC_ROUTE_WALK)
 	clear_walk_error()
 	if(!api_can_act() || !target)
 		return FALSE
 	usr = body
-	return approach(target)
+	return approach(target, null, purpose)
 
 /*
 	Using items.
@@ -133,7 +133,7 @@
 /// its own coroutine and `digging` holds the body until it ends. The job learns the outcome
 /// from `api_dig_result()`. A server-side `Move` into rock does not reach `Bumped`, so the
 /// handler is called the way `perform_bump` would call it (`atoms_movable.dm:442`).
-/datum/npc_actor/proc/api_dig(var/turf/unsimulated/mineral/rock)
+/datum/npc_actor/proc/api_dig(var/turf/unsimulated/mineral/rock, var/travel = FALSE)
 	clear_walk_error()
 	if(!api_can_act() || digging)
 		return FALSE
@@ -147,12 +147,12 @@
 	dig_cancel = FALSE
 	dig_result = NPC_DIG_NONE
 	spawn(0)
-		dig_run(rock)
+		dig_run(rock, travel)
 		digging = FALSE
 	return TRUE
 
 /// The dig coroutine. Always releases the face claim and reports one result.
-/datum/npc_actor/proc/dig_run(var/turf/unsimulated/mineral/rock)
+/datum/npc_actor/proc/dig_run(var/turf/unsimulated/mineral/rock, var/travel = FALSE)
 	usr = body
 	// The dig is outside the brain's think budget.
 	paths_this_think = 0
@@ -167,8 +167,9 @@
 		return
 	var/turf/now = locate(rock.x, rock.y, rock.z)
 	dig_result = (istype(now, /turf/unsimulated/mineral) && now.density) ? NPC_DIG_FAILED : NPC_DIG_DONE
+	log_game("[NPC_TRACE_PREFIX] dig: unit=[body.name] purpose=[travel ? route_purpose : NPC_ROUTE_WORK] at=([rock.x],[rock.y],[rock.z]) result=[dig_result]")
 	if(owner && owner:job)
-		owner:job:dig_ended(rock, dig_result == NPC_DIG_DONE, now)
+		owner:job:dig_ended(rock, dig_result == NPC_DIG_DONE, now, travel)
 
 /// Selects a module item and clicks a target with it, then selects the previous module
 /// again, like pressing the two module keys around a click. With the satchel on an adjacent

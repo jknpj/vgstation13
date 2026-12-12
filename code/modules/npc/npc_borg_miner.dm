@@ -344,7 +344,7 @@
 		if(stand && brain.actor.goal_abandoned(stand))
 			give_up_box("noreach")
 			return
-		if(!brain.actor.api_walk_beside(ore_box) && brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
+		if(!brain.actor.api_walk_beside(ore_box, NPC_ROUTE_WORK) && brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
 			give_up_box("noreach")
 		return
 	if(brain.actor.api_pull(ore_box))
@@ -416,7 +416,7 @@
 		brain.actor.park_before_narrow = FALSE
 		return FALSE
 	brain.set_intent(new /datum/npc_intent("park", spot, "take the box back to open ground"))
-	brain.actor.api_walk_to(spot)
+	brain.actor.api_walk_to(spot, TRUE, TRUE, NPC_ROUTE_HAUL)
 	return FALSE
 
 /datum/npc_borg_job/miner/proc/st_mine()
@@ -454,7 +454,7 @@
 		else
 			brain.set_intent(new /datum/npc_intent("resume", resume_turf, "back to where it was mining"))
 			var/turf/stand = npc_standable_near(resume_turf) || resume_turf
-			if(!brain.actor.api_walk_to(stand) && brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
+			if(!brain.actor.api_walk_to(stand, TRUE, TRUE, NPC_ROUTE_WORK) && brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
 				resume_turf = null
 			return
 	var/turf/unsimulated/mineral/face = pick_face()
@@ -462,7 +462,7 @@
 		explore()
 		return
 	if(!npc_in_reach(body, face))
-		brain.actor.api_walk_beside(face)
+		brain.actor.api_walk_beside(face, NPC_ROUTE_WORK)
 		return
 	// Entering a one-tile passage: park the box on open ground (a player leaves it at the
 	// tunnel mouth, never on the mouth itself); the satchel carries the ore until the dump.
@@ -486,7 +486,7 @@
 	if(!npc_in_reach(body, ore_box))
 		// A box that cannot be reached, even by digging through rock, is given up once: retrying
 		// the same dead end forever is what starved the dump loop.
-		if(!brain.actor.api_walk_beside(ore_box) && brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
+		if(!brain.actor.api_walk_beside(ore_box, NPC_ROUTE_WORK) && brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
 		{
 			give_up_box("noreach")
 			set_state(MINER_STATE_GET_BOX)
@@ -497,7 +497,7 @@
 	if(npc_turf_moves_objects(get_turf(ore_box)))
 		if(body.pulling != ore_box)
 			if(!brain.actor.api_pull(ore_box))
-				brain.actor.api_walk_beside(ore_box)
+				brain.actor.api_walk_beside(ore_box, NPC_ROUTE_WORK)
 			return
 		park_box()
 		return
@@ -521,7 +521,7 @@
 
 /// Called by the dig coroutine the moment a dig ends. A finished dig is followed at once
 /// by the move that collects its ore, so no think is wasted between faces.
-/datum/npc_borg_job/miner/proc/dig_ended(var/turf/rock, var/ok, var/turf/now)
+/datum/npc_borg_job/miner/proc/dig_ended(var/turf/rock, var/ok, var/turf/now, var/travel = FALSE)
 	if(stopped())
 		return
 	if(!ok)
@@ -536,6 +536,9 @@
 		return
 	dig_fails -= rock
 	dig_skip -= rock
+	// A travel dig opens the way and nothing else: the ore it frees is not collected (mining digs are).
+	if(travel)
+		return
 	brain.clear_intent()
 	collect_from(now)
 
@@ -628,7 +631,7 @@
 			brain.actor.fail("no asteroid exit reachable from the outpost")
 			return
 		brain.set_intent(new /datum/npc_intent("explore", outside, "walk out to the asteroid"))
-		brain.actor.api_walk_to(outside)
+		brain.actor.api_walk_to(outside, TRUE, TRUE, NPC_ROUTE_WALK)
 		return
 	if(!istype(explore_face, /turf/unsimulated/mineral) || explore_face.gcDestroyed || world.time - explore_time > NPC_ROCK_CACHE_TICKS)
 		explore_face = npc_find_rock_face_near(get_turf(body), NPC_ROCK_SCAN_RADIUS, brain.memory)
@@ -638,7 +641,7 @@
 		return
 	var/turf/stand = npc_standable_near(explore_face)
 	brain.set_intent(new /datum/npc_intent("explore", explore_face, "head for rock"))
-	if(!stand || (!brain.actor.api_walk_to(stand) && brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE))
+	if(!stand || (!brain.actor.api_walk_to(stand, TRUE, TRUE, NPC_ROUTE_WORK) && brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE))
 		brain.memory.note_unreachable(explore_face) // a face that cannot be walked to is a dead end
 		explore_face = null
 
@@ -727,12 +730,12 @@
 				queue += N
 				continue
 			if(npc_can_release_box(body, N, get_turf(ore_box)))
-				brain.actor.api_walk_to(N)
+				brain.actor.api_walk_to(N, TRUE, TRUE, NPC_ROUTE_LINE)
 				return
 			if(!fallback)
 				fallback = N
 	if(fallback)
-		brain.actor.api_walk_to(fallback)
+		brain.actor.api_walk_to(fallback, TRUE, TRUE, NPC_ROUTE_LINE)
 
 /// Sets the diagnostic intent and the retry/timeout clocks while another unit holds the input.
 /datum/npc_borg_job/miner/proc/line_wait(var/turf/input)
@@ -828,7 +831,7 @@
 		// stepped off above, so the drag cannot pull the box under it.
 		if(!brain.actor.api_pull(ore_box) || brain.actor.api_drag(ore_box, endpoint_turf))
 			return
-	brain.actor.api_walk_to(endpoint_turf)
+	brain.actor.api_walk_to(endpoint_turf, TRUE, TRUE, NPC_ROUTE_HAUL)
 
 /// A failed haul. At the cap the line is marked bad for this unit and mining resumes with
 /// the box kept.
@@ -883,7 +886,7 @@
 	if(satchel_amount() > 0)
 		// What the last move left in the satchel goes into the box, the way a player clicks the box with it.
 		if(!npc_in_reach(body, ore_box))
-			brain.actor.api_walk_beside(ore_box)
+			brain.actor.api_walk_beside(ore_box, NPC_ROUTE_LINE)
 			return
 		brain.actor.api_use_with(bag(), ore_box)
 		return
@@ -901,7 +904,7 @@
 	// out (the box trails onto the tile the unit leaves, living.dm:710-745), then take it on.
 	if(box_on_input())
 		if(!npc_in_reach(body, ore_box))
-			brain.actor.api_walk_beside(ore_box)
+			brain.actor.api_walk_beside(ore_box, NPC_ROUTE_LINE)
 			return
 		if(body.pulling == ore_box || brain.actor.api_pull(ore_box))
 			var/turf/away = npc_step_away_from(body, endpoint_turf)
@@ -933,7 +936,7 @@
 		mark_line_bad("the line's conveyor switch only runs backwards")
 		return FALSE
 	if(!npc_in_reach(body, S))
-		brain.actor.api_walk_beside(S)
+		brain.actor.api_walk_beside(S, NPC_ROUTE_LINE)
 		return FALSE
 	// One `npc_act` is one click; the loop is the unit's decision, with a named cap.
 	for(var/click = 1 to NPC_LINE_SWITCH_TRIES)
@@ -949,7 +952,7 @@
 		if(ride(FALSE) && at_station_dock())
 			brain.halt("mining area exhausted")
 		else if(body.z == station_z && station_dock_turf && !brain.actor.walking)
-			brain.actor.api_walk_to(station_dock_turf)
+			brain.actor.api_walk_to(station_dock_turf, TRUE, TRUE, NPC_ROUTE_SHUTTLE)
 		return
 	warn_once("standby", "has no usable ore line or box; standing by.")
 	if(world.time >= next_resolve_time)
@@ -1067,7 +1070,7 @@
 		brain.actor.fail("no shuttle console in reach on this side")
 		return FALSE
 	if(!npc_in_reach(body, C))
-		brain.actor.api_walk_beside(C)
+		brain.actor.api_walk_beside(C, NPC_ROUTE_SHUTTLE)
 		return FALSE
 	if(brain.actor.api_send_shuttle(C, target) != NPC_ACT_DONE)
 		return FALSE
@@ -1101,7 +1104,7 @@
 			// standing on the usual dock tile must not trap the next one on the shuttle.
 			var/turf/disembark = npc_turf_near_port(goal_port, TRUE) || goal_dock
 			if(disembark)
-				brain.actor.api_walk_to(disembark, FALSE, FALSE)
+				brain.actor.api_walk_to(disembark, FALSE, FALSE, NPC_ROUTE_SHUTTLE)
 			return !crew_on_shuttle() && body.z == goal_z
 		call_shuttle(goal_port)
 		return FALSE
@@ -1115,14 +1118,14 @@
 		return FALSE
 	if(!start_dock || !npc_in_reach(body, start_dock))
 		if(start_dock)
-			brain.actor.api_walk_to(start_dock)
+			brain.actor.api_walk_to(start_dock, TRUE, TRUE, NPC_ROUTE_SHUTTLE)
 		return FALSE
 	var/turf/board = shuttle_turf()
 	if(!board)
 		brain.actor.fail("no free turf inside the shuttle")
 		return FALSE
 	brain.actor.api_release()
-	brain.actor.api_walk_to(board, FALSE)
+	brain.actor.api_walk_to(board, FALSE, TRUE, NPC_ROUTE_SHUTTLE)
 	return FALSE
 
 /datum/npc_borg_job/miner/proc/at_station_dock()

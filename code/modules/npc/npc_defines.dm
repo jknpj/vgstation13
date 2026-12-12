@@ -110,9 +110,24 @@
 #define NPC_DIG_SKIP_TIME 50
 /// Haul waits before an input held by another unit's box is treated as a bad line.
 #define NPC_LINE_BUSY_WAITS 30
-/// Extra search cost for one step that has to be dug through. An open route of the same length
-/// always wins over a tunnel.
-#define NPC_DIG_STEP_COST 8
+/// Route purposes (design-correction section 2.1). The caller declares the purpose; only WORK may
+/// dig. Walking is travel, digging is work: every other purpose is walk-only.
+#define NPC_ROUTE_WALK "walk"
+#define NPC_ROUTE_HAUL "haul"
+#define NPC_ROUTE_RECHARGE "recharge"
+#define NPC_ROUTE_SHUTTLE "shuttle"
+#define NPC_ROUTE_LINE "line"
+#define NPC_ROUTE_WORK "work"
+/// Deciseconds one walked tile takes (a think moves NPC_STEPS_PER_TICK tiles).
+#define NPC_WALK_DS_PER_TILE (NPC_THINK_WAIT / NPC_STEPS_PER_TICK)
+/// A walk up to this multiple of the straight line still counts as "walking there"...
+#define NPC_DIG_DETOUR_FACTOR 2
+/// ...plus this slack, so a short target is walked to within one screen.
+#define NPC_DIG_DETOUR_SLACK NPC_VIEW_RANGE
+/// Rock tiles one travel route may dig: as far as work may stray from the box (one concept, one number).
+#define NPC_DIG_ROUTE_CAP NPC_WORK_RADIUS_FROM_BOX
+/// Nodes the bounded dig search may expand: the padded box around start and goal, about 340.
+#define NPC_DIG_SEARCH_NODES ((2 * NPC_DIG_ROUTE_CAP + 1) * (2 * NPC_DIG_ROUTE_CAP + 1) * 2)
 /// Walk result channel (I3): callers that only ask "did it not arrive" keep working, and callers
 /// that may give a goal up read last_walk_result to tell a definitive failure from a queued or
 /// still-moving route.
