@@ -80,6 +80,10 @@
 	var/aim_time = null
 	var/turf/explore_face = null
 	var/explore_time = 0
+	/// The nearest rock faces from the last scan, when it was made, and how many scans were made.
+	var/list/explore_faces = list()
+	var/explore_scan_time = 0
+	var/face_scans = 0
 	/// Where the box stood at the last haul think: progress is the box moving.
 	var/turf/haul_box_turf = null
 	var/haul_stall = 0
@@ -720,17 +724,28 @@
 		brain.actor.api_walk_to(outside, TRUE, TRUE, NPC_ROUTE_WALK)
 		return
 	if(!istype(explore_face, /turf/unsimulated/mineral) || explore_face.gcDestroyed || world.time - explore_time > NPC_ROCK_CACHE_TICKS)
-		explore_face = npc_find_rock_face_near(get_turf(body), NPC_ROCK_SCAN_RADIUS, brain.memory)
+		// The nearest faces are scanned once and kept for a while: a face that cannot be reached is dropped from
+		// that list, not answered by another scan of the whole radius.
+		if(!length(explore_faces) || world.time - explore_scan_time > NPC_ROCK_CACHE_TICKS)
+			face_scans++
+			explore_faces = npc_find_rock_faces_near(get_turf(body), NPC_ROCK_SCAN_RADIUS, brain.memory, NPC_EXPLORE_FACE_LIST)
+			explore_scan_time = world.time
+		explore_face = null
 		explore_time = world.time
-		// A face whose stand tile lies outside the area the unit has seen it can walk (and beyond a short dig
-		// of it) is a dead end already: remember it and take the next, not a search per face.
-		var/tries = 0
-		while(explore_face && ++tries <= NPC_ROCK_FACES_PER_THINK)
-			var/turf/reach_stand = npc_standable_near(explore_face)
-			if(!reach_stand || brain.actor.goal_reachable(reach_stand, TRUE))
-				break
-			brain.memory.note_unreachable(explore_face)
-			explore_face = npc_find_rock_face_near(get_turf(body), NPC_ROCK_SCAN_RADIUS, brain.memory)
+		while(length(explore_faces) && !explore_face)
+			var/turf/unsimulated/mineral/candidate = explore_faces[1]
+			explore_faces.Cut(1, 2)
+			if(!istype(candidate) || candidate.gcDestroyed || candidate.busy || brain.memory.is_blacklisted(candidate))
+				continue
+			// A face whose stand tile lies outside the area the unit has seen it can walk (and beyond a short dig
+			// of it) is a dead end already: remember it and take the next, not a search per face.
+			var/turf/reach_stand = npc_standable_near(candidate)
+			if(!reach_stand || !brain.actor.goal_reachable(reach_stand, TRUE))
+			{
+				brain.memory.note_unreachable(candidate)
+				continue
+			}
+			explore_face = candidate
 	if(!explore_face)
 		exhausted()
 		return

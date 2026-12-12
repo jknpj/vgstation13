@@ -401,6 +401,29 @@
 			best = M
 	return best
 
+/// The nearest `limit` rock faces a drill may open around a turf, nearest first, in one pass over the range.
+/proc/npc_find_rock_faces_near(var/turf/around, var/radius, var/datum/npc_memory/memory = null, var/limit = 16)
+	var/list/faces = list()
+	if(!around)
+		return faces
+	for(var/turf/unsimulated/mineral/M in range(radius, around))
+		if(M.busy || istype(M, /turf/unsimulated/mineral/gibtonite) || npc_rock_seals_outpost(M))
+			continue
+		if(memory && memory.is_blacklisted(M))
+			continue
+		if(!npc_standable_near(M))
+			continue
+		var/d = get_dist(around, M)
+		var/i = length(faces) + 1
+		while(i > 1 && get_dist(around, faces[i - 1]) > d)
+			i--
+		if(i > limit)
+			continue
+		faces.Insert(i, M)
+		if(length(faces) > limit)
+			faces.len = limit
+	return faces
+
 /// TRUE when removing this rock would open the outpost's pressurised floor to space: the
 /// rock touches space on one side and a simulated floor (the outpost interior) on another.
 /// Simple, named, and never map-specific.

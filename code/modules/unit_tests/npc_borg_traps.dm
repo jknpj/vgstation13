@@ -1018,3 +1018,70 @@
 		fail("a dig at the edge of the walkable area did not retire it")
 	qdel(J.body)
 	npc_test_clear(T, 8)
+/// Tiles one search slice may expand in a fire: about 3 ms of search, and what the node cap alone can
+/// promise (the wall-clock slice check cannot be made deterministic in a test).
+#define NPC_TEST_SLICE_MAX_NODES 500
+
+/// Fix 4: one fire of the queued long search expands a bounded number of nodes, so one flood cannot
+/// take a whole tick.
+/datum/unit_test/npc_long_search_slice_bounded/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 3)
+	// A goal walled into a sealed cell: the search floods everything it can reach.
+	var/turf/cell = locate(T.x + 12, T.y, T.z)
+	for(var/turf/W in range(1, cell))
+		W.ChangeTurf(/turf/simulated/wall)
+	cell.ChangeTurf(/turf/simulated/floor)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	SSnpc_units.path_queue = list()
+	SSnpc_units.queue_path(J.brain.actor, cell, J.brain.access_key)
+	var/old_limit = CURRENT_TICKLIMIT
+	var/old_state = SSnpc_units.state
+	var/old_slice = npc_search_slice_pct
+	SSnpc_units.state = SS_RUNNING
+	CURRENT_TICKLIMIT = NPC_TEST_TICK_OPEN
+	npc_search_slice_pct = NPC_TEST_TICK_OPEN
+	SSnpc_units.serve_path_queue(1)
+	CURRENT_TICKLIMIT = old_limit
+	SSnpc_units.state = old_state
+	npc_search_slice_pct = old_slice
+	var/datum/npc_search/S = length(SSnpc_units.path_queue) ? SSnpc_units.path_queue[1][5] : null
+	if(S && S.expanded > NPC_TEST_SLICE_MAX_NODES)
+		fail("one fire expanded [S.expanded] nodes (more than [NPC_TEST_SLICE_MAX_NODES])")
+	else if(!S)
+		fail("test setup: the search finished in one fire, so the map is too small to show the bound")
+	SSnpc_units.path_queue = list()
+	qdel(J.body)
+	npc_test_clear(T, 14)
+
+/// Fix 4: explore scans for rock faces once, not once per face it has to skip.
+/datum/unit_test/npc_explore_scan_bounded/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/turf/pocket = npc_test_pocket_rig(T)
+	for(var/turf/R in list(locate(T.x + 2, T.y + 1, T.z), locate(T.x + 4, T.y - 1, T.z), locate(T.x + 2, T.y - 1, T.z)))
+		R.ChangeTurf(/turf/unsimulated/mineral)
+		var/turf/unsimulated/mineral/M = R
+		M.busy = FALSE
+		M.mineral = null
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	var/datum/npc_actor/A = J.brain.actor
+	SSnpc_units.path_queue = list()
+	A.in_tick = TRUE
+	A.api_walk_to(pocket, TRUE, TRUE, NPC_ROUTE_WORK)
+	npc_test_serve_queue()
+	A.paths_this_think = 0
+	J.face_scans = 0
+	J.explore()
+	if(J.face_scans > 1)
+		fail("explore scanned the rock [J.face_scans] times in one think")
+	if(J.explore_face != locate(T.x - 4, T.y, T.z))
+		fail("explore did not end on the reachable face (picked [J.explore_face])")
+	A.in_tick = FALSE
+	qdel(J.body)
+	npc_test_clear(T, 8)

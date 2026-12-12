@@ -226,7 +226,10 @@
 /// Node cap for one long route search (station to dock is about 120 tiles of corridor).
 #define NPC_LONG_SEARCH_NODES 20000
 /// Nodes a long search may expand per subsystem fire; it also stops early when the tick is full.
-#define NPC_SEARCH_NODES_PER_FIRE 1500
+#define NPC_SEARCH_NODES_PER_FIRE 400
+/// Percent of a tick one search slice may spend before it yields, about 3 ms: a fire is one slice, and one
+/// flood must not take a whole tick (the node cap alone let a slice run to 280 ms).
+#define NPC_SEARCH_SLICE_TICK_PCT 6
 /// Heuristic weight for long searches: a slightly longer route for far fewer nodes.
 #define NPC_LONG_SEARCH_WEIGHT 1.2
 /// How far a unit may stand from a cached route and still join it with a local walk.
@@ -248,6 +251,8 @@
 /// Search budget for the nearest open-ground tile to leave a towed box on.
 #define NPC_PARK_SEARCH_NODES 200
 #define NPC_ROUTE_JOIN_RADIUS 12
+/// Rock faces one explore scan keeps, nearest first.
+#define NPC_EXPLORE_FACE_LIST 16
 /// Rock faces examined per think when choosing a dig target; the rest wait for later.
 #define NPC_ROCK_FACES_PER_THINK 12
 /// Deciseconds to suppress a repeated failure log line.
@@ -272,6 +277,8 @@
 /// Bumped when the map changes everywhere at once (a rebuilt fixture in a test): every remembered walkable
 /// area older than it is stale. A dig retires only the areas it touches (dispatcher map_changed).
 var/global/npc_map_version = 0
+/// The slice limit the searches use (a variable so a unit test can open it, like CURRENT_TICKLIMIT).
+var/global/npc_search_slice_pct = NPC_SEARCH_SLICE_TICK_PCT
 
 /// How long a walk search that missed is not repeated for the same goal from the same tile (deciseconds).
 #define NPC_WALK_MISS_TTL 50

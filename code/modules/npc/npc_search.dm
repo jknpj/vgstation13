@@ -153,8 +153,10 @@
 		return TRUE
 	slices++
 	var/n = 0
+	var/usage_at_start = world.tick_usage
 	while(heap.len)
-		if(n >= budget || (check_tick && n && TICK_CHECK))
+		// A slice ends at its node budget, when the tick is full, or when it has spent its share of a tick.
+		if(n >= budget || (check_tick && n && (TICK_CHECK || world.tick_usage < usage_at_start || world.tick_usage - usage_at_start > npc_search_slice_pct)))
 			return FALSE
 		if(expanded >= max_nodes)
 			break

@@ -3876,20 +3876,23 @@
 /// Tick budget that never trips: the percent of the tick a test may use before the queue pauses.
 #define NPC_TEST_TICK_OPEN 10000
 /// Fires the subsystem would spend on one queued route before a test calls it stuck.
-#define NPC_TEST_QUEUE_FIRES 40
+#define NPC_TEST_QUEUE_FIRES 150
 
 /// Serves the engine path queue the way the subsystem does, with the tick budget wide open, so the
 /// outcome never depends on how busy the server tick is when the test runs (MC_TICK_CHECK).
 /proc/npc_test_serve_queue()
 	var/old_state = SSnpc_units.state
 	var/old_limit = CURRENT_TICKLIMIT
+	var/old_slice = npc_search_slice_pct
 	SSnpc_units.state = SS_RUNNING
 	CURRENT_TICKLIMIT = NPC_TEST_TICK_OPEN
+	npc_search_slice_pct = NPC_TEST_TICK_OPEN
 	var/fires = 0
 	while(length(SSnpc_units.path_queue) && fires < NPC_TEST_QUEUE_FIRES)
 		fires++
 		SSnpc_units.serve_path_queue(1)
 	CURRENT_TICKLIMIT = old_limit
+	npc_search_slice_pct = old_slice
 	SSnpc_units.state = old_state
 
 /// Runs the brain's loop the way the subsystem does, without the MC: walk a live path,
