@@ -60,6 +60,8 @@
 #define NPC_UNREACHABLE_DISTANCE 99999
 /// Health fraction below which the unit retreats to its dock and stands by.
 #define NPC_RETREAT_HEALTH 0.5
+/// How far from the retreat turf a unit looks for a free tile when another unit already stands on it.
+#define NPC_RETREAT_SPREAD 4
 /// Health fraction that clears the damage retreat (hysteresis).
 #define NPC_RETREAT_RECOVER 0.7
 /// Ticks without a hostile in view before a threat retreat clears.

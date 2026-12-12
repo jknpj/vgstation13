@@ -180,6 +180,34 @@
 	retreating = low || recent
 	return retreating
 
+/// `goal` when no other mob stands on it, else the nearest tile within `radius` steps that is free, walking over
+/// the mover's own crossing rules. Null when there is none.
+/proc/npc_free_tile_near(var/turf/goal, var/atom/movable/mover, var/radius)
+	if(!goal)
+		return null
+	var/list/queue = list(goal)
+	var/list/depth = list()
+	depth[goal] = 0
+	var/i = 1
+	while(i <= length(queue))
+		var/turf/T = queue[i++]
+		var/taken = FALSE
+		for(var/mob/living/M in T)
+			if(M != mover && M.density)
+				taken = TRUE
+				break
+		if(!taken && npc_turf_walkable(T))
+			return T
+		if(depth[T] >= radius)
+			continue
+		for(var/dir in cardinal)
+			var/turf/N = get_step(T, dir)
+			if(!N || !isnull(depth[N]) || !npc_can_step(mover, T, N, mover))
+				continue
+			depth[N] = depth[T] + 1
+			queue += N
+	return null
+
 /// A hostile that can hurt: it has a melee attack, or a ranged one.
 /proc/npc_hostile_can_hurt(var/mob/living/simple_animal/hostile/H)
 	return H.melee_damage_upper > 0 || H.ranged || H.projectiletype
@@ -196,14 +224,16 @@
 			retreat_warned = TRUE
 			message_admins("[NPC_TRACE_PREFIX] unit [body.name] has no retreat turf on this level; standing by in place.")
 		return
-	if(get_turf(body) != R)
-		if(actor.walking && actor.retreat_goal == R)
+	// Another unit may already stand on the retreat turf: the nearest free tile beside it will do.
+	var/turf/stand = npc_free_tile_near(R, body, NPC_RETREAT_SPREAD)
+	if(stand && get_turf(body) != stand)
+		if(actor.walking && actor.retreat_goal == stand)
 			return // the tick steps it; never re-plan a live retreat path
 		if(actor.walking)
 			actor.stop_walk() // interrupt a job walk for the retreat
-		actor.retreat_goal = R
-		actor.api_walk_to(R)
-		if(!actor.walking && !npc_in_reach(body, R))
+		actor.retreat_goal = stand
+		actor.api_walk_to(stand)
+		if(!actor.walking && !npc_in_reach(body, stand))
 			// Unreachable retreat: fall back to any standable turf here, else halt once.
 			var/turf/fallback = npc_standable_near(get_turf(body))
 			if(fallback && get_turf(body) != fallback)

@@ -1250,3 +1250,32 @@
 	qdel(G2)
 	qdel(J.body)
 	npc_test_clear(T, 8)
+/*
+	Retreat 2: a retreat turf another unit already stands on is not the end of the retreat. The unit goes to the
+	nearest free tile beside it instead of standing by where it is.
+*/
+/datum/unit_test/npc_borg_retreat_spreads_when_turf_taken/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 8)
+	var/turf/retreat = locate(T.x + 5, T.y, T.z)
+	var/datum/npc_borg_job/miner/first = npc_test_miner(retreat, null, MINER_STATE_MINE)
+	var/datum/npc_borg_job/miner/second = npc_test_miner(T, null, MINER_STATE_MINE)
+	first.outpost_dock_turf = retreat
+	second.outpost_dock_turf = retreat
+	var/datum/npc_actor/A = second.brain.actor
+	A.in_tick = TRUE
+	second.brain.do_retreat()
+	if(second.brain.retreat_warned)
+		fail("the unit stood by in place instead of taking a free tile beside the retreat turf")
+	else if(!A.walking)
+		fail("the unit did not start walking to a free tile near the retreat turf (err=[A.last_error])")
+	else if(A.path_goal == retreat)
+		fail("the unit walked to the tile the other unit stands on")
+	A.in_tick = FALSE
+	A.stop_walk()
+	qdel(first.body)
+	qdel(second.body)
+	npc_test_clear(T, 8)
