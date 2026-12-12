@@ -213,6 +213,11 @@
 /// How far a unit may stand from a cached route and still join it with a local walk.
 /// Estimated deciseconds of walking per tile of straight-line distance home (path detours included).
 #define NPC_RETURN_DS_PER_TILE 20
+/// How long a measured walking route home is trusted before it is measured again (deciseconds).
+#define NPC_RETURN_ROUTE_REFRESH 100
+/// Deciseconds the walk to the dock may run past its estimate before the unit reports it (a door
+/// or a mob in the way is not a fault).
+#define NPC_RECHARGE_DEADLINE_SLACK 300
 /// Estimated deciseconds for a shuttle hop, waiting included.
 #define NPC_SHUTTLE_TRIP_DS 600
 /// Head home once the charge is within this factor of the estimated cost of getting there.

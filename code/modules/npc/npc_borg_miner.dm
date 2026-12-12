@@ -96,6 +96,10 @@
 	var/box_parked = FALSE
 	/// Where the unit was mining when it went to charge; it heads back there first.
 	var/turf/resume_turf = null
+	/// The measured walk home (tiles), when it was measured and to which dock.
+	var/return_route_len = 0
+	var/return_route_time = 0
+	var/obj/machinery/recharge_station/npc_dock/return_route_dock = null
 
 /datum/npc_borg_job/miner/Destroy()
 	drop_line_claim()
@@ -1157,13 +1161,27 @@
 		return station_dock_turf
 	return null
 
+/// Deciseconds to walk to a dock on the unit's own z-level: the length of the walking route (a recharge
+/// never digs), measured at most every NPC_RETURN_ROUTE_REFRESH. Before a route is found, or when the
+/// local search cannot reach that far, the straight line times the detour factor stands in.
+/datum/npc_borg_job/miner/proc/walk_home_ds()
+	var/obj/machinery/recharge_station/npc_dock/dock = body.npc_dock
+	if(return_route_dock != dock || world.time >= return_route_time + NPC_RETURN_ROUTE_REFRESH)
+		return_route_dock = dock
+		return_route_time = world.time
+		var/turf/stand = npc_standable_near(get_turf(dock))
+		var/list/route = (stand && isturf(body.loc)) ? npc_find_path(body, stand, NPC_PATH_NODE_LIMIT, body) : null
+		return_route_len = length(route)
+	var/tiles = return_route_len ? return_route_len : get_dist(body, dock) * NPC_DIG_DETOUR_FACTOR
+	return tiles * NPC_RETURN_DS_PER_TILE
+
 /// Rough time to walk (and ride) back to the dock from here.
 /datum/npc_borg_job/miner/return_time_ds()
 	if(!body || !body.npc_dock)
 		return 0
-	// A dock on the unit's own z-level: walking distance only, no shuttle hop.
+	// A dock on the unit's own z-level: the walking route only, no shuttle hop.
 	if(body.z == body.npc_dock.z)
-		return get_dist(body, body.npc_dock) * NPC_RETURN_DS_PER_TILE
+		return walk_home_ds()
 	if(body.z == station_z)
 		return get_dist(body, body.npc_dock) * NPC_RETURN_DS_PER_TILE
 	var/ds = NPC_SHUTTLE_TRIP_DS

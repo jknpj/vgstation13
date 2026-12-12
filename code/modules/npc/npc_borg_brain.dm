@@ -52,6 +52,10 @@
 	var/drain_last_charge = -1
 	/// world.time of the previous drain sample.
 	var/drain_last_time = 0
+	/// Why the unit cannot get to its dock, once reported (null while it can); and the world.time by
+	/// which the walk should have arrived (0 while no recharge walk runs).
+	var/recharge_blocked = null
+	var/recharge_deadline = 0
 	/// TRUE once the damage retreat was reported.
 	var/retreat_warned = FALSE
 	/// TRUE once the disabled-by-damage admin message was sent.
@@ -294,7 +298,10 @@
 					actor.dig_cancel = TRUE
 				}
 				else if(recharge_mode && !should_recharge())
+				{
 					recharge_mode = FALSE
+					clear_recharge_report()
+				}
 				// A target requested over a live walk gets this think: the replaced walk is
 				// planned inside the think's own path budget (tg's update_movement_target).
 				if(actor.retarget_target)
@@ -426,6 +433,7 @@
 	if(!ensure_dock())
 		return
 	if(body.loc == body.npc_dock)
+		clear_recharge_report()
 		var/charge = body.get_cell_charge_fraction()
 		if(charge >= NPC_RECHARGED_FRACTION)
 			dock_stall_since = 0
@@ -454,9 +462,27 @@
 	if(!actor.usable())
 		return
 	if(!npc_in_reach(body, body.npc_dock))
-		actor.api_walk_to(body.npc_dock, TRUE, TRUE, NPC_ROUTE_RECHARGE)
+		if(!recharge_deadline)
+			recharge_deadline = world.time + job.return_time_ds() * NPC_RETURN_MARGIN + NPC_RECHARGE_DEADLINE_SLACK
+		// A recharge never digs (I5): with no walking route to the dock the unit reports and stands by.
+		if(!actor.api_walk_to(body.npc_dock, TRUE, TRUE, NPC_ROUTE_RECHARGE) && actor.last_walk_result == NPC_WALK_FAILED && actor.last_error_code == NPC_FAIL_NO_ROUTE)
+			report_recharge("has no walking route to its recharge dock; standing by (a recharge never digs)")
+		else if(world.time > recharge_deadline)
+			report_recharge("did not reach its recharge dock in time ([actor.last_error])")
 		return
 	actor.api_enter(body.npc_dock)
+
+/// Tells admins once per recharge why the unit is not getting to its dock.
+/datum/npc_borg_brain/proc/report_recharge(var/reason)
+	if(recharge_blocked)
+		return
+	recharge_blocked = reason
+	message_admins("[NPC_TRACE_PREFIX] unit [body ? body.name : "?"] [reason].")
+
+/// Forgets the recharge walk's deadline and report (the unit docked, or no longer needs the dock).
+/datum/npc_borg_brain/proc/clear_recharge_report()
+	recharge_blocked = null
+	recharge_deadline = 0
 
 /// Called by the actor when a command fails. Rate-limits the round log so a stuck unit
 /// does not spam it.

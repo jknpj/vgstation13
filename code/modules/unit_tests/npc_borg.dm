@@ -5049,3 +5049,71 @@
 	A.stop_walk()
 	qdel(J.body)
 	npc_test_clear(T, 4)
+
+/*
+	I5: a forced recharge never digs. With the dock sealed away by one rock the unit tries the walk,
+	the engine route fails, and it reports and stands by instead of tunnelling at low charge.
+*/
+/datum/unit_test/npc_borg_recharge_walk_only_reports/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/turf/goal = npc_test_rock_rig(T, 1)
+	var/obj/machinery/recharge_station/npc_dock/D = new(locate(goal.x + 1, goal.y, goal.z))
+	D.prepare()
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	var/datum/npc_borg_brain/B = J.brain
+	var/datum/npc_actor/A = B.actor
+	J.body.npc_dock = D
+	var/obj/item/weapon/cell/C = J.body.get_cell()
+	C.charge = C.maxcharge * NPC_RECHARGE_FRACTION / 2
+	if(!B.should_recharge())
+		fail("test setup: a cell at half the recharge fraction does not ask for a recharge")
+	A.in_tick = TRUE
+	B.do_recharge() // the local walk misses and the engine route is queued
+	npc_test_serve_queue()
+	A.paths_this_think = 0
+	B.do_recharge() // the engine route failed: the dock cannot be walked to
+	if(A.digging || A.route_dug || A.route_violations)
+		fail("the recharge walk dug (digging=[A.digging] dug=[A.route_dug] violations=[A.route_violations])")
+	if(!B.recharge_blocked)
+		fail("the unit did not report that it cannot walk to its dock (err=[A.last_error])")
+	var/turf/rock = locate(T.x + 1, T.y, T.z)
+	if(!istype(rock, /turf/unsimulated/mineral))
+		fail("the rock between the unit and its dock was dug")
+	A.in_tick = FALSE
+	qdel(D)
+	qdel(J.body)
+	npc_test_clear(T, 14)
+
+/*
+	I5: the unit heads home on the route cost, not the straight line. The dock is 4 tiles away and
+	30 tiles of walking; a charge that covers the first but not the second must send it home.
+*/
+/datum/unit_test/npc_borg_return_trigger_uses_route_cost/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/half_height = 13
+	var/gap = 3
+	var/turf/goal = npc_test_rock_rig(T, gap, half_height, TRUE)
+	var/obj/machinery/recharge_station/npc_dock/D = new(locate(goal.x + 1, goal.y, goal.z))
+	D.prepare()
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	var/datum/npc_borg_brain/B = J.brain
+	J.body.npc_dock = D
+	var/obj/item/weapon/cell/C = J.body.get_cell()
+	C.charge = C.maxcharge / 2
+	var/walk_ds = (2 * half_height + gap + 1) * NPC_RETURN_DS_PER_TILE
+	var/line_ds = get_dist(J.body, D) * NPC_RETURN_DS_PER_TILE
+	// A drain that the straight line covers with the margin and the walk does not.
+	B.drain_per_ds = C.charge / (((walk_ds + line_ds) / 2) * NPC_RETURN_MARGIN)
+	if(C.charge <= NPC_CELL_RESERVE || J.body.get_cell_charge_fraction() <= NPC_RECHARGE_FRACTION)
+		fail("test setup: the charge already asks for a recharge on its own")
+	if(!B.should_recharge())
+		fail("the unit ignored a 30-tile walk home that its charge does not cover (return estimate [J.return_time_ds()] ds, straight line [line_ds] ds)")
+	qdel(D)
+	qdel(J.body)
+	npc_test_clear(T, 14)
