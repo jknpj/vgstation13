@@ -388,12 +388,12 @@
 	still_thinks++
 	if(world.time < yield_until)
 		return TRUE
-	if(still_thinks < NPC_YIELD_THINKS || !npc_turf_one_wide_passage(here))
+	if(still_thinks < NPC_YIELD_THINKS || !(job ? job.is_choke(here) : npc_turf_one_wide_passage(here)))
 		return FALSE
 	var/datum/npc_borg_brain/other = unit_needing_tile(here)
 	if(!other)
 		return FALSE
-	var/goal_here = intent && isturf(intent.target) && npc_turf_one_wide_passage(intent.target)
+	var/goal_here = intent && isturf(intent.target) && (job ? job.is_choke(intent.target) : npc_turf_one_wide_passage(intent.target))
 	if(goal_here && !("\ref[src]" < "\ref[other]"))
 		return FALSE
 	var/turf/spot = yield_spot(here, other)
@@ -407,7 +407,12 @@
 /// Another unit whose walk has this tile as its next step, or as the step that keeps failing.
 /datum/npc_borg_brain/proc/unit_needing_tile(var/turf/here)
 	for(var/datum/npc_borg_brain/B in SSnpc_units.units)
-		if(B == src || !B.actor || !B.actor.walking || !length(B.actor.path))
+		if(B == src || !B.actor)
+			continue
+		// A walk that was just held up by a unit standing on this tile counts too: it restarts every think.
+		if(B.actor.mover_block_turf == here && world.time - B.actor.mover_block_time <= NPC_MOVER_BLOCK_MEMORY)
+			return B
+		if(!B.actor.walking || !length(B.actor.path))
 			continue
 		if(B.actor.path[1] == here || B.actor.failed_step == here)
 			return B
@@ -422,7 +427,7 @@
 	var/i = 1
 	while(i <= length(queue) && i <= NPC_PARK_SEARCH_NODES)
 		var/turf/T = queue[i++]
-		if(T != here && !npc_turf_one_wide_passage(T) && !(T in other.actor.path) && T != other.actor.path_goal && T != get_turf(other.body))
+		if(T != here && !(job ? job.is_choke(T) : npc_turf_one_wide_passage(T)) && !(T in other.actor.path) && T != other.actor.path_goal && T != get_turf(other.body))
 			return T
 		for(var/dir in cardinal)
 			var/turf/N = get_step(T, dir)

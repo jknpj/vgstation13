@@ -1085,3 +1085,52 @@
 	A.in_tick = FALSE
 	qdel(J.body)
 	npc_test_clear(T, 8)
+
+/*
+	Case 14 (RC4, I7): the line input is a choke too. A unit idling on the input tile (no progress) gives it up
+	when another unit's haul needs that very tile, although the input sits in open ground and is no one-wide
+	passage: two units frozen at the line (one waiting to leave it, one waiting to enter) was a 300 s stall.
+*/
+/datum/unit_test/npc_borg_trap_line_input_yield/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 8)
+	var/turf/input = locate(T.x + 3, T.y, T.z)
+	var/datum/npc_borg_job/miner/idle = npc_test_miner(input, null, MINER_STATE_STANDBY)
+	var/datum/npc_borg_job/miner/hauler = npc_test_miner(T, null, MINER_STATE_HAUL)
+	idle.endpoint_turf = input
+	hauler.endpoint_turf = input
+	if(npc_turf_one_wide_passage(input))
+		fail("test setup: the input is a one-wide passage")
+	var/datum/npc_actor/IA = idle.brain.actor
+	var/datum/npc_actor/HA = hauler.brain.actor
+	SSnpc_units.units |= idle.brain
+	SSnpc_units.units |= hauler.brain
+	IA.in_tick = TRUE
+	HA.in_tick = TRUE
+	var/fires = 0
+	while(fires < 8 * NPC_YIELD_THINKS && get_turf(hauler.body) != input)
+		fires++
+		IA.paths_this_think = 0
+		HA.paths_this_think = 0
+		if(HA.walking)
+			HA.step_path(NPC_STEPS_PER_TICK)
+		else
+			HA.api_walk_to(input, FALSE, FALSE, NPC_ROUTE_HAUL) // the haul asks again every think
+		if(IA.walking)
+			IA.step_path(NPC_STEPS_PER_TICK)
+		else
+			idle.brain.maybe_yield()
+	if(get_turf(hauler.body) != input)
+		fail("the haul never got onto the line input the idle unit holds (at [hauler.body.x],[hauler.body.y] after [fires] fires)")
+	if(get_turf(idle.body) == input)
+		fail("the unit that was asked to move is still on the input")
+	IA.in_tick = FALSE
+	HA.in_tick = FALSE
+	SSnpc_units.units -= idle.brain
+	SSnpc_units.units -= hauler.brain
+	qdel(idle.body)
+	qdel(hauler.body)
+	npc_test_clear(T, 8)

@@ -48,6 +48,11 @@
 /datum/npc_borg_job/proc/route_to_recharge()
 	return
 
+/// TRUE when a unit standing still on this tile holds a choke other units must pass: a one-wide passage by
+/// default; a job adds its own (the miner's line approach).
+/datum/npc_borg_job/proc/is_choke(var/turf/T)
+	return npc_turf_one_wide_passage(T)
+
 /// Called by the brain when the walk to the dock has no route. TRUE when the job freed the way (let go of a
 /// box that pins the unit), so the brain looks again instead of reporting.
 /datum/npc_borg_job/proc/on_recharge_blocked()

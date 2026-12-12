@@ -91,8 +91,10 @@
 	/// The next step that failed and how many consecutive fires it has failed.
 	var/turf/failed_step
 	var/failed_step_tries = 0
-	/// world.time a unit or a loose box last blocked a step: a wait, never a dead end.
+	/// world.time a unit or a loose box last blocked a step, and the tile it stood on: a wait, never a dead end,
+	/// and a unit standing on that tile is asked to give it up.
 	var/mover_block_time = -NPC_MOVER_BLOCK_MEMORY
+	var/turf/mover_block_turf = null
 	/// Re-plans spent on the current path after blocked steps.
 	var/step_repaths = 0
 	/// A goal abandoned after repeated blocked steps, with the retry window.
@@ -728,6 +730,7 @@
 	if(in_way || (istype(blocker, /atom/movable) && !blocker:anchored))
 		step_repaths = 0
 		mover_block_time = world.time
+		mover_block_turf = blocked_turf
 		stop_walk()
 		return fail("waiting for \the [in_way ? in_way : blocker] at ([blocked_turf.x],[blocked_turf.y],[blocked_turf.z]) to move", NPC_FAIL_BLOCKED)
 	abandon_goal(path_goal, "step blocked at ([blocked_turf.x],[blocked_turf.y],[blocked_turf.z]) by [blocker]; goal abandoned")

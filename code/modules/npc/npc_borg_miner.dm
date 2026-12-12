@@ -1359,6 +1359,10 @@
 
 /// A walk to the dock with no route while the unit tows its box: the box can be what pins it in a dead end,
 /// so it is let go once, and the walk looked at again.
+/// The line approach is a choke too (design I7): the input and the tiles a box is walked in over.
+/datum/npc_borg_job/miner/is_choke(var/turf/T)
+	return ..() || (endpoint_turf && (T in line_approach_tiles()))
+
 /datum/npc_borg_job/miner/on_recharge_blocked()
 	if(!ore_box || ore_box.gcDestroyed || body.pulling != ore_box || recharge_unblocks >= NPC_RECHARGE_UNBLOCK_LIMIT)
 		return FALSE
