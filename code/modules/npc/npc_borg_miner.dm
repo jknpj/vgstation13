@@ -457,6 +457,14 @@
 			if(!brain.actor.api_walk_to(stand) && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
 				resume_turf = null
 			return
+	// The box rides with the work: a parked box beyond the work radius is fetched and towed to the
+	// face before the next rock, so the ore is dug within a short haul of the box.
+	if(box_parked && ore_box && get_turf(ore_box) && get_dist(ore_box, get_turf(body)) > NPC_WORK_RADIUS_FROM_BOX)
+	{
+		box_parked = FALSE
+		set_state(MINER_STATE_GET_BOX)
+		return
+	}
 	var/turf/unsimulated/mineral/face = pick_face()
 	if(!face)
 		explore()

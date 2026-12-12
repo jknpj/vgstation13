@@ -113,6 +113,9 @@
 /// Extra search cost for one step that has to be dug through. An open route of the same length
 /// always wins over a tunnel.
 #define NPC_DIG_STEP_COST 8
+/// How far from its parked ore box a miner may work before it fetches the box and moves it to the
+/// face. Ore goes into the box, so the box rides with the work.
+#define NPC_WORK_RADIUS_FROM_BOX 6
 /// Tiles counted as the approach to a line input: the input plus its nearest walkable tiles. A unit
 /// must hold the input claim before its box enters them, so the box never queues on the input.
 #define NPC_LINE_APPROACH_TILES 3
