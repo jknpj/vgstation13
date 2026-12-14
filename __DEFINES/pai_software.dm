@@ -34,3 +34,5 @@
 // watches. The station cameras view_range is 7, so this is the camera's own field of view: the
 // holder can move about the room, but not wander off with the feed.
 #define WIREJACK_CAMERA_RANGE 7
+#define SOFT_HC "hardsuit control" // rig: suit verbs (seals, modules, battery, rest, release)
+#define SOFT_NL "neural link" // rig: body control (hands, throw, movement, body HUD, storage), needs the wearer implant

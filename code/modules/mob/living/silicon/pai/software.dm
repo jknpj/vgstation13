@@ -17,7 +17,9 @@
 															SOFT_ME = 10,
 															SOFT_PS = 10,
 															SOFT_XS = 10,
-															SOFT_HM = 25
+															SOFT_HM = 25,
+															SOFT_HC = 30,
+															SOFT_NL = 50
 
 															)
 
@@ -33,7 +35,7 @@
 	if(temp)
 		left_part = temp
 	else if(isDead())						// Show some flavor text if the pAI is dead
-		left_part = "<b><font color=red>ÈRrÖR Ða†Ä ÇÖRrÚþ†Ìoñ</font></b>"
+		left_part = "<b><font color=red>ÃƒË†RrÃƒâ€“R ÃƒÂaÃ¢â‚¬Â Ãƒâ€ž Ãƒâ€¡Ãƒâ€“RrÃƒÅ¡ÃƒÂ¾Ã¢â‚¬Â ÃƒÅ’oÃƒÂ±</font></b>"
 		right_part = "<pre>Program index hash not found</pre>"
 
 	else
@@ -76,6 +78,10 @@
 				left_part = softwareVolumeEnhancer()
 			if(SOFT_ME)
 				left_part = softwareMesons()
+			if(SOFT_HC)
+				left_part = "<b>Hardsuit Control</b><br>Lets you operate the rigsuit you are slotted into."
+			if(SOFT_NL)
+				left_part = "<b>Neural Link</b><br>Lets you drive the body of a rig wearer with the neural link implant."
 
 	//usr << browse_rsc('windowbak.png')		// This has been moved to the mob's Login() proc
 
@@ -362,6 +368,8 @@
 			if(subscreen == 1)
 				var/target = href_list[SOFT_UN]
 				if(software.Find(target) && available_software[target]) // built-in software has no RAM cost and cannot be removed
+					if(!can_uninstall_rig_software(target))
+						return
 					var/cost = available_software[target]
 					uninstallprogress = 0 //when canceled or not uninstalling it sits at -1. needs to be 0 or more for the uninstall loop to proceed.
 					if(uninstall_loop(cost))//uninstall operation must finish before refunding RAM
@@ -451,7 +459,7 @@
 		if(s == SOFT_WJ)
 			dat += "<a href='byond://?src=\ref[src];software=[SOFT_WJ];sub=0'>Wire Jack</a> <br>"
 		if(s == SOFT_UT)
-			dat += "<a href='byond://?src=\ref[src];software=[SOFT_UT];sub=0'>Universal Translator</a>[(universal_understand) ? "<font color=#55FF55>�</font>" : "<font color=#FF5555>�</font>"] <br>"
+			dat += "<a href='byond://?src=\ref[src];software=[SOFT_UT];sub=0'>Universal Translator</a>[(universal_understand) ? "<font color=#55FF55>Ã¯Â¿Â½</font>" : "<font color=#FF5555>Ã¯Â¿Â½</font>"] <br>"
 		if(s == SOFT_CS)
 			dat += "<a href='byond://?src=\ref[src];software=[SOFT_CS];sub=0'>Chemical Synthesizer</a> <br>"
 		if(s == SOFT_FS)

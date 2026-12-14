@@ -63,6 +63,9 @@
 	if(!pilot.pai_has_client())
 		tell_mob(user, "<span class='warning'>\The [pilot] has no active connection.</span>")
 		return FALSE
+	if(!(SOFT_HC in pilot.software))
+		tell_mob(user, "<span class='warning'>\The [pilot] requires the Hardsuit Control program.</span>")
+		return FALSE
 	return TRUE
 
 /obj/item/rig_module/ai_container/try_insert_pai(obj/item/W, var/mob/user)
@@ -167,7 +170,7 @@
 /obj/item/rig_module/ai_container/pAImove(mob/living/user, dir)
 	if(!..())
 		return FALSE
-	if(!rig || !holds_controller(user))
+	if(!rig || !pai_neural_linked(user))
 		return FALSE
 	. = rig.forced_move(dir, user)
 	refresh_pai_hud()
@@ -313,8 +316,10 @@
 		return FALSE
 	if(!has_cell_charge())
 		return FALSE
-	if(check_module && !is_ai_controller(user))
-		return FALSE
+	if(check_module)
+		var/obj/item/rig_module/ai_container/A = get_ai_container()
+		if(!A || !A.pai_neural_linked(user))
+			return FALSE
 	if(!ai_override_enabled && wearer.stat != UNCONSCIOUS)
 		return FALSE
 	return TRUE
@@ -446,7 +451,7 @@
 // the wearer's own ClickOn enforces applies, so an unconscious wearer refuses at
 // ClickOn's isStunned() check.
 /obj/item/rig_module/ai_container/on_integrated_pai_click(var/mob/living/silicon/pai/user, var/atom/A, var/params)
-	if(!holds_controller(user))
+	if(!pai_neural_linked(user))
 		return FALSE
 	var/mob/living/carbon/human/wearer = get_worn_wearer()
 	if(!wearer || !A)
@@ -465,7 +470,7 @@
 // Throw: the throw hotkey throws the wearer's active-hand item at the turf the
 // pAI faces, through the wearer's own throw_item() path.
 /obj/item/rig_module/ai_container/throwkey_integrated_pai(var/mob/living/silicon/pai/user)
-	if(!holds_controller(user))
+	if(!pai_neural_linked(user))
 		return FALSE
 	var/mob/living/carbon/human/wearer = get_worn_wearer()
 	if(!wearer)
@@ -482,3 +487,37 @@
 	usr = prev_usr
 	refresh_pai_hud()
 	return wearer.get_active_hand() != item
+
+// Neural link: the wearer implant is the physical half of the AV-style body link.
+// It is inert alone; the paired pAI needs the Neural Link software (SOFT_NL) and the
+// Hardsuit Control software (SOFT_HC) to slot, and full body control needs all three.
+
+/obj/item/weapon/implant/rig_neural_link
+	name = "neural link implant"
+	desc = "A neural interface wired into the spine. Inert on its own: it lets a slotted personal AI running the Neural Link program drive the body it is installed in."
+
+/obj/item/rig_module/ai_container/proc/has_neural_link(var/mob/living/carbon/human/H)
+	if(!ishuman(H))
+		return FALSE
+	for(var/datum/organ/external/O in H.organs)
+		for(var/obj/item/weapon/implant/rig_neural_link/I in O.implants)
+			if(!QDELETED(I))
+				return TRUE
+	return FALSE
+
+///Body control needs all three: slotted controller, Neural Link software, wearer implant.
+/obj/item/rig_module/ai_container/proc/pai_neural_linked(var/mob/user)
+	if(!holds_controller(user))
+		return FALSE
+	var/mob/living/silicon/pai/P = user
+	if(!istype(P) || !(SOFT_NL in P.software))
+		return FALSE
+	var/mob/living/carbon/human/wearer = get_worn_wearer()
+	return wearer ? has_neural_link(wearer) : FALSE
+
+///Hardsuit Control and Neural Link cannot be uninstalled while slotted in this rig.
+/mob/living/silicon/pai/proc/can_uninstall_rig_software(var/target)
+	if((target == SOFT_HC || target == SOFT_NL) && get_rig_ai_container())
+		to_chat(src, "<span class='warning'>You cannot uninstall \the [target] while you are slotted in a rigsuit.</span>")
+		return FALSE
+	return TRUE
