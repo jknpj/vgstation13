@@ -33,9 +33,10 @@
 	if(target)
 		to_chat(target, text)
 
-// The design's four item slots. Only the paicard path is wired in v1.
+// The design's four item slots. Only the paicard path is wired in v1; the MMI,
+// posibrain and AIcard half of 6b comes with the AI work later.
 /obj/item/rig_module/ai_container/proc/accepts_item(var/obj/item/W)
-	return istype(W, /obj/item/device/paicard) || istype(W, /obj/item/device/mmi) || istype(W, /obj/item/device/mmi/posibrain) || istype(W, /obj/item/device/aicard)
+	return istype(W, /obj/item/device/paicard)
 
 /// Whether the slotted pAI mob is still the one this module holds.
 /obj/item/rig_module/ai_container/proc/holds_controller(var/mob/user)
