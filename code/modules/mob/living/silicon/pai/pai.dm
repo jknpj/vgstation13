@@ -370,7 +370,7 @@
 				O.attack_integrated_pai(src)
 				return
 			else
-				O.on_integrated_pai_click(src, A)
+				O.on_integrated_pai_click(src, A, params)
 				return
 	if(istype(A,/obj/machinery)||(istype(A,/mob)&&secHUD))
 		A.attack_pai(src)

@@ -26,6 +26,10 @@
 	can_take_pai = TRUE
 	///Verb holder moved into the slotted pAI's contents.
 	var/obj/item/rig_module/ai_container/ai_verbs/verb_holder
+	///Mirrored HUD datum while slotted (rig_ai_hud.dm).
+	var/datum/pai_rig_hud/pai_hud
+	///Who last opened the worn suit's storage.
+	var/mob/living/silicon/pai/last_storage_user
 
 ///One place where the module talks to a mob (the slotted pAI or the wearer),
 ///so tests can spy on the text with a module subtype.
@@ -100,6 +104,7 @@
 		verb_holder.holder = src
 	verb_holder.forceMove(pilot)
 	pilot.verbs |= RIG_AI_VERBS
+	grant_pai_hud(pilot)
 
 /obj/item/rig_module/ai_container/proc/revoke_ai_verbs(var/mob/living/silicon/pai/pilot)
 	if(pilot && !QDELETED(pilot))
@@ -107,6 +112,7 @@
 	if(verb_holder && !QDELETED(verb_holder))
 		qdel(verb_holder)
 	verb_holder = null
+	revoke_pai_hud()
 
 ///Puts the card back on the turf alive. The framework slot removes its own verb and delayer,
 ///and the eject_integratedpai_if_present() override below revokes the verb holder.
@@ -163,7 +169,9 @@
 		return FALSE
 	if(!rig || !holds_controller(user))
 		return FALSE
-	return rig.forced_move(dir, user)
+	. = rig.forced_move(dir, user)
+	refresh_pai_hud()
+	return .
 
 // Verb bodies. The verbs live on the holder in the pAI's contents.
 
@@ -391,3 +399,86 @@
 	if(get_rig_ai_container())
 		return FALSE
 	return ..()
+
+// Copilot hands, throw and mirrored HUD (see rig_ai_hud.dm for the HUD datum).
+
+///The wearer currently wearing this module's suit, or null.
+/obj/item/rig_module/ai_container/proc/get_worn_wearer()
+	if(!rig || !rig.wearer || rig.wearer.wear_suit != rig)
+		return null
+	return rig.wearer
+
+/obj/item/rig_module/ai_container/proc/grant_pai_hud(var/mob/living/silicon/pai/pilot)
+	if(!pilot || QDELETED(pilot))
+		return
+	revoke_pai_hud()
+	pai_hud = new /datum/pai_rig_hud(src, pilot)
+
+/obj/item/rig_module/ai_container/proc/revoke_pai_hud()
+	if(pai_hud)
+		qdel(pai_hud)
+		pai_hud = null
+
+/obj/item/rig_module/ai_container/proc/refresh_pai_hud()
+	if(pai_hud)
+		pai_hud.update()
+
+/obj/item/rig_module/ai_container/proc/pai_hud_click(var/obj/abstract/screen/pai_rig/obj, var/mob/user)
+	if(!pai_hud)
+		return FALSE
+	return pai_hud.handle_click(obj, user)
+
+///Opens the worn suit's storage (a storage accessory on the suit) on the pAI's own client.
+/obj/item/rig_module/ai_container/proc/open_wearer_storage(var/mob/living/silicon/pai/user)
+	if(!holds_controller(user) || !rig)
+		return FALSE
+	var/obj/item/clothing/accessory/storage/S = locate() in rig.accessories
+	if(!S || !S.hold)
+		return FALSE
+	last_storage_user = user
+	S.hold.show_to(user) //The storage UI is negotiated against the pAI, not the wearer
+	return TRUE
+
+// Click-to-interact: the pAI borrows the wearer's hands through the wearer's own
+// click path. Precedent for an actor-parameterised click in this stack is the mech
+// occupant: /mob/proc/ClickOn routes to M.click_action(A, src) (click.dm:121).
+// No wearer-state gate (user decision: anytime, like mech equipment clicks): whatever
+// the wearer's own ClickOn enforces applies, so an unconscious wearer refuses at
+// ClickOn's isStunned() check.
+/obj/item/rig_module/ai_container/on_integrated_pai_click(var/mob/living/silicon/pai/user, var/atom/A, var/params)
+	if(!holds_controller(user))
+		return FALSE
+	var/mob/living/carbon/human/wearer = get_worn_wearer()
+	if(!wearer || !A)
+		return FALSE
+	//Same range rule ClickOn itself uses (click.dm:150): A.Adjacent(wearer), which
+	//counts carried and worn items as adjacent.
+	if(!A.Adjacent(wearer))
+		return FALSE
+	var/prev_usr = usr
+	usr = wearer //Act as the wearer, as a player's own click would (src and usr are the wearer)
+	wearer.ClickOn(A, params)
+	usr = prev_usr
+	refresh_pai_hud()
+	return TRUE
+
+// Throw: the throw hotkey throws the wearer's active-hand item at the turf the
+// pAI faces, through the wearer's own throw_item() path.
+/obj/item/rig_module/ai_container/throwkey_integrated_pai(var/mob/living/silicon/pai/user)
+	if(!holds_controller(user))
+		return FALSE
+	var/mob/living/carbon/human/wearer = get_worn_wearer()
+	if(!wearer)
+		return FALSE
+	var/atom/movable/item = wearer.get_active_hand()
+	if(!item)
+		return FALSE //Empty hand: silent no-op, like a human empty-hand throw
+	var/turf/target = get_step(get_turf(wearer), user.dir)
+	if(!target)
+		return FALSE
+	var/prev_usr = usr
+	usr = wearer
+	wearer.throw_item(target) //The wearer's own throw path (human/throw_item has no return value)
+	usr = prev_usr
+	refresh_pai_hud()
+	return wearer.get_active_hand() != item

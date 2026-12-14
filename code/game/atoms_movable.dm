@@ -1474,7 +1474,7 @@
 /atom/movable/proc/delayNextpAIMove(var/delay, var/additive=0)
 	pAImove_delayer.delayNext(delay,additive)
 
-/atom/movable/proc/on_integrated_pai_click(mob/living/silicon/pai/user, var/atom/A)
+/atom/movable/proc/on_integrated_pai_click(mob/living/silicon/pai/user, var/atom/A, var/params)
 	if(istype(A,/obj/machinery)||(istype(A,/mob)&&user.secHUD))
 		A.attack_pai(user)
 

@@ -410,6 +410,9 @@ var/list/all_hardsuit_pieces = list(HARDSUIT_HEADGEAR,HARDSUIT_GLOVES,HARDSUIT_B
 		return
 
 	check_builtin_pieces()
+	var/obj/item/rig_module/ai_container/ai = get_ai_container()
+	if(ai)
+		ai.refresh_pai_hud() //Keeps the slotted pAI's mirrored HUD (charge, hands, pull) current
 
 	if(!is_fully_equipped())
 		if(activated)
@@ -620,7 +623,10 @@ var/list/all_hardsuit_pieces = list(HARDSUIT_HEADGEAR,HARDSUIT_GLOVES,HARDSUIT_B
 /obj/item/clothing/suit/space/rig/proc/toggle_module_menu(mob/user)
 	if(!user || user.incapacitated()) //Stunned or restrained: no menu, and no "not wearing it" scolding.
 		return
-	if(user != wearer || !user.is_wearing_item(src, slot_wear_suit))
+	if(user != wearer && !is_ai_controller(user)) //A slotted AI controller opens it for the wearer
+		to_chat(user, "<span class='warning'>You must be wearing \the [src].</span>")
+		return
+	if(user == wearer && !user.is_wearing_item(src, slot_wear_suit))
 		to_chat(user, "<span class='warning'>You must be wearing \the [src].</span>")
 		return
 	if(!activated)

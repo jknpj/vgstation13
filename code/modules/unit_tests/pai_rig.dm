@@ -723,3 +723,169 @@
 	TEST_ASSERT_EQUAL(module.integratedpai, pai.card, "The sundowner's ai_container did not take the card.")
 	TEST_ASSERT_EQUAL(module.holds_controller(pai), TRUE, "The sundowner's slotted pAI is not the controller.")
 	TEST_ASSERT(/obj/item/rig_module/ai_container/ai_verbs/verb/toggle_seals in pai.verbs, "The sundowner's slotted pAI got no verbs.")
+
+// Copilot hands, throw and the mirrored HUD (rig_ai_hud.dm).
+
+/datum/unit_test/pai_rig/proc/count_hud(var/obj/item/rig_module/ai_container/module)
+	return module.pai_hud ? module.pai_hud.objects.len : 0
+
+/datum/unit_test/pai_rig/slotted_pai_click_uses_the_wearers_hands/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/turf/adjacent = get_step(wearer, EAST)
+	var/obj/item/weapon/pen/pen = allocate(/obj/item/weapon/pen, adjacent)
+	TEST_ASSERT_NULL(wearer.get_active_hand(), "The wearer starts with something in hand.")
+
+	TEST_ASSERT_EQUAL(module.on_integrated_pai_click(pai, pen, ""), TRUE, "The slotted pAI's click on an adjacent item was refused.")
+	TEST_ASSERT_EQUAL(wearer.get_active_hand(), pen, "The adjacent item did not end up in the wearer's hand.")
+	TEST_ASSERT_EQUAL(module.pai_hud.right_hand.held, pen, "The mirrored hand slot does not show the item the pAI picked up.")
+
+	// Out of range: two tiles away.
+	var/turf/far = get_step(adjacent, EAST)
+	var/obj/item/weapon/pen/far_pen = allocate(/obj/item/weapon/pen, far)
+	TEST_ASSERT_EQUAL(module.on_integrated_pai_click(pai, far_pen, ""), FALSE, "The pAI's click on an out-of-range item was forwarded.")
+	TEST_ASSERT_EQUAL(far_pen.loc, far, "The out-of-range item was picked up.")
+	TEST_ASSERT_EQUAL(wearer.get_active_hand(), pen, "The out-of-range click changed the wearer's hold.")
+
+	// A foreign pAI cannot click with the wearer's hands.
+	var/mob/living/silicon/pai/stranger = make_pai()
+	var/obj/item/weapon/pen/other_pen = allocate(/obj/item/weapon/pen, adjacent)
+	TEST_ASSERT_EQUAL(module.on_integrated_pai_click(stranger, other_pen, ""), FALSE, "A pAI that is not slotted clicked with the wearer's hands.")
+	TEST_ASSERT_EQUAL(other_pen.loc, adjacent, "The foreign pAI's click moved the item.")
+
+/datum/unit_test/pai_rig/unconscious_wearer_click_follows_clickon/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/obj/item/weapon/pen/pen = allocate(/obj/item/weapon/pen, get_step(wearer, EAST))
+	wearer.stat = UNCONSCIOUS
+	// ClickOn refuses an unconscious wearer at its own isStunned() gate; the pAI does not force it.
+	module.on_integrated_pai_click(pai, pen, "")
+	TEST_ASSERT_EQUAL(pen.loc, get_step(wearer, EAST), "An unconscious wearer picked up an item through ClickOn.")
+	TEST_ASSERT_NULL(wearer.get_active_hand(), "The unconscious wearer's hand changed.")
+
+/datum/unit_test/pai_rig/slotted_pai_throw_hurls_the_wearers_item/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/turf/start_turf = get_turf(wearer)
+	var/obj/item/weapon/pen/pen = allocate(/obj/item/weapon/pen, wearer)
+	TEST_ASSERT_EQUAL(wearer.put_in_active_hand(pen), TRUE, "The pen could not be put in the wearer's active hand.")
+	pai.dir = EAST
+
+	TEST_ASSERT_EQUAL(module.throwkey_integrated_pai(pai), TRUE, "The slotted pAI's throw key did not throw the wearer's held item.")
+	TEST_ASSERT_NULL(wearer.get_active_hand(), "The thrown item stayed in the wearer's hand.")
+	// The one-tile throw to the facing turf completes in one synchronous step.
+	TEST_ASSERT_EQUAL(get_turf(pen), get_step(start_turf, EAST), "The item did not land on the turf the pAI faced.")
+
+	// Empty hand: silent no-op, like a human empty-hand throw.
+	TEST_ASSERT_EQUAL(module.throwkey_integrated_pai(pai), FALSE, "An empty-hand throw reported success.")
+
+	// A foreign pAI cannot use the wearer's throw.
+	var/obj/item/weapon/pen/second_pen = allocate(/obj/item/weapon/pen, wearer)
+	wearer.put_in_active_hand(second_pen)
+	var/mob/living/silicon/pai/stranger = make_pai()
+	TEST_ASSERT_EQUAL(module.throwkey_integrated_pai(stranger), FALSE, "A pAI that is not slotted threw the wearer's item.")
+	TEST_ASSERT_EQUAL(wearer.get_active_hand(), second_pen, "The foreign pAI's throw removed the wearer's item.")
+
+/datum/unit_test/pai_rig/mirrored_hud_present_while_slotted_and_removed_on_eject/start()
+	var/obj/item/clothing/suit/space/rig/suit = make_suit()
+	var/obj/item/rig_module/ai_container/module = make_module()
+	TEST_ASSERT_EQUAL(suit.install_module(module, null), TRUE, "The ai_container could not be installed.")
+	var/mob/living/silicon/pai/pai = make_pai()
+	var/mob/living/carbon/human/user = make_user()
+	TEST_ASSERT_NULL(module.pai_hud, "A module with no slotted pAI already has a mirrored HUD.")
+
+	TEST_ASSERT(insert_pai(module, pai, user), "The pAI card was not slotted.")
+	TEST_ASSERT_NOTNULL(module.pai_hud, "No mirrored HUD was created for the slotted pAI.")
+	TEST_ASSERT_EQUAL(count_hud(module), 8, "The mirrored HUD does not have the 8 expected objects (2 hands, intent, pull, throw, modules, suit storage, charge).")
+	TEST_ASSERT_NULL(locate(/obj/abstract/screen/alert) in module.pai_hud.objects, "A screen alarm was mirrored.")
+	TEST_ASSERT_EQUAL(locate(/obj/abstract/screen/pai_rig/intent) in module.pai_hud.objects, module.pai_hud.intent_obj, "The intent selector is missing.")
+
+	var/obj/item/rig_module/ai_container/ai_verbs/holder = module.verb_holder
+	usr = user
+	call(module, /atom/movable/proc/remove_pai)()
+	usr = null
+	TEST_ASSERT_NULL(module.pai_hud, "The framework Remove pAI left the mirrored HUD behind.")
+	TEST_ASSERT(QDELETED(holder), "The verb holder survived the framework Remove pAI.")
+
+	// Uninstall path too, on a fresh suit.
+	var/obj/item/clothing/suit/space/rig/suit2 = make_suit()
+	module = make_module()
+	TEST_ASSERT_EQUAL(suit2.install_module(module, null), TRUE, "A second ai_container could not be installed.")
+	TEST_ASSERT(insert_pai(module, pai, user), "The pAI could not be slotted again.")
+	TEST_ASSERT_NOTNULL(module.pai_hud, "The re-slotted pAI has no mirrored HUD.")
+	TEST_ASSERT_EQUAL(suit2.uninstall_module(module, null), TRUE, "The module was not uninstalled.")
+	TEST_ASSERT_NULL(module.pai_hud, "Uninstalling left the mirrored HUD behind.")
+
+/datum/unit_test/pai_rig/mirrored_hud_clicks_act_on_the_wearer/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/datum/pai_rig_hud/hud = module.pai_hud
+	var/obj/item/weapon/pen/pen = allocate(/obj/item/weapon/pen, get_step(wearer, EAST))
+	TEST_ASSERT(module.on_integrated_pai_click(pai, pen, ""), "The pAI could not pick up the pen for the hand pin.")
+	TEST_ASSERT_EQUAL(hud.right_hand.held, pen, "The hand slot does not show the held pen.")
+
+	// Intent selector cycles the wearer's intent.
+	var/start_intent = wearer.a_intent
+	usr = pai
+	hud.intent_obj.Click()
+	usr = null
+	TEST_ASSERT_NOTEQUAL(wearer.a_intent, start_intent, "The mirrored intent selector did not cycle the wearer's intent.")
+
+	// Pull toggles the wearer's pulling.
+	TEST_ASSERT_NULL(wearer.pulling, "The wearer starts pulling something.")
+	var/obj/item/weapon/pen/pulled = allocate(/obj/item/weapon/pen, get_step(wearer, EAST))
+	wearer.start_pulling(pulled)
+	TEST_ASSERT_EQUAL(wearer.pulling, pulled, "The pen could not be pulled for the pin.")
+	usr = pai
+	hud.pull_obj.Click()
+	usr = null
+	TEST_ASSERT_NULL(wearer.pulling, "The mirrored pull button did not stop the wearer's pull.")
+
+	// A foreign pAI's click on any object does nothing.
+	var/mob/living/silicon/pai/stranger = make_pai()
+	var/before_intent = wearer.a_intent
+	usr = stranger
+	hud.intent_obj.Click()
+	hud.pull_obj.Click()
+	usr = null
+	TEST_ASSERT_EQUAL(wearer.a_intent, before_intent, "A foreign pAI's click changed the wearer's intent.")
+
+/datum/unit_test/pai_rig/slotted_pai_opens_the_wearers_suit_storage/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/obj/item/clothing/suit/space/rig/suit = rig["suit"]
+	var/datum/pai_rig_hud/hud = module.pai_hud
+
+	// No storage accessory yet: the click is refused, nothing opens.
+	TEST_ASSERT_EQUAL(module.open_wearer_storage(pai), FALSE, "A suit with no storage opened one.")
+	TEST_ASSERT_EQUAL(module.last_storage_user, null, "A failed storage open recorded a user.")
+
+	var/obj/item/clothing/accessory/storage/S = allocate(/obj/item/clothing/accessory/storage, suit)
+	TEST_ASSERT_NOTNULL(S.hold, "The storage accessory has no storage datum.")
+	suit.accessories += S
+	TEST_ASSERT_NOTNULL(S.hold, "The storage accessory lost its storage datum.")
+
+	// Headless note: show_to() returns early without a client, so the pin is that the
+	// module reaches the wearer's storage accessory and records the pAI as its user.
+	usr = pai
+	hud.suit_obj.Click()
+	usr = null
+	TEST_ASSERT_EQUAL(module.last_storage_user, pai, "The mirrored suit storage button did not open the wearer's suit storage for the pAI.")
+
+	// A foreign pAI cannot open it.
+	module.last_storage_user = null
+	var/mob/living/silicon/pai/stranger = make_pai()
+	usr = stranger
+	hud.suit_obj.Click()
+	usr = null
+	TEST_ASSERT_NULL(module.last_storage_user, "A foreign pAI opened the wearer's suit storage.")
+	TEST_ASSERT_EQUAL(module.open_wearer_storage(stranger), FALSE, "A foreign pAI's storage open was accepted.")
