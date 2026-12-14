@@ -42,10 +42,13 @@
 /obj/item/rig_module/ai_container/proc/holds_controller(var/mob/user)
 	return !QDELETED(src) && !!user && integratedpai && integratedpai.pai == user && integratedpai.loc == src
 
-/// A pAI can only be inserted if it is alive and connected.
+/// A pAI can only be inserted if it is alive and connected, and only into an installed module.
 /// (No software program gate: the module is the gate.)
 /obj/item/rig_module/ai_container/proc/can_insert_pai(var/obj/item/device/paicard/P, var/mob/user)
 	if(QDELETED(src) || !P || QDELETED(P))
+		return FALSE
+	if(!rig || QDELETED(rig) || !(src in rig.modules))
+		tell_mob(user, "<span class='warning'>\The [src] is not installed in a rigsuit.</span>")
 		return FALSE
 	var/mob/living/silicon/pai/pilot = P.pai
 	if(!pilot)
