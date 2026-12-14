@@ -13,6 +13,8 @@
 	icon = 'icons/mob/screen1.dmi'
 	globalscreen = 1
 	var/obj/item/rig_module/ai_container/owner
+	///TRUE for body-control objects (need the full neural link), FALSE for rig-side ones (Hardsuit Control only).
+	var/body_side = FALSE
 
 /obj/abstract/screen/pai_rig/Click(location, control, params)
 	if(owner)
@@ -21,23 +23,28 @@
 
 /obj/abstract/screen/pai_rig/hand
 	name = "hand"
+	body_side = TRUE
 	var/hand_index = 1
 	var/obj/item/held = null
 
 /obj/abstract/screen/pai_rig/intent
 	name = "intent"
+	body_side = TRUE
 
 /obj/abstract/screen/pai_rig/pull
 	name = "pull"
+	body_side = TRUE
 
 /obj/abstract/screen/pai_rig/throw
 	name = "throw"
+	body_side = TRUE
 
 /obj/abstract/screen/pai_rig/modules
 	name = "rig modules"
 
 /obj/abstract/screen/pai_rig/suit_storage
 	name = "suit storage"
+	body_side = TRUE
 	var/obj/item/held = null
 
 /obj/abstract/screen/pai_rig/charge
@@ -99,7 +106,7 @@
 /datum/pai_rig_hud/New(var/obj/item/rig_module/ai_container/holder, var/mob/living/silicon/pai/slotted)
 	owner = holder
 	pilot = slotted
-	//Rig-side objects: Hardsuit Control (slotted with SOFT_HC).
+	//Rig-side objects: Hardsuit Control (slotted with SOFT_HC). Always present while slotted.
 	modules_obj = new /obj/abstract/screen/pai_rig/modules
 	modules_obj.owner = holder
 	modules_obj.screen_loc = ui_inventory
@@ -107,32 +114,58 @@
 	charge_obj.owner = holder
 	charge_obj.screen_loc = "EAST-3,SOUTH:[5*PIXEL_MULTIPLIER]"
 	objects = list(modules_obj, charge_obj)
-	//Body-side objects: full neural link only (SOFT_NL + wearer implant).
-	if(holder.pai_neural_linked(slotted))
-		left_hand = new /obj/abstract/screen/pai_rig/hand
-		left_hand.owner = holder
-		left_hand.hand_index = 1
-		left_hand.screen_loc = ui_swaphand1
-		right_hand = new /obj/abstract/screen/pai_rig/hand
-		right_hand.owner = holder
-		right_hand.hand_index = 2
-		right_hand.screen_loc = ui_swaphand2
-		intent_obj = new /obj/abstract/screen/pai_rig/intent
-		intent_obj.owner = holder
-		intent_obj.screen_loc = ui_acti
-		pull_obj = new /obj/abstract/screen/pai_rig/pull
-		pull_obj.owner = holder
-		pull_obj.screen_loc = ui_pull_resist
-		throw_obj = new /obj/abstract/screen/pai_rig/throw
-		throw_obj.owner = holder
-		throw_obj.screen_loc = ui_drop_throw
-		suit_obj = new /obj/abstract/screen/pai_rig/suit_storage
-		suit_obj.owner = holder
-		suit_obj.screen_loc = ui_oclothing
-		objects += list(left_hand, right_hand, intent_obj, pull_obj, throw_obj, suit_obj)
 	if(pilot?.client)
 		pilot.client.screen += objects
-	update()
+	update() //Creates the body-side objects if the full neural link is already there
+
+/// Body-control objects (hands, intent, pull, throw, suit storage): only while pai_neural_linked().
+/datum/pai_rig_hud/proc/add_body_objects()
+	if(left_hand || !owner || !pilot)
+		return
+	var/mob/living/silicon/pai/slotted = pilot
+	if(!owner.pai_neural_linked(slotted))
+		return
+	left_hand = new /obj/abstract/screen/pai_rig/hand
+	left_hand.owner = owner
+	left_hand.hand_index = 1
+	left_hand.screen_loc = ui_swaphand1
+	right_hand = new /obj/abstract/screen/pai_rig/hand
+	right_hand.owner = owner
+	right_hand.hand_index = 2
+	right_hand.screen_loc = ui_swaphand2
+	intent_obj = new /obj/abstract/screen/pai_rig/intent
+	intent_obj.owner = owner
+	intent_obj.screen_loc = ui_acti
+	pull_obj = new /obj/abstract/screen/pai_rig/pull
+	pull_obj.owner = owner
+	pull_obj.screen_loc = ui_pull_resist
+	throw_obj = new /obj/abstract/screen/pai_rig/throw
+	throw_obj.owner = owner
+	throw_obj.screen_loc = ui_drop_throw
+	suit_obj = new /obj/abstract/screen/pai_rig/suit_storage
+	suit_obj.owner = owner
+	suit_obj.screen_loc = ui_oclothing
+	var/list/added = list(left_hand, right_hand, intent_obj, pull_obj, throw_obj, suit_obj)
+	objects += added
+	if(pilot?.client)
+		pilot.client.screen += added
+
+/// Drops the body-side objects when the neural link goes away (implant removed mid-session).
+/datum/pai_rig_hud/proc/remove_body_objects()
+	if(!left_hand)
+		return
+	var/list/removed = list(left_hand, right_hand, intent_obj, pull_obj, throw_obj, suit_obj)
+	objects -= removed
+	if(pilot?.client && pilot.client.screen)
+		pilot.client.screen -= removed
+	for(var/obj/abstract/screen/pai_rig/O in removed)
+		qdel(O)
+	left_hand = null
+	right_hand = null
+	intent_obj = null
+	pull_obj = null
+	throw_obj = null
+	suit_obj = null
 
 /datum/pai_rig_hud/Destroy()
 	remove_from_client()
@@ -144,6 +177,7 @@
 	intent_obj = null
 	pull_obj = null
 	throw_obj = null
+	suit_obj = null
 	modules_obj = null
 	charge_obj = null
 	owner = null
@@ -164,7 +198,15 @@
 	charge_obj.maptext = C ? "[C.percent()]%" : "--"
 	charge_obj.maptext_width = 64
 	charge_obj.maptext_height = 16
-	//Body-side objects: only exist with the full neural link.
+	if(!charge_obj)
+		charge_obj = new /obj/abstract/screen/pai_rig/charge
+	//Body-side objects follow the current linkage: created when the implant goes in
+	//mid-slot, dropped when it comes out.
+	var/mob/living/silicon/pai/slotted = pilot
+	if(owner.pai_neural_linked(slotted))
+		add_body_objects()
+	else
+		remove_body_objects()
 	if(left_hand)
 		left_hand.held = wearer ? wearer.get_inactive_hand() : null
 		right_hand.held = wearer ? wearer.get_active_hand() : null
@@ -183,6 +225,10 @@
 	if(!owner || !obj || !(obj in objects))
 		return FALSE
 	if(!owner.holds_controller(user))
+		return FALSE
+	//Body-side objects need the full neural link (re-checked here: the implant can be
+	//removed mid-session while the objects exist). Rig-side objects need Hardsuit Control only.
+	if(obj.body_side && !owner.pai_neural_linked(user))
 		return FALSE
 	var/mob/living/carbon/human/wearer = owner.get_worn_wearer()
 	if(!wearer)

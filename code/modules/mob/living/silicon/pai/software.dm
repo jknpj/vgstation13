@@ -35,7 +35,7 @@
 	if(temp)
 		left_part = temp
 	else if(isDead())						// Show some flavor text if the pAI is dead
-		left_part = "<b><font color=red>ÃƒË†RrÃƒâ€“R ÃƒÂaÃ¢â‚¬Â Ãƒâ€ž Ãƒâ€¡Ãƒâ€“RrÃƒÅ¡ÃƒÂ¾Ã¢â‚¬Â ÃƒÅ’oÃƒÂ±</font></b>"
+		left_part = "<b><font color=red>ÈRrÖR Ða†Ä ÇÖRrÚþ†Ìoñ</font></b>"
 		right_part = "<pre>Program index hash not found</pre>"
 
 	else
@@ -372,41 +372,7 @@
 						return
 					var/cost = available_software[target]
 					uninstallprogress = 0 //when canceled or not uninstalling it sits at -1. needs to be 0 or more for the uninstall loop to proceed.
-					if(uninstall_loop(cost))//uninstall operation must finish before refunding RAM
-						ram+=cost
-						if(screen == target) //if current screen is our target, send them to the uninstall screen.
-							screen = SOFT_UN
-						if(target==SOFT_FL)
-							lighted = FALSE
-							card.set_light(0)
-						if(target==SOFT_PS)
-							qdel(pps_device)
-							pps_device = null
-							if(sharedfirmware)
-								ram -= cost
-							sharedfirmware = FALSE
-						if(target==SOFT_XS)
-							qdel(xps_device)
-							xps_device = null
-							if(sharedfirmware)
-								ram -= cost
-							sharedfirmware = FALSE
-						if(target==SOFT_HM)
-							qdel(holomap_device)
-							holomap_device = null
-						if(target==SOFT_MS)//huds
-							remove_hud_by_type(/datum/visioneffect/medical)
-							medHUD = FALSE
-						if(target==SOFT_SS)//huds
-							remove_hud_by_type(/datum/visioneffect/security/arrest)
-							remove_hud_by_type(/datum/visioneffect/job)
-							secHUD = FALSE
-						if(target==SOFT_VE)
-							loudspeak = initial(loudspeak)
-						if(target==SOFT_ME)
-							remove_hud_by_type(/datum/visioneffect/meson)
-							mesons = initial(mesons)
-						software.Remove(target)
+					complete_software_uninstall(target, cost) //Re-checks the rig guard, applies the effects and refunds RAM
 					uninstallprogress = -1
 				else
 					temp = "Trunk <TT> \"[target]\"</TT> not found."
@@ -459,11 +425,13 @@
 		if(s == SOFT_WJ)
 			dat += "<a href='byond://?src=\ref[src];software=[SOFT_WJ];sub=0'>Wire Jack</a> <br>"
 		if(s == SOFT_UT)
-			dat += "<a href='byond://?src=\ref[src];software=[SOFT_UT];sub=0'>Universal Translator</a>[(universal_understand) ? "<font color=#55FF55>Ã¯Â¿Â½</font>" : "<font color=#FF5555>Ã¯Â¿Â½</font>"] <br>"
+			dat += "<a href='byond://?src=\ref[src];software=[SOFT_UT];sub=0'>Universal Translator</a>[(universal_understand) ? "<font color=#55FF55>�</font>" : "<font color=#FF5555>�</font>"] <br>"
 		if(s == SOFT_CS)
 			dat += "<a href='byond://?src=\ref[src];software=[SOFT_CS];sub=0'>Chemical Synthesizer</a> <br>"
 		if(s == SOFT_FS)
 			dat += "<a href='byond://?src=\ref[src];software=[SOFT_FS];sub=0'>Nutrition Synthesizer</a> <br>"
+		if(s == SOFT_HC)
+			dat += "<a href='byond://?src=\ref[src];software=[SOFT_HC];sub=0'>Hardsuit Control</a> <br>"
 	dat += "<br>"
 
 	// Navigation
@@ -477,6 +445,8 @@
 			dat += "<a href='byond://?src=\ref[src];software=[SOFT_HM];sub=0'>Holomap Viewer</a> <br>"
 		if(s == SOFT_ME)
 			dat += "<a href='byond://?src=\ref[src];software=[SOFT_ME];sub=0'>Mesons Augmentation</a> <br>"
+		if(s == SOFT_NL)
+			dat += "<a href='byond://?src=\ref[src];software=[SOFT_NL];sub=0'>Neural Link</a> <br>"
 	dat += {"<br>
 		<br>
 		<a href='byond://?src=\ref[src];software=[SOFT_BY];sub=0'>Download additional software</a>"}
@@ -528,6 +498,52 @@
 		dat += "<a href='byond://?src=\ref[src];software=[SOFT_UN];cancel=1;sub=0'>Cancel</a> <br>"
 		//paiInterface()
 		return dat
+
+
+///Completion of an uninstall after uninstall_loop(): the loop sleeps for a minute or more,
+///so the rig guard is re-checked here before anything is removed or refunded. If the pAI
+///was slotted into a rig mid-loop the uninstall is aborted: no removal, no refund.
+/mob/living/silicon/pai/proc/complete_software_uninstall(var/target, var/cost)
+	if(!software.Find(target))
+		return FALSE
+	if(!can_uninstall_rig_software(target))
+		return FALSE
+	ram += cost
+	if(screen == target) //if current screen is our target, send them to the uninstall screen.
+		screen = SOFT_UN
+	if(target==SOFT_FL)
+		lighted = FALSE
+		card.set_light(0)
+	if(target==SOFT_PS)
+		qdel(pps_device)
+		pps_device = null
+		if(sharedfirmware)
+			ram -= cost
+		sharedfirmware = FALSE
+	if(target==SOFT_XS)
+		qdel(xps_device)
+		xps_device = null
+		if(sharedfirmware)
+			ram -= cost
+		sharedfirmware = FALSE
+	if(target==SOFT_HM)
+		qdel(holomap_device)
+		holomap_device = null
+	if(target==SOFT_MS)//huds
+		remove_hud_by_type(/datum/visioneffect/medical)
+		medHUD = FALSE
+	if(target==SOFT_SS)//huds
+		remove_hud_by_type(/datum/visioneffect/security/arrest)
+		remove_hud_by_type(/datum/visioneffect/job)
+		secHUD = FALSE
+	if(target==SOFT_VE)
+		loudspeak = initial(loudspeak)
+	if(target==SOFT_ME)
+		remove_hud_by_type(/datum/visioneffect/meson)
+		mesons = initial(mesons)
+	software.Remove(target)
+	return TRUE
+
 
 /mob/living/silicon/pai/proc/uninstall_loop(var/cost)
 	var/duration = cost*2 //2 seconds per unit RAM

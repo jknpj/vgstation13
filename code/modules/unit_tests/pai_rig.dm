@@ -1023,3 +1023,98 @@
 	TEST_ASSERT_NULL(module.pai_hud.throw_obj, "The throw button was created without the neural link.")
 	TEST_ASSERT_NULL(module.pai_hud.suit_obj, "The suit storage button was created without the neural link.")
 	TEST_ASSERT_NOTEQUAL(module.pai_hud.objects.len, 8, "Hardsuit Control alone mirrored the full body HUD.")
+
+// Re-review fixes: J1 uninstall completion race, J2 stale body HUD after implant
+// removal + mid-session HUD upgrade, J3 force-rest tiering, install_pai HC check.
+
+/datum/unit_test/pai_rig/uninstall_completion_refuses_when_slotted_mid_loop/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	TEST_ASSERT(SOFT_HC in pai.software, "The slotted pAI does not have Hardsuit Control.")
+
+	// Completion after the loop, while still slotted: aborted, no removal, no refund.
+	var/ram_before = pai.ram
+	TEST_ASSERT_EQUAL(pai.complete_software_uninstall(SOFT_HC, 30), FALSE, "Hardsuit Control was removed at completion while slotted.")
+	TEST_ASSERT(SOFT_HC in pai.software, "Hardsuit Control left the software list while slotted.")
+	TEST_ASSERT_EQUAL(pai.ram, ram_before, "RAM was refunded for an aborted uninstall.")
+
+	// The Topic entry guard refuses before starting the loop.
+	usr = pai
+	pai.Topic("", list("software" = SOFT_UN, "sub" = "1", "uninstall" = SOFT_HC))
+	usr = null
+	TEST_ASSERT(SOFT_HC in pai.software, "The uninstall Topic path removed Hardsuit Control while slotted.")
+	TEST_ASSERT_EQUAL(pai.uninstallprogress, -1, "The uninstall Topic path started a loop while slotted.")
+
+	// Free again: completion removes it and refunds the RAM.
+	var/mob/living/carbon/human/user = make_user()
+	usr = user
+	call(module, /atom/movable/proc/remove_pai)()
+	usr = null
+	var/ram_free = pai.ram
+	pai.uninstallprogress = 0
+	TEST_ASSERT_EQUAL(pai.complete_software_uninstall(SOFT_HC, 30), TRUE, "Hardsuit Control could not be uninstalled once free.")
+	TEST_ASSERT(!(SOFT_HC in pai.software), "Hardsuit Control stayed after a free uninstall.")
+	TEST_ASSERT_EQUAL(pai.ram, ram_free + 30, "A completed uninstall did not refund its RAM.")
+
+/datum/unit_test/pai_rig/body_hud_follows_the_neural_link/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/datum/pai_rig_hud/hud = module.pai_hud
+	TEST_ASSERT_NOTNULL(hud.left_hand, "The body HUD was not created with the full link.")
+	TEST_ASSERT_EQUAL(hud.objects.len, 8, "The full-link HUD does not have 8 objects.")
+
+	// Remove the implant mid-session.
+	for(var/datum/organ/external/O in wearer.organs)
+		for(var/obj/item/weapon/implant/rig_neural_link/I in O.implants)
+			I.remove(null)
+	TEST_ASSERT_EQUAL(module.pai_neural_linked(pai), FALSE, "The link survived the implant removal.")
+
+	// The stale body object refuses even before the HUD is refreshed.
+	var/start_intent = wearer.a_intent
+	usr = pai
+	hud.intent_obj.Click()
+	usr = null
+	TEST_ASSERT_EQUAL(wearer.a_intent, start_intent, "A stale body HUD object still changed the wearer's intent after implant removal.")
+	TEST_ASSERT_EQUAL(hud.handle_click(hud.pull_obj, pai), FALSE, "A stale pull button still acted after implant removal.")
+	TEST_ASSERT_EQUAL(hud.handle_click(hud.suit_obj, pai), FALSE, "A stale storage button still acted after implant removal.")
+
+	// update() drops the body objects; the rig-side ones stay, with Hardsuit Control only.
+	hud.update()
+	TEST_ASSERT_NULL(hud.left_hand, "The body objects were not dropped when the implant went away.")
+	TEST_ASSERT_NULL(hud.intent_obj, "The intent selector survived the implant removal.")
+	TEST_ASSERT_EQUAL(hud.objects.len, 2, "The HUD did not fall back to the two rig-side objects.")
+	TEST_ASSERT_NOTNULL(hud.modules_obj, "The rig modules button was dropped with the body objects.")
+	TEST_ASSERT_EQUAL(hud.handle_click(hud.modules_obj, pai), TRUE, "The rig-side modules button stopped working without the neural link.")
+
+	// Insert the implant back mid-session: the body objects come back on the next update.
+	TEST_ASSERT(implant_neural_link(wearer), "The neural link implant could not be reinserted.")
+	TEST_ASSERT_EQUAL(module.pai_neural_linked(pai), TRUE, "The link did not come back with the implant.")
+	module.refresh_pai_hud()
+	TEST_ASSERT_NOTNULL(hud.left_hand, "The body objects did not come back when the implant was reinserted mid-slot.")
+	TEST_ASSERT_EQUAL(hud.objects.len, 8, "The HUD did not return to 8 objects after the reinsert.")
+
+/datum/unit_test/pai_rig/hardsuit_control_alone_rests_and_does_not_move/start()
+	var/list/rig = make_worn_rig(null, null, FALSE, FALSE)
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/obj/item/clothing/suit/space/rig/suit = rig["suit"]
+	wearer.stat = UNCONSCIOUS
+
+	TEST_ASSERT_EQUAL(suit.force_rest(pai), TRUE, "Hardsuit Control alone could not steady an unconscious wearer.")
+	TEST_ASSERT_EQUAL(wearer.resting, TRUE, "The wearer is not resting after Hardsuit Control's force_rest.")
+	TEST_ASSERT_EQUAL(suit.forced_move(EAST, pai), FALSE, "Hardsuit Control alone moved the wearer.")
+
+/datum/unit_test/pai_rig/direct_install_without_hardsuit_control_is_ejected/start()
+	var/obj/item/clothing/suit/space/rig/suit = make_suit()
+	var/obj/item/rig_module/ai_container/module = make_module()
+	TEST_ASSERT_EQUAL(suit.install_module(module, null), TRUE, "The ai_container could not be installed.")
+	var/mob/living/silicon/pai/pai = make_pai(null, FALSE, FALSE)
+	var/mob/living/carbon/human/user = make_user()
+	user.put_in_hands(pai.card)
+	module.install_pai(pai.card)
+	TEST_ASSERT_NULL(module.integratedpai, "A pAI without Hardsuit Control stayed slotted through a direct install_pai.")
+	TEST_ASSERT_NULL(module.verb_holder, "Verbs were granted to a pAI without Hardsuit Control.")
+	TEST_ASSERT_NULL(module.pai_hud, "A HUD was created for a pAI without Hardsuit Control.")

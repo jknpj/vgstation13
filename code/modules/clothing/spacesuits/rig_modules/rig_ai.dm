@@ -4,9 +4,11 @@
 // hardsuit it rides in.
 //
 // v1 is the pAI path only: the MMI/posibrain/AIcard half of the design is not
-// wired. There is no pAI software program gating this either: the physical
-// module is the gate. The AI override starts off; only the wire panel (6c)
-// will toggle it, so Release control is the only way back off in v1.
+// wired. Two pAI softwares gate the module: Hardsuit Control (SOFT_HC) is
+// required to slot and runs the suit verbs; Neural Link (SOFT_NL) plus the
+// wearer's neural link implant runs the body (hands, throw, movement, body
+// HUD, storage). The AI override starts off; only the wire panel (6c) will
+// toggle it, so Release control is the only way back off in v1.
 //
 // Module damage states do not exist on this branch yet (step 6c), so there is
 // no damage >= 2 gate on insertion or use.
@@ -46,8 +48,8 @@
 /obj/item/rig_module/ai_container/proc/holds_controller(var/mob/user)
 	return !QDELETED(src) && !!user && integratedpai && integratedpai.pai == user && integratedpai.loc == src
 
-/// A pAI can only be inserted if it is alive and connected, and only into an installed module.
-/// (No software program gate: the module is the gate.)
+/// A pAI can only be inserted if it is alive, connected, running Hardsuit Control,
+/// and only into an installed module.
 /obj/item/rig_module/ai_container/proc/can_insert_pai(var/obj/item/device/paicard/P, var/mob/user)
 	if(QDELETED(src) || !P || QDELETED(P))
 		return FALSE
@@ -80,8 +82,12 @@
 
 /obj/item/rig_module/ai_container/install_pai(var/obj/item/device/paicard/P)
 	..()
-	if(integratedpai == P && P.pai)
-		grant_ai_verbs(P.pai)
+	if(integratedpai != P || !P.pai)
+		return
+	if(!(SOFT_HC in P.pai.software))
+		eject_integratedpai_if_present() //Defence in depth: no Hardsuit Control, no slot
+		return
+	grant_ai_verbs(P.pai)
 
 /obj/item/rig_module/ai_container/state_controls_pai(var/obj/item/device/paicard/P)
 	if(!..())
@@ -316,10 +322,8 @@
 		return FALSE
 	if(!has_cell_charge())
 		return FALSE
-	if(check_module)
-		var/obj/item/rig_module/ai_container/A = get_ai_container()
-		if(!A || !A.pai_neural_linked(user))
-			return FALSE
+	if(check_module && !is_ai_controller(user)) //Holds-level: a slotted controller (Hardsuit Control) passes
+		return FALSE
 	if(!ai_override_enabled && wearer.stat != UNCONSCIOUS)
 		return FALSE
 	return TRUE
@@ -352,6 +356,10 @@
 /obj/item/clothing/suit/space/rig/proc/forced_move(var/direction, var/mob/user)
 	if(!ai_can_move_suit(user, TRUE))
 		return FALSE
+	if(is_ai_controller(user) || istype(user, /mob/living/silicon/pai)) //Driving the body also needs the neural link
+		var/obj/item/rig_module/ai_container/A = get_ai_container()
+		if(!A || !A.pai_neural_linked(user))
+			return FALSE
 	if(world.time < wearer_move_delay)
 		return FALSE
 	if(!wearer_can_be_driven())
@@ -435,7 +443,10 @@
 
 ///Opens the worn suit's storage (a storage accessory on the suit) on the pAI's own client.
 /obj/item/rig_module/ai_container/proc/open_wearer_storage(var/mob/living/silicon/pai/user)
-	if(!holds_controller(user) || !rig)
+	if(!rig)
+		return FALSE
+	//pAI callers need the full neural link; the wearer's own direct call is unaffected.
+	if(user != get_worn_wearer() && !pai_neural_linked(user))
 		return FALSE
 	var/obj/item/clothing/accessory/storage/S = locate() in rig.accessories
 	if(!S || !S.hold)
