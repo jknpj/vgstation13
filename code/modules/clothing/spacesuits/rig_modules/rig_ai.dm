@@ -20,12 +20,18 @@
 
 /obj/item/rig_module/ai_container
 	name = "integrated intelligence controller"
-	desc = "A cushioned data slot and control bus that lets a personal AI ride along in a rigsuit and take the controls when its wearer cannot."
+	desc = "A cushioned data slot and control bus that lets a personal AI ride along in a rigsuit. The pAI can help with the suit's seals and modules while the wearer is awake, and take the controls when the wearer is unconscious."
 	complexity = RIG_MODULE_COST_MAJOR
 	toggleable = FALSE //Passive: it has nothing to switch in the radial menu.
 	can_take_pai = TRUE
 	///Verb holder moved into the slotted pAI's contents.
 	var/obj/item/rig_module/ai_container/ai_verbs/verb_holder
+
+///One place where the module talks to a mob (the slotted pAI or the wearer),
+///so tests can spy on the text with a module subtype.
+/obj/item/rig_module/ai_container/proc/tell_mob(var/mob/target, var/text)
+	if(target)
+		to_chat(target, text)
 
 // The design's four item slots. Only the paicard path is wired in v1.
 /obj/item/rig_module/ai_container/proc/accepts_item(var/obj/item/W)
@@ -35,7 +41,8 @@
 /obj/item/rig_module/ai_container/proc/holds_controller(var/mob/user)
 	return !QDELETED(src) && !!user && integratedpai && integratedpai.pai == user && integratedpai.loc == src
 
-/// A pAI can only be inserted if it is alive and connected. (No software program gate: the module is the gate.)
+/// A pAI can only be inserted if it is alive and connected.
+/// (No software program gate: the module is the gate.)
 /obj/item/rig_module/ai_container/proc/can_insert_pai(var/obj/item/device/paicard/P, var/mob/user)
 	if(QDELETED(src) || !P || QDELETED(P))
 		return FALSE
@@ -43,10 +50,10 @@
 	if(!pilot)
 		return FALSE
 	if(pilot.stat == DEAD)
-		to_chat(user, "<span class='warning'>\The [pilot] is not responding.</span>")
+		tell_mob(user, "<span class='warning'>\The [pilot] is not responding.</span>")
 		return FALSE
 	if(!pilot.pai_has_client())
-		to_chat(user, "<span class='warning'>\The [pilot] has no active connection.</span>")
+		tell_mob(user, "<span class='warning'>\The [pilot] has no active connection.</span>")
 		return FALSE
 	return TRUE
 
@@ -68,7 +75,7 @@
 /obj/item/rig_module/ai_container/state_controls_pai(var/obj/item/device/paicard/P)
 	if(!..())
 		return
-	to_chat(P.pai, "<span class='info'><b>Hardsuit link established.</b> You are slotted into \the [rig ? rig : src] ([cell_charge_text()]). Use the Hardsuit verbs to toggle the seals, switch a module, steady the wearer, release control or check the charge.</span>")
+	tell_mob(P.pai, "<span class='info'><b>Hardsuit link established.</b> You are slotted into \the [rig ? rig : src] ([cell_charge_text()]). Use the Hardsuit verbs to toggle the seals, switch a module, steady the wearer, release control or check the charge.</span>")
 
 ///Human-readable cell charge, shared by the insert message and the Check charge verb.
 /obj/item/rig_module/ai_container/proc/cell_charge_text()
@@ -156,26 +163,44 @@
 /obj/item/rig_module/ai_container/proc/ai_toggle_module(var/obj/item/rig_module/target, var/mob/user)
 	if(!rig || !holds_controller(user) || !target || !(target in rig.modules))
 		return FALSE
+	var/was_activated = target.activated
 	rig.toggle_module(target, user) //The same proc the wearer's radial calls
+	if(target.activated == was_activated)
+		return FALSE //The rig refused: inactive suit, no charge, not toggleable
+	if(rig.wearer && rig.wearer != user)
+		tell_mob(rig.wearer, "<span class='notice'>Your suit's [target.name] was toggled by the integrated pAI.</span>")
+	return TRUE
+
+///Seals stay usable on a conscious wearer (the pAI is a helper as much as a pilot),
+///but the wearer is told when the pAI changed them.
+/obj/item/rig_module/ai_container/proc/ai_toggle_seals(var/mob/user)
+	if(!rig || !holds_controller(user))
+		return FALSE
+	var/was_activated = rig.activated
+	rig.toggle_suit()
+	if(rig.activated == was_activated)
+		return FALSE //Nothing changed: unpowered or not worn
+	if(rig.wearer && rig.wearer != user)
+		tell_mob(rig.wearer, "<span class='notice'>Your suit's seals were toggled by the integrated pAI.</span>")
 	return TRUE
 
 /obj/item/rig_module/ai_container/proc/ai_release_control(var/mob/user)
 	if(!rig || !holds_controller(user))
 		return FALSE
 	if(!rig.ai_override_enabled)
-		to_chat(user, "<span class='notice'>\The [rig] is not under AI override.</span>")
+		tell_mob(user, "<span class='notice'>\The [rig] is not under AI override.</span>")
 		return FALSE
 	if(!rig.wearer || rig.wearer.stat != CONSCIOUS)
-		to_chat(user, "<span class='warning'>The wearer is in no state to take control back.</span>")
+		tell_mob(user, "<span class='warning'>The wearer is in no state to take control back.</span>")
 		return FALSE
 	rig.ai_override_enabled = FALSE
-	to_chat(user, "<span class='notice'>You release control of \the [rig] back to its wearer.</span>")
+	tell_mob(user, "<span class='notice'>You release control of \the [rig] back to its wearer.</span>")
 	return TRUE
 
 /obj/item/rig_module/ai_container/proc/ai_check_charge(var/mob/user)
 	if(!rig || !holds_controller(user))
 		return FALSE
-	to_chat(user, "<span class='notice'>Hardsuit cell: [cell_charge_text()].</span>")
+	tell_mob(user, "<span class='notice'>Hardsuit cell: [cell_charge_text()].</span>")
 	return TRUE
 
 /obj/item/rig_module/ai_container/ai_verbs
@@ -191,8 +216,8 @@
 
 	var/obj/item/rig_module/ai_container/ai_verbs/V = locate() in usr
 	var/obj/item/rig_module/ai_container/A = V?.get_holder()
-	if(A?.rig && A.holds_controller(usr))
-		A.rig.toggle_suit()
+	if(A)
+		A.ai_toggle_seals(usr)
 
 /obj/item/rig_module/ai_container/ai_verbs/verb/toggle_module()
 	set name = "Hardsuit: Toggle module"
@@ -204,7 +229,7 @@
 		return
 	var/list/choices = A.ai_toggle_choices()
 	if(!choices.len)
-		to_chat(usr, "<span class='warning'>\The [A.rig] has no switchable modules installed.</span>")
+		A.tell_mob(usr, "<span class='warning'>\The [A.rig] has no switchable modules installed.</span>")
 		return
 	var/choice = input(usr, "Choose a module to toggle.", "Hardsuit modules") as null|anything in choices
 	if(!choice)
