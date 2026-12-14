@@ -268,16 +268,45 @@
 		return FALSE
 	return TRUE
 
+/// Mirrors the wearer-client movement gates the pAI bypasses (mob_movement.dm Client/Move):
+/// pinned, grabbed, locked, restrained, and needing Process_Spacemove() on a no-gravity turf.
+/obj/item/clothing/suit/space/rig/proc/wearer_can_be_driven()
+	if(!ishuman(wearer))
+		return FALSE
+	var/mob/living/carbon/human/H = wearer
+	if(H.pinned.len)
+		return FALSE
+	if(H.grabbed_by.len)
+		return FALSE
+	if(H.restrained())
+		return FALSE
+	if(H.locked_to)
+		return FALSE
+	var/turf/T = get_turf(H)
+	if(istype(T) && !T.has_gravity())
+		var/can_move_without_gravity = FALSE
+		if(istype(H.loc, /atom/movable))
+			var/atom/movable/AM = H.loc
+			if(AM.internal_gravity)
+				can_move_without_gravity = TRUE
+		if(!can_move_without_gravity && !H.Process_Spacemove(0))
+			return FALSE
+	return TRUE
+
 /obj/item/clothing/suit/space/rig/proc/forced_move(var/direction, var/mob/user)
 	if(!ai_can_move_suit(user, TRUE))
 		return FALSE
 	if(world.time < wearer_move_delay)
 		return FALSE
-	wearer_move_delay = world.time + RIG_AI_MOVE_DELAY
-	var/obj/item/weapon/cell/C = get_cell()
-	if(!C || !C.use(RIG_AI_MOVE_POWER))
+	if(!wearer_can_be_driven())
 		return FALSE
-	step(wearer, direction)
+	var/obj/item/weapon/cell/C = get_cell()
+	if(!C || C.charge < RIG_AI_MOVE_POWER)
+		return FALSE
+	if(!step(wearer, direction))
+		return FALSE //Blocked: no charge, no cooldown
+	C.use(RIG_AI_MOVE_POWER)
+	wearer_move_delay = world.time + RIG_AI_MOVE_DELAY
 	return TRUE
 
 /obj/item/clothing/suit/space/rig/proc/force_rest(var/mob/user)
