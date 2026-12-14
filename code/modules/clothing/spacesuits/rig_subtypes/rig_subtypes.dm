@@ -753,7 +753,7 @@
 	armor = list(melee = 60, bullet = 50, laser = 30,energy = 15, bomb = 30, bio = 30, rad = 30)
 	species_fit = list("Human")
 	species_restricted = list("Human") //only have human sprites :/
-	can_take_pai = TRUE
+	initial_modules = list(/obj/item/rig_module/ai_container) //Replaces the old can_take_pai slot, which never moved the wearer
 	allowed = list(
 		/obj/item/weapon/tank,
 		/obj/item/weapon/cell,
