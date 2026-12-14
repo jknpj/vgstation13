@@ -129,6 +129,15 @@
 	revoke_ai_verbs(P?.pai)
 	return ..()
 
+///A slotted pAI died: free the slot for a new card (the empty card stays inside the module)
+///instead of leaving integratedpai pointing at a dead pAI. Gib and qdel both end here via pai/Destroy().
+/obj/item/rig_module/ai_container/on_pai_death(var/obj/item/device/paicard/P)
+	if(P && integratedpai == P)
+		revoke_ai_verbs(P.pai)
+		integratedpai = null
+		QDEL_NULL(pAImove_delayer)
+		verbs -= /atom/movable/proc/remove_pai
+
 /obj/item/rig_module/ai_container/emp_act(severity)
 	if(rig)
 		//An active EMP shield will abort the rig's module loop; don't hit the pAI before it is consulted.
