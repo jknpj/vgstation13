@@ -636,7 +636,9 @@ var/list/all_hardsuit_pieces = list(HARDSUIT_HEADGEAR,HARDSUIT_GLOVES,HARDSUIT_B
 	toggle_module(chosen, user)
 
 /obj/item/clothing/suit/space/rig/proc/toggle_module(var/obj/item/rig_module/M, mob/user)
-	if(!M || !(M in modules) || user.incapacitated() || user != wearer || !activated || !M.toggleable)
+	if(!M || !(M in modules) || user.incapacitated() || !activated || !M.toggleable)
+		return
+	if(user != wearer && !is_ai_controller(user)) //A slotted AI controller acts for the wearer
 		return
 	if(M.activated)
 		M.deactivate()

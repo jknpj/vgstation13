@@ -1,0 +1,269 @@
+// Step 6b: the integrated intelligence module. A pAI card sits in the framework
+// pAI slot (can_take_pai / integratedpai), the pAI mob stays inside its card,
+// and the slotted pAI gets a small verb holder in its contents to drive the
+// hardsuit it rides in.
+//
+// v1 is the pAI path only: the MMI/posibrain/AIcard half of the design is not
+// wired. There is no pAI software program gating this either: the physical
+// module is the gate. The AI override starts off; only the wire panel (6c)
+// will toggle it, so Release control is the only way back off in v1.
+//
+// Module damage states do not exist on this branch yet (step 6c), so there is
+// no damage >= 2 gate on insertion or use.
+
+#define RIG_AI_VERBS list( \
+	/obj/item/rig_module/ai_container/ai_verbs/verb/toggle_seals, \
+	/obj/item/rig_module/ai_container/ai_verbs/verb/toggle_module, \
+	/obj/item/rig_module/ai_container/ai_verbs/verb/force_rest, \
+	/obj/item/rig_module/ai_container/ai_verbs/verb/release_control, \
+	/obj/item/rig_module/ai_container/ai_verbs/verb/check_charge)
+
+/obj/item/rig_module/ai_container
+	name = "integrated intelligence controller"
+	desc = "A cushioned data slot and control bus that lets a personal AI ride along in a rigsuit and take the controls when its wearer cannot."
+	complexity = RIG_MODULE_COST_MAJOR
+	toggleable = FALSE //Passive: it has nothing to switch in the radial menu.
+	can_take_pai = TRUE
+	///Verb holder moved into the slotted pAI's contents.
+	var/obj/item/rig_module/ai_container/ai_verbs/verb_holder
+
+// The design's four item slots. Only the paicard path is wired in v1.
+/obj/item/rig_module/ai_container/proc/accepts_item(var/obj/item/W)
+	return istype(W, /obj/item/device/paicard) || istype(W, /obj/item/device/mmi) || istype(W, /obj/item/device/mmi/posibrain) || istype(W, /obj/item/device/aicard)
+
+/// Whether the slotted pAI mob is still the one this module holds.
+/obj/item/rig_module/ai_container/proc/holds_controller(var/mob/user)
+	return !QDELETED(src) && !!user && integratedpai && integratedpai.pai == user && integratedpai.loc == src
+
+/// A pAI can only be inserted if it is alive and connected. (No software program gate: the module is the gate.)
+/obj/item/rig_module/ai_container/proc/can_insert_pai(var/obj/item/device/paicard/P, var/mob/user)
+	if(QDELETED(src) || !P || QDELETED(P))
+		return FALSE
+	var/mob/living/silicon/pai/pilot = P.pai
+	if(!pilot)
+		return FALSE
+	if(pilot.stat == DEAD)
+		to_chat(user, "<span class='warning'>\The [pilot] is not responding.</span>")
+		return FALSE
+	if(!pilot.pai_has_client())
+		to_chat(user, "<span class='warning'>\The [pilot] has no active connection.</span>")
+		return FALSE
+	return TRUE
+
+/obj/item/rig_module/ai_container/try_insert_pai(obj/item/W, var/mob/user)
+	if(!istype(W, /obj/item/device/paicard))
+		return FALSE
+	var/obj/item/device/paicard/P = W
+	if(!can_take_pai || integratedpai || !P.pai)
+		return ..() //Empty card, already full: the framework's messages apply
+	if(!can_insert_pai(P, user))
+		return TRUE //Handled and refused
+	return ..()
+
+/obj/item/rig_module/ai_container/install_pai(var/obj/item/device/paicard/P)
+	..()
+	if(integratedpai == P && P.pai)
+		grant_ai_verbs(P.pai)
+
+/obj/item/rig_module/ai_container/state_controls_pai(var/obj/item/device/paicard/P)
+	if(!..())
+		return
+	to_chat(P.pai, "<span class='info'><b>Hardsuit link established.</b> You are slotted into \the [rig ? rig : src] ([cell_charge_text()]). Use the Hardsuit verbs to toggle the seals, switch a module, steady the wearer, release control or check the charge.</span>")
+
+///Human-readable cell charge, shared by the insert message and the Check charge verb.
+/obj/item/rig_module/ai_container/proc/cell_charge_text()
+	var/obj/item/weapon/cell/C = rig?.get_cell()
+	if(!C)
+		return "no power cell"
+	return "[C.charge] / [C.maxcharge] ([C.percent()]%)"
+
+/obj/item/rig_module/ai_container/proc/grant_ai_verbs(var/mob/living/silicon/pai/pilot)
+	if(!pilot || QDELETED(pilot))
+		return
+	if(!verb_holder || QDELETED(verb_holder))
+		verb_holder = new /obj/item/rig_module/ai_container/ai_verbs(src)
+		verb_holder.holder = src
+	verb_holder.forceMove(pilot)
+	pilot.verbs |= RIG_AI_VERBS
+
+/obj/item/rig_module/ai_container/proc/revoke_ai_verbs(var/mob/living/silicon/pai/pilot)
+	if(pilot && !QDELETED(pilot))
+		pilot.verbs -= RIG_AI_VERBS
+	if(verb_holder && !QDELETED(verb_holder))
+		qdel(verb_holder)
+	verb_holder = null
+
+///Puts the card back on the turf alive. The framework slot removes its own verb and delayer.
+/obj/item/rig_module/ai_container/proc/eject_pai()
+	if(!integratedpai)
+		return FALSE
+	var/mob/living/silicon/pai/pilot = integratedpai.pai
+	if(!eject_integratedpai_if_present())
+		return FALSE
+	revoke_ai_verbs(pilot)
+	return TRUE
+
+/obj/item/rig_module/ai_container/uninstalled(var/obj/item/clothing/suit/space/rig/former, var/mob/user)
+	..()
+	eject_pai()
+
+/obj/item/rig_module/ai_container/Destroy()
+	eject_pai()
+	return ..()
+
+/obj/item/rig_module/ai_container/on_pai_card_destroyed(var/obj/item/device/paicard/P)
+	revoke_ai_verbs(P?.pai)
+	return ..()
+
+/obj/item/rig_module/ai_container/emp_act(severity)
+	if(integratedpai)
+		integratedpai.emp_act(severity)
+	return ..()
+
+// Verb bodies. The verbs live on the holder in the pAI's contents.
+
+/obj/item/rig_module/ai_container/proc/ai_toggle_choices()
+	var/list/choices = list()
+	if(!rig)
+		return choices
+	for(var/obj/item/rig_module/M in rig.modules)
+		if(QDELETED(M) || !M.toggleable)
+			continue
+		var/state = M.activated ? "active" : (M.manual_disabled ? "disabled" : "inactive")
+		choices["[M.name] - [state]"] = M
+	return choices
+
+/obj/item/rig_module/ai_container/proc/ai_toggle_module(var/obj/item/rig_module/target, var/mob/user)
+	if(!rig || !holds_controller(user) || !target || !(target in rig.modules))
+		return FALSE
+	rig.toggle_module(target, user) //The same proc the wearer's radial calls
+	return TRUE
+
+/obj/item/rig_module/ai_container/proc/ai_release_control(var/mob/user)
+	if(!rig || !holds_controller(user))
+		return FALSE
+	if(!rig.ai_override_enabled)
+		to_chat(user, "<span class='notice'>\The [rig] is not under AI override.</span>")
+		return FALSE
+	if(!rig.wearer || rig.wearer.stat != CONSCIOUS)
+		to_chat(user, "<span class='warning'>The wearer is in no state to take control back.</span>")
+		return FALSE
+	rig.ai_override_enabled = FALSE
+	to_chat(user, "<span class='notice'>You release control of \the [rig] back to its wearer.</span>")
+	return TRUE
+
+/obj/item/rig_module/ai_container/proc/ai_check_charge(var/mob/user)
+	if(!rig || !holds_controller(user))
+		return FALSE
+	to_chat(user, "<span class='notice'>Hardsuit cell: [cell_charge_text()].</span>")
+	return TRUE
+
+/obj/item/rig_module/ai_container/ai_verbs
+	name = "hardsuit control link"
+	var/obj/item/rig_module/ai_container/holder
+
+/obj/item/rig_module/ai_container/ai_verbs/proc/get_holder()
+	return holder && !QDELETED(holder) ? holder : null
+
+/obj/item/rig_module/ai_container/ai_verbs/verb/toggle_seals()
+	set name = "Hardsuit: Toggle seals"
+	set category = "Hardsuit"
+
+	var/obj/item/rig_module/ai_container/ai_verbs/V = locate() in usr
+	var/obj/item/rig_module/ai_container/A = V?.get_holder()
+	if(A?.rig)
+		A.rig.toggle_suit()
+
+/obj/item/rig_module/ai_container/ai_verbs/verb/toggle_module()
+	set name = "Hardsuit: Toggle module"
+	set category = "Hardsuit"
+
+	var/obj/item/rig_module/ai_container/ai_verbs/V = locate() in usr
+	var/obj/item/rig_module/ai_container/A = V?.get_holder()
+	if(!A?.rig)
+		return
+	var/list/choices = A.ai_toggle_choices()
+	if(!choices.len)
+		to_chat(usr, "<span class='warning'>\The [A.rig] has no switchable modules installed.</span>")
+		return
+	var/choice = input(usr, "Choose a module to toggle.", "Hardsuit modules") as null|anything in choices
+	if(!choice)
+		return
+	A.ai_toggle_module(choices[choice], usr)
+
+/obj/item/rig_module/ai_container/ai_verbs/verb/force_rest()
+	set name = "Hardsuit: Force wearer to rest"
+	set category = "Hardsuit"
+
+	var/obj/item/rig_module/ai_container/ai_verbs/V = locate() in usr
+	var/obj/item/rig_module/ai_container/A = V?.get_holder()
+	if(A?.rig)
+		A.rig.force_rest(usr)
+
+/obj/item/rig_module/ai_container/ai_verbs/verb/release_control()
+	set name = "Hardsuit: Release control"
+	set category = "Hardsuit"
+
+	var/obj/item/rig_module/ai_container/ai_verbs/V = locate() in usr
+	var/obj/item/rig_module/ai_container/A = V?.get_holder()
+	if(A)
+		A.ai_release_control(usr)
+
+/obj/item/rig_module/ai_container/ai_verbs/verb/check_charge()
+	set name = "Hardsuit: Check charge"
+	set category = "Hardsuit"
+
+	var/obj/item/rig_module/ai_container/ai_verbs/V = locate() in usr
+	var/obj/item/rig_module/ai_container/A = V?.get_holder()
+	if(A)
+		A.ai_check_charge(usr)
+
+#undef RIG_AI_VERBS
+
+// Suit side: who is allowed to drive the suit.
+
+/obj/item/clothing/suit/space/rig
+	var/ai_override_enabled = FALSE //Set by the AI wire (6c); starts off in 6b.
+
+/obj/item/clothing/suit/space/rig/proc/get_ai_container()
+	for(var/obj/item/rig_module/ai_container/A in modules)
+		if(!QDELETED(A))
+			return A
+	return null
+
+/obj/item/clothing/suit/space/rig/proc/is_ai_controller(var/mob/user)
+	var/obj/item/rig_module/ai_container/A = get_ai_container()
+	return A ? A.holds_controller(user) : FALSE
+
+// Using a pAI card on the suit puts it into the module's framework pAI slot.
+/obj/item/clothing/suit/space/rig/attackby(var/obj/item/I, var/mob/user)
+	if(istype(I, /obj/item/device/paicard))
+		var/obj/item/rig_module/ai_container/A = get_ai_container()
+		if(A)
+			return A.try_insert_pai(I, user)
+	return ..()
+
+// pAI side: access is neutered while the card is slotted in this module (the
+// machinery branch's C1 generalises this check later; kept local for now).
+
+/mob/living/silicon/pai/proc/pai_has_client()
+	return !!client
+
+/mob/living/silicon/pai/proc/get_rig_ai_container()
+	if(!card)
+		return null
+	if(istype(card.loc, /obj/item/rig_module/ai_container))
+		var/obj/item/rig_module/ai_container/A = card.loc
+		if(A.integratedpai == card)
+			return A
+	return null
+
+/mob/living/silicon/pai/GetAccess()
+	if(get_rig_ai_container())
+		return list()
+	return ..()
+
+/mob/living/silicon/pai/hasFullAccess()
+	if(get_rig_ai_container())
+		return FALSE
+	return ..()
