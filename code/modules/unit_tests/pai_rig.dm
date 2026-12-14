@@ -1,13 +1,33 @@
 // The rigsuit integrated intelligence (pAI) module: insertion gating, the verb
-// holder in the slotted pAI's contents, the verb actions, suit movement gating,
+// holder in the slotted pAI's contents, the verb bodies, suit movement gating,
 // access while slotted and the teardown exits.
 //
 // No module damage gate is tested: rig modules have no damage states on this
 // branch yet (that is step 6c).
+//
+// A headless test has no /client, so the insert path's client check is seam-only:
+// the test pAI overrides pai_has_client() to TRUE and the production branch
+// (pai_has_client() == !!client returning FALSE) is not executed by this suite.
+// to_chat cannot be intercepted on a clientless mob, so the module routes every
+// line it sends through tell_mob(), which the spy module below records.
 
 /mob/living/silicon/pai/pai_rig_test
+	var/emp_hits = 0
+
 /mob/living/silicon/pai/pai_rig_test/pai_has_client()
 	return TRUE
+
+/mob/living/silicon/pai/pai_rig_test/emp_act(severity)
+	emp_hits++
+	return ..()
+
+/obj/item/rig_module/ai_container/pai_rig_spy
+	///Every tell_mob() call: list(list(target, text)).
+	var/list/spoken = list()
+
+/obj/item/rig_module/ai_container/pai_rig_spy/tell_mob(var/mob/target, var/text)
+	spoken += list(list(target, text))
+	return ..()
 
 /datum/unit_test/pai_rig
 	abstract_type = /datum/unit_test/pai_rig
@@ -16,13 +36,14 @@
 	var/obj/item/device/paicard/card = allocate(/obj/item/device/paicard, where)
 	var/mob/living/silicon/pai/pai = allocate(/mob/living/silicon/pai/pai_rig_test, card)
 	card.setPersonality(pai)
+	pai.software += SOFT_RT //No EMP death roll, so the EMP pins are deterministic
 	return pai
 
 /datum/unit_test/pai_rig/proc/make_suit()
 	return allocate(/obj/item/clothing/suit/space/rig)
 
 /datum/unit_test/pai_rig/proc/make_module()
-	return allocate(/obj/item/rig_module/ai_container)
+	return allocate(/obj/item/rig_module/ai_container/pai_rig_spy)
 
 /datum/unit_test/pai_rig/proc/make_user()
 	return allocate(/mob/living/carbon/human)
@@ -61,7 +82,9 @@
 	)
 
 /datum/unit_test/pai_rig/insert_refuses_empty_card_and_dead_pai/start()
+	var/obj/item/clothing/suit/space/rig/suit = make_suit()
 	var/obj/item/rig_module/ai_container/module = make_module()
+	TEST_ASSERT_EQUAL(suit.install_module(module, null), TRUE, "The ai_container could not be installed.")
 	var/mob/living/carbon/human/user = make_user()
 
 	var/obj/item/device/paicard/empty_card = allocate(/obj/item/device/paicard)
@@ -287,12 +310,13 @@
 /datum/unit_test/pai_rig/emp_reaches_the_slotted_pai/start()
 	var/list/rig = make_worn_rig()
 	var/obj/item/rig_module/ai_container/module = rig["module"]
-	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/silicon/pai/pai_rig_test/pai = rig["pai"]
 
 	TEST_ASSERT_NULL(pai.silence_time, "A fresh pAI is already silenced.")
+	var/expected_silence = world.time + 15 SECONDS //Redundant Threading's window, no death roll
 	module.emp_act(1)
-	TEST_ASSERT_NOTNULL(pai.silence_time, "The EMP did not reach the slotted pAI.")
-	TEST_ASSERT(pai.silence_time > world.time, "The slotted pAI's silence is not in the future.")
+	TEST_ASSERT_EQUAL(pai.emp_hits, 1, "The EMP reached the slotted pAI [pai.emp_hits] times.")
+	TEST_ASSERT_EQUAL(pai.silence_time, expected_silence, "The slotted pAI's silence window is not the 15 seconds Redundant Threading gives.")
 
 /datum/unit_test/pai_rig/access_is_neutered_while_slotted/start()
 	var/obj/item/clothing/suit/space/rig/suit = make_suit()
@@ -461,3 +485,241 @@
 	TEST_ASSERT_EQUAL(get_turf(wearer), before, "The wearer moved without enough cell charge.")
 	TEST_ASSERT_EQUAL(suit.cell.charge, RIG_AI_MOVE_POWER - 1, "A refused low-charge step changed the cell.")
 	TEST_ASSERT_EQUAL(suit.wearer_move_delay, 0, "A refused low-charge step used the cooldown.")
+
+// I2 / N6: the pAI is a helper as much as a pilot, so seals and module toggles
+// stay usable on a conscious wearer, but the wearer is told about each one.
+// N2: ai_toggle_module() only reports success when the module actually toggled.
+
+/datum/unit_test/pai_rig/pai_initiated_toggles_notify_the_wearer/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/pai_rig_spy/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/obj/item/clothing/suit/space/rig/suit = rig["suit"]
+	var/obj/item/rig_module/speed_boost/speed = allocate(/obj/item/rig_module/speed_boost)
+	TEST_ASSERT_EQUAL(suit.install_module(speed, null), TRUE, "The speed module could not be installed.")
+	suit.activated = TRUE
+
+	module.spoken.Cut()
+	TEST_ASSERT_EQUAL(module.ai_toggle_module(speed, pai), TRUE, "The AI module toggle failed.")
+	TEST_ASSERT_EQUAL(module.spoken.len, 1, "A module toggle by the pAI did not send exactly one wearer line.")
+	TEST_ASSERT_EQUAL(module.spoken[1][1], wearer, "The module toggle notification did not go to the wearer.")
+	TEST_ASSERT(findtext(module.spoken[1][2], "was toggled by the integrated pAI") > 0, "The module toggle notification has the wrong text.")
+
+	module.spoken.Cut()
+	call_verb(make_verb_src(), /obj/item/rig_module/ai_container/ai_verbs/verb/toggle_seals, pai)
+	TEST_ASSERT_EQUAL(suit.activated, FALSE, "The Toggle seals verb did not toggle the suit.")
+	TEST_ASSERT_EQUAL(module.spoken.len, 1, "A seal toggle by the pAI did not send exactly one wearer line.")
+	TEST_ASSERT_EQUAL(module.spoken[1][1], wearer, "The seal notification did not go to the wearer.")
+	TEST_ASSERT(findtext(module.spoken[1][2], "seals were toggled by the integrated pAI") > 0, "The seal notification has the wrong text.")
+
+/datum/unit_test/pai_rig/ai_toggle_module_reports_when_the_rig_refuses/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/pai_rig_spy/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/obj/item/clothing/suit/space/rig/suit = rig["suit"]
+	var/obj/item/rig_module/speed_boost/speed = allocate(/obj/item/rig_module/speed_boost)
+	TEST_ASSERT_EQUAL(suit.install_module(speed, null), TRUE, "The speed module could not be installed.")
+	suit.activated = FALSE //toggle_module refuses on an inactive suit
+	module.spoken.Cut()
+
+	TEST_ASSERT_EQUAL(module.ai_toggle_module(speed, pai), FALSE, "ai_toggle_module reported success while the suit was inactive.")
+	TEST_ASSERT_EQUAL(speed.activated, FALSE, "The module activated on an inactive suit.")
+	TEST_ASSERT_EQUAL(module.spoken.len, 0, "A refused toggle still notified the wearer.")
+
+// I3: an active EMP shield protects the slotted pAI no matter the install order.
+
+/datum/unit_test/pai_rig/emp_shield_keeps_the_pai_protected_regardless_of_install_order/start()
+	var/obj/item/clothing/suit/space/rig/suit = make_suit()
+	var/obj/item/rig_module/ai_container/module = make_module()
+	TEST_ASSERT_EQUAL(suit.install_module(module, null), TRUE, "The ai_container could not be installed.")
+	var/obj/item/rig_module/emp_shield/shield = allocate(/obj/item/rig_module/emp_shield)
+	TEST_ASSERT_EQUAL(suit.install_module(shield, null), TRUE, "The EMP shield could not be installed after the ai_container.")
+	var/mob/living/silicon/pai/pai_rig_test/pai = make_pai()
+	var/mob/living/carbon/human/user = make_user()
+	TEST_ASSERT(insert_pai(module, pai, user), "The pAI card was not slotted.")
+	TEST_ASSERT_EQUAL(suit.modules[1], module, "The ai_container is not first in the suit's module order; this pin needs it first.")
+
+	shield.activated = TRUE
+	module.emp_act(1)
+	TEST_ASSERT_EQUAL(pai.emp_hits, 0, "The EMP reached the pAI through an active EMP shield.")
+	TEST_ASSERT_NULL(pai.silence_time, "An active EMP shield did not protect the slotted pAI.")
+
+	shield.activated = FALSE
+	module.emp_act(1)
+	TEST_ASSERT_EQUAL(pai.emp_hits, 1, "The EMP was not forwarded with the shield inactive.")
+	TEST_ASSERT_NOTNULL(pai.silence_time, "The slotted pAI was not silenced with the shield inactive.")
+
+// I4: a slotted pAI that dies frees the slot instead of wedging it.
+
+/datum/unit_test/pai_rig/pai_death_frees_the_slot_and_revokes_the_holder/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/obj/item/device/paicard/card = pai.card
+	var/obj/item/rig_module/ai_container/ai_verbs/holder = module.verb_holder
+	TEST_ASSERT_NOTNULL(holder, "The slotted pAI has no verb holder.")
+
+	pai.death()
+	TEST_ASSERT(QDELETED(pai), "The pAI death did not delete the pAI.")
+	TEST_ASSERT_NULL(module.integratedpai, "The slotted pAI's death left the slot wedged.")
+	TEST_ASSERT(QDELETED(holder), "The slotted pAI's death left the verb holder alive.")
+	TEST_ASSERT_EQUAL(card.loc, module, "The dead pAI's card did not stay in the module.")
+	TEST_ASSERT_NULL(card.pai, "The dead pAI's card still points at the pAI.")
+
+	var/mob/living/carbon/human/user = make_user()
+	var/mob/living/silicon/pai/replacement = make_pai()
+	TEST_ASSERT(insert_pai(module, replacement, user), "A new pAI could not be slotted after the previous one died.")
+	TEST_ASSERT_EQUAL(module.holds_controller(replacement), TRUE, "The replacement pAI is not the controller.")
+
+// I5 / N4: the module's declared slots and its install gate are honest.
+
+/datum/unit_test/pai_rig/accepts_item_is_the_paicard_only/start()
+	var/obj/item/rig_module/ai_container/module = make_module()
+	var/obj/item/device/paicard/card = allocate(/obj/item/device/paicard)
+	var/obj/item/device/aicard/ai_card = allocate(/obj/item/device/aicard)
+	var/obj/item/device/mmi/brain = allocate(/obj/item/device/mmi)
+	TEST_ASSERT_EQUAL(module.accepts_item(card), TRUE, "The module does not accept a pAI card.")
+	TEST_ASSERT_EQUAL(module.accepts_item(ai_card), FALSE, "The module claims to accept an AI card it does not wire up.")
+	TEST_ASSERT_EQUAL(module.accepts_item(brain), FALSE, "The module claims to accept an MMI it does not wire up.")
+	TEST_ASSERT_EQUAL(module.accepts_item(null), FALSE, "The module accepts null.")
+
+/datum/unit_test/pai_rig/insert_refused_when_the_module_is_not_installed/start()
+	var/obj/item/rig_module/ai_container/module = make_module()
+	var/mob/living/silicon/pai/pai = make_pai()
+	var/mob/living/carbon/human/user = make_user()
+	TEST_ASSERT_NULL(module.rig, "A fresh module already has a rig.")
+	TEST_ASSERT_EQUAL(module.can_insert_pai(pai.card, user), FALSE, "A module that is not installed accepted a pAI.")
+	user.put_in_hands(pai.card)
+	module.try_insert_pai(pai.card, user)
+	TEST_ASSERT_NULL(module.integratedpai, "A card was slotted into a module that is not installed.")
+	TEST_ASSERT_NULL(pai.get_rig_ai_container(), "An uninstalled module still neutered the pAI's access.")
+
+// I6: the verb bodies themselves, driven with usr set to the pAI.
+
+/datum/unit_test/pai_rig/check_charge_verb_body_sends_the_charge_to_the_slotted_pai/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/pai_rig_spy/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/obj/item/clothing/suit/space/rig/suit = rig["suit"]
+	var/obj/item/rig_module/ai_container/ai_verbs/verb_src = make_verb_src()
+	suit.cell.charge = 2500
+
+	module.spoken.Cut()
+	call_verb(verb_src, /obj/item/rig_module/ai_container/ai_verbs/verb/check_charge, pai)
+	TEST_ASSERT_EQUAL(module.spoken.len, 1, "The Check charge verb did not send exactly one line.")
+	TEST_ASSERT_EQUAL(module.spoken[1][1], pai, "The charge line did not go to the slotted pAI.")
+	TEST_ASSERT(findtext(module.spoken[1][2], "2500 / 10000 (25%)") > 0, "The charge line does not carry the current/max/percent text.")
+
+	var/mob/living/silicon/pai/stranger = make_pai()
+	module.spoken.Cut()
+	call_verb(verb_src, /obj/item/rig_module/ai_container/ai_verbs/verb/check_charge, stranger)
+	TEST_ASSERT_EQUAL(module.spoken.len, 0, "An unslotted pAI got a charge readout.")
+	TEST_ASSERT_EQUAL(wearer.stat, CONSCIOUS, "The wearer was disturbed by the Check charge verb.")
+
+/datum/unit_test/pai_rig/toggle_seals_verb_body_toggles_the_seals_and_tells_the_wearer/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/pai_rig_spy/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/obj/item/clothing/suit/space/rig/suit = rig["suit"]
+	var/obj/item/rig_module/ai_container/ai_verbs/verb_src = make_verb_src()
+	suit.activated = TRUE
+
+	module.spoken.Cut()
+	call_verb(verb_src, /obj/item/rig_module/ai_container/ai_verbs/verb/toggle_seals, pai)
+	TEST_ASSERT_EQUAL(suit.activated, FALSE, "The slotted pAI's Toggle seals verb did not unseal the suit.")
+	TEST_ASSERT_EQUAL(module.spoken.len, 1, "The wearer was not told once about the pAI toggling the seals.")
+	TEST_ASSERT_EQUAL(module.spoken[1][1], wearer, "The seal notification did not go to the wearer.")
+	TEST_ASSERT(findtext(module.spoken[1][2], "seals were toggled by the integrated pAI") > 0, "The wearer's seal notification has the wrong text.")
+
+/datum/unit_test/pai_rig/toggle_seals_verb_body_refuses_a_foreign_pai/start()
+	var/list/rig = make_worn_rig()
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/obj/item/clothing/suit/space/rig/suit = rig["suit"]
+	var/obj/item/rig_module/ai_container/ai_verbs/verb_src = make_verb_src()
+	var/mob/living/silicon/pai/stranger = make_pai()
+	suit.activated = TRUE
+
+	call_verb(verb_src, /obj/item/rig_module/ai_container/ai_verbs/verb/toggle_seals, stranger)
+	TEST_ASSERT_EQUAL(suit.activated, TRUE, "A pAI that is not slotted toggled the worn suit's seals.")
+	TEST_ASSERT_EQUAL(wearer.stat, CONSCIOUS, "The wearer was disturbed by a foreign pAI.")
+
+/datum/unit_test/pai_rig/force_rest_verb_body_rests_an_unconscious_wearer_only_for_its_pai/start()
+	var/list/rig = make_worn_rig()
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/obj/item/rig_module/ai_container/ai_verbs/verb_src = make_verb_src()
+	wearer.stat = UNCONSCIOUS
+
+	var/mob/living/silicon/pai/stranger = make_pai()
+	call_verb(verb_src, /obj/item/rig_module/ai_container/ai_verbs/verb/force_rest, stranger)
+	TEST_ASSERT_EQUAL(wearer.resting, FALSE, "A pAI that is not slotted rested the wearer.")
+
+	call_verb(verb_src, /obj/item/rig_module/ai_container/ai_verbs/verb/force_rest, pai)
+	TEST_ASSERT_EQUAL(wearer.resting, TRUE, "The slotted pAI's Force rest verb did not rest the wearer.")
+
+/datum/unit_test/pai_rig/release_control_verb_body_clears_the_override_only_for_the_slotted_pai/start()
+	var/list/rig = make_worn_rig()
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/obj/item/clothing/suit/space/rig/suit = rig["suit"]
+	var/obj/item/rig_module/ai_container/ai_verbs/verb_src = make_verb_src()
+	suit.ai_override_enabled = TRUE
+	wearer.stat = CONSCIOUS
+
+	var/mob/living/silicon/pai/stranger = make_pai()
+	call_verb(verb_src, /obj/item/rig_module/ai_container/ai_verbs/verb/release_control, stranger)
+	TEST_ASSERT_EQUAL(suit.ai_override_enabled, TRUE, "A pAI that is not slotted released the override.")
+
+	wearer.stat = UNCONSCIOUS
+	call_verb(verb_src, /obj/item/rig_module/ai_container/ai_verbs/verb/release_control, pai)
+	TEST_ASSERT_EQUAL(suit.ai_override_enabled, TRUE, "The slotted pAI's Release control verb cleared the override of an unconscious wearer.")
+
+	wearer.stat = CONSCIOUS
+	call_verb(verb_src, /obj/item/rig_module/ai_container/ai_verbs/verb/release_control, pai)
+	TEST_ASSERT_EQUAL(suit.ai_override_enabled, FALSE, "The slotted pAI's Release control verb did not clear the override of a conscious wearer.")
+
+/datum/unit_test/pai_rig/toggle_module_verb_body_refuses_a_foreign_pai_and_says_when_nothing_is_switchable/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/pai_rig_spy/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/obj/item/clothing/suit/space/rig/suit = rig["suit"]
+	var/obj/item/rig_module/ai_container/ai_verbs/verb_src = make_verb_src()
+	var/obj/item/rig_module/speed_boost/speed = allocate(/obj/item/rig_module/speed_boost)
+	TEST_ASSERT_EQUAL(suit.install_module(speed, null), TRUE, "The speed module could not be installed.")
+	suit.activated = TRUE
+
+	module.spoken.Cut()
+	var/mob/living/silicon/pai/stranger = make_pai()
+	call_verb(verb_src, /obj/item/rig_module/ai_container/ai_verbs/verb/toggle_module, stranger)
+	TEST_ASSERT_EQUAL(speed.activated, FALSE, "A pAI that is not slotted toggled a module.")
+	TEST_ASSERT_EQUAL(module.spoken.len, 0, "A pAI that is not slotted got a response from Toggle module.")
+
+	// A headless input() returns no choice, so the verb must leave the module alone.
+	module.spoken.Cut()
+	call_verb(verb_src, /obj/item/rig_module/ai_container/ai_verbs/verb/toggle_module, pai)
+	TEST_ASSERT_EQUAL(speed.activated, FALSE, "The Toggle module verb toggled a module without a chosen entry.")
+
+	// With nothing switchable the verb says so instead of prompting.
+	TEST_ASSERT_EQUAL(suit.uninstall_module(speed, null), TRUE, "The speed module could not be uninstalled for the empty-list pin.")
+	module.spoken.Cut()
+	call_verb(verb_src, /obj/item/rig_module/ai_container/ai_verbs/verb/toggle_module, pai)
+	TEST_ASSERT_EQUAL(module.spoken.len, 1, "The Toggle module verb said nothing when there was nothing switchable.")
+	TEST_ASSERT(findtext(module.spoken[1][2], "no switchable modules installed") > 0, "The Toggle module verb's empty-list line has the wrong text.")
+
+// N5: the sundowner's built-in ai_container slots a card end to end.
+
+/datum/unit_test/pai_rig/sundowner_slots_a_pai_end_to_end/start()
+	var/obj/item/clothing/suit/space/rig/sundowner/suit = allocate(/obj/item/clothing/suit/space/rig/sundowner)
+	var/obj/item/rig_module/ai_container/module = suit.get_ai_container()
+	TEST_ASSERT_NOTNULL(module, "The sundowner's preset has no ai_container.")
+	var/mob/living/silicon/pai/pai = make_pai()
+	var/mob/living/carbon/human/user = make_user()
+
+	user.put_in_hands(pai.card)
+	suit.attackby(pai.card, user)
+	TEST_ASSERT_EQUAL(module.integratedpai, pai.card, "The sundowner's ai_container did not take the card.")
+	TEST_ASSERT_EQUAL(module.holds_controller(pai), TRUE, "The sundowner's slotted pAI is not the controller.")
+	TEST_ASSERT(/obj/item/rig_module/ai_container/ai_verbs/verb/toggle_seals in pai.verbs, "The sundowner's slotted pAI got no verbs.")
