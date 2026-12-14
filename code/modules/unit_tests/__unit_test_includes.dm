@@ -37,6 +37,7 @@
 #include "outfit_datums.dm"
 #include "pai_bioscan.dm"
 #include "pai_href.dm"
+#include "pai_rig.dm"
 #include "pai_wirejack.dm"
 #include "preferences.dm"
 #include "rad_patches.dm"
