@@ -120,6 +120,19 @@
 		integratedpai.emp_act(severity)
 	return ..()
 
+// Movement: the pAI's relaymove() calls pAImove() on the card's loc when the card
+// is the integrated one. The framework delayer rate-limits; the suit decides
+// whether the wearer may be driven.
+/obj/item/rig_module/ai_container/getpAIMovementDelay()
+	return RIG_AI_MOVE_DELAY
+
+/obj/item/rig_module/ai_container/pAImove(mob/living/user, dir)
+	if(!..())
+		return FALSE
+	if(!rig || !holds_controller(user))
+		return FALSE
+	return rig.forced_move(dir, user)
+
 // Verb bodies. The verbs live on the holder in the pAI's contents.
 
 /obj/item/rig_module/ai_container/proc/ai_toggle_choices()
@@ -220,10 +233,11 @@
 
 #undef RIG_AI_VERBS
 
-// Suit side: who is allowed to drive the suit.
+// Suit side: who is allowed to drive the suit, and the movement itself.
 
 /obj/item/clothing/suit/space/rig
 	var/ai_override_enabled = FALSE //Set by the AI wire (6c); starts off in 6b.
+	var/wearer_move_delay = 0 //world.time before which the wearer cannot be driven again
 
 /obj/item/clothing/suit/space/rig/proc/get_ai_container()
 	for(var/obj/item/rig_module/ai_container/A in modules)
@@ -234,6 +248,37 @@
 /obj/item/clothing/suit/space/rig/proc/is_ai_controller(var/mob/user)
 	var/obj/item/rig_module/ai_container/A = get_ai_container()
 	return A ? A.holds_controller(user) : FALSE
+
+/// Unconscious wearers may be driven; conscious and dead ones keep control unless the override is on.
+/obj/item/clothing/suit/space/rig/proc/ai_can_move_suit(var/mob/user, var/check_module = FALSE)
+	if(!wearer || wearer.wear_suit != src)
+		return FALSE
+	if(!has_cell_charge())
+		return FALSE
+	if(check_module && !is_ai_controller(user))
+		return FALSE
+	if(!ai_override_enabled && wearer.stat != UNCONSCIOUS)
+		return FALSE
+	return TRUE
+
+/obj/item/clothing/suit/space/rig/proc/forced_move(var/direction, var/mob/user)
+	if(!ai_can_move_suit(user, TRUE))
+		return FALSE
+	if(world.time < wearer_move_delay)
+		return FALSE
+	wearer_move_delay = world.time + RIG_AI_MOVE_DELAY
+	var/obj/item/weapon/cell/C = get_cell()
+	if(!C || !C.use(RIG_AI_MOVE_POWER))
+		return FALSE
+	step(wearer, direction)
+	return TRUE
+
+/obj/item/clothing/suit/space/rig/proc/force_rest(var/mob/user)
+	if(!ai_can_move_suit(user, TRUE))
+		return FALSE
+	if(!wearer.resting)
+		wearer.rest_action()
+	return TRUE
 
 // Using a pAI card on the suit puts it into the module's framework pAI slot.
 /obj/item/clothing/suit/space/rig/attackby(var/obj/item/I, var/mob/user)

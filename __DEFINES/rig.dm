@@ -33,3 +33,7 @@
 // Capacity expansion module: enough headroom to add one heavy module (overdrive
 // is 25) to a full legacy loadout on a departmental suit.
 #define RIG_EXPANSION_CAPACITY 25
+
+// Integrated intelligence (pAI) module: cell charge and cooldown per driven step.
+#define RIG_AI_MOVE_DELAY 10 // deciseconds between AI-driven steps
+#define RIG_AI_MOVE_POWER 5  // cell charge per AI-driven step
