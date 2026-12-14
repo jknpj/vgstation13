@@ -372,7 +372,8 @@
 						return
 					var/cost = available_software[target]
 					uninstallprogress = 0 //when canceled or not uninstalling it sits at -1. needs to be 0 or more for the uninstall loop to proceed.
-					complete_software_uninstall(target, cost) //Re-checks the rig guard, applies the effects and refunds RAM
+					if(uninstall_loop(cost)) //Sleeps a second per progress step; the PAI can cancel in between.
+						complete_software_uninstall(target, cost) //Re-checks the rig guard, applies the effects and refunds RAM
 					uninstallprogress = -1
 				else
 					temp = "Trunk <TT> \"[target]\"</TT> not found."

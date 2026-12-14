@@ -13,6 +13,15 @@
 
 /mob/living/silicon/pai/pai_rig_test
 	var/emp_hits = 0
+	///Times paiInterface() was called (the uninstall loop refreshes the progress screen through it).
+	var/pai_interface_calls = 0
+	///Highest uninstallprogress seen while paiInterface() was called: proves the uninstall loop ran.
+	var/max_uninstall_progress = 0
+
+/mob/living/silicon/pai/pai_rig_test/paiInterface()
+	pai_interface_calls++
+	if(uninstallprogress > max_uninstall_progress)
+		max_uninstall_progress = uninstallprogress
 
 /mob/living/silicon/pai/pai_rig_test/pai_has_client()
 	return TRUE
@@ -1118,3 +1127,27 @@
 	TEST_ASSERT_NULL(module.integratedpai, "A pAI without Hardsuit Control stayed slotted through a direct install_pai.")
 	TEST_ASSERT_NULL(module.verb_holder, "Verbs were granted to a pAI without Hardsuit Control.")
 	TEST_ASSERT_NULL(module.pai_hud, "A HUD was created for a pAI without Hardsuit Control.")
+
+// Free pAI uninstall through the real Topic href: the synchronously driven loop
+// (5 RAM -> 10 steps, ~9 s of sleep) must engage and refresh the progress screen
+// before completion. The sleep timing itself is not asserted; the loop's progress
+// steps are, through the paiInterface() override on the test pAI.
+
+/datum/unit_test/pai_rig/free_uninstall_topic_runs_the_uninstall_loop/start()
+	var/mob/living/silicon/pai/pai_rig_test/pai = make_pai()
+	TEST_ASSERT_NULL(pai.get_rig_ai_container(), "The test pAI should be free for the loop pin.")
+	TEST_ASSERT_EQUAL(pai.uninstallprogress, -1, "A fresh pAI is mid-uninstall.")
+	pai.software += SOFT_AS //5 RAM: the cheapest loop, cost*2 = 10 steps
+	var/ram_before = pai.ram
+	pai.pai_interface_calls = 0
+	pai.max_uninstall_progress = 0
+
+	usr = pai
+	pai.Topic("", list("software" = SOFT_UN, "sub" = "1", "uninstall" = SOFT_AS))
+	usr = null
+
+	TEST_ASSERT(pai.max_uninstall_progress >= 10, "The uninstall jumped straight to completion: the loop did not run (peak progress [pai.max_uninstall_progress]).")
+	TEST_ASSERT(pai.pai_interface_calls > 5, "The progress screen was not refreshed during the uninstall ([pai.pai_interface_calls] calls).")
+	TEST_ASSERT(!(SOFT_AS in pai.software), "The software was not removed after the loop completed.")
+	TEST_ASSERT_EQUAL(pai.ram, ram_before + 5, "The completed uninstall did not refund its RAM.")
+	TEST_ASSERT_EQUAL(pai.uninstallprogress, -1, "The uninstall progress was not reset after completion.")
