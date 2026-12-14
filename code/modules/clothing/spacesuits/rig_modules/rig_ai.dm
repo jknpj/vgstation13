@@ -80,6 +80,10 @@
 /obj/item/rig_module/ai_container/proc/grant_ai_verbs(var/mob/living/silicon/pai/pilot)
 	if(!pilot || QDELETED(pilot))
 		return
+	//Drop any holder left behind by a host that lost the card without an eject.
+	for(var/obj/item/rig_module/ai_container/ai_verbs/stale in pilot)
+		qdel(stale)
+	pilot.verbs -= RIG_AI_VERBS
 	if(!verb_holder || QDELETED(verb_holder))
 		verb_holder = new /obj/item/rig_module/ai_container/ai_verbs(src)
 		verb_holder.holder = src
@@ -93,15 +97,18 @@
 		qdel(verb_holder)
 	verb_holder = null
 
-///Puts the card back on the turf alive. The framework slot removes its own verb and delayer.
+///Puts the card back on the turf alive. The framework slot removes its own verb and delayer,
+///and the eject_integratedpai_if_present() override below revokes the verb holder.
 /obj/item/rig_module/ai_container/proc/eject_pai()
-	if(!integratedpai)
-		return FALSE
-	var/mob/living/silicon/pai/pilot = integratedpai.pai
-	if(!eject_integratedpai_if_present())
-		return FALSE
-	revoke_ai_verbs(pilot)
-	return TRUE
+	return !!eject_integratedpai_if_present()
+
+///Every teardown goes through here, including the framework's Remove pAI verb.
+/obj/item/rig_module/ai_container/eject_integratedpai_if_present()
+	var/mob/living/silicon/pai/pilot = integratedpai?.pai
+	var/obj/item/device/paicard/P = ..()
+	if(P)
+		revoke_ai_verbs(pilot)
+	return P
 
 /obj/item/rig_module/ai_container/uninstalled(var/obj/item/clothing/suit/space/rig/former, var/mob/user)
 	..()
@@ -184,7 +191,7 @@
 
 	var/obj/item/rig_module/ai_container/ai_verbs/V = locate() in usr
 	var/obj/item/rig_module/ai_container/A = V?.get_holder()
-	if(A?.rig)
+	if(A?.rig && A.holds_controller(usr))
 		A.rig.toggle_suit()
 
 /obj/item/rig_module/ai_container/ai_verbs/verb/toggle_module()
@@ -193,7 +200,7 @@
 
 	var/obj/item/rig_module/ai_container/ai_verbs/V = locate() in usr
 	var/obj/item/rig_module/ai_container/A = V?.get_holder()
-	if(!A?.rig)
+	if(!A?.rig || !A.holds_controller(usr))
 		return
 	var/list/choices = A.ai_toggle_choices()
 	if(!choices.len)
@@ -210,7 +217,7 @@
 
 	var/obj/item/rig_module/ai_container/ai_verbs/V = locate() in usr
 	var/obj/item/rig_module/ai_container/A = V?.get_holder()
-	if(A?.rig)
+	if(A?.rig && A.holds_controller(usr))
 		A.rig.force_rest(usr)
 
 /obj/item/rig_module/ai_container/ai_verbs/verb/release_control()
@@ -219,7 +226,7 @@
 
 	var/obj/item/rig_module/ai_container/ai_verbs/V = locate() in usr
 	var/obj/item/rig_module/ai_container/A = V?.get_holder()
-	if(A)
+	if(A && A.holds_controller(usr))
 		A.ai_release_control(usr)
 
 /obj/item/rig_module/ai_container/ai_verbs/verb/check_charge()
@@ -228,7 +235,7 @@
 
 	var/obj/item/rig_module/ai_container/ai_verbs/V = locate() in usr
 	var/obj/item/rig_module/ai_container/A = V?.get_holder()
-	if(A)
+	if(A && A.holds_controller(usr))
 		A.ai_check_charge(usr)
 
 #undef RIG_AI_VERBS

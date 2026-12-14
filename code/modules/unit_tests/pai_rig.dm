@@ -321,3 +321,143 @@
 	TEST_ASSERT(istype(suit.modules[1], /obj/item/rig_module/ai_container), "The sundowner's starting module is not the ai_container.")
 	TEST_ASSERT_EQUAL(suit.get_complexity_used(), RIG_MODULE_COST_MAJOR, "The sundowner's ai_container does not cost RIG_MODULE_COST_MAJOR.")
 	TEST_ASSERT(suit.complexity_max >= RIG_MODULE_COST_MAJOR, "The sundowner's capacity does not fit its ai_container.")
+
+// B1: the verb holder must never outlive the slot, and a stale holder must not
+// let a pAI that is no longer slotted drive the suit.
+
+/datum/unit_test/pai_rig/proc/call_verb(var/obj/item/rig_module/ai_container/ai_verbs/verb_src, var/verb_path, var/mob/as_usr)
+	usr = as_usr
+	call(verb_src, verb_path)()
+	usr = null
+
+/datum/unit_test/pai_rig/proc/make_verb_src()
+	return allocate(/obj/item/rig_module/ai_container/ai_verbs)
+
+/datum/unit_test/pai_rig/framework_remove_pai_revokes_the_holder_and_verbs/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/obj/item/device/paicard/card = pai.card
+	var/obj/item/rig_module/ai_container/ai_verbs/holder = module.verb_holder
+	TEST_ASSERT_NOTNULL(holder, "The slotted pAI has no verb holder.")
+
+	usr = wearer
+	call(module, /atom/movable/proc/remove_pai)()
+	usr = null
+
+	TEST_ASSERT_NULL(module.integratedpai, "The framework Remove pAI did not clear the slot.")
+	TEST_ASSERT_EQUAL(card.loc, wearer, "The framework Remove pAI did not hand the card to the remover.")
+	TEST_ASSERT(QDELETED(holder), "The framework Remove pAI left the verb holder alive.")
+	TEST_ASSERT_NULL(locate(/obj/item/rig_module/ai_container/ai_verbs) in pai, "The framework Remove pAI left the verb holder in the pAI's contents.")
+	TEST_ASSERT(!(/obj/item/rig_module/ai_container/ai_verbs/verb/toggle_seals in pai.verbs), "The toggle-seals verb stayed on the pAI after the framework Remove pAI.")
+	TEST_ASSERT(!(/obj/item/rig_module/ai_container/ai_verbs/verb/check_charge in pai.verbs), "The check-charge verb stayed on the pAI after the framework Remove pAI.")
+
+/datum/unit_test/pai_rig/toggle_seals_verb_requires_the_live_controller/start()
+	var/list/rig = make_worn_rig()
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/obj/item/clothing/suit/space/rig/suit = rig["suit"]
+	var/obj/item/rig_module/ai_container/ai_verbs/verb_src = make_verb_src()
+	suit.activated = TRUE //toggle_suit() deactivates the suit if the verb reaches it
+
+	// The card is moved out without an eject, leaving the old host stale and the holder behind.
+	pai.teleport_to(get_test_centre())
+	TEST_ASSERT_NOTNULL(locate(/obj/item/rig_module/ai_container/ai_verbs) in pai, "The stale verb holder is missing; this pin needs it present.")
+	call_verb(verb_src, /obj/item/rig_module/ai_container/ai_verbs/verb/toggle_seals, pai)
+	TEST_ASSERT_EQUAL(suit.activated, TRUE, "A pAI that is no longer slotted toggled the worn suit's seals.")
+
+/datum/unit_test/pai_rig/reinsert_into_another_rig_leaves_one_holder/start()
+	var/list/rig = make_worn_rig()
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/user = make_user()
+
+	pai.teleport_to(get_test_centre())
+	TEST_ASSERT_NOTNULL(locate(/obj/item/rig_module/ai_container/ai_verbs) in pai, "The stale holder is missing before the reinsert.")
+
+	var/obj/item/clothing/suit/space/rig/suit2 = make_suit()
+	var/obj/item/rig_module/ai_container/module2 = make_module()
+	TEST_ASSERT_EQUAL(suit2.install_module(module2, null), TRUE, "The second ai_container could not be installed.")
+	TEST_ASSERT(insert_pai(module2, pai, user), "The pAI could not be reinserted into the second rig.")
+
+	var/holders = 0
+	for(var/obj/item/rig_module/ai_container/ai_verbs/V in pai)
+		holders++
+	TEST_ASSERT_EQUAL(holders, 1, "The pAI carries [holders] verb holders after reinserting into a second rig.")
+	TEST_ASSERT_EQUAL(module2.verb_holder.loc, pai, "The second rig's verb holder is not in the pAI.")
+
+// B2 + I1: the pAI-driven step mirrors the wearer's own movement gates and only
+// pays for a step that happened.
+
+/datum/unit_test/pai_rig/movement_refused_when_the_wearer_is_held_or_pinned/start()
+	var/list/rig = make_worn_rig()
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/obj/item/clothing/suit/space/rig/suit = rig["suit"]
+	wearer.stat = UNCONSCIOUS
+	var/turf/before = get_turf(wearer)
+	var/charge_before = suit.cell.charge
+
+	wearer.grabbed_by += suit
+	TEST_ASSERT_EQUAL(suit.forced_move(EAST, pai), FALSE, "A grabbed wearer was walked by the pAI.")
+	TEST_ASSERT_EQUAL(get_turf(wearer), before, "The grabbed wearer changed turf.")
+	TEST_ASSERT_EQUAL(suit.cell.charge, charge_before, "A refused grabbed step charged the cell.")
+	TEST_ASSERT_EQUAL(suit.wearer_move_delay, 0, "A refused grabbed step used the cooldown.")
+	wearer.grabbed_by -= suit
+
+	wearer.pinned += suit
+	TEST_ASSERT_EQUAL(suit.forced_move(EAST, pai), FALSE, "A pinned wearer was walked by the pAI.")
+	TEST_ASSERT_EQUAL(get_turf(wearer), before, "The pinned wearer changed turf.")
+	TEST_ASSERT_EQUAL(suit.cell.charge, charge_before, "A refused pinned step charged the cell.")
+	TEST_ASSERT_EQUAL(suit.wearer_move_delay, 0, "A refused pinned step used the cooldown.")
+	wearer.pinned -= suit
+
+	wearer.locked_to = suit
+	TEST_ASSERT_EQUAL(suit.forced_move(EAST, pai), FALSE, "A locked wearer was walked by the pAI.")
+	TEST_ASSERT_EQUAL(get_turf(wearer), before, "The locked wearer changed turf.")
+	TEST_ASSERT_EQUAL(suit.cell.charge, charge_before, "A refused locked step charged the cell.")
+	TEST_ASSERT_EQUAL(suit.wearer_move_delay, 0, "A refused locked step used the cooldown.")
+	wearer.locked_to = null
+
+/datum/unit_test/pai_rig/movement_refused_without_gravity_and_no_spacemove/start()
+	var/list/rig = make_worn_rig()
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/obj/item/clothing/suit/space/rig/suit = rig["suit"]
+	wearer.stat = UNCONSCIOUS
+	var/turf/before = get_turf(wearer)
+	var/area/test_area = before.loc
+	var/old_gravity = test_area.gravity
+	var/charge_before = suit.cell.charge
+
+	test_area.gravity = 0
+	TEST_ASSERT_EQUAL(suit.forced_move(EAST, pai), FALSE, "A wearer floating in no gravity without spacemove support was walked by the pAI.")
+	TEST_ASSERT_EQUAL(get_turf(wearer), before, "The floating wearer changed turf.")
+	TEST_ASSERT_EQUAL(suit.cell.charge, charge_before, "A refused no-gravity step charged the cell.")
+	TEST_ASSERT_EQUAL(suit.wearer_move_delay, 0, "A refused no-gravity step used the cooldown.")
+	test_area.gravity = old_gravity
+
+	TEST_ASSERT_EQUAL(suit.forced_move(EAST, pai), TRUE, "A wearer on a gravity floor was not moved by the pAI.")
+
+/datum/unit_test/pai_rig/failed_step_costs_no_charge_and_no_cooldown/start()
+	var/list/rig = make_worn_rig()
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/obj/item/clothing/suit/space/rig/suit = rig["suit"]
+	wearer.stat = UNCONSCIOUS
+	var/turf/before = get_turf(wearer)
+	var/turf/east = get_step(before, EAST)
+	var/original_type = east.type
+	var/charge_before = suit.cell.charge
+
+	east.ChangeTurf(/turf/simulated/wall)
+	TEST_ASSERT_EQUAL(suit.forced_move(EAST, pai), FALSE, "A step into a wall reported success.")
+	TEST_ASSERT_EQUAL(get_turf(wearer), before, "The wearer moved into the wall.")
+	TEST_ASSERT_EQUAL(suit.cell.charge, charge_before, "A failed step still charged the cell.")
+	TEST_ASSERT_EQUAL(suit.wearer_move_delay, 0, "A failed step still used the cooldown.")
+
+	east.ChangeTurf(original_type)
+	suit.cell.charge = RIG_AI_MOVE_POWER - 1
+	TEST_ASSERT_EQUAL(suit.forced_move(EAST, pai), FALSE, "A step was taken with less than RIG_AI_MOVE_POWER in the cell.")
+	TEST_ASSERT_EQUAL(get_turf(wearer), before, "The wearer moved without enough cell charge.")
+	TEST_ASSERT_EQUAL(suit.cell.charge, RIG_AI_MOVE_POWER - 1, "A refused low-charge step changed the cell.")
+	TEST_ASSERT_EQUAL(suit.wearer_move_delay, 0, "A refused low-charge step used the cooldown.")
