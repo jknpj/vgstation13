@@ -130,6 +130,11 @@
 	return ..()
 
 /obj/item/rig_module/ai_container/emp_act(severity)
+	if(rig)
+		//An active EMP shield will abort the rig's module loop; don't hit the pAI before it is consulted.
+		for(var/obj/item/rig_module/emp_shield/shield in rig.modules)
+			if(!QDELETED(shield) && shield.activated)
+				return ..()
 	if(integratedpai)
 		integratedpai.emp_act(severity)
 	return ..()
