@@ -32,12 +32,23 @@
 /datum/unit_test/pai_rig
 	abstract_type = /datum/unit_test/pai_rig
 
-/datum/unit_test/pai_rig/proc/make_pai(turf/where)
+/datum/unit_test/pai_rig/proc/make_pai(turf/where, hardsuit = TRUE, neural = FALSE)
 	var/obj/item/device/paicard/card = allocate(/obj/item/device/paicard, where)
 	var/mob/living/silicon/pai/pai = allocate(/mob/living/silicon/pai/pai_rig_test, card)
 	card.setPersonality(pai)
 	pai.software += SOFT_RT //No EMP death roll, so the EMP pins are deterministic
+	if(hardsuit)
+		pai.software += SOFT_HC
+	if(neural)
+		pai.software += SOFT_NL
 	return pai
+
+/datum/unit_test/pai_rig/proc/implant_neural_link(var/mob/living/carbon/human/wearer)
+	var/obj/item/weapon/implant/rig_neural_link/I = allocate(/obj/item/weapon/implant/rig_neural_link)
+	if(!I.insert(wearer, "chest", null))
+		TEST_FAIL("The neural link implant could not be inserted into the test human.")
+		return FALSE
+	return TRUE
 
 /datum/unit_test/pai_rig/proc/make_suit()
 	return allocate(/obj/item/clothing/suit/space/rig)
@@ -58,7 +69,7 @@
 
 // A suit with the module installed, the pAI slotted and the suit worn by a
 // test human. The human is left conscious.
-/datum/unit_test/pai_rig/proc/make_worn_rig(var/mob/living/carbon/human/wearer, var/mob/user)
+/datum/unit_test/pai_rig/proc/make_worn_rig(var/mob/living/carbon/human/wearer, var/mob/user, neural = TRUE, implant = TRUE)
 	var/obj/item/clothing/suit/space/rig/suit = make_suit()
 	var/obj/item/rig_module/ai_container/module = make_module()
 	if(!wearer)
@@ -66,10 +77,12 @@
 	if(!user)
 		user = make_user()
 	TEST_ASSERT_EQUAL(suit.install_module(module, null), TRUE, "The ai_container could not be installed on a fresh suit.")
-	var/mob/living/silicon/pai/pai = make_pai()
-	TEST_ASSERT(insert_pai(module, pai, user), "The pAI card was not slotted into an installed ai_container.")
+	var/mob/living/silicon/pai/pai = make_pai(null, TRUE, neural)
+	if(implant)
+		implant_neural_link(wearer)
 	wearer.equip_to_slot_or_del(suit, slot_wear_suit)
 	TEST_ASSERT_EQUAL(suit.wearer, wearer, "The suit is not worn by the test human after equipping it.")
+	TEST_ASSERT(insert_pai(module, pai, user), "The pAI card was not slotted into an installed ai_container.")
 	return list("suit" = suit, "module" = module, "pai" = pai, "wearer" = wearer)
 
 /datum/unit_test/pai_rig/proc/verb_paths()
@@ -796,9 +809,11 @@
 	var/obj/item/clothing/suit/space/rig/suit = make_suit()
 	var/obj/item/rig_module/ai_container/module = make_module()
 	TEST_ASSERT_EQUAL(suit.install_module(module, null), TRUE, "The ai_container could not be installed.")
-	var/mob/living/silicon/pai/pai = make_pai()
+	var/mob/living/silicon/pai/pai = make_pai(null, TRUE, TRUE)
 	var/mob/living/carbon/human/user = make_user()
 	TEST_ASSERT_NULL(module.pai_hud, "A module with no slotted pAI already has a mirrored HUD.")
+	TEST_ASSERT(implant_neural_link(user), "The neural link implant could not be inserted.")
+	user.equip_to_slot_or_del(suit, slot_wear_suit)
 
 	TEST_ASSERT(insert_pai(module, pai, user), "The pAI card was not slotted.")
 	TEST_ASSERT_NOTNULL(module.pai_hud, "No mirrored HUD was created for the slotted pAI.")
@@ -889,3 +904,122 @@
 	usr = null
 	TEST_ASSERT_NULL(module.last_storage_user, "A foreign pAI opened the wearer's suit storage.")
 	TEST_ASSERT_EQUAL(module.open_wearer_storage(stranger), FALSE, "A foreign pAI's storage open was accepted.")
+
+// Two-software gating: Hardsuit Control (SOFT_HC) = rig verbs; Neural Link
+// (SOFT_NL) + the wearer's neural implant = body control (hands, throw,
+// movement, body HUD). Tests use the software seam: make_pai() installs
+// SOFT_HC, make_worn_rig() adds SOFT_NL + the implant by default and takes
+// neural/implant = FALSE for the refusal pins. No client is needed; the
+// headless remainder (pAI software UI, windows) is not exercised.
+
+/datum/unit_test/pai_rig/insert_refused_without_hardsuit_control/start()
+	var/obj/item/clothing/suit/space/rig/suit = make_suit()
+	var/obj/item/rig_module/ai_container/module = make_module()
+	TEST_ASSERT_EQUAL(suit.install_module(module, null), TRUE, "The ai_container could not be installed.")
+	var/mob/living/silicon/pai/pai = make_pai(null, FALSE, FALSE)
+	var/mob/living/carbon/human/user = make_user()
+	TEST_ASSERT_EQUAL(module.can_insert_pai(pai.card, user), FALSE, "A pAI without Hardsuit Control was accepted.")
+	user.put_in_hands(pai.card)
+	module.try_insert_pai(pai.card, user)
+	TEST_ASSERT_NULL(module.integratedpai, "A pAI without Hardsuit Control was slotted anyway.")
+	pai.software += SOFT_HC
+	TEST_ASSERT_EQUAL(module.can_insert_pai(pai.card, user), TRUE, "A pAI with Hardsuit Control was refused.")
+	TEST_ASSERT(insert_pai(module, pai, user), "A pAI with Hardsuit Control could not be slotted.")
+
+/datum/unit_test/pai_rig/hardsuit_control_alone_runs_the_suit_but_not_the_body/start()
+	var/list/rig = make_worn_rig(null, null, FALSE, FALSE)
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/obj/item/clothing/suit/space/rig/suit = rig["suit"]
+	var/obj/item/rig_module/speed_boost/speed = allocate(/obj/item/rig_module/speed_boost)
+	TEST_ASSERT_EQUAL(suit.install_module(speed, null), TRUE, "The speed module could not be installed.")
+	TEST_ASSERT_EQUAL(suit.install_module(speed, null), FALSE, "Duplicate check went missing.")
+	suit.activated = TRUE
+
+	// Suit verbs work on Hardsuit Control alone.
+	TEST_ASSERT_EQUAL(module.ai_check_charge(pai), TRUE, "Check charge failed without Neural Link.")
+	TEST_ASSERT_EQUAL(suit.toggle_module(speed, pai), null, "toggle_module returned a value.")
+	TEST_ASSERT_EQUAL(speed.activated, TRUE, "The suit verb toggle failed without Neural Link.")
+	TEST_ASSERT_EQUAL(module.ai_release_control(pai), FALSE, "Release control claimed to clear an off override.")
+
+	// Body control is refused without Neural Link and the implant.
+	wearer.stat = CONSCIOUS
+	var/turf/adjacent = get_step(wearer, EAST)
+	var/obj/item/weapon/pen/pen = allocate(/obj/item/weapon/pen, adjacent)
+	TEST_ASSERT_EQUAL(module.on_integrated_pai_click(pai, pen, ""), FALSE, "Hands worked without Neural Link.")
+	TEST_ASSERT_EQUAL(pen.loc, adjacent, "The pen was picked up without Neural Link.")
+	var/obj/item/weapon/pen/held = allocate(/obj/item/weapon/pen, wearer)
+	wearer.put_in_active_hand(held)
+	pai.dir = EAST
+	TEST_ASSERT_EQUAL(module.throwkey_integrated_pai(pai), FALSE, "Throw worked without Neural Link.")
+	TEST_ASSERT_EQUAL(wearer.get_active_hand(), held, "The throw took the item without Neural Link.")
+	wearer.stat = UNCONSCIOUS
+	TEST_ASSERT_EQUAL(module.pAImove(pai, EAST), FALSE, "Movement worked without Neural Link.")
+	TEST_ASSERT_EQUAL(module.pai_hud.objects.len, 2, "Body HUD objects appeared without Neural Link.")
+
+/datum/unit_test/pai_rig/neural_link_needs_software_and_implant/start()
+	var/list/rig = make_worn_rig(null, null, TRUE, FALSE) //Neural Link software, no implant
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	TEST_ASSERT_EQUAL(module.pai_neural_linked(pai), FALSE, "Body control linked without the wearer implant.")
+	var/turf/adjacent = get_step(wearer, EAST)
+	var/obj/item/weapon/pen/pen = allocate(/obj/item/weapon/pen, adjacent)
+	TEST_ASSERT_EQUAL(module.on_integrated_pai_click(pai, pen, ""), FALSE, "Hands worked without the wearer implant.")
+	TEST_ASSERT_EQUAL(module.pai_hud.objects.len, 2, "Body HUD objects appeared without the wearer implant.")
+
+	TEST_ASSERT(implant_neural_link(wearer), "The neural link implant could not be inserted.")
+	TEST_ASSERT_EQUAL(module.pai_neural_linked(pai), TRUE, "Body control did not link with software and implant.")
+	TEST_ASSERT_EQUAL(module.pai_hud.objects.len, 2, "The HUD set is only rebuilt on slot; it should not grow mid-slot.")
+	TEST_ASSERT_EQUAL(module.on_integrated_pai_click(pai, pen, ""), TRUE, "Hands refused with the full neural link.")
+	TEST_ASSERT_EQUAL(wearer.get_active_hand(), pen, "The pen was not picked up with the full neural link.")
+
+/datum/unit_test/pai_rig/unconscious_movement_needs_neural_link/start()
+	var/list/rig = make_worn_rig(null, null, TRUE, FALSE) //software only
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/obj/item/clothing/suit/space/rig/suit = rig["suit"]
+	wearer.stat = UNCONSCIOUS
+	var/turf/before = get_turf(wearer)
+
+	TEST_ASSERT_EQUAL(module.pAImove(pai, EAST), FALSE, "An unconscious wearer moved without the implant.")
+	TEST_ASSERT_EQUAL(get_turf(wearer), before, "The wearer moved without the implant.")
+
+	TEST_ASSERT(implant_neural_link(wearer), "The neural link implant could not be inserted.")
+	TEST_ASSERT_EQUAL(suit.forced_move(EAST, pai), TRUE, "An unconscious wearer did not move with the full neural link.")
+	TEST_ASSERT_EQUAL(get_turf(wearer), get_step(before, EAST), "The wearer did not step east with the full neural link.")
+
+	// Conscious wearer: still blocked without the override even when linked.
+	wearer.stat = CONSCIOUS
+	suit.wearer_move_delay = 0
+	TEST_ASSERT_EQUAL(suit.forced_move(EAST, pai), FALSE, "A conscious wearer moved without the AI override.")
+
+/datum/unit_test/pai_rig/rig_softwares_cannot_be_uninstalled_while_slotted/start()
+	var/list/rig = make_worn_rig()
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	TEST_ASSERT_EQUAL(pai.can_uninstall_rig_software(SOFT_HC), FALSE, "Hardsuit Control could be uninstalled while slotted.")
+	TEST_ASSERT_EQUAL(pai.can_uninstall_rig_software(SOFT_NL), FALSE, "Neural Link could be uninstalled while slotted.")
+	TEST_ASSERT_EQUAL(pai.can_uninstall_rig_software(SOFT_RT), TRUE, "An unrelated software was blocked from uninstalling.")
+
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/carbon/human/user = make_user()
+	usr = user
+	call(module, /atom/movable/proc/remove_pai)()
+	usr = null
+	TEST_ASSERT_EQUAL(pai.can_uninstall_rig_software(SOFT_HC), TRUE, "Hardsuit Control stayed locked after the pAI left the rig.")
+	TEST_ASSERT_EQUAL(pai.can_uninstall_rig_software(SOFT_NL), TRUE, "Neural Link stayed locked after the pAI left the rig.")
+
+/datum/unit_test/pai_rig/mirrored_hud_splits_rig_and_body_sides/start()
+	var/list/rig = make_worn_rig(null, null, FALSE, FALSE) //Hardsuit Control only
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	TEST_ASSERT_EQUAL(module.pai_hud.objects.len, 2, "Hardsuit Control alone should mirror only the rig-side objects.")
+	TEST_ASSERT_NOTNULL(module.pai_hud.modules_obj, "The rig modules button is not rig-side.")
+	TEST_ASSERT_NOTNULL(module.pai_hud.charge_obj, "The rig charge indicator is not rig-side.")
+	TEST_ASSERT_NULL(module.pai_hud.left_hand, "A hand slot was created without the neural link.")
+	TEST_ASSERT_NULL(module.pai_hud.intent_obj, "The intent selector was created without the neural link.")
+	TEST_ASSERT_NULL(module.pai_hud.pull_obj, "The pull button was created without the neural link.")
+	TEST_ASSERT_NULL(module.pai_hud.throw_obj, "The throw button was created without the neural link.")
+	TEST_ASSERT_NULL(module.pai_hud.suit_obj, "The suit storage button was created without the neural link.")
+	TEST_ASSERT_NOTEQUAL(module.pai_hud.objects.len, 8, "Hardsuit Control alone mirrored the full body HUD.")
