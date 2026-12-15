@@ -1204,3 +1204,91 @@
 	hud.add_to_screen(screen2)
 	TEST_ASSERT_EQUAL(screen2.len, 2, "The screen registration did not follow the body-object drop.")
 	TEST_ASSERT(hud.modules_obj in screen2, "The rig modules button did not re-register.")
+
+// Mirrored hand slots show the held item: each slot overlays the wearer's
+// corresponding held item with the human in-hand overlay construction
+// (human/update_inv_hand: inhand_states side icon, item_state/icon_state, colour,
+// dimension centring and item offsets). Empty hand -> no overlays.
+
+/datum/unit_test/pai_rig/mirrored_hands_overlay_the_held_item/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/datum/pai_rig_hud/hud = module.pai_hud
+	TEST_ASSERT_EQUAL(hud.right_hand.overlays.len, 0, "An empty active hand already has a slot overlay.")
+	TEST_ASSERT_EQUAL(hud.left_hand.overlays.len, 0, "An empty inactive hand already has a slot overlay.")
+
+	// Item in the active hand (held_items[active_hand], right-hand in-hand icon).
+	var/obj/item/weapon/pen/pen = allocate(/obj/item/weapon/pen, wearer)
+	TEST_ASSERT_EQUAL(wearer.put_in_active_hand(pen), TRUE, "The pen could not be put in the wearer's active hand.")
+	module.refresh_pai_hud()
+	TEST_ASSERT_EQUAL(hud.right_hand.held, pen, "The active hand slot does not track the held pen.")
+	TEST_ASSERT_EQUAL(hud.right_hand.overlays.len, 1, "The active hand slot does not overlay the held item.")
+	TEST_ASSERT_EQUAL(hud.left_hand.overlays.len, 0, "The empty inactive hand gained an overlay.")
+	var/overlay = hud.right_hand.overlays[1]
+	var/expected_icon = pen.inhand_states[wearer.get_direction_by_index(wearer.active_hand)]
+	var/expected_state = pen.item_state || pen.icon_state
+	TEST_ASSERT_EQUAL(overlay:icon, expected_icon, "The hand slot overlay does not use the held item's in-hand icon.")
+	TEST_ASSERT_EQUAL(overlay:icon_state, expected_state, "The hand slot overlay does not use the held item's in-hand state.")
+	TEST_ASSERT(has_icon(overlay:icon, overlay:icon_state), "The hand slot overlay state does not exist in its icon.")
+	var/icon/check_dimensions = new(expected_icon)
+	var/list/offsets = wearer.get_item_offset_by_index(wearer.active_hand)
+	TEST_ASSERT_EQUAL(overlay:pixel_x, -1*(check_dimensions.Width() - WORLD_ICON_SIZE)/2 + offsets["x"], "The hand slot overlay pixel_x does not match the human construction.")
+	TEST_ASSERT_EQUAL(overlay:pixel_y, -1*(check_dimensions.Height() - WORLD_ICON_SIZE)/2 + offsets["y"], "The hand slot overlay pixel_y does not match the human construction.")
+	TEST_ASSERT_EQUAL(hud.right_hand.icon_state, "hand_active", "The active hand slot lost its active styling.")
+
+	// Item in the inactive hand: the other slot overlays independently.
+	var/obj/item/weapon/pen/second_pen = allocate(/obj/item/weapon/pen, wearer)
+	TEST_ASSERT_EQUAL(wearer.put_in_inactive_hand(second_pen), TRUE, "The second pen could not be put in the inactive hand.")
+	module.refresh_pai_hud()
+	TEST_ASSERT_EQUAL(hud.left_hand.held, second_pen, "The inactive hand slot does not track its held pen.")
+	TEST_ASSERT_EQUAL(hud.left_hand.overlays.len, 1, "The inactive hand slot does not overlay its held item.")
+	TEST_ASSERT_EQUAL(hud.right_hand.overlays.len, 1, "The active hand overlay changed when the inactive hand was filled.")
+	TEST_ASSERT_EQUAL(hud.left_hand.overlays[1]:icon, second_pen.inhand_states[wearer.get_direction_by_index(wearer.get_inactive_hand_index())], "The inactive slot does not use the left-hand in-hand icon.")
+	TEST_ASSERT_EQUAL(hud.left_hand.icon_state, "hand_inactive", "The inactive hand slot lost its inactive styling.")
+
+	// Swap hands: the active slot follows the new active item and its hand side.
+	wearer.swap_hand()
+	module.refresh_pai_hud()
+	TEST_ASSERT_EQUAL(hud.right_hand.held, second_pen, "After the swap the active slot does not show the new active item.")
+	TEST_ASSERT_EQUAL(hud.left_hand.held, pen, "After the swap the inactive slot does not show the new inactive item.")
+	TEST_ASSERT_EQUAL(hud.right_hand.overlays[1]:icon, second_pen.inhand_states[wearer.get_direction_by_index(wearer.active_hand)], "The swapped active overlay does not use the active hand's in-hand icon.")
+
+	// Dropping clears the overlay on that slot only.
+	TEST_ASSERT(wearer.drop_item(second_pen), "The active-hand pen could not be dropped.")
+	module.refresh_pai_hud()
+	TEST_ASSERT_EQUAL(hud.right_hand.overlays.len, 0, "Dropping the active-hand item left its overlay.")
+	TEST_ASSERT_EQUAL(hud.left_hand.overlays.len, 1, "Dropping the active-hand item cleared the inactive overlay.")
+	TEST_ASSERT(wearer.drop_item(pen), "The inactive-hand pen could not be dropped.")
+	module.refresh_pai_hud()
+	TEST_ASSERT_EQUAL(hud.left_hand.overlays.len, 0, "Dropping the inactive-hand item left its overlay.")
+
+/datum/unit_test/pai_rig/mirrored_hands_overlay_before_slotting/start()
+	var/mob/living/carbon/human/wearer = make_user()
+	var/obj/item/weapon/pen/pen = allocate(/obj/item/weapon/pen, wearer)
+	TEST_ASSERT_EQUAL(wearer.put_in_active_hand(pen), TRUE, "The pen could not be put in the wearer's active hand.")
+	var/list/rig = make_worn_rig(wearer)
+	var/datum/pai_rig_hud/hud = rig["module"].pai_hud
+	TEST_ASSERT_EQUAL(hud.right_hand.overlays.len, 1, "Slotting the pAI did not overlay the item the wearer was already holding.")
+
+/datum/unit_test/pai_rig/mirrored_hands_follow_pai_pickup_and_throw/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/datum/pai_rig_hud/hud = module.pai_hud
+	var/obj/item/weapon/pen/pen = allocate(/obj/item/weapon/pen, get_step(wearer, EAST))
+
+	// The click path refreshes the HUD itself: no manual update() here.
+	TEST_ASSERT_EQUAL(module.on_integrated_pai_click(pai, pen, ""), TRUE, "The pAI could not pick up the pen for the overlay pin.")
+	TEST_ASSERT_EQUAL(hud.right_hand.held, pen, "The active slot did not track the picked-up pen.")
+	TEST_ASSERT_EQUAL(hud.right_hand.overlays.len, 1, "The pickup click did not overlay the held item in the hand slot.")
+	TEST_ASSERT_EQUAL(hud.right_hand.overlays[1]:icon, pen.inhand_states[wearer.get_direction_by_index(wearer.active_hand)], "The pickup overlay does not use the held item's in-hand icon.")
+	TEST_ASSERT_EQUAL(hud.right_hand.overlays[1]:icon_state, pen.item_state || pen.icon_state, "The pickup overlay does not use the held item's in-hand state.")
+	TEST_ASSERT_EQUAL(hud.left_hand.overlays.len, 0, "The empty inactive slot gained an overlay after the pickup.")
+
+	// The throw key refreshes the HUD too and the empty hand drops its overlay.
+	pai.dir = EAST
+	TEST_ASSERT_EQUAL(module.throwkey_integrated_pai(pai), TRUE, "The pAI could not throw the held pen for the overlay pin.")
+	TEST_ASSERT_EQUAL(hud.right_hand.held, null, "The slot still tracks the thrown item.")
+	TEST_ASSERT_EQUAL(hud.right_hand.overlays.len, 0, "Throwing the item left its overlay in the hand slot.")

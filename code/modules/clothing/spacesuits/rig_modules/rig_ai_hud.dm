@@ -31,6 +31,35 @@
 	var/hand_index = 1
 	var/obj/item/held = null
 
+/// Draws the held item in the slot with the same construction the human mob uses
+/// for its in-hand overlay (human/update_inv_hand, update_icons.dm:1271-1298): the
+/// item's in-hand icon for this hand's side (inhand_states[left_hand/right_hand]),
+/// its item_state/icon_state, colour, the dimension centring and item offsets.
+/// Empty/invisible hand -> no overlay. hand_slot is the wearer's held_items index
+/// (active_hand or get_inactive_hand_index()).
+/obj/abstract/screen/pai_rig/hand/proc/sync_item_overlay(var/obj/item/I, var/mob/living/carbon/human/wearer, var/hand_slot)
+	overlays = list()
+	if(!I || !wearer || !hand_slot)
+		return
+	if(!I.is_visible())
+		return
+	var/t_state = I.item_state || I.icon_state
+	var/t_inhand_state = I.inhand_states[wearer.get_direction_by_index(hand_slot)]
+	if(!t_inhand_state)
+		return
+	var/icon/check_dimensions = new(t_inhand_state)
+	var/mutable_appearance/hand_overlay = mutable_appearance(t_inhand_state, t_state, -HAND_LAYER)
+	hand_overlay.color = I.color
+	hand_overlay.pixel_x = -1*(check_dimensions.Width() - WORLD_ICON_SIZE)/2
+	hand_overlay.pixel_y = -1*(check_dimensions.Height() - WORLD_ICON_SIZE)/2
+	var/list/offsets = wearer.get_item_offset_by_index(hand_slot)
+	hand_overlay.pixel_x += offsets["x"]
+	hand_overlay.pixel_y += offsets["y"]
+	if(I.dynamic_overlay && I.dynamic_overlay["[HAND_LAYER]-[hand_slot]"])
+		var/mutable_appearance/dyn_overlay = I.dynamic_overlay["[HAND_LAYER]-[hand_slot]"]
+		hand_overlay.overlays += dyn_overlay
+	overlays += hand_overlay
+
 /obj/abstract/screen/pai_rig/intent
 	name = "intent"
 	icon_state = "intent_help"
@@ -239,14 +268,16 @@
 	else
 		remove_body_objects()
 	if(left_hand)
-		left_hand.held = wearer ? wearer.get_inactive_hand() : null
-		right_hand.held = wearer ? wearer.get_active_hand() : null
+		var/obj/item/active_item = wearer ? wearer.get_active_hand() : null
+		var/obj/item/inactive_item = wearer ? wearer.get_inactive_hand() : null
+		left_hand.held = inactive_item
+		right_hand.held = active_item
 		left_hand.icon_state = "hand_inactive"
 		right_hand.icon_state = "hand_active"
-		var/obj/item/held = wearer ? wearer.get_active_hand() : null
-		right_hand.name = "hand: [held ? held.name : "empty"]"
-		held = wearer ? wearer.get_inactive_hand() : null
-		left_hand.name = "hand: [held ? held.name : "empty"]"
+		right_hand.name = "hand: [active_item ? active_item.name : "empty"]"
+		left_hand.name = "hand: [inactive_item ? inactive_item.name : "empty"]"
+		right_hand.sync_item_overlay(active_item, wearer, wearer ? wearer.active_hand : 0)
+		left_hand.sync_item_overlay(inactive_item, wearer, wearer ? wearer.get_inactive_hand_index() : 0)
 		intent_obj.icon_state = "intent_[wearer ? wearer.a_intent : "help"]"
 		pull_obj.icon_state = (wearer && wearer.pulling) ? "pull1" : "pull0"
 		throw_obj.icon_state = "act_throw_off"
