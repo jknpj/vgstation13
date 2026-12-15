@@ -286,7 +286,11 @@
 	//Rig-side objects: Hardsuit Control (slotted with SOFT_HC). Always present while slotted.
 	modules_obj = new /obj/abstract/screen/pai_rig/modules
 	modules_obj.owner = holder
-	modules_obj.screen_loc = ui_inventory
+	//Inventory-row anchor (ui_sstore1, _defines.dm:23): WEST+2 tile offset with the
+	//row's SOUTH:[5*PIXEL_MULTIPLIER] baseline, matching ui_back/ui_belt/ui_storage1/2.
+	//ui_inventory is WEST:[6*PIXEL_MULTIPLIER] (pixel offset from the screen edge),
+	//which the pAI client's skin clips under the bottom status bar.
+	modules_obj.screen_loc = ui_sstore1
 	internals_obj = new /obj/abstract/screen/pai_rig/internals
 	internals_obj.owner = holder
 	internals_obj.screen_loc = ui_internal

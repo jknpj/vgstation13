@@ -1521,3 +1521,15 @@
 	TEST_ASSERT_NOTNULL(hud.back_slot, "The backpack slot did not return with the neural link.")
 	TEST_ASSERT_EQUAL(hud.back_slot.screen_item, backpack, "The backpack registration did not return with the neural link.")
 
+
+// The modules button sits in the human inventory row (ui_sstore1 anchor, same
+// SOUTH baseline as ui_back/ui_belt/ui_storage1/2) instead of ui_inventory at the
+// far-left pixel edge where the pAI client's skin clips it under the status bar.
+/datum/unit_test/pai_rig/mirrored_modules_button_sits_in_the_inventory_row/start()
+	var/list/rig = make_worn_rig(null, null, FALSE, FALSE) //Hardsuit Control only: modules is always present
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/datum/pai_rig_hud/hud = module.pai_hud
+	TEST_ASSERT_NOTNULL(hud.modules_obj, "The rig modules button is missing.")
+	TEST_ASSERT_EQUAL(hud.modules_obj.screen_loc, ui_sstore1, "The rig modules button is not at the inventory-row ui_sstore1 anchor.")
+	TEST_ASSERT_NOTEQUAL(hud.modules_obj.screen_loc, ui_inventory, "The rig modules button is still at the edge-anchored ui_inventory.")
+	TEST_ASSERT(findtext(hud.modules_obj.screen_loc, "SOUTH:[5*PIXEL_MULTIPLIER]"), "The rig modules button is not on the inventory row's SOUTH baseline.")
