@@ -436,10 +436,10 @@
 	if(pai_hud)
 		pai_hud.update()
 
-/obj/item/rig_module/ai_container/proc/pai_hud_click(var/obj/abstract/screen/pai_rig/obj, var/mob/user)
+/obj/item/rig_module/ai_container/proc/pai_hud_click(var/obj/abstract/screen/pai_rig/obj, var/mob/user, var/params)
 	if(!pai_hud)
 		return FALSE
-	return pai_hud.handle_click(obj, user)
+	return pai_hud.handle_click(obj, user, params)
 
 ///Shows a storage container to the pAI's own client (the suit accessory path and the
 ///mirrored inventory slots both use this). pAI callers need the neural link; the

@@ -14,10 +14,12 @@
 //     light, module/helmet actions when present). modules_obj is the mirror of
 //     toggle_rig_modules when the wearer has it (cell % in its tooltip name).
 //   Body-side (Neural Link + implant): hands x2, intent_obj, pull_obj,
-//     throw_obj, move_obj, swap_obj, drop_obj, suit_obj, and the inventory
-//     slots back/belt/l_store/r_store/w_uniform/wear_id/wear_mask/head/ears/
-//     glasses/gloves/shoes. Each slot object holds one of the wearer's worn
-//     item atoms registered in the pAI client's screen (screen_items).
+//     throw_obj, move_obj, swap_obj, drop_obj, rest_obj, resist_obj, equip_obj,
+//     aim_obj (zone-select), suit_obj, and the inventory slots back/belt/
+//     l_store/r_store/w_uniform/wear_id/wear_mask/head/ears/glasses/gloves/
+//     shoes. Each slot object holds one of the wearer's worn item atoms
+//     registered in the pAI client's screen (hand_screen_items /
+//     inventory_screen_items).
 //
 // The objects live in /datum/pai_rig_hud (created while holds_controller and
 // destroyed with the verb holder) so the tests can drive their Click() without
@@ -40,7 +42,7 @@
 
 /obj/abstract/screen/pai_rig/Click(location, control, params)
 	if(owner)
-		owner.pai_hud_click(src, usr)
+		owner.pai_hud_click(src, usr, params)
 	return 1
 
 /obj/abstract/screen/pai_rig/hand
@@ -84,6 +86,34 @@
 	icon_state = "act_drop"
 	body_side = TRUE
 
+// Mirrors the human rest button (human.dm:260-271, screen_objects.dm "rest"):
+// icon_state from wearer.resting, click runs wearer.lay_down()/rest_action().
+/obj/abstract/screen/pai_rig/rest
+	name = "rest"
+	icon_state = "act_rest_off"
+	body_side = TRUE
+
+// Mirrors the human resist button (human.dm:248-258, screen_objects.dm "resist").
+/obj/abstract/screen/pai_rig/resist
+	name = "resist"
+	icon_state = "act_resist"
+	body_side = TRUE
+
+// Mirrors the human quick-equip button (human.dm:284-293, screen_objects.dm "equip").
+/obj/abstract/screen/pai_rig/equip
+	name = "equip"
+	icon_state = "act_equip"
+	body_side = TRUE
+
+// Mirrors the human zone-select/aim doll (human.dm:439-444, screen_objects.dm:
+// 255-325): icon_state "zone_sel" plus the per-zone overlay from zone_sel.dmi.
+/obj/abstract/screen/pai_rig/aim
+	name = "damage zone"
+	icon = 'icons/mob/screen1_White.dmi'
+	icon_state = "zone_sel"
+	body_side = TRUE
+	var/selecting = LIMB_CHEST
+
 // Rig-side: mirrors the human internals/air indicator (human.dm:409-419, screen_objects.dm "internal").
 /obj/abstract/screen/pai_rig/internals
 	name = "internal"
@@ -114,20 +144,20 @@
 	body_side = TRUE
 	var/obj/item/held = null
 
-/obj/abstract/screen/pai_rig/proc/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user)
+/obj/abstract/screen/pai_rig/proc/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user, var/params)
 	return FALSE
 
-/obj/abstract/screen/pai_rig/hand/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user)
+/obj/abstract/screen/pai_rig/hand/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user, var/params)
 	wearer.activate_hand(hand_index)
 	return TRUE
 
-/obj/abstract/screen/pai_rig/intent/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user)
+/obj/abstract/screen/pai_rig/intent/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user, var/params)
 	wearer.a_intent_change("right") //Same as the human HUD's act_intent click
 	return TRUE
 
 /// Mirrors the human pull indicator (screen_objects.dm "pull"): stops the wearer's
 /// pull, or takes hold of the first pullable movable on the wearer's facing turf.
-/obj/abstract/screen/pai_rig/pull/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user)
+/obj/abstract/screen/pai_rig/pull/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user, var/params)
 	if(wearer.pulling)
 		wearer.stop_pulling()
 		return TRUE
@@ -141,12 +171,12 @@
 		return TRUE
 	return FALSE
 
-/obj/abstract/screen/pai_rig/throw/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user)
+/obj/abstract/screen/pai_rig/throw/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user, var/params)
 	return owner ? owner.throwkey_integrated_pai(user) : FALSE
 
 /// Mirrors screen_objects.dm "mov_intent": carbon.toggle_move_intent(). Clientless
 /// wearers have no hud_used.move_intent to write, so mirror its state transition.
-/obj/abstract/screen/pai_rig/move_intent/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user)
+/obj/abstract/screen/pai_rig/move_intent/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user, var/params)
 	if(!wearer || !iscarbon(wearer))
 		return FALSE
 	if(wearer.hud_used?.move_intent)
@@ -160,21 +190,21 @@
 	return TRUE
 
 /// Mirrors screen_objects.dm "hand"/"swap": usr.swap_hand() for the wearer.
-/obj/abstract/screen/pai_rig/swap/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user)
+/obj/abstract/screen/pai_rig/swap/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user, var/params)
 	if(!wearer)
 		return FALSE
 	wearer.swap_hand()
 	return TRUE
 
 /// Mirrors screen_objects.dm "drop": usr.drop_item_v() for the wearer.
-/obj/abstract/screen/pai_rig/drop/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user)
+/obj/abstract/screen/pai_rig/drop/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user, var/params)
 	if(!wearer)
 		return FALSE
 	return wearer.drop_item_v()
 
 /// Mirrors screen_objects.dm "internal": carbon.toggle_internals(usr), with the
 /// wearer as the actor (the human button's usr is the wearer).
-/obj/abstract/screen/pai_rig/internals/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user)
+/obj/abstract/screen/pai_rig/internals/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user, var/params)
 	if(!wearer || !iscarbon(wearer) || wearer.incapacitated())
 		return FALSE
 	return wearer.toggle_internals(wearer)
@@ -182,7 +212,7 @@
 /// Mirrors screen_objects.dm inventory slots: an active-hand item is equipped to
 /// the slot; an empty hand opens a storage container to the pAI (show_to) or runs
 /// the wearer-actor slot interaction (attack_ui) for plain worn items.
-/obj/abstract/screen/pai_rig/inventory/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user)
+/obj/abstract/screen/pai_rig/inventory/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user, var/params)
 	if(!wearer || !slot_id)
 		return FALSE
 	if(wearer.get_active_hand())
@@ -202,11 +232,60 @@
 	usr = prev_usr
 	return TRUE
 
+/// Mirrors screen_objects.dm "rest": usr.lay_down() (falls back to its rest_action()
+/// state toggle for a clientless wearer, since lay_down checks client.move_delayer).
+/obj/abstract/screen/pai_rig/rest/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user, var/params)
+	if(!wearer || !isliving(wearer))
+		return FALSE
+	var/prev_usr = usr
+	usr = wearer
+	if(wearer.client)
+		wearer.lay_down()
+	else
+		wearer.rest_action()
+	usr = prev_usr
+	return TRUE
+
+/// Mirrors screen_objects.dm "resist": usr.resist() with the wearer as actor.
+/obj/abstract/screen/pai_rig/resist/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user, var/params)
+	if(!wearer || !isliving(wearer))
+		return FALSE
+	var/prev_usr = usr
+	usr = wearer
+	wearer.resist()
+	usr = prev_usr
+	return TRUE
+
+/// Mirrors screen_objects.dm "equip": carbon.quick_equip() with the wearer as actor.
+/obj/abstract/screen/pai_rig/equip/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user, var/params)
+	if(!wearer || !iscarbon(wearer))
+		return FALSE
+	var/prev_usr = usr
+	usr = wearer
+	wearer.quick_equip()
+	usr = prev_usr
+	return TRUE
+
+/// Mirrors screen_objects.dm zone_sel Click: forwards the click params to the
+/// wearer's own zone_sel datum with the wearer as usr (the human object maps
+/// icon-x/icon-y to a limb via its own switch; no zone table is duplicated here).
+/obj/abstract/screen/pai_rig/aim/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user, var/params)
+	if(!wearer)
+		return FALSE
+	if(!wearer.zone_sel)
+		wearer.zone_sel = new /obj/abstract/screen/zone_sel
+	var/prev_usr = usr
+	usr = wearer
+	. = wearer.zone_sel.Click(null, null, params)
+	usr = prev_usr
+	if(!.)
+		. = TRUE
+
 /// Triggers the mirrored action's own handler (action.dm:231/241/253) with the
 /// wearer as actor. The modules radial is opened on the pAI's client, like the
 /// pre-existing mirrored button; the rig's toggle_module_menu accepts the
 /// slotted controller for that.
-/obj/abstract/screen/pai_rig/rig_action/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user)
+/obj/abstract/screen/pai_rig/rig_action/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user, var/params)
 	if(!linked_action || QDELETED(linked_action))
 		return FALSE
 	var/datum/action/A = linked_action
@@ -225,7 +304,7 @@
 	usr = prev_usr
 	A.owner = prev_owner
 
-/obj/abstract/screen/pai_rig/suit_storage/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user)
+/obj/abstract/screen/pai_rig/suit_storage/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user, var/params)
 	return owner ? owner.open_wearer_storage(user) : FALSE
 
 /datum/pai_rig_hud
@@ -239,6 +318,10 @@
 	var/obj/abstract/screen/pai_rig/move_intent/move_obj
 	var/obj/abstract/screen/pai_rig/swap/swap_obj
 	var/obj/abstract/screen/pai_rig/drop/drop_obj
+	var/obj/abstract/screen/pai_rig/rest/rest_obj
+	var/obj/abstract/screen/pai_rig/resist/resist_obj
+	var/obj/abstract/screen/pai_rig/equip/equip_obj
+	var/obj/abstract/screen/pai_rig/aim/aim_obj
 	var/obj/abstract/screen/pai_rig/rig_action/modules_obj
 	var/obj/abstract/screen/pai_rig/internals/internals_obj
 	var/list/obj/abstract/screen/pai_rig/rig_action/action_objs = list()
@@ -476,10 +559,22 @@
 	move_obj.screen_loc = ui_movi
 	swap_obj = new /obj/abstract/screen/pai_rig/swap
 	swap_obj.owner = owner
-	swap_obj.screen_loc = ui_swaphand1
+	swap_obj.screen_loc = ui_swaphand2 //ui_equip shares the ui_swaphand1 anchor
 	drop_obj = new /obj/abstract/screen/pai_rig/drop
 	drop_obj.owner = owner
 	drop_obj.screen_loc = ui_dropbutton
+	rest_obj = new /obj/abstract/screen/pai_rig/rest
+	rest_obj.owner = owner
+	rest_obj.screen_loc = ui_rest
+	resist_obj = new /obj/abstract/screen/pai_rig/resist
+	resist_obj.owner = owner
+	resist_obj.screen_loc = ui_kick_bite //ui_pull_resist is the mirrored pull button; ui_kick_bite is free
+	equip_obj = new /obj/abstract/screen/pai_rig/equip
+	equip_obj.owner = owner
+	equip_obj.screen_loc = ui_equip
+	aim_obj = new /obj/abstract/screen/pai_rig/aim
+	aim_obj.owner = owner
+	aim_obj.screen_loc = ui_zonesel
 	suit_obj = new /obj/abstract/screen/pai_rig/suit_storage
 	suit_obj.owner = owner
 	suit_obj.screen_loc = ui_oclothing
@@ -543,7 +638,7 @@
 	shoes_slot.slot_id = slot_shoes
 	shoes_slot.icon_state = "shoes"
 	shoes_slot.screen_loc = ui_shoes
-	var/list/added = list(left_hand, right_hand, intent_obj, pull_obj, throw_obj, move_obj, swap_obj, drop_obj, suit_obj, back_slot, belt_slot, l_store_slot, r_store_slot, w_uniform_slot, wear_id_slot, wear_mask_slot, head_slot, ears_slot, glasses_slot, gloves_slot, shoes_slot)
+	var/list/added = list(left_hand, right_hand, intent_obj, pull_obj, throw_obj, move_obj, swap_obj, drop_obj, rest_obj, resist_obj, equip_obj, aim_obj, suit_obj, back_slot, belt_slot, l_store_slot, r_store_slot, w_uniform_slot, wear_id_slot, wear_mask_slot, head_slot, ears_slot, glasses_slot, gloves_slot, shoes_slot)
 	objects += added
 	sync_client()
 
@@ -551,7 +646,7 @@
 /datum/pai_rig_hud/proc/remove_body_objects()
 	if(!left_hand)
 		return
-	var/list/removed = list(left_hand, right_hand, intent_obj, pull_obj, throw_obj, move_obj, swap_obj, drop_obj, suit_obj, back_slot, belt_slot, l_store_slot, r_store_slot, w_uniform_slot, wear_id_slot, wear_mask_slot, head_slot, ears_slot, glasses_slot, gloves_slot, shoes_slot)
+	var/list/removed = list(left_hand, right_hand, intent_obj, pull_obj, throw_obj, move_obj, swap_obj, drop_obj, rest_obj, resist_obj, equip_obj, aim_obj, suit_obj, back_slot, belt_slot, l_store_slot, r_store_slot, w_uniform_slot, wear_id_slot, wear_mask_slot, head_slot, ears_slot, glasses_slot, gloves_slot, shoes_slot)
 	for(var/obj/abstract/screen/pai_rig/O in removed)
 		clear_slot_item(O)
 	objects -= removed
@@ -567,6 +662,10 @@
 	move_obj = null
 	swap_obj = null
 	drop_obj = null
+	rest_obj = null
+	resist_obj = null
+	equip_obj = null
+	aim_obj = null
 	suit_obj = null
 	back_slot = null
 	belt_slot = null
@@ -596,6 +695,10 @@
 	move_obj = null
 	swap_obj = null
 	drop_obj = null
+	rest_obj = null
+	resist_obj = null
+	equip_obj = null
+	aim_obj = null
 	suit_obj = null
 	back_slot = null
 	belt_slot = null
@@ -656,6 +759,12 @@
 		pull_obj.icon_state = (wearer && wearer.pulling) ? "pull1" : "pull0"
 		throw_obj.icon_state = "act_throw_off"
 		move_obj.icon_state = (wearer && wearer.m_intent == M_INTENT_RUN) ? "running" : "walking"
+		rest_obj.icon_state = (wearer && wearer.resting) ? "act_rest_on" : "act_rest_off"
+		//Aim doll: icon_state stays zone_sel; the per-zone overlay follows the
+		//wearer's own zone_sel.selecting (synced on every suit refresh/click).
+		aim_obj.selecting = (wearer && wearer.zone_sel) ? wearer.zone_sel.selecting : LIMB_CHEST
+		aim_obj.overlays.len = 0
+		aim_obj.overlays += image('icons/mob/zone_sel.dmi', "[aim_obj.selecting]")
 		suit_obj.held = wearer ? wearer.get_item_by_slot(slot_wear_suit) : null
 		sync_slot_item(suit_obj, suit_obj.held)
 		//Complete equip/inventory set: each slot shows the atom the human HUD puts
@@ -686,7 +795,7 @@
 		sync_slot_item(shoes_slot, shoes_slot.held)
 	sync_client() //Picks up a client that connected or reconnected after slotting
 
-/datum/pai_rig_hud/proc/handle_click(var/obj/abstract/screen/pai_rig/obj, var/mob/user)
+/datum/pai_rig_hud/proc/handle_click(var/obj/abstract/screen/pai_rig/obj, var/mob/user, var/params)
 	if(!owner || !obj || !(obj in objects))
 		return FALSE
 	if(!owner.holds_controller(user))
@@ -698,5 +807,5 @@
 	var/mob/living/carbon/human/wearer = owner.get_worn_wearer()
 	if(!wearer)
 		return FALSE
-	. = obj.activate(wearer, user)
+	. = obj.activate(wearer, user, params)
 	update()
