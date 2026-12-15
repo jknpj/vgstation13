@@ -135,6 +135,12 @@
 /mob/living/silicon/pai/Login()
 	..()
 	usr << browse_rsc('html/paigrid.png')			// Go ahead and cache the interface resources as early as possible
+	// /mob/Login() ran client.reset_screen(), which drops every HUD object from the
+	// new client's screen; put the rigsuit mirror back if we are slotted (same place
+	// the pAI's own HUD is rebuilt on login).
+	var/obj/item/rig_module/ai_container/rig_ai = get_rig_ai_container()
+	if(rig_ai?.pai_hud)
+		rig_ai.pai_hud.add_to_client(client)
 
 // The card's Destroy kills us, and so does death(), so a running hack has to let go of its timer here.
 /mob/living/silicon/pai/Destroy()

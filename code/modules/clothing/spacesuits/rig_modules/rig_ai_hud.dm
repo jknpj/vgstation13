@@ -9,8 +9,11 @@
 // a client; the client-only remainder (adding them to pilot.client.screen and
 // seeing the sprites) is not exercised by the suite.
 
+// Default icon is the human HUD's default ui_style (human.dm human_hud()):
+// icons/mob/screen1_White.dmi, where hand_active/inactive, intent_* and
+// act_throw_* actually exist. icons/mob/screen1.dmi lacks several of them.
 /obj/abstract/screen/pai_rig
-	icon = 'icons/mob/screen1.dmi'
+	icon = 'icons/mob/screen1_White.dmi'
 	globalscreen = 1
 	var/obj/item/rig_module/ai_container/owner
 	///TRUE for body-control objects (need the full neural link), FALSE for rig-side ones (Hardsuit Control only).
@@ -23,32 +26,43 @@
 
 /obj/abstract/screen/pai_rig/hand
 	name = "hand"
+	icon_state = "hand_inactive"
 	body_side = TRUE
 	var/hand_index = 1
 	var/obj/item/held = null
 
 /obj/abstract/screen/pai_rig/intent
 	name = "intent"
+	icon_state = "intent_help"
 	body_side = TRUE
 
 /obj/abstract/screen/pai_rig/pull
 	name = "pull"
+	icon_state = "pull0"
 	body_side = TRUE
 
 /obj/abstract/screen/pai_rig/throw
 	name = "throw"
+	icon_state = "act_throw_off"
 	body_side = TRUE
 
+// Mirrors the rig module radial button: the toggle_rig_modules action button
+// (datum/action/item_action/toggle_rig_modules, action.dm:248-251).
 /obj/abstract/screen/pai_rig/modules
 	name = "rig modules"
+	icon = 'icons/obj/module.dmi'
+	icon_state = "std_mod"
 
+// Mirrors the human HUD's worn-suit slot (o_clothing inv_box, human.dm:126-135: icon ui_style, state "equip").
 /obj/abstract/screen/pai_rig/suit_storage
 	name = "suit storage"
+	icon_state = "equip"
 	body_side = TRUE
 	var/obj/item/held = null
 
 /obj/abstract/screen/pai_rig/charge
 	name = "rig charge"
+	icon_state = "blank" //maptext readout over an invisible base state
 	mouse_opacity = 0
 
 /obj/abstract/screen/pai_rig/proc/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user)
@@ -103,6 +117,27 @@
 	var/obj/abstract/screen/pai_rig/charge/charge_obj
 	var/list/obj/abstract/screen/pai_rig/objects = list()
 
+/// Adds every mirrored object to a client screen list (idempotent, works on a null list
+/// too, e.g. after Login's reset_screen() empties client.screen).
+/datum/pai_rig_hud/proc/add_to_screen(var/list/screen_list)
+	if(!islist(screen_list))
+		return FALSE
+	screen_list |= objects
+	return TRUE
+
+/// Adds the mirrored objects to a client's screen. Split from add_to_screen so the
+/// registration can be pinned headlessly (no /client can exist in a test).
+/datum/pai_rig_hud/proc/add_to_client(var/client/C)
+	if(!C)
+		return FALSE
+	return add_to_screen(C.screen)
+
+/// Called on slot, on update and from pai/Login() so a client arriving or
+/// reconnecting after slotting gets the objects back (Login runs reset_screen()).
+/datum/pai_rig_hud/proc/sync_client()
+	if(pilot?.client)
+		add_to_client(pilot.client)
+
 /datum/pai_rig_hud/New(var/obj/item/rig_module/ai_container/holder, var/mob/living/silicon/pai/slotted)
 	owner = holder
 	pilot = slotted
@@ -114,8 +149,7 @@
 	charge_obj.owner = holder
 	charge_obj.screen_loc = "EAST-3,SOUTH:[5*PIXEL_MULTIPLIER]"
 	objects = list(modules_obj, charge_obj)
-	if(pilot?.client)
-		pilot.client.screen += objects
+	add_to_client(pilot?.client)
 	update() //Creates the body-side objects if the full neural link is already there
 
 /// Body-control objects (hands, intent, pull, throw, suit storage): only while pai_neural_linked().
@@ -147,8 +181,7 @@
 	suit_obj.screen_loc = ui_oclothing
 	var/list/added = list(left_hand, right_hand, intent_obj, pull_obj, throw_obj, suit_obj)
 	objects += added
-	if(pilot?.client)
-		pilot.client.screen += added
+	sync_client()
 
 /// Drops the body-side objects when the neural link goes away (implant removed mid-session).
 /datum/pai_rig_hud/proc/remove_body_objects()
@@ -198,8 +231,6 @@
 	charge_obj.maptext = C ? "[C.percent()]%" : "--"
 	charge_obj.maptext_width = 64
 	charge_obj.maptext_height = 16
-	if(!charge_obj)
-		charge_obj = new /obj/abstract/screen/pai_rig/charge
 	//Body-side objects follow the current linkage: created when the implant goes in
 	//mid-slot, dropped when it comes out.
 	var/mob/living/silicon/pai/slotted = pilot
@@ -220,6 +251,7 @@
 		pull_obj.icon_state = (wearer && wearer.pulling) ? "pull1" : "pull0"
 		throw_obj.icon_state = "act_throw_off"
 		suit_obj.held = wearer ? wearer.wear_suit : null
+	sync_client() //Picks up a client that connected or reconnected after slotting
 
 /datum/pai_rig_hud/proc/handle_click(var/obj/abstract/screen/pai_rig/obj, var/mob/user)
 	if(!owner || !obj || !(obj in objects))

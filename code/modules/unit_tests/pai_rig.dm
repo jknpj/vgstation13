@@ -1151,3 +1151,56 @@
 	TEST_ASSERT(!(SOFT_AS in pai.software), "The software was not removed after the loop completed.")
 	TEST_ASSERT_EQUAL(pai.ram, ram_before + 5, "The completed uninstall did not refund its RAM.")
 	TEST_ASSERT_EQUAL(pai.uninstallprogress, -1, "The uninstall progress was not reset after completion.")
+
+// Mirrored HUD rendering: every mirrored object has a real icon_state in its icon
+// file (the human HUD default ui_style icons/mob/screen1_White.dmi for the screen
+// objects, icons/obj/module.dmi for the rig modules button like the human action
+// button, and the human worn-suit slot "equip" state for the suit storage slot).
+// add_to_screen() pins the client-screen registration seam headlessly; seeing the
+// sprites on a real client is the live-check item.
+
+/datum/unit_test/pai_rig/mirrored_hud_icons_exist/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/datum/pai_rig_hud/hud = module.pai_hud
+	TEST_ASSERT_EQUAL(hud.objects.len, 8, "The mirrored HUD does not have 8 objects.")
+
+	for(var/obj/abstract/screen/pai_rig/O in hud.objects)
+		TEST_ASSERT(istext(O.icon_state) && O.icon_state != "", "[O.name] ([O.type]) has no icon_state.")
+		TEST_ASSERT(has_icon(O.icon, O.icon_state), "[O.name] ([O.type]) icon_state '[O.icon_state]' does not exist in [O.icon].")
+
+	// The human HUD's own icon file and states for the movement/intent elements.
+	TEST_ASSERT_EQUAL(hud.right_hand.icon, 'icons/mob/screen1_White.dmi', "The hand slots do not use the human HUD icons.")
+	TEST_ASSERT_EQUAL(hud.right_hand.icon_state, "hand_active", "The active hand slot does not show hand_active.")
+	TEST_ASSERT_EQUAL(hud.left_hand.icon_state, "hand_inactive", "The inactive hand slot does not show hand_inactive.")
+	TEST_ASSERT_EQUAL(hud.intent_obj.icon_state, "intent_[wearer.a_intent]", "The intent selector does not show the wearer's intent.")
+	TEST_ASSERT_EQUAL(hud.pull_obj.icon_state, "pull0", "The pull button does not show the idle pull state.")
+	TEST_ASSERT_EQUAL(hud.throw_obj.icon_state, "act_throw_off", "The throw button does not show the idle throw state.")
+	TEST_ASSERT_EQUAL(hud.modules_obj.icon, 'icons/obj/module.dmi', "The rig modules button does not use the human action button icon.")
+	TEST_ASSERT_EQUAL(hud.modules_obj.icon_state, "std_mod", "The rig modules button does not show the human action button state.")
+	TEST_ASSERT_EQUAL(hud.suit_obj.icon_state, "equip", "The suit slot does not show the human worn-suit slot state.")
+
+/datum/unit_test/pai_rig/mirrored_hud_registers_on_a_client_screen/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/datum/pai_rig_hud/hud = module.pai_hud
+	var/list/screen = list()
+
+	TEST_ASSERT_EQUAL(hud.add_to_client(null), FALSE, "add_to_client accepted a null client.")
+	TEST_ASSERT_EQUAL(hud.add_to_screen(screen), TRUE, "add_to_screen refused a screen list.")
+	TEST_ASSERT_EQUAL(screen.len, 8, "Not every mirrored object registered on the screen list.")
+	for(var/obj/abstract/screen/pai_rig/O in hud.objects)
+		TEST_ASSERT(O in screen, "[O.name] ([O.type]) did not register on the screen list.")
+	TEST_ASSERT_EQUAL(hud.add_to_screen(screen), TRUE, "A second registration was refused.")
+	TEST_ASSERT_EQUAL(screen.len, 8, "Registering twice duplicated objects on the screen list.")
+
+	// Registering again after the body objects drop only adds the rig-side pair.
+	for(var/datum/organ/external/organ in rig["wearer"].organs)
+		for(var/obj/item/weapon/implant/rig_neural_link/I in organ.implants)
+			I.remove(null)
+	hud.update()
+	var/list/screen2 = list()
+	hud.add_to_screen(screen2)
+	TEST_ASSERT_EQUAL(screen2.len, 2, "The screen registration did not follow the body-object drop.")
+	TEST_ASSERT(hud.modules_obj in screen2, "The rig modules button did not re-register.")
