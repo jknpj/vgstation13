@@ -30,35 +30,9 @@
 	body_side = TRUE
 	var/hand_index = 1
 	var/obj/item/held = null
-
-/// Draws the held item in the slot with the same construction the human mob uses
-/// for its in-hand overlay (human/update_inv_hand, update_icons.dm:1271-1298): the
-/// item's in-hand icon for this hand's side (inhand_states[left_hand/right_hand]),
-/// its item_state/icon_state, colour, the dimension centring and item offsets.
-/// Empty/invisible hand -> no overlay. hand_slot is the wearer's held_items index
-/// (active_hand or get_inactive_hand_index()).
-/obj/abstract/screen/pai_rig/hand/proc/sync_item_overlay(var/obj/item/I, var/mob/living/carbon/human/wearer, var/hand_slot)
-	overlays = list()
-	if(!I || !wearer || !hand_slot)
-		return
-	if(!I.is_visible())
-		return
-	var/t_state = I.item_state || I.icon_state
-	var/t_inhand_state = I.inhand_states[wearer.get_direction_by_index(hand_slot)]
-	if(!t_inhand_state)
-		return
-	var/icon/check_dimensions = new(t_inhand_state)
-	var/mutable_appearance/hand_overlay = mutable_appearance(t_inhand_state, t_state, -HAND_LAYER)
-	hand_overlay.color = I.color
-	hand_overlay.pixel_x = -1*(check_dimensions.Width() - WORLD_ICON_SIZE)/2
-	hand_overlay.pixel_y = -1*(check_dimensions.Height() - WORLD_ICON_SIZE)/2
-	var/list/offsets = wearer.get_item_offset_by_index(hand_slot)
-	hand_overlay.pixel_x += offsets["x"]
-	hand_overlay.pixel_y += offsets["y"]
-	if(I.dynamic_overlay && I.dynamic_overlay["[HAND_LAYER]-[hand_slot]"])
-		var/mutable_appearance/dyn_overlay = I.dynamic_overlay["[HAND_LAYER]-[hand_slot]"]
-		hand_overlay.overlays += dyn_overlay
-	overlays += hand_overlay
+	///The wearer's actual held item atom while it is registered in the pAI client's
+	///screen for this slot (the human HUD renders the item atom itself, not an overlay).
+	var/obj/item/screen_item = null
 
 /obj/abstract/screen/pai_rig/intent
 	name = "intent"
@@ -145,13 +119,18 @@
 	var/obj/abstract/screen/pai_rig/suit_storage/suit_obj
 	var/obj/abstract/screen/pai_rig/charge/charge_obj
 	var/list/obj/abstract/screen/pai_rig/objects = list()
+	///The wearer's held item atoms currently registered in the pAI client's screen,
+	///one per mirrored hand slot (the human HUD mechanism: the item atom itself).
+	var/list/obj/item/hand_screen_items = list()
 
-/// Adds every mirrored object to a client screen list (idempotent, works on a null list
-/// too, e.g. after Login's reset_screen() empties client.screen).
+/// Adds every mirrored object and the registered held item atoms to a client screen
+/// list (idempotent, works on a null list too, e.g. after Login's reset_screen()
+/// empties client.screen).
 /datum/pai_rig_hud/proc/add_to_screen(var/list/screen_list)
 	if(!islist(screen_list))
 		return FALSE
 	screen_list |= objects
+	screen_list |= hand_screen_items
 	return TRUE
 
 /// Adds the mirrored objects to a client's screen. Split from add_to_screen so the
@@ -166,6 +145,33 @@
 /datum/pai_rig_hud/proc/sync_client()
 	if(pilot?.client)
 		add_to_client(pilot.client)
+
+/// Mirrors the human HUD's hand slot rendering: the wearer's held item atom itself is
+/// put in the pAI client's screen (human put_in_hand adds it to the wearer's client
+/// screen and human/update_inv_hand sets its screen_loc to get_held_item_ui_location).
+/// The atom is shared between both clients; the wearer's own screen entry is untouched.
+/datum/pai_rig_hud/proc/sync_hand_item(var/obj/abstract/screen/pai_rig/hand/hand, var/obj/item/I, var/mob/living/carbon/human/wearer, var/hand_slot)
+	if(!hand)
+		return
+	if(hand.screen_item == I)
+		return
+	clear_hand_item(hand)
+	if(!I || !wearer || !hand_slot)
+		return
+	hand.screen_item = I
+	hand_screen_items |= I
+	if(pilot?.client)
+		pilot.client.screen |= I
+
+/// Drops one hand's item atom from the pAI client's screen (never from the wearer's).
+/datum/pai_rig_hud/proc/clear_hand_item(var/obj/abstract/screen/pai_rig/hand/hand)
+	if(!hand?.screen_item)
+		return
+	var/obj/item/I = hand.screen_item
+	hand.screen_item = null
+	hand_screen_items -= I
+	if(pilot?.client && !(I in hand_screen_items))
+		pilot.client.screen -= I
 
 /datum/pai_rig_hud/New(var/obj/item/rig_module/ai_container/holder, var/mob/living/silicon/pai/slotted)
 	owner = holder
@@ -188,14 +194,21 @@
 	var/mob/living/silicon/pai/slotted = pilot
 	if(!owner.pai_neural_linked(slotted))
 		return
+	//Same location the human HUD gives its hand slot objects (init_hand_icons uses
+	//get_held_item_ui_location), so the held item atom registered by sync_hand_item()
+	//lines up on top of the slot.
+	var/mob/living/carbon/human/wearer = owner.get_worn_wearer()
+	//Hand objects are held_items slots, like the human HUD: right_hand is hand index 1
+	//(GRASP_RIGHT_HAND) and left_hand is index 2, at the same get_held_item_ui_location
+	//the human HUD uses, so the registered item atom lines up on top of its slot.
 	left_hand = new /obj/abstract/screen/pai_rig/hand
 	left_hand.owner = owner
-	left_hand.hand_index = 1
-	left_hand.screen_loc = ui_swaphand1
+	left_hand.hand_index = 2
+	left_hand.screen_loc = wearer ? wearer.get_held_item_ui_location(2) : ui_swaphand2
 	right_hand = new /obj/abstract/screen/pai_rig/hand
 	right_hand.owner = owner
-	right_hand.hand_index = 2
-	right_hand.screen_loc = ui_swaphand2
+	right_hand.hand_index = 1
+	right_hand.screen_loc = wearer ? wearer.get_held_item_ui_location(1) : ui_swaphand1
 	intent_obj = new /obj/abstract/screen/pai_rig/intent
 	intent_obj.owner = owner
 	intent_obj.screen_loc = ui_acti
@@ -216,6 +229,8 @@
 /datum/pai_rig_hud/proc/remove_body_objects()
 	if(!left_hand)
 		return
+	clear_hand_item(left_hand)
+	clear_hand_item(right_hand)
 	var/list/removed = list(left_hand, right_hand, intent_obj, pull_obj, throw_obj, suit_obj)
 	objects -= removed
 	if(pilot?.client && pilot.client.screen)
@@ -234,6 +249,7 @@
 	for(var/obj/abstract/screen/pai_rig/O in objects)
 		qdel(O)
 	objects.Cut()
+	hand_screen_items.Cut()
 	left_hand = null
 	right_hand = null
 	intent_obj = null
@@ -249,6 +265,7 @@
 /datum/pai_rig_hud/proc/remove_from_client()
 	if(pilot?.client && pilot.client.screen)
 		pilot.client.screen -= objects
+		pilot.client.screen -= hand_screen_items
 
 /// Refreshes the mirrored state from the wearer and the rig.
 /datum/pai_rig_hud/proc/update()
@@ -268,16 +285,18 @@
 	else
 		remove_body_objects()
 	if(left_hand)
-		var/obj/item/active_item = wearer ? wearer.get_active_hand() : null
-		var/obj/item/inactive_item = wearer ? wearer.get_inactive_hand() : null
-		left_hand.held = inactive_item
-		right_hand.held = active_item
-		left_hand.icon_state = "hand_inactive"
-		right_hand.icon_state = "hand_active"
-		right_hand.name = "hand: [active_item ? active_item.name : "empty"]"
-		left_hand.name = "hand: [inactive_item ? inactive_item.name : "empty"]"
-		right_hand.sync_item_overlay(active_item, wearer, wearer ? wearer.active_hand : 0)
-		left_hand.sync_item_overlay(inactive_item, wearer, wearer ? wearer.get_inactive_hand_index() : 0)
+		//Slots are held_items indexes (right_hand = 1, left_hand = 2); the active-hand
+		//styling moves between them on swap, exactly like the human HUD's hand objects.
+		var/obj/item/right_item = wearer ? wearer.get_held_item_by_index(1) : null
+		var/obj/item/left_item = wearer ? wearer.get_held_item_by_index(2) : null
+		right_hand.held = right_item
+		left_hand.held = left_item
+		right_hand.icon_state = (wearer && wearer.active_hand == 1) ? "hand_active" : "hand_inactive"
+		left_hand.icon_state = (wearer && wearer.active_hand == 2) ? "hand_active" : "hand_inactive"
+		right_hand.name = "hand: [right_item ? right_item.name : "empty"]"
+		left_hand.name = "hand: [left_item ? left_item.name : "empty"]"
+		sync_hand_item(right_hand, right_item, wearer, 1)
+		sync_hand_item(left_hand, left_item, wearer, 2)
 		intent_obj.icon_state = "intent_[wearer ? wearer.a_intent : "help"]"
 		pull_obj.icon_state = (wearer && wearer.pulling) ? "pull1" : "pull0"
 		throw_obj.icon_state = "act_throw_off"

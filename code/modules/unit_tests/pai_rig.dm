@@ -1205,71 +1205,77 @@
 	TEST_ASSERT_EQUAL(screen2.len, 2, "The screen registration did not follow the body-object drop.")
 	TEST_ASSERT(hud.modules_obj in screen2, "The rig modules button did not re-register.")
 
-// Mirrored hand slots show the held item: each slot overlays the wearer's
-// corresponding held item with the human in-hand overlay construction
-// (human/update_inv_hand: inhand_states side icon, item_state/icon_state, colour,
-// dimension centring and item offsets). Empty hand -> no overlays.
+// Mirrored hand slots show the held item the same way the human HUD does: the
+// wearer's actual held item atom is registered in the pAI client's screen at the
+// hand-slot location human/update_inv_hand gives it (put_in_hand adds the same atom
+// to the wearer's own client screen; a screen list is per client, so both see it).
+// The slot background keeps its hand_active/hand_inactive icon underneath.
 
-/datum/unit_test/pai_rig/mirrored_hands_overlay_the_held_item/start()
+/datum/unit_test/pai_rig/mirrored_hands_show_the_held_item/start()
 	var/list/rig = make_worn_rig()
 	var/obj/item/rig_module/ai_container/module = rig["module"]
 	var/mob/living/carbon/human/wearer = rig["wearer"]
 	var/datum/pai_rig_hud/hud = module.pai_hud
-	TEST_ASSERT_EQUAL(hud.right_hand.overlays.len, 0, "An empty active hand already has a slot overlay.")
-	TEST_ASSERT_EQUAL(hud.left_hand.overlays.len, 0, "An empty inactive hand already has a slot overlay.")
+	TEST_ASSERT_NULL(hud.right_hand.screen_item, "An empty right hand already registered an item atom.")
+	TEST_ASSERT_NULL(hud.left_hand.screen_item, "An empty left hand already registered an item atom.")
+	TEST_ASSERT_EQUAL(hud.hand_screen_items.len, 0, "An empty HUD already has registered hand items.")
+	TEST_ASSERT_EQUAL(hud.right_hand.screen_loc, wearer.get_held_item_ui_location(1), "The mirrored right-hand slot is not at the human hand-slot location.")
+	TEST_ASSERT_EQUAL(hud.left_hand.screen_loc, wearer.get_held_item_ui_location(2), "The mirrored left-hand slot is not at the human hand-slot location.")
 
-	// Item in the active hand (held_items[active_hand], right-hand in-hand icon).
-	var/obj/item/weapon/pen/pen = allocate(/obj/item/weapon/pen, wearer)
-	TEST_ASSERT_EQUAL(wearer.put_in_active_hand(pen), TRUE, "The pen could not be put in the wearer's active hand.")
+	// Crowbar in the right (active) hand: the actual atom is registered for the pAI client.
+	var/obj/item/tool/crowbar/crowbar = allocate(/obj/item/tool/crowbar, wearer)
+	TEST_ASSERT_EQUAL(wearer.put_in_active_hand(crowbar), TRUE, "The crowbar could not be put in the wearer's active hand.")
 	module.refresh_pai_hud()
-	TEST_ASSERT_EQUAL(hud.right_hand.held, pen, "The active hand slot does not track the held pen.")
-	TEST_ASSERT_EQUAL(hud.right_hand.overlays.len, 1, "The active hand slot does not overlay the held item.")
-	TEST_ASSERT_EQUAL(hud.left_hand.overlays.len, 0, "The empty inactive hand gained an overlay.")
-	var/overlay = hud.right_hand.overlays[1]
-	var/expected_icon = pen.inhand_states[wearer.get_direction_by_index(wearer.active_hand)]
-	var/expected_state = pen.item_state || pen.icon_state
-	TEST_ASSERT_EQUAL(overlay:icon, expected_icon, "The hand slot overlay does not use the held item's in-hand icon.")
-	TEST_ASSERT_EQUAL(overlay:icon_state, expected_state, "The hand slot overlay does not use the held item's in-hand state.")
-	TEST_ASSERT(has_icon(overlay:icon, overlay:icon_state), "The hand slot overlay state does not exist in its icon.")
-	var/icon/check_dimensions = new(expected_icon)
-	var/list/offsets = wearer.get_item_offset_by_index(wearer.active_hand)
-	TEST_ASSERT_EQUAL(overlay:pixel_x, -1*(check_dimensions.Width() - WORLD_ICON_SIZE)/2 + offsets["x"], "The hand slot overlay pixel_x does not match the human construction.")
-	TEST_ASSERT_EQUAL(overlay:pixel_y, -1*(check_dimensions.Height() - WORLD_ICON_SIZE)/2 + offsets["y"], "The hand slot overlay pixel_y does not match the human construction.")
-	TEST_ASSERT_EQUAL(hud.right_hand.icon_state, "hand_active", "The active hand slot lost its active styling.")
+	TEST_ASSERT_EQUAL(hud.right_hand.held, crowbar, "The right-hand slot does not track the held crowbar.")
+	TEST_ASSERT_EQUAL(hud.right_hand.screen_item, crowbar, "The right-hand slot did not register the crowbar atom.")
+	TEST_ASSERT_NULL(hud.left_hand.screen_item, "The empty left hand registered an item atom.")
+	TEST_ASSERT_EQUAL(hud.hand_screen_items.len, 1, "The HUD registered more than the right hand's item.")
+	TEST_ASSERT(crowbar in hud.hand_screen_items, "The crowbar atom is not in the HUD's registered hand items.")
+	TEST_ASSERT_EQUAL(crowbar.screen_loc, wearer.get_held_item_ui_location(1, crowbar), "The registered crowbar is not at the human right-hand location.")
+	TEST_ASSERT_EQUAL(hud.right_hand.icon_state, "hand_active", "The active right-hand slot lost its active styling.")
+	var/list/screen = list()
+	hud.add_to_screen(screen)
+	TEST_ASSERT(crowbar in screen, "The registered crowbar is not added with the mirrored HUD screen objects.")
 
-	// Item in the inactive hand: the other slot overlays independently.
+	// Left hand: the other slot registers independently.
 	var/obj/item/weapon/pen/second_pen = allocate(/obj/item/weapon/pen, wearer)
-	TEST_ASSERT_EQUAL(wearer.put_in_inactive_hand(second_pen), TRUE, "The second pen could not be put in the inactive hand.")
+	TEST_ASSERT_EQUAL(wearer.put_in_inactive_hand(second_pen), TRUE, "The pen could not be put in the left hand.")
 	module.refresh_pai_hud()
-	TEST_ASSERT_EQUAL(hud.left_hand.held, second_pen, "The inactive hand slot does not track its held pen.")
-	TEST_ASSERT_EQUAL(hud.left_hand.overlays.len, 1, "The inactive hand slot does not overlay its held item.")
-	TEST_ASSERT_EQUAL(hud.right_hand.overlays.len, 1, "The active hand overlay changed when the inactive hand was filled.")
-	TEST_ASSERT_EQUAL(hud.left_hand.overlays[1]:icon, second_pen.inhand_states[wearer.get_direction_by_index(wearer.get_inactive_hand_index())], "The inactive slot does not use the left-hand in-hand icon.")
-	TEST_ASSERT_EQUAL(hud.left_hand.icon_state, "hand_inactive", "The inactive hand slot lost its inactive styling.")
+	TEST_ASSERT_EQUAL(hud.left_hand.held, second_pen, "The left-hand slot does not track its held pen.")
+	TEST_ASSERT_EQUAL(hud.left_hand.screen_item, second_pen, "The left-hand slot did not register the pen atom.")
+	TEST_ASSERT_EQUAL(hud.right_hand.screen_item, crowbar, "Registering the left hand disturbed the right hand.")
+	TEST_ASSERT_EQUAL(hud.hand_screen_items.len, 2, "The HUD did not register both held items.")
+	TEST_ASSERT_EQUAL(second_pen.screen_loc, wearer.get_held_item_ui_location(2, second_pen), "The registered pen is not at the human left-hand location.")
 
-	// Swap hands: the active slot follows the new active item and its hand side.
+	// Swapping hands moves the active styling, not the items: each registration stays
+	// with its held_items slot and keeps lining up with that slot's background.
 	wearer.swap_hand()
 	module.refresh_pai_hud()
-	TEST_ASSERT_EQUAL(hud.right_hand.held, second_pen, "After the swap the active slot does not show the new active item.")
-	TEST_ASSERT_EQUAL(hud.left_hand.held, pen, "After the swap the inactive slot does not show the new inactive item.")
-	TEST_ASSERT_EQUAL(hud.right_hand.overlays[1]:icon, second_pen.inhand_states[wearer.get_direction_by_index(wearer.active_hand)], "The swapped active overlay does not use the active hand's in-hand icon.")
+	TEST_ASSERT_EQUAL(hud.right_hand.screen_item, crowbar, "The right-hand registration moved on swap.")
+	TEST_ASSERT_EQUAL(hud.left_hand.screen_item, second_pen, "The left-hand registration moved on swap.")
+	TEST_ASSERT_EQUAL(hud.hand_screen_items.len, 2, "The swap left stale or duplicate hand item registrations.")
+	TEST_ASSERT_EQUAL(hud.right_hand.icon_state, "hand_inactive", "The swapped-out right hand did not become inactive.")
+	TEST_ASSERT_EQUAL(hud.left_hand.icon_state, "hand_active", "The swapped-in left hand did not become active.")
 
-	// Dropping clears the overlay on that slot only.
-	TEST_ASSERT(wearer.drop_item(second_pen), "The active-hand pen could not be dropped.")
+	// Dropping clears only that hand's registration.
+	TEST_ASSERT(wearer.drop_item(crowbar), "The right-hand crowbar could not be dropped.")
 	module.refresh_pai_hud()
-	TEST_ASSERT_EQUAL(hud.right_hand.overlays.len, 0, "Dropping the active-hand item left its overlay.")
-	TEST_ASSERT_EQUAL(hud.left_hand.overlays.len, 1, "Dropping the active-hand item cleared the inactive overlay.")
-	TEST_ASSERT(wearer.drop_item(pen), "The inactive-hand pen could not be dropped.")
+	TEST_ASSERT_NULL(hud.right_hand.screen_item, "Dropping the right-hand item left it registered.")
+	TEST_ASSERT(!(crowbar in hud.hand_screen_items), "The dropped crowbar is still in the registered hand items.")
+	TEST_ASSERT_EQUAL(hud.left_hand.screen_item, second_pen, "Dropping the right-hand item cleared the left-hand registration.")
+	TEST_ASSERT_EQUAL(hud.hand_screen_items.len, 1, "Dropping the right-hand item did not drop its registration.")
+	TEST_ASSERT(wearer.drop_item(second_pen), "The left-hand pen could not be dropped.")
 	module.refresh_pai_hud()
-	TEST_ASSERT_EQUAL(hud.left_hand.overlays.len, 0, "Dropping the inactive-hand item left its overlay.")
+	TEST_ASSERT_NULL(hud.left_hand.screen_item, "Dropping the left-hand item left it registered.")
+	TEST_ASSERT_EQUAL(hud.hand_screen_items.len, 0, "The empty hands still have registered items.")
 
-/datum/unit_test/pai_rig/mirrored_hands_overlay_before_slotting/start()
+/datum/unit_test/pai_rig/mirrored_hands_show_the_item_before_slotting/start()
 	var/mob/living/carbon/human/wearer = make_user()
-	var/obj/item/weapon/pen/pen = allocate(/obj/item/weapon/pen, wearer)
-	TEST_ASSERT_EQUAL(wearer.put_in_active_hand(pen), TRUE, "The pen could not be put in the wearer's active hand.")
+	var/obj/item/tool/crowbar/crowbar = allocate(/obj/item/tool/crowbar, wearer)
+	TEST_ASSERT_EQUAL(wearer.put_in_active_hand(crowbar), TRUE, "The crowbar could not be put in the wearer's active hand.")
 	var/list/rig = make_worn_rig(wearer)
 	var/datum/pai_rig_hud/hud = rig["module"].pai_hud
-	TEST_ASSERT_EQUAL(hud.right_hand.overlays.len, 1, "Slotting the pAI did not overlay the item the wearer was already holding.")
+	TEST_ASSERT_EQUAL(hud.right_hand.screen_item, crowbar, "Slotting the pAI did not register the item the wearer was already holding.")
 
 /datum/unit_test/pai_rig/mirrored_hands_follow_pai_pickup_and_throw/start()
 	var/list/rig = make_worn_rig()
@@ -1277,18 +1283,53 @@
 	var/mob/living/silicon/pai/pai = rig["pai"]
 	var/mob/living/carbon/human/wearer = rig["wearer"]
 	var/datum/pai_rig_hud/hud = module.pai_hud
-	var/obj/item/weapon/pen/pen = allocate(/obj/item/weapon/pen, get_step(wearer, EAST))
+	var/obj/item/tool/crowbar/crowbar = allocate(/obj/item/tool/crowbar, get_step(wearer, EAST))
 
 	// The click path refreshes the HUD itself: no manual update() here.
-	TEST_ASSERT_EQUAL(module.on_integrated_pai_click(pai, pen, ""), TRUE, "The pAI could not pick up the pen for the overlay pin.")
-	TEST_ASSERT_EQUAL(hud.right_hand.held, pen, "The active slot did not track the picked-up pen.")
-	TEST_ASSERT_EQUAL(hud.right_hand.overlays.len, 1, "The pickup click did not overlay the held item in the hand slot.")
-	TEST_ASSERT_EQUAL(hud.right_hand.overlays[1]:icon, pen.inhand_states[wearer.get_direction_by_index(wearer.active_hand)], "The pickup overlay does not use the held item's in-hand icon.")
-	TEST_ASSERT_EQUAL(hud.right_hand.overlays[1]:icon_state, pen.item_state || pen.icon_state, "The pickup overlay does not use the held item's in-hand state.")
-	TEST_ASSERT_EQUAL(hud.left_hand.overlays.len, 0, "The empty inactive slot gained an overlay after the pickup.")
+	TEST_ASSERT_EQUAL(module.on_integrated_pai_click(pai, crowbar, ""), TRUE, "The pAI could not pick up the crowbar for the hand pin.")
+	TEST_ASSERT_EQUAL(hud.right_hand.held, crowbar, "The active slot did not track the picked-up crowbar.")
+	TEST_ASSERT_EQUAL(hud.right_hand.screen_item, crowbar, "The pickup click did not register the crowbar atom for the pAI client.")
+	TEST_ASSERT(crowbar in hud.hand_screen_items, "The picked-up crowbar is not in the registered hand items.")
+	TEST_ASSERT_NULL(hud.left_hand.screen_item, "The empty inactive slot registered an item after the pickup.")
 
-	// The throw key refreshes the HUD too and the empty hand drops its overlay.
+	// The throw key refreshes the HUD too and the empty hand drops its registration.
 	pai.dir = EAST
-	TEST_ASSERT_EQUAL(module.throwkey_integrated_pai(pai), TRUE, "The pAI could not throw the held pen for the overlay pin.")
+	TEST_ASSERT_EQUAL(module.throwkey_integrated_pai(pai), TRUE, "The pAI could not throw the held crowbar for the hand pin.")
 	TEST_ASSERT_EQUAL(hud.right_hand.held, null, "The slot still tracks the thrown item.")
-	TEST_ASSERT_EQUAL(hud.right_hand.overlays.len, 0, "Throwing the item left its overlay in the hand slot.")
+	TEST_ASSERT_NULL(hud.right_hand.screen_item, "Throwing the item left it registered for the pAI client.")
+	TEST_ASSERT_EQUAL(hud.hand_screen_items.len, 0, "The thrown item stayed in the registered hand items.")
+
+/datum/unit_test/pai_rig/mirrored_hand_items_leave_with_the_link/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/datum/pai_rig_hud/hud = module.pai_hud
+	var/obj/item/tool/crowbar/crowbar = allocate(/obj/item/tool/crowbar, wearer)
+	TEST_ASSERT_EQUAL(wearer.put_in_active_hand(crowbar), TRUE, "The crowbar could not be put in the wearer's active hand.")
+	module.refresh_pai_hud()
+	TEST_ASSERT_EQUAL(hud.right_hand.screen_item, crowbar, "The active hand did not register the crowbar before the unlink.")
+
+	// Implant removed mid-session: the body objects and their item registrations go.
+	for(var/datum/organ/external/organ in wearer.organs)
+		for(var/obj/item/weapon/implant/rig_neural_link/I in organ.implants)
+			I.remove(null)
+	module.refresh_pai_hud()
+	TEST_ASSERT_NULL(hud.right_hand, "The body-side hand objects survived losing the neural link.")
+	TEST_ASSERT_EQUAL(hud.hand_screen_items.len, 0, "The hand item registrations survived losing the neural link.")
+	TEST_ASSERT_EQUAL(crowbar.loc, wearer, "Unlinking moved the wearer's held crowbar.")
+
+	// Link back: the body objects and the registration return.
+	TEST_ASSERT(implant_neural_link(wearer), "The neural link implant could not be reinserted.")
+	module.refresh_pai_hud()
+	TEST_ASSERT_NOTNULL(hud.right_hand, "The body-side hand objects did not return with the neural link.")
+	TEST_ASSERT_EQUAL(hud.right_hand.screen_item, crowbar, "The hand item registration did not return with the neural link.")
+
+	// Eject: the HUD datum is destroyed and its registrations are dropped.
+	var/mob/living/carbon/human/user = make_user()
+	usr = user
+	call(module, /atom/movable/proc/remove_pai)()
+	usr = null
+	TEST_ASSERT_NULL(module.pai_hud, "Ejecting left the mirrored HUD behind.")
+	TEST_ASSERT(QDELETED(hud), "Ejecting did not destroy the mirrored HUD datum.")
+	TEST_ASSERT_EQUAL(hud.hand_screen_items.len, 0, "Ejecting left hand item registrations behind.")
+	TEST_ASSERT_EQUAL(crowbar.loc, wearer, "Ejecting moved the wearer's held crowbar.")
