@@ -463,12 +463,25 @@
 		return FALSE
 	return show_storage_to(S.hold, user)
 
+///Cell must be able to pay the per-action neural-link cost before the action is
+///forwarded (same use() failure semantics as the passive drain).
+/obj/item/rig_module/ai_container/proc/can_pay_nl_action(var/mob/living/silicon/pai/user)
+	if(!pai_neural_linked(user))
+		return null
+	var/obj/item/weapon/cell/C = rig?.get_cell()
+	if(!C || C.charge < RIG_NL_ACTION_POWER)
+		return null
+	return C
+
 // Click-to-interact: the pAI borrows the wearer's hands through the wearer's own
 // click path. Precedent for an actor-parameterised click in this stack is the mech
 // occupant: /mob/proc/ClickOn routes to M.click_action(A, src) (click.dm:121).
 // No wearer-state gate (user decision: anytime, like mech equipment clicks): whatever
 // the wearer's own ClickOn enforces applies, so an unconscious wearer refuses at
 // ClickOn's isStunned() check.
+// ClickOn has no return value, so the per-action cost is charged per click that
+// passes the link, wearer and adjacency gates (a forwarded click; ClickOn's own
+// refusal still spent the forwarding attempt).
 /obj/item/rig_module/ai_container/on_integrated_pai_click(var/mob/living/silicon/pai/user, var/atom/A, var/params)
 	if(!pai_neural_linked(user))
 		return FALSE
@@ -478,6 +491,11 @@
 	//Same range rule ClickOn itself uses (click.dm:150): A.Adjacent(wearer), which
 	//counts carried and worn items as adjacent.
 	if(!A.Adjacent(wearer))
+		return FALSE
+	var/obj/item/weapon/cell/C = can_pay_nl_action(user)
+	if(!C)
+		return FALSE
+	if(!C.use(RIG_NL_ACTION_POWER))
 		return FALSE
 	var/prev_usr = usr
 	usr = wearer //Act as the wearer, as a player's own click would (src and usr are the wearer)
@@ -500,12 +518,18 @@
 	var/turf/target = get_step(get_turf(wearer), user.dir)
 	if(!target)
 		return FALSE
+	var/obj/item/weapon/cell/C = can_pay_nl_action(user)
+	if(!C)
+		return FALSE
 	var/prev_usr = usr
 	usr = wearer
 	wearer.throw_item(target) //The wearer's own throw path (human/throw_item has no return value)
 	usr = prev_usr
+	var/threw = wearer.get_active_hand() != item
+	if(threw) //Successful throw: the item left the hand, so charge the action cost once.
+		C.use(RIG_NL_ACTION_POWER)
 	refresh_pai_hud()
-	return wearer.get_active_hand() != item
+	return threw
 
 // Neural link: the wearer implant is the physical half of the AV-style body link.
 // It is inert alone; the paired pAI needs the Neural Link software (SOFT_NL) and the
@@ -524,7 +548,18 @@
 				return TRUE
 	return FALSE
 
-///Body control needs all three: slotted controller, Neural Link software, wearer implant.
+///Passive neural-link drain: rides rig.dm process_rig_modules() like every other
+///module (get_power_usage is called once per 2-second tick for an activated module).
+///Only a live neural link draws power; Hardsuit Control alone or an empty slot draws 0.
+/obj/item/rig_module/ai_container/get_power_usage()
+	var/mob/living/silicon/pai/pilot = integratedpai?.pai
+	if(pilot && pai_neural_linked(pilot))
+		return RIG_NL_PASSIVE_POWER
+	return 0
+
+///Body control needs all three (slotted controller, Neural Link software, wearer
+///implant) and a live rig cell: a dead cell drops the link (hands/throw/move and
+///the body HUD refuse); rig-side Hardsuit Control verbs keep their own checks.
 /obj/item/rig_module/ai_container/proc/pai_neural_linked(var/mob/user)
 	if(!holds_controller(user))
 		return FALSE
@@ -532,7 +567,9 @@
 	if(!istype(P) || !(SOFT_NL in P.software))
 		return FALSE
 	var/mob/living/carbon/human/wearer = get_worn_wearer()
-	return wearer ? has_neural_link(wearer) : FALSE
+	if(!wearer || !has_neural_link(wearer))
+		return FALSE
+	return rig.has_cell_charge()
 
 ///Hardsuit Control and Neural Link cannot be uninstalled while slotted in this rig.
 /mob/living/silicon/pai/proc/can_uninstall_rig_software(var/target)

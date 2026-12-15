@@ -37,3 +37,12 @@
 // Integrated intelligence (pAI) module: cell charge and cooldown per driven step.
 #define RIG_AI_MOVE_DELAY 10 // deciseconds between AI-driven steps
 #define RIG_AI_MOVE_POWER 5  // cell charge per AI-driven step
+
+// Neural-link power draw (pAI slotted with SOFT_NL + wearer implant + live cell).
+// Passive: 1 charge per 2-second object process tick (rig.dm process_rig_modules),
+// the same as the helmet light (RIG_LIGHT_POWER_USAGE 1) and the emp/rad shield
+// modules (active_power_usage 1): 1800/h, ~18% of the 10000 sundowner cell per hour.
+// Per action: 5 charge per forwarded body-control click or throw, matching one
+// AI-driven step (RIG_AI_MOVE_POWER 5); movement keeps its own 5/step cost.
+#define RIG_NL_PASSIVE_POWER 1
+#define RIG_NL_ACTION_POWER 5

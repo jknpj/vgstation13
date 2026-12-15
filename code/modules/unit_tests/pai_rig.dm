@@ -1913,3 +1913,113 @@
 	module.refresh_pai_hud()
 	TEST_ASSERT_NULL(hud.gun_mode_obj, "The gun-mode toggle survived losing the neural link.")
 
+
+// Neural-link power draw: passive linked drain rides rig.process_rig_modules()
+// through get_power_usage(); dead cells drop the link; forwarded body-control
+// clicks and successful throws pay RIG_NL_ACTION_POWER; movement stays 5/step.
+
+/datum/unit_test/pai_rig/neural_link_passive_drain/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/obj/item/clothing/suit/space/rig/suit = rig["suit"]
+	// Passive modules activate with the sealed suit (initialize_suit activates every
+	// installed module); process_rig_modules drains each activated module per tick.
+	module.activated = TRUE
+	suit.activated = TRUE
+	var/before = suit.cell.charge
+	suit.process_rig_modules()
+	TEST_ASSERT_EQUAL(suit.cell.charge, before - RIG_NL_PASSIVE_POWER, "A linked process tick did not drain RIG_NL_PASSIVE_POWER.")
+	suit.process_rig_modules()
+	TEST_ASSERT_EQUAL(suit.cell.charge, before - 2 * RIG_NL_PASSIVE_POWER, "The second linked process tick did not drain the passive rate.")
+
+	// Hardsuit Control alone (no Neural Link/implant): zero drain.
+	var/list/hc = make_worn_rig(null, null, FALSE, FALSE)
+	var/obj/item/rig_module/ai_container/hc_module = hc["module"]
+	var/obj/item/clothing/suit/space/rig/hc_suit = hc["suit"]
+	hc_module.activated = TRUE
+	hc_suit.activated = TRUE
+	var/hc_before = hc_suit.cell.charge
+	hc_suit.process_rig_modules()
+	TEST_ASSERT_EQUAL(hc_suit.cell.charge, hc_before, "A Hardsuit-Control-only slot drained the cell.")
+
+	// Unslotted module (no pAI card): zero drain.
+	var/obj/item/clothing/suit/space/rig/empty_suit = make_suit()
+	var/obj/item/rig_module/ai_container/empty_module = make_module()
+	TEST_ASSERT_EQUAL(empty_suit.install_module(empty_module, null), TRUE, "The empty ai_container could not be installed.")
+	empty_module.activated = TRUE
+	empty_suit.activated = TRUE
+	var/empty_before = empty_suit.cell.charge
+	empty_suit.process_rig_modules()
+	TEST_ASSERT_EQUAL(empty_suit.cell.charge, empty_before, "An unslotted ai_container drained the cell.")
+
+/datum/unit_test/pai_rig/dead_cell_drops_the_neural_link/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/obj/item/clothing/suit/space/rig/suit = rig["suit"]
+	suit.cell.charge = 0
+	TEST_ASSERT_EQUAL(module.pai_neural_linked(pai), FALSE, "The neural link stayed up on a dead cell.")
+
+	var/turf/adjacent = get_step(wearer, EAST)
+	var/obj/item/weapon/pen/pen = allocate(/obj/item/weapon/pen, adjacent)
+	TEST_ASSERT_EQUAL(module.on_integrated_pai_click(pai, pen, ""), FALSE, "Hands worked on a dead cell.")
+	TEST_ASSERT_EQUAL(pen.loc, adjacent, "A dead-cell click moved the pen.")
+	var/obj/item/weapon/pen/held = allocate(/obj/item/weapon/pen, wearer)
+	TEST_ASSERT_EQUAL(wearer.put_in_active_hand(held), TRUE, "The pen could not be put in the active hand.")
+	pai.dir = EAST
+	TEST_ASSERT_EQUAL(module.throwkey_integrated_pai(pai), FALSE, "Throw worked on a dead cell.")
+	TEST_ASSERT_EQUAL(wearer.get_active_hand(), held, "The dead-cell throw took the item.")
+	wearer.stat = UNCONSCIOUS
+	var/turf/before = get_turf(wearer)
+	TEST_ASSERT_EQUAL(module.pAImove(pai, EAST), FALSE, "Movement worked on a dead cell.")
+	TEST_ASSERT_EQUAL(suit.forced_move(EAST, pai), FALSE, "forced_move worked on a dead cell.")
+	TEST_ASSERT_EQUAL(get_turf(wearer), before, "The wearer moved on a dead cell.")
+
+	// Body HUD follows the predicate change; rig-side objects and check-charge stay.
+	module.refresh_pai_hud()
+	TEST_ASSERT_NULL(module.pai_hud.left_hand, "Body HUD hands stayed on a dead cell.")
+	TEST_ASSERT_NULL(module.pai_hud.aim_obj, "Body HUD aim stayed on a dead cell.")
+	TEST_ASSERT_NULL(module.pai_hud.back_slot, "Body HUD inventory stayed on a dead cell.")
+	TEST_ASSERT_EQUAL(module.pai_hud.objects.len, 3, "Rig-side objects were dropped on a dead cell.")
+	TEST_ASSERT_EQUAL(module.ai_check_charge(pai), TRUE, "Check charge stopped working on a dead cell.")
+
+/datum/unit_test/pai_rig/neural_link_action_costs/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/obj/item/clothing/suit/space/rig/suit = rig["suit"]
+	var/start_charge = suit.cell.charge
+
+	// Forwarded click: charged exactly once.
+	var/turf/adjacent = get_step(wearer, EAST)
+	var/obj/item/weapon/pen/pen = allocate(/obj/item/weapon/pen, adjacent)
+	TEST_ASSERT_EQUAL(module.on_integrated_pai_click(pai, pen, ""), TRUE, "The linked pickup click was refused.")
+	TEST_ASSERT_EQUAL(wearer.get_active_hand(), pen, "The pickup click did not move the pen to the wearer's hand.")
+	TEST_ASSERT_EQUAL(suit.cell.charge, start_charge - RIG_NL_ACTION_POWER, "A forwarded click did not charge exactly RIG_NL_ACTION_POWER.")
+
+	// Successful throw: charged exactly once.
+	pai.dir = EAST
+	var/before_throw = suit.cell.charge
+	TEST_ASSERT_EQUAL(module.throwkey_integrated_pai(pai), TRUE, "The linked throw was refused.")
+	TEST_ASSERT_EQUAL(suit.cell.charge, before_throw - RIG_NL_ACTION_POWER, "A successful throw did not charge exactly RIG_NL_ACTION_POWER.")
+
+	// Refused attempts deduct nothing: out of range, foreign pAI, empty-hand throw.
+	var/obj/item/weapon/pen/far_pen = allocate(/obj/item/weapon/pen, get_step(adjacent, EAST))
+	var/before_refusals = suit.cell.charge
+	TEST_ASSERT_EQUAL(module.on_integrated_pai_click(pai, far_pen, ""), FALSE, "An out-of-range click was forwarded.")
+	TEST_ASSERT_EQUAL(suit.cell.charge, before_refusals, "An out-of-range click charged the cell.")
+	var/mob/living/silicon/pai/stranger = make_pai()
+	var/obj/item/weapon/pen/other_pen = allocate(/obj/item/weapon/pen, adjacent)
+	TEST_ASSERT_EQUAL(module.on_integrated_pai_click(stranger, other_pen, ""), FALSE, "A foreign pAI click was forwarded.")
+	TEST_ASSERT_EQUAL(suit.cell.charge, before_refusals, "A foreign pAI click charged the wearer's cell.")
+	TEST_ASSERT_EQUAL(module.throwkey_integrated_pai(pai), FALSE, "An empty-hand throw reported success.")
+	TEST_ASSERT_EQUAL(suit.cell.charge, before_refusals, "An empty-hand throw charged the cell.")
+
+	// Movement keeps its own 5/step cost and is not double-charged by the action path.
+	wearer.stat = UNCONSCIOUS
+	suit.wearer_move_delay = 0
+	var/before_move = suit.cell.charge
+	TEST_ASSERT_EQUAL(module.pAImove(pai, EAST), TRUE, "The linked pAI step was refused.")
+	TEST_ASSERT_EQUAL(suit.cell.charge, before_move - RIG_AI_MOVE_POWER, "A pAI step charged anything other than RIG_AI_MOVE_POWER.")
