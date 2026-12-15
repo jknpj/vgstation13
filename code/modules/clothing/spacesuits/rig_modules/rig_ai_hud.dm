@@ -30,23 +30,20 @@
 // a client; the client-only remainder (adding them to pilot.client.screen and
 // seeing the sprites) is not exercised by the suite.
 
-// Silicon colour-code: the pAI HUD (code/_onclick/hud/pai.dm:4) and every robot
-// HUD object (code/_onclick/hud/robot.dm:12,24,...) take their colour from the
-// silicon icon set icons/mob/screen1_robot.dmi (whose dominant HUD green is
-// rgb(57,216,0) / #39d800). There is no object color var assignment on those
-// datums on this branch, so the mirrored objects carry that same colour-code as
-// their color var; worn item atoms registered on the pAI client keep native
-// colours (the human slot backgrounds tint, the item glyphs do not).
-#define PAI_RIG_HUD_TINT "#39d800"
+// Silicon skin: mirrored base objects use the pAI/robot HUD icon set
+// icons/mob/screen1_robot.dmi (pai.dm:4, robot.dm:12-166). That sheet has no
+// human-only states (hand_*, intent_*, back/belt/pocket, act_*), so those map to
+// the robot sheet's own slots/glyphs (inv1-3, help/harm, store, blank); item atoms
+// and action-button glyph overlays stay native. Borg action buttons use the
+// generic datum construction (actions.dmi bg_default, action.dm:14-15), kept as-is.
 
 // Default icon is the human HUD's default ui_style (human.dm human_hud()):
 // icons/mob/screen1_White.dmi, where hand_active/inactive, intent_*, walking/
 // running, act_drop, hand1/hand2, back/belt/pocket and act_throw_* exist.
 // icons/mob/screen1.dmi lacks several of them.
 /obj/abstract/screen/pai_rig
-	icon = 'icons/mob/screen1_White.dmi'
+	icon = 'icons/mob/screen1_robot.dmi'
 	globalscreen = 1
-	color = PAI_RIG_HUD_TINT
 	var/obj/item/rig_module/ai_container/owner
 	///TRUE for body-control objects (need the full neural link), FALSE for rig-side ones (Hardsuit Control only).
 	var/body_side = FALSE
@@ -61,14 +58,14 @@
 
 /obj/abstract/screen/pai_rig/hand
 	name = "hand"
-	icon_state = "hand_inactive"
+	icon_state = "inv2"
 	body_side = TRUE
 	var/hand_index = 1
 	var/obj/item/held = null
 
 /obj/abstract/screen/pai_rig/intent
 	name = "intent"
-	icon_state = "intent_help"
+	icon_state = "help"
 	body_side = TRUE
 
 /obj/abstract/screen/pai_rig/pull
@@ -78,57 +75,57 @@
 
 /obj/abstract/screen/pai_rig/throw
 	name = "throw"
-	icon_state = "act_throw_off"
+	icon_state = "blank"
 	body_side = TRUE
 
 // Mirrors the human move-intent button (human.dm:84-96, screen_objects.dm "mov_intent"):
 // icon/state from the wearer's m_intent, click calls the human handler.
 /obj/abstract/screen/pai_rig/move_intent
 	name = "move intent"
-	icon_state = "walking"
+	icon_state = "blank"
 	body_side = TRUE
 
 // Mirrors the human swap-hands button (human.dm:140-164, screen_objects.dm "hand").
 /obj/abstract/screen/pai_rig/swap
 	name = "swap hands"
-	icon_state = "hand1"
+	icon_state = "inv1"
 	body_side = TRUE
 
 // Second human swap button object (human.dm:153-164 puts hand1 at ui_swaphand1
 // and hand2 at ui_swaphand2; the hand2 state is the SWAP label beside the hands).
 /obj/abstract/screen/pai_rig/swap/second
-	icon_state = "hand2"
+	icon_state = "inv2"
 
 // Mirrors the human drop button (human.dm:98-108, screen_objects.dm "drop").
 /obj/abstract/screen/pai_rig/drop
 	name = "drop"
-	icon_state = "act_drop"
+	icon_state = "blank"
 	body_side = TRUE
 
 // Mirrors the human rest button (human.dm:260-271, screen_objects.dm "rest"):
 // icon_state from wearer.resting, click runs wearer.lay_down()/rest_action().
 /obj/abstract/screen/pai_rig/rest
 	name = "rest"
-	icon_state = "act_rest_off"
+	icon_state = "blank"
 	body_side = TRUE
 
 // Mirrors the human resist button (human.dm:248-258, screen_objects.dm "resist").
 /obj/abstract/screen/pai_rig/resist
 	name = "resist"
-	icon_state = "act_resist"
+	icon_state = "blank"
 	body_side = TRUE
 
 // Mirrors the human quick-equip button (human.dm:284-293, screen_objects.dm "equip").
 /obj/abstract/screen/pai_rig/equip
 	name = "equip"
-	icon_state = "act_equip"
+	icon_state = "store"
 	body_side = TRUE
 
 // Mirrors the human zone-select/aim doll (human.dm:439-444, screen_objects.dm:
 // 255-325): icon_state "zone_sel" plus the per-zone overlay from zone_sel.dmi.
 /obj/abstract/screen/pai_rig/aim
 	name = "damage zone"
-	icon = 'icons/mob/screen1_White.dmi'
+	icon = 'icons/mob/screen1_robot.dmi'
 	icon_state = "zone_sel"
 	body_side = TRUE
 	var/selecting = LIMB_CHEST
@@ -138,12 +135,12 @@
 // States act_kick/act_kick_on and act_bite/act_bite_on follow wearer.attack_type.
 /obj/abstract/screen/pai_rig/kick
 	name = "kick"
-	icon_state = "act_kick"
+	icon_state = "harm"
 	body_side = TRUE
 
 /obj/abstract/screen/pai_rig/bite
 	name = "bite"
-	icon_state = "act_bite"
+	icon_state = "harm"
 	body_side = TRUE
 
 // Mirrors the human gun-mode toggle button (human.dm:447-452, the
@@ -162,7 +159,7 @@
 /obj/abstract/screen/pai_rig/internals
 	name = "internal"
 	icon = 'icons/mob/screen1.dmi'
-	icon_state = "internal-oxy-0"
+	icon_state = "blank"
 
 // Mirrors one human inventory slot (human.dm inv_box rows): back, belt and the two pockets.
 /obj/abstract/screen/pai_rig/inventory
@@ -184,7 +181,7 @@
 // Mirrors the human HUD's worn-suit slot (o_clothing inv_box, human.dm:124-136: icon ui_style, state "equip").
 /obj/abstract/screen/pai_rig/suit_storage
 	name = "suit storage"
-	icon_state = "equip"
+	icon_state = "standard"
 	body_side = TRUE
 	var/obj/item/held = null
 
@@ -509,19 +506,8 @@
 
 /// The human internals icon state (human/update_internals, internals.dm:100-109).
 /datum/pai_rig_hud/proc/internals_icon_state(var/mob/living/carbon/human/wearer)
-	if(!wearer)
-		return "internal-oxy-0"
-	var/breath_string = "oxy"
-	if(wearer.species)
-		switch(wearer.species.breath_type)
-			if(GAS_NITROGEN)
-				breath_string = "nitro"
-			if(GAS_PLASMA)
-				breath_string = "plasma"
-	return "internal-[breath_string]-[wearer.internal ? "1" : "0"]"
+	return "blank" //robot skin has no internals/air glyph
 
-/// TRUE when the action is one of the rig's own action buttons: its target is the
-/// rig suit, one of its hardsuit parts (helmet etc.), or a module installed in it.
 /datum/pai_rig_hud/proc/is_rig_action(var/datum/action/A)
 	if(!owner?.rig || !A || QDELETED(A))
 		return FALSE
@@ -582,7 +568,7 @@
 		A.UpdateButtonIcon() //Human datum builds the bordered button itself
 		R.icon = A.button.icon
 		R.icon_state = A.button.icon_state
-		R.color = PAI_RIG_HUD_TINT
+		R.color = A.button.color
 		R.overlays = A.button.overlays.Copy()
 		R.layer = A.button.layer
 		R.plane = A.button.plane
@@ -708,62 +694,62 @@
 	back_slot = new /obj/abstract/screen/pai_rig/inventory
 	back_slot.owner = owner
 	back_slot.slot_id = slot_back
-	back_slot.icon_state = "back"
+	back_slot.icon_state = "inv1"
 	back_slot.screen_loc = ui_back
 	belt_slot = new /obj/abstract/screen/pai_rig/inventory
 	belt_slot.owner = owner
 	belt_slot.slot_id = slot_belt
-	belt_slot.icon_state = "belt"
+	belt_slot.icon_state = "inv2"
 	belt_slot.screen_loc = ui_belt
 	l_store_slot = new /obj/abstract/screen/pai_rig/inventory
 	l_store_slot.owner = owner
 	l_store_slot.slot_id = slot_l_store
-	l_store_slot.icon_state = "pocket"
+	l_store_slot.icon_state = "inv3"
 	l_store_slot.screen_loc = ui_storage1
 	r_store_slot = new /obj/abstract/screen/pai_rig/inventory
 	r_store_slot.owner = owner
 	r_store_slot.slot_id = slot_r_store
-	r_store_slot.icon_state = "pocket"
+	r_store_slot.icon_state = "inv1"
 	r_store_slot.screen_loc = ui_storage2
 	w_uniform_slot = new /obj/abstract/screen/pai_rig/inventory
 	w_uniform_slot.owner = owner
 	w_uniform_slot.slot_id = slot_w_uniform
-	w_uniform_slot.icon_state = "center"
+	w_uniform_slot.icon_state = "inv1"
 	w_uniform_slot.screen_loc = ui_iclothing
 	wear_id_slot = new /obj/abstract/screen/pai_rig/inventory
 	wear_id_slot.owner = owner
 	wear_id_slot.slot_id = slot_wear_id
-	wear_id_slot.icon_state = "id"
+	wear_id_slot.icon_state = "inv2"
 	wear_id_slot.screen_loc = ui_id
 	wear_mask_slot = new /obj/abstract/screen/pai_rig/inventory
 	wear_mask_slot.owner = owner
 	wear_mask_slot.slot_id = slot_wear_mask
-	wear_mask_slot.icon_state = "equip"
+	wear_mask_slot.icon_state = "inv3"
 	wear_mask_slot.screen_loc = ui_mask
 	head_slot = new /obj/abstract/screen/pai_rig/inventory
 	head_slot.owner = owner
 	head_slot.slot_id = slot_head
-	head_slot.icon_state = "hair"
+	head_slot.icon_state = "inv1"
 	head_slot.screen_loc = ui_head
 	ears_slot = new /obj/abstract/screen/pai_rig/inventory
 	ears_slot.owner = owner
 	ears_slot.slot_id = slot_ears
-	ears_slot.icon_state = "ears"
+	ears_slot.icon_state = "inv2"
 	ears_slot.screen_loc = ui_ears
 	glasses_slot = new /obj/abstract/screen/pai_rig/inventory
 	glasses_slot.owner = owner
 	glasses_slot.slot_id = slot_glasses
-	glasses_slot.icon_state = "glasses"
+	glasses_slot.icon_state = "inv3"
 	glasses_slot.screen_loc = ui_glasses
 	gloves_slot = new /obj/abstract/screen/pai_rig/inventory
 	gloves_slot.owner = owner
 	gloves_slot.slot_id = slot_gloves
-	gloves_slot.icon_state = "gloves"
+	gloves_slot.icon_state = "inv1"
 	gloves_slot.screen_loc = ui_gloves
 	shoes_slot = new /obj/abstract/screen/pai_rig/inventory
 	shoes_slot.owner = owner
 	shoes_slot.slot_id = slot_shoes
-	shoes_slot.icon_state = "shoes"
+	shoes_slot.icon_state = "inv2"
 	shoes_slot.screen_loc = ui_shoes
 	var/list/added = list(left_hand, right_hand, intent_obj, pull_obj, throw_obj, move_obj, swap_obj, swap_obj2, drop_obj, rest_obj, resist_obj, equip_obj, aim_obj, kick_obj, bite_obj, gun_mode_obj, suit_obj, back_slot, belt_slot, l_store_slot, r_store_slot, w_uniform_slot, wear_id_slot, wear_mask_slot, head_slot, ears_slot, glasses_slot, gloves_slot, shoes_slot)
 	objects += added
@@ -884,17 +870,17 @@
 		var/obj/item/left_item = wearer ? wearer.get_held_item_by_index(2) : null
 		right_hand.held = right_item
 		left_hand.held = left_item
-		right_hand.icon_state = (wearer && wearer.active_hand == 1) ? "hand_active" : "hand_inactive"
-		left_hand.icon_state = (wearer && wearer.active_hand == 2) ? "hand_active" : "hand_inactive"
+		right_hand.icon_state = (wearer && wearer.active_hand == 1) ? "inv1" : "inv2"
+		left_hand.icon_state = (wearer && wearer.active_hand == 2) ? "inv1" : "inv2"
 		right_hand.name = "hand: [right_item ? right_item.name : "empty"]"
 		left_hand.name = "hand: [left_item ? left_item.name : "empty"]"
 		sync_slot_item(right_hand, right_item)
 		sync_slot_item(left_hand, left_item)
-		intent_obj.icon_state = "intent_[wearer ? wearer.a_intent : "help"]"
+		intent_obj.icon_state = (wearer && wearer.a_intent == I_HURT) ? "harm" : "help"
 		pull_obj.icon_state = (wearer && wearer.pulling) ? "pull1" : "pull0"
-		throw_obj.icon_state = "act_throw_off"
-		move_obj.icon_state = (wearer && wearer.m_intent == M_INTENT_RUN) ? "running" : "walking"
-		rest_obj.icon_state = (wearer && wearer.resting) ? "act_rest_on" : "act_rest_off"
+		throw_obj.icon_state = "blank"
+		move_obj.icon_state = "blank" //robot skin has no move-intent glyph
+		rest_obj.icon_state = "blank"
 		//Aim doll: icon_state stays zone_sel; the per-zone overlay follows the
 		//wearer's own zone_sel.selecting (synced on every suit refresh/click).
 		aim_obj.selecting = (wearer && wearer.zone_sel) ? wearer.zone_sel.selecting : LIMB_CHEST
@@ -902,10 +888,10 @@
 		aim_obj.overlays += image('icons/mob/zone_sel.dmi', "[aim_obj.selecting]")
 		//Kick/bite attack-type buttons follow wearer.attack_type (states written by
 		//human.set_attack_type, human.dm:1896-1911).
-		kick_obj.icon_state = (ishuman(wearer) && wearer.attack_type == ATTACK_KICK) ? "act_kick_on" : "act_kick"
-		bite_obj.icon_state = (ishuman(wearer) && wearer.attack_type == ATTACK_BITE) ? "act_bite_on" : "act_bite"
+		kick_obj.icon_state = "harm"
+		bite_obj.icon_state = "harm"
 		//Gun mode is the wearer client's server-side /client.gun_mode (targeting.dm:260).
-		gun_mode_obj.icon_state = "gun[(wearer && wearer.client && wearer.client.gun_mode) ? 1 : 0]"
+		gun_mode_obj.icon_state = "blank"
 		suit_obj.held = wearer ? wearer.get_item_by_slot(slot_wear_suit) : null
 		sync_slot_item(suit_obj, suit_obj.held)
 		//Complete equip/inventory set: each slot shows the atom the human HUD puts

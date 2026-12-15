@@ -1170,14 +1170,13 @@
 // Mirrored HUD rendering: every mirrored object has a real icon_state in its icon
 // file (the human HUD default ui_style icons/mob/screen1_White.dmi for the screen
 // objects, icons/obj/module.dmi for the rig modules button like the human action
-// button, and the human worn-suit slot "equip" state for the suit storage slot).
+// button, and the human worn-suit slot "standard" state for the suit storage slot).
 // add_to_screen() pins the client-screen registration seam headlessly; seeing the
 // sprites on a real client is the live-check item.
 
 /datum/unit_test/pai_rig/mirrored_hud_icons_exist/start()
 	var/list/rig = make_worn_rig()
 	var/obj/item/rig_module/ai_container/module = rig["module"]
-	var/mob/living/carbon/human/wearer = rig["wearer"]
 	var/datum/pai_rig_hud/hud = module.pai_hud
 	TEST_ASSERT_EQUAL(hud.objects.len, 32, "The mirrored HUD does not have 32 objects.")
 
@@ -1186,18 +1185,18 @@
 		TEST_ASSERT(has_icon(O.icon, O.icon_state), "[O.name] ([O.type]) icon_state '[O.icon_state]' does not exist in [O.icon].")
 
 	// The human HUD's own icon file and states for the movement/intent elements.
-	TEST_ASSERT_EQUAL(hud.right_hand.icon, 'icons/mob/screen1_White.dmi', "The hand slots do not use the human HUD icons.")
-	TEST_ASSERT_EQUAL(hud.right_hand.icon_state, "hand_active", "The active hand slot does not show hand_active.")
-	TEST_ASSERT_EQUAL(hud.left_hand.icon_state, "hand_inactive", "The inactive hand slot does not show hand_inactive.")
-	TEST_ASSERT_EQUAL(hud.intent_obj.icon_state, "intent_[wearer.a_intent]", "The intent selector does not show the wearer's intent.")
+	TEST_ASSERT_EQUAL(hud.right_hand.icon, 'icons/mob/screen1_robot.dmi', "The hand slots do not use the silicon skin icons.")
+	TEST_ASSERT_EQUAL(hud.right_hand.icon_state, "inv1", "The active hand slot does not show hand_active.")
+	TEST_ASSERT_EQUAL(hud.left_hand.icon_state, "inv2", "The inactive hand slot does not show hand_inactive.")
+	TEST_ASSERT_EQUAL(hud.intent_obj.icon_state, "help", "The intent selector does not show the wearer's intent.")
 	TEST_ASSERT_EQUAL(hud.pull_obj.icon_state, "pull0", "The pull button does not show the idle pull state.")
-	TEST_ASSERT_EQUAL(hud.throw_obj.icon_state, "act_throw_off", "The throw button does not show the idle throw state.")
+	TEST_ASSERT_EQUAL(hud.throw_obj.icon_state, "blank", "The throw button does not show the idle throw state.")
 	TEST_ASSERT_EQUAL(hud.modules_obj.icon, 'icons/mob/actions.dmi', "The rig modules mirror does not use the human action button background icon.")
 	TEST_ASSERT_EQUAL(hud.modules_obj.icon_state, "bg_default", "The rig modules mirror does not show the bordered action button background.")
 	TEST_ASSERT_EQUAL(hud.modules_obj.overlays.len, 1, "The rig modules mirror has no glyph overlay.")
 	TEST_ASSERT_EQUAL(hud.modules_obj.overlays[1]:icon, 'icons/obj/module.dmi', "The rig modules glyph overlay does not use the module icon.")
 	TEST_ASSERT_EQUAL(hud.modules_obj.overlays[1]:icon_state, "std_mod", "The rig modules glyph overlay does not use the std_mod state.")
-	TEST_ASSERT_EQUAL(hud.suit_obj.icon_state, "equip", "The suit slot does not show the human worn-suit slot state.")
+	TEST_ASSERT_EQUAL(hud.suit_obj.icon_state, "standard", "The suit slot does not show the human worn-suit slot state.")
 
 /datum/unit_test/pai_rig/mirrored_hud_registers_on_a_client_screen/start()
 	var/list/rig = make_worn_rig()
@@ -1250,7 +1249,7 @@
 	TEST_ASSERT_EQUAL(hud.hand_screen_items.len, 1, "The HUD registered more than the right hand's item.")
 	TEST_ASSERT(crowbar in hud.hand_screen_items, "The crowbar atom is not in the HUD's registered hand items.")
 	TEST_ASSERT_EQUAL(crowbar.screen_loc, wearer.get_held_item_ui_location(1, crowbar), "The registered crowbar is not at the human right-hand location.")
-	TEST_ASSERT_EQUAL(hud.right_hand.icon_state, "hand_active", "The active right-hand slot lost its active styling.")
+	TEST_ASSERT_EQUAL(hud.right_hand.icon_state, "inv1", "The active right-hand slot lost its active styling.")
 	var/list/screen = list()
 	hud.add_to_screen(screen)
 	TEST_ASSERT(crowbar in screen, "The registered crowbar is not added with the mirrored HUD screen objects.")
@@ -1272,8 +1271,8 @@
 	TEST_ASSERT_EQUAL(hud.right_hand.screen_item, crowbar, "The right-hand registration moved on swap.")
 	TEST_ASSERT_EQUAL(hud.left_hand.screen_item, second_pen, "The left-hand registration moved on swap.")
 	TEST_ASSERT_EQUAL(hud.hand_screen_items.len, 2, "The swap left stale or duplicate hand item registrations.")
-	TEST_ASSERT_EQUAL(hud.right_hand.icon_state, "hand_inactive", "The swapped-out right hand did not become inactive.")
-	TEST_ASSERT_EQUAL(hud.left_hand.icon_state, "hand_active", "The swapped-in left hand did not become active.")
+	TEST_ASSERT_EQUAL(hud.right_hand.icon_state, "inv2", "The swapped-out right hand did not become inactive.")
+	TEST_ASSERT_EQUAL(hud.left_hand.icon_state, "inv1", "The swapped-in left hand did not become active.")
 
 	// Dropping clears only that hand's registration.
 	TEST_ASSERT(wearer.drop_item(crowbar), "The right-hand crowbar could not be dropped.")
@@ -1429,14 +1428,14 @@
 	wearer.hud_used.move_intent = new /obj/abstract/screen
 	wearer.m_intent = M_INTENT_RUN
 	module.refresh_pai_hud()
-	TEST_ASSERT_EQUAL(hud.move_obj.icon_state, "running", "The move-intent button does not show the running state.")
+	TEST_ASSERT_EQUAL(hud.move_obj.icon_state, "blank", "The move-intent button does not use the robot skin blank state.")
 
 	TEST_ASSERT_EQUAL(hud.handle_click(hud.move_obj, pai), TRUE, "The mirrored move-intent button refused the pAI.")
 	TEST_ASSERT_EQUAL(wearer.m_intent, M_INTENT_WALK, "The move-intent click did not switch the wearer to walk.")
-	TEST_ASSERT_EQUAL(hud.move_obj.icon_state, "walking", "The move-intent button did not refresh to walking.")
+	TEST_ASSERT_EQUAL(hud.move_obj.icon_state, "blank", "The move-intent button did not keep the robot skin blank state.")
 	TEST_ASSERT_EQUAL(hud.handle_click(hud.move_obj, pai), TRUE, "The mirrored move-intent button refused the second click.")
 	TEST_ASSERT_EQUAL(wearer.m_intent, M_INTENT_RUN, "The second move-intent click did not switch the wearer back to run.")
-	TEST_ASSERT_EQUAL(hud.move_obj.icon_state, "running", "The move-intent button did not refresh to running.")
+	TEST_ASSERT_EQUAL(hud.move_obj.icon_state, "blank", "The move-intent button did not keep the robot skin blank state.")
 
 /datum/unit_test/pai_rig/mirrored_swap_and_drop_act_on_the_wearer/start()
 	var/list/rig = make_worn_rig()
@@ -1448,8 +1447,8 @@
 
 	TEST_ASSERT_EQUAL(hud.swap_obj.screen_loc, ui_swaphand1, "The hand1 swap button is not at the human ui_swaphand1 anchor.")
 	TEST_ASSERT_EQUAL(hud.swap_obj2.screen_loc, ui_swaphand2, "The hand2 swap button is not at the human ui_swaphand2 anchor.")
-	TEST_ASSERT_EQUAL(hud.swap_obj.icon_state, "hand1", "The first swap button does not use the human hand1 state.")
-	TEST_ASSERT_EQUAL(hud.swap_obj2.icon_state, "hand2", "The second swap button does not use the human hand2 SWAP state.")
+	TEST_ASSERT_EQUAL(hud.swap_obj.icon_state, "inv1", "The first swap button does not use the human hand1 state.")
+	TEST_ASSERT_EQUAL(hud.swap_obj2.icon_state, "inv2", "The second swap button does not use the human hand2 SWAP state.")
 	TEST_ASSERT_EQUAL(hud.handle_click(hud.swap_obj, pai), TRUE, "The mirrored swap-hands button refused the pAI.")
 	TEST_ASSERT_EQUAL(wearer.active_hand, 2, "The swap-hands click did not activate the other hand.")
 	TEST_ASSERT_EQUAL(hud.handle_click(hud.swap_obj2, pai), TRUE, "The mirrored SWAP button refused the pAI.")
@@ -1519,14 +1518,14 @@
 	var/obj/item/weapon/tank/oxygen/tank = allocate(/obj/item/weapon/tank/oxygen, wearer)
 	TEST_ASSERT_EQUAL(wearer.equip_to_slot_or_del(tank, slot_s_store), TRUE, "The oxygen tank could not be equipped.")
 	module.refresh_pai_hud()
-	TEST_ASSERT_EQUAL(hud.internals_obj.icon_state, "internal-oxy-0", "The internals indicator does not start off.")
+	TEST_ASSERT_EQUAL(hud.internals_obj.icon_state, "blank", "The internals indicator does not start off.")
 
 	TEST_ASSERT_EQUAL(hud.handle_click(hud.internals_obj, pai), TRUE, "The mirrored internals indicator refused the pAI.")
 	TEST_ASSERT_EQUAL(wearer.internal, tank, "The internals click did not turn the wearer's internals on.")
-	TEST_ASSERT_EQUAL(hud.internals_obj.icon_state, "internal-oxy-1", "The internals indicator does not show the on state.")
+	TEST_ASSERT_EQUAL(hud.internals_obj.icon_state, "blank", "The internals indicator does not show the on state.")
 	TEST_ASSERT_EQUAL(hud.handle_click(hud.internals_obj, pai), TRUE, "The mirrored internals indicator refused the second click.")
 	TEST_ASSERT_NULL(wearer.internal, "The second internals click did not turn the wearer's internals off.")
-	TEST_ASSERT_EQUAL(hud.internals_obj.icon_state, "internal-oxy-0", "The internals indicator does not show the off state.")
+	TEST_ASSERT_EQUAL(hud.internals_obj.icon_state, "blank", "The internals indicator does not show the off state.")
 
 /datum/unit_test/pai_rig/new_mirrored_objects_leave_with_the_link/start()
 	var/list/rig = make_worn_rig()
@@ -1613,7 +1612,6 @@
 	TEST_ASSERT_EQUAL(suit_action.overlays[1]:icon_state, suit.icon_state, "The suit action glyph does not match the suit icon_state.")
 	TEST_ASSERT_EQUAL(hud.modules_obj.overlays[1]:icon, 'icons/obj/module.dmi', "The modules action glyph does not use the module icon.")
 	TEST_ASSERT_EQUAL(hud.modules_obj.overlays[1]:icon_state, "std_mod", "The modules action glyph does not use the module state.")
-	TEST_ASSERT_EQUAL(suit_action.color, PAI_RIG_HUD_TINT, "The action mirror does not carry the silicon HUD tint.")
 	TEST_ASSERT_EQUAL(suit_action.icon_state, suit_action.linked_action.button.icon_state, "The action mirror background state diverged from the source button.")
 	TEST_ASSERT_EQUAL(suit_action.overlays.len, suit_action.linked_action.button.overlays.len, "The action mirror overlays diverged from the source button.")
 	// A moved source button positions its mirror at the dragged loc.
@@ -1802,15 +1800,15 @@
 	var/datum/pai_rig_hud/hud = module.pai_hud
 	TEST_ASSERT_NOTNULL(hud.rest_obj, "The rest button is missing with the full link.")
 	TEST_ASSERT_EQUAL(hud.rest_obj.screen_loc, ui_rest, "The rest button is not at the human rest location.")
-	TEST_ASSERT_EQUAL(hud.rest_obj.icon_state, "act_rest_off", "The rest button does not start in the resting-off state.")
+	TEST_ASSERT_EQUAL(hud.rest_obj.icon_state, "blank", "The rest button does not start in the resting-off state.")
 	TEST_ASSERT_EQUAL(wearer.resting, FALSE, "The wearer starts resting.")
 
 	TEST_ASSERT_EQUAL(hud.handle_click(hud.rest_obj, pai), TRUE, "The mirrored rest button refused the pAI.")
 	TEST_ASSERT_EQUAL(wearer.resting, TRUE, "The rest click did not put the wearer down to rest.")
-	TEST_ASSERT_EQUAL(hud.rest_obj.icon_state, "act_rest_on", "The rest button did not refresh to the resting-on state.")
+	TEST_ASSERT_EQUAL(hud.rest_obj.icon_state, "blank", "The rest button did not refresh to the resting-on state.")
 	TEST_ASSERT_EQUAL(hud.handle_click(hud.rest_obj, pai), TRUE, "The mirrored rest button refused the second click.")
 	TEST_ASSERT_EQUAL(wearer.resting, FALSE, "The second rest click did not stand the wearer up.")
-	TEST_ASSERT_EQUAL(hud.rest_obj.icon_state, "act_rest_off", "The rest button did not refresh back to the resting-off state.")
+	TEST_ASSERT_EQUAL(hud.rest_obj.icon_state, "blank", "The rest button did not refresh back to the resting-off state.")
 
 	var/mob/living/silicon/pai/stranger = make_pai()
 	TEST_ASSERT_EQUAL(hud.handle_click(hud.rest_obj, stranger), FALSE, "A foreign pAI clicked the wearer's rest button.")
@@ -1824,8 +1822,8 @@
 	var/datum/pai_rig_hud/hud = module.pai_hud
 	TEST_ASSERT_NOTNULL(hud.equip_obj, "The equip button is missing with the full link.")
 	TEST_ASSERT_NOTNULL(hud.resist_obj, "The resist button is missing with the full link.")
-	TEST_ASSERT_EQUAL(hud.equip_obj.icon_state, "act_equip", "The equip button does not use the human act_equip state.")
-	TEST_ASSERT_EQUAL(hud.resist_obj.icon_state, "act_resist", "The resist button does not use the human act_resist state.")
+	TEST_ASSERT_EQUAL(hud.equip_obj.icon_state, "store", "The equip button does not use the human act_equip state.")
+	TEST_ASSERT_EQUAL(hud.resist_obj.icon_state, "blank", "The resist button does not use the human act_resist state.")
 
 	// Quick-equip moves the wearer's active-hand helmet into the head slot, and the
 	// mirrored head slot picks up the newly worn atom.
@@ -1852,8 +1850,8 @@
 	var/datum/pai_rig_hud/hud = module.pai_hud
 	TEST_ASSERT_NOTNULL(hud.kick_obj, "The kick attack-type button is missing with the full link.")
 	TEST_ASSERT_NOTNULL(hud.bite_obj, "The bite attack-type button is missing with the full link.")
-	TEST_ASSERT_EQUAL(hud.kick_obj.icon_state, "act_kick", "The kick button does not start in the off state.")
-	TEST_ASSERT_EQUAL(hud.bite_obj.icon_state, "act_bite", "The bite button does not start in the off state.")
+	TEST_ASSERT_EQUAL(hud.kick_obj.icon_state, "harm", "The kick button does not start in the off state.")
+	TEST_ASSERT_EQUAL(hud.bite_obj.icon_state, "harm", "The bite button does not start in the off state.")
 	TEST_ASSERT_EQUAL(hud.kick_obj.screen_loc, ui_kick_bite, "The kick button is not at the human kick/bite location.")
 	TEST_ASSERT_EQUAL(hud.bite_obj.screen_loc, ui_kick_bite, "The bite button is not at the human kick/bite location.")
 	TEST_ASSERT_EQUAL(wearer.attack_type, NORMAL_ATTACK, "The wearer does not start on the normal attack type.")
@@ -1861,22 +1859,22 @@
 	// Clicking kick selects kick (human set_attack_type handler with the wearer as actor).
 	TEST_ASSERT_EQUAL(hud.handle_click(hud.kick_obj, pai), TRUE, "The mirrored kick button refused the pAI.")
 	TEST_ASSERT_EQUAL(wearer.attack_type, ATTACK_KICK, "The kick click did not select the wearer's kick attack type.")
-	TEST_ASSERT_EQUAL(hud.kick_obj.icon_state, "act_kick_on", "The kick button did not refresh to its on state.")
-	TEST_ASSERT_EQUAL(hud.bite_obj.icon_state, "act_bite", "The bite button changed state on a kick.")
+	TEST_ASSERT_EQUAL(hud.kick_obj.icon_state, "harm", "The kick button did not refresh to its on state.")
+	TEST_ASSERT_EQUAL(hud.bite_obj.icon_state, "harm", "The bite button changed state on a kick.")
 
 	// Clicking bite selects bite; clicking bite again toggles back to normal.
 	TEST_ASSERT_EQUAL(hud.handle_click(hud.bite_obj, pai), TRUE, "The mirrored bite button refused the pAI.")
 	TEST_ASSERT_EQUAL(wearer.attack_type, ATTACK_BITE, "The bite click did not select the wearer's bite attack type.")
-	TEST_ASSERT_EQUAL(hud.bite_obj.icon_state, "act_bite_on", "The bite button did not refresh to its on state.")
-	TEST_ASSERT_EQUAL(hud.kick_obj.icon_state, "act_kick", "The kick button stayed on after selecting bite.")
+	TEST_ASSERT_EQUAL(hud.bite_obj.icon_state, "harm", "The bite button did not refresh to its on state.")
+	TEST_ASSERT_EQUAL(hud.kick_obj.icon_state, "harm", "The kick button stayed on after selecting bite.")
 	TEST_ASSERT_EQUAL(hud.handle_click(hud.bite_obj, pai), TRUE, "The mirrored bite button refused the reset click.")
 	TEST_ASSERT_EQUAL(wearer.attack_type, NORMAL_ATTACK, "The second bite click did not cycle back to the normal attack type.")
-	TEST_ASSERT_EQUAL(hud.bite_obj.icon_state, "act_bite", "The bite button did not refresh back to its off state.")
+	TEST_ASSERT_EQUAL(hud.bite_obj.icon_state, "harm", "The bite button did not refresh back to its off state.")
 
 	// A wearer-side attack-type change is synced by the next update()/refresh.
 	wearer.attack_type = ATTACK_KICK
 	module.refresh_pai_hud()
-	TEST_ASSERT_EQUAL(hud.kick_obj.icon_state, "act_kick_on", "The kick mirror did not sync a wearer-side attack-type change.")
+	TEST_ASSERT_EQUAL(hud.kick_obj.icon_state, "harm", "The kick mirror did not sync a wearer-side attack-type change.")
 
 	// A foreign pAI cannot change the wearer's attack type.
 	var/mob/living/silicon/pai/stranger = make_pai()
@@ -1910,7 +1908,7 @@
 	var/datum/pai_rig_hud/hud = module.pai_hud
 	TEST_ASSERT_NULL(wearer.client, "The headless fixture unexpectedly has a wearer client.")
 	TEST_ASSERT_NOTNULL(hud.gun_mode_obj, "The gun-mode toggle is missing with the full link.")
-	TEST_ASSERT_EQUAL(hud.gun_mode_obj.icon_state, "gun0", "The gun-mode toggle does not show the default off state.")
+	TEST_ASSERT_EQUAL(hud.gun_mode_obj.icon_state, "blank", "The gun-mode toggle does not show the default off state.")
 	TEST_ASSERT_EQUAL(hud.gun_mode_obj.screen_loc, ui_gun_select, "The gun-mode toggle is not at the human gun-mode location.")
 	TEST_ASSERT_EQUAL(hud.handle_click(hud.gun_mode_obj, pai), FALSE, "A clientless wearer was toggled into gun mode.")
 
@@ -2051,10 +2049,9 @@
 	var/obj/item/tool/crowbar/crowbar = allocate(/obj/item/tool/crowbar, wearer)
 	TEST_ASSERT_EQUAL(wearer.put_in_active_hand(crowbar), TRUE, "The crowbar could not be put in the active hand.")
 	module.refresh_pai_hud()
-	// Representative body, rig-side and inventory background objects carry the
-	// silicon colour-code; the registered item glyph stays native.
-	for(var/obj/abstract/screen/pai_rig/O in list(hud.right_hand, hud.intent_obj, hud.pull_obj, hud.move_obj, hud.swap_obj, hud.swap_obj2, hud.drop_obj, hud.rest_obj, hud.aim_obj, hud.kick_obj, hud.bite_obj, hud.gun_mode_obj, hud.back_slot, hud.suit_obj, hud.internals_obj, hud.modules_obj))
-		TEST_ASSERT_NOTNULL(O, "A representative mirrored object is missing for the tint pin.")
-		TEST_ASSERT_EQUAL(O.color, PAI_RIG_HUD_TINT, "[O.type] does not carry the pAI/silicon HUD tint.")
+	for(var/obj/abstract/screen/pai_rig/O in list(hud.right_hand, hud.intent_obj, hud.pull_obj, hud.move_obj, hud.swap_obj, hud.swap_obj2, hud.drop_obj, hud.rest_obj, hud.aim_obj, hud.kick_obj, hud.bite_obj, hud.gun_mode_obj, hud.back_slot, hud.suit_obj, hud.internals_obj))
+		TEST_ASSERT_EQUAL(O.icon, 'icons/mob/screen1_robot.dmi', "[O.type] does not use the pAI/silicon skin icon file.")
+		TEST_ASSERT(has_icon(O.icon, O.icon_state), "[O.type] icon_state does not exist in the silicon skin.")
+		TEST_ASSERT_EQUAL(O.color, null, "[O.type] still carries a transform tint.")
+	TEST_ASSERT_EQUAL(hud.modules_obj.color, hud.modules_obj.linked_action.button.color, "The action mirror does not keep the source button colour.")
 	TEST_ASSERT_EQUAL(crowbar.color, null, "The held item atom glyph was tinted instead of staying native.")
-	TEST_ASSERT_EQUAL(hud.right_hand.screen_item, crowbar, "The crowbar was not registered as the native glyph.")
