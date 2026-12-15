@@ -1,9 +1,23 @@
 // Mirrored HUD for the pAI slotted in a rigsuit: the rigsuit and movement part
 // of the human HUD (hand slots, intent, move intent, pull, throw, drop, swap
-// hands, inventory slots, rig module menu, internals/air). Health, alarms and
-// the medical/status HUD are deliberately not mirrored. The human HUD elements
-// mirrored here live in code/_onclick/hud/human.dm and their click handlers in
-// screen_objects.dm.
+// hands, the complete equip/inventory slot set, every rig action button the
+// wearer has, internals/air). Health, alarms and the medical/status HUD are
+// deliberately not mirrored. The human HUD elements mirrored here live in
+// code/_onclick/hud/human.dm and their click handlers in screen_objects.dm; the
+// rig action buttons are the wearer's own /datum/action/item_action buttons
+// (code/datums/action.dm, action_button.dm).
+//
+// Object split (created/destroyed with the datum; rig-side follows slotting,
+// body-side follows pai_neural_linked()):
+//   Rig-side (Hardsuit Control): internals_obj; one rig_action mirror per rig
+//     action button in wearer.actions (suit toggle, modules radial, helmet
+//     light, module/helmet actions when present). modules_obj is the mirror of
+//     toggle_rig_modules when the wearer has it (cell % in its tooltip name).
+//   Body-side (Neural Link + implant): hands x2, intent_obj, pull_obj,
+//     throw_obj, move_obj, swap_obj, drop_obj, suit_obj, and the inventory
+//     slots back/belt/l_store/r_store/w_uniform/wear_id/wear_mask/head/ears/
+//     glasses/gloves/shoes. Each slot object holds one of the wearer's worn
+//     item atoms registered in the pAI client's screen (screen_items).
 //
 // The objects live in /datum/pai_rig_hud (created while holds_controller and
 // destroyed with the verb holder) so the tests can drive their Click() without
@@ -83,12 +97,15 @@
 	var/slot_id
 	var/obj/item/held = null
 
-// Mirrors the rig module radial button: the toggle_rig_modules action button
-// (datum/action/item_action/toggle_rig_modules, action.dm:248-251).
-/obj/abstract/screen/pai_rig/modules
-	name = "rig modules"
+// Mirrors one rig action button the wearer has (the wearer's own
+// /datum/action/item_action datum granted by the rig suit/helmet/parts). The
+// icon/state copy the human action button's visible glyph; click triggers the
+// action with the wearer as actor (modules radial opens on the pAI client).
+/obj/abstract/screen/pai_rig/rig_action
+	name = "rig action"
 	icon = 'icons/obj/module.dmi'
 	icon_state = "std_mod"
+	var/datum/action/linked_action = null
 
 // Mirrors the human HUD's worn-suit slot (o_clothing inv_box, human.dm:124-136: icon ui_style, state "equip").
 /obj/abstract/screen/pai_rig/suit_storage
@@ -185,11 +202,28 @@
 	usr = prev_usr
 	return TRUE
 
-/obj/abstract/screen/pai_rig/modules/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user)
-	if(!owner?.rig)
+/// Triggers the mirrored action's own handler (action.dm:231/241/253) with the
+/// wearer as actor. The modules radial is opened on the pAI's client, like the
+/// pre-existing mirrored button; the rig's toggle_module_menu accepts the
+/// slotted controller for that.
+/obj/abstract/screen/pai_rig/rig_action/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user)
+	if(!linked_action || QDELETED(linked_action))
 		return FALSE
-	owner.rig.toggle_module_menu(user) //The same radial the wearer gets, shown to the pAI's client
-	return TRUE
+	var/datum/action/A = linked_action
+	if(!A.IsAvailable())
+		return FALSE
+	if(istype(A, /datum/action/item_action/toggle_rig_modules))
+		if(!owner?.rig)
+			return FALSE
+		owner.rig.toggle_module_menu(user) //The same radial the wearer gets, shown to the pAI's client
+		return TRUE
+	var/prev_owner = A.owner
+	var/prev_usr = usr
+	A.owner = wearer
+	usr = wearer
+	. = A.Trigger()
+	usr = prev_usr
+	A.owner = prev_owner
 
 /obj/abstract/screen/pai_rig/suit_storage/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user)
 	return owner ? owner.open_wearer_storage(user) : FALSE
@@ -205,17 +239,28 @@
 	var/obj/abstract/screen/pai_rig/move_intent/move_obj
 	var/obj/abstract/screen/pai_rig/swap/swap_obj
 	var/obj/abstract/screen/pai_rig/drop/drop_obj
-	var/obj/abstract/screen/pai_rig/modules/modules_obj
+	var/obj/abstract/screen/pai_rig/rig_action/modules_obj
 	var/obj/abstract/screen/pai_rig/internals/internals_obj
+	var/list/obj/abstract/screen/pai_rig/rig_action/action_objs = list()
 	var/obj/abstract/screen/pai_rig/suit_storage/suit_obj
 	var/obj/abstract/screen/pai_rig/inventory/back_slot
 	var/obj/abstract/screen/pai_rig/inventory/belt_slot
 	var/obj/abstract/screen/pai_rig/inventory/l_store_slot
 	var/obj/abstract/screen/pai_rig/inventory/r_store_slot
+	var/obj/abstract/screen/pai_rig/inventory/w_uniform_slot
+	var/obj/abstract/screen/pai_rig/inventory/wear_id_slot
+	var/obj/abstract/screen/pai_rig/inventory/wear_mask_slot
+	var/obj/abstract/screen/pai_rig/inventory/head_slot
+	var/obj/abstract/screen/pai_rig/inventory/ears_slot
+	var/obj/abstract/screen/pai_rig/inventory/glasses_slot
+	var/obj/abstract/screen/pai_rig/inventory/gloves_slot
+	var/obj/abstract/screen/pai_rig/inventory/shoes_slot
 	var/list/obj/abstract/screen/pai_rig/objects = list()
 	///The wearer's held/worn item atoms currently registered in the pAI client's
-	///screen (the human HUD mechanism: the item atom itself, one per slot).
-	var/list/obj/item/screen_items = list()
+	///screen (the human HUD mechanism: the item atom itself, one per slot), split
+	///per hand and per equip/inventory slot for the tests.
+	var/list/obj/item/hand_screen_items = list()
+	var/list/obj/item/inventory_screen_items = list()
 
 /// Adds every mirrored object and the registered item atoms to a client screen
 /// list (idempotent, works on a null list too, e.g. after Login's reset_screen()
@@ -224,7 +269,8 @@
 	if(!islist(screen_list))
 		return FALSE
 	screen_list |= objects
-	screen_list |= screen_items
+	screen_list |= hand_screen_items
+	screen_list |= inventory_screen_items
 	return TRUE
 
 /// Adds the mirrored objects to a client's screen. Split from add_to_screen so the
@@ -240,10 +286,18 @@
 	if(pilot?.client)
 		add_to_client(pilot.client)
 
+/// Registry list for a slot object: hand slots or equip/inventory slots.
+/datum/pai_rig_hud/proc/slot_registry(var/obj/abstract/screen/pai_rig/slot)
+	if(istype(slot, /obj/abstract/screen/pai_rig/hand))
+		return hand_screen_items
+	return inventory_screen_items
+
 /// Mirrors the human HUD's slot rendering: the wearer's actual item atom is put in
 /// the pAI client's screen (human put_in_hand adds it to the wearer's client screen
-/// and the update_inv_* procs give it its slot's screen_loc). The atom is shared
-/// between both clients; the wearer's own screen entry is untouched.
+/// and the update_inv_* procs give it its slot's screen_loc; hidden-inventory slots
+/// get the slot anchor from hidden_inventory_update, which the equip slots below
+/// reproduce directly). The atom is shared between both clients; the wearer's own
+/// screen entry is untouched.
 /datum/pai_rig_hud/proc/sync_slot_item(var/obj/abstract/screen/pai_rig/slot, var/obj/item/I)
 	if(!slot)
 		return
@@ -252,8 +306,11 @@
 	clear_slot_item(slot)
 	if(!I)
 		return
+	if(istype(slot, /obj/abstract/screen/pai_rig/inventory) || istype(slot, /obj/abstract/screen/pai_rig/suit_storage))
+		I.screen_loc = slot.screen_loc
 	slot.screen_item = I
-	screen_items |= I
+	var/list/registry = slot_registry(slot)
+	registry |= I
 	if(pilot?.client)
 		pilot.client.screen |= I
 
@@ -263,8 +320,9 @@
 		return
 	var/obj/item/I = slot.screen_item
 	slot.screen_item = null
-	screen_items -= I
-	if(pilot?.client && !(I in screen_items))
+	var/list/registry = slot_registry(slot)
+	registry -= I
+	if(pilot?.client)
 		pilot.client.screen -= I
 
 /// The human internals icon state (human/update_internals, internals.dm:100-109).
@@ -280,23 +338,110 @@
 				breath_string = "plasma"
 	return "internal-[breath_string]-[wearer.internal ? "1" : "0"]"
 
+/// TRUE when the action is one of the rig's own action buttons: its target is the
+/// rig suit, one of its hardsuit parts (helmet etc.), or a module installed in it.
+/datum/pai_rig_hud/proc/is_rig_action(var/datum/action/A)
+	if(!owner?.rig || !A || QDELETED(A))
+		return FALSE
+	if(!istype(A, /datum/action/item_action))
+		return FALSE
+	var/obj/item/target = A.target
+	if(!istype(target))
+		return FALSE
+	if(target == owner.rig)
+		return TRUE
+	if(target in owner.rig.all_hardsuit_parts)
+		return TRUE
+	if(istype(target, /obj/item/rig_module) && target:rig == owner.rig)
+		return TRUE
+	return FALSE
+
+/datum/pai_rig_hud/proc/action_obj_for(var/datum/action/A)
+	for(var/obj/abstract/screen/pai_rig/rig_action/R in action_objs)
+		if(R.linked_action == A)
+			return R
+	return null
+
+/// Same formula as /datum/hud/proc/ButtonNumberToScreenCoords (action_button.dm:119-128)
+/// for the non-radial rig action buttons: the top-left action bar.
+/datum/pai_rig_hud/proc/action_bar_loc(var/number)
+	var/row = round((number - 1) / 10)
+	var/col = ((number - 1) % 10) + 1
+	var/col_off = 4 + 2 * col
+	return "WEST+[col-1]:[col_off],NORTH[row ? "-[row]" : "+0"]:-6"
+
+/// Copies the human action button's visible glyph: the action's custom icon/state
+/// when it overrides button_icon_state (toggle_rig_modules -> icons/obj/module.dmi
+/// "std_mod", as before) or the target item's own icon/state (the suit toggle
+/// shows the suit, the helmet light shows the helmet and updates with its lit
+/// icon_state). The modules mirror keeps the cell reading in its tooltip name.
+/datum/pai_rig_hud/proc/refresh_action_obj(var/obj/abstract/screen/pai_rig/rig_action/R)
+	var/datum/action/A = R.linked_action
+	if(!A)
+		return
+	var/obj/item/target = A.target
+	if(istype(A, /datum/action/item_action/toggle_rig_modules))
+		R.icon = A.icon_icon
+		R.icon_state = A.button_icon_state
+		var/obj/item/weapon/cell/C = owner?.rig?.get_cell()
+		R.name = "rig modules (cell [C ? "[C.percent()]%" : "--"])"
+		return
+	if(A.button_icon_state)
+		R.icon = A.icon_icon
+		R.icon_state = A.button_icon_state
+	else if(target)
+		R.icon = target.icon
+		R.icon_state = target.icon_state
+	R.name = A.name
+
+/// Reconciles one mirror per rig action button in wearer.actions. Called from
+/// update() (suit process / clicks / slot paths refresh the HUD).
+/datum/pai_rig_hud/proc/sync_rig_actions()
+	if(!owner)
+		return
+	var/mob/living/carbon/human/wearer = owner.get_worn_wearer()
+	var/list/wanted = list()
+	if(wearer)
+		for(var/datum/action/A in wearer.actions)
+			if(is_rig_action(A))
+				wanted += A
+	for(var/obj/abstract/screen/pai_rig/rig_action/R in action_objs.Copy())
+		if(!(R.linked_action in wanted))
+			action_objs -= R
+			objects -= R
+			if(pilot?.client && pilot.client.screen)
+				pilot.client.screen -= R
+			qdel(R)
+	for(var/datum/action/A in wanted)
+		if(!action_obj_for(A))
+			var/obj/abstract/screen/pai_rig/rig_action/R = new
+			R.owner = owner
+			R.linked_action = A
+			action_objs += R
+			objects += R
+	var/number = 0
+	modules_obj = null
+	for(var/obj/abstract/screen/pai_rig/rig_action/R in action_objs)
+		if(istype(R.linked_action, /datum/action/item_action/toggle_rig_modules))
+			//Inventory-row anchor (ui_sstore1, _defines.dm:23), same SOUTH baseline
+			//as the mirrored back/belt/pocket slots (ui_inventory clips in the pAI skin).
+			R.screen_loc = ui_sstore1
+			modules_obj = R
+		else
+			number++
+			R.screen_loc = action_bar_loc(number)
+		refresh_action_obj(R)
+
 /datum/pai_rig_hud/New(var/obj/item/rig_module/ai_container/holder, var/mob/living/silicon/pai/slotted)
 	owner = holder
 	pilot = slotted
 	//Rig-side objects: Hardsuit Control (slotted with SOFT_HC). Always present while slotted.
-	modules_obj = new /obj/abstract/screen/pai_rig/modules
-	modules_obj.owner = holder
-	//Inventory-row anchor (ui_sstore1, _defines.dm:23): WEST+2 tile offset with the
-	//row's SOUTH:[5*PIXEL_MULTIPLIER] baseline, matching ui_back/ui_belt/ui_storage1/2.
-	//ui_inventory is WEST:[6*PIXEL_MULTIPLIER] (pixel offset from the screen edge),
-	//which the pAI client's skin clips under the bottom status bar.
-	modules_obj.screen_loc = ui_sstore1
 	internals_obj = new /obj/abstract/screen/pai_rig/internals
 	internals_obj.owner = holder
 	internals_obj.screen_loc = ui_internal
-	objects = list(modules_obj, internals_obj)
+	objects = list(internals_obj)
 	add_to_client(pilot?.client)
-	update() //Creates the body-side objects if the full neural link is already there
+	update() //Creates the rig action mirrors if the wearer has them and the body-side objects if linked
 
 /// Body-control objects (hands, intent, movement, inventory, suit storage): only while pai_neural_linked().
 /datum/pai_rig_hud/proc/add_body_objects()
@@ -358,7 +503,47 @@
 	r_store_slot.slot_id = slot_r_store
 	r_store_slot.icon_state = "pocket"
 	r_store_slot.screen_loc = ui_storage2
-	var/list/added = list(left_hand, right_hand, intent_obj, pull_obj, throw_obj, move_obj, swap_obj, drop_obj, suit_obj, back_slot, belt_slot, l_store_slot, r_store_slot)
+	w_uniform_slot = new /obj/abstract/screen/pai_rig/inventory
+	w_uniform_slot.owner = owner
+	w_uniform_slot.slot_id = slot_w_uniform
+	w_uniform_slot.icon_state = "center"
+	w_uniform_slot.screen_loc = ui_iclothing
+	wear_id_slot = new /obj/abstract/screen/pai_rig/inventory
+	wear_id_slot.owner = owner
+	wear_id_slot.slot_id = slot_wear_id
+	wear_id_slot.icon_state = "id"
+	wear_id_slot.screen_loc = ui_id
+	wear_mask_slot = new /obj/abstract/screen/pai_rig/inventory
+	wear_mask_slot.owner = owner
+	wear_mask_slot.slot_id = slot_wear_mask
+	wear_mask_slot.icon_state = "equip"
+	wear_mask_slot.screen_loc = ui_mask
+	head_slot = new /obj/abstract/screen/pai_rig/inventory
+	head_slot.owner = owner
+	head_slot.slot_id = slot_head
+	head_slot.icon_state = "hair"
+	head_slot.screen_loc = ui_head
+	ears_slot = new /obj/abstract/screen/pai_rig/inventory
+	ears_slot.owner = owner
+	ears_slot.slot_id = slot_ears
+	ears_slot.icon_state = "ears"
+	ears_slot.screen_loc = ui_ears
+	glasses_slot = new /obj/abstract/screen/pai_rig/inventory
+	glasses_slot.owner = owner
+	glasses_slot.slot_id = slot_glasses
+	glasses_slot.icon_state = "glasses"
+	glasses_slot.screen_loc = ui_glasses
+	gloves_slot = new /obj/abstract/screen/pai_rig/inventory
+	gloves_slot.owner = owner
+	gloves_slot.slot_id = slot_gloves
+	gloves_slot.icon_state = "gloves"
+	gloves_slot.screen_loc = ui_gloves
+	shoes_slot = new /obj/abstract/screen/pai_rig/inventory
+	shoes_slot.owner = owner
+	shoes_slot.slot_id = slot_shoes
+	shoes_slot.icon_state = "shoes"
+	shoes_slot.screen_loc = ui_shoes
+	var/list/added = list(left_hand, right_hand, intent_obj, pull_obj, throw_obj, move_obj, swap_obj, drop_obj, suit_obj, back_slot, belt_slot, l_store_slot, r_store_slot, w_uniform_slot, wear_id_slot, wear_mask_slot, head_slot, ears_slot, glasses_slot, gloves_slot, shoes_slot)
 	objects += added
 	sync_client()
 
@@ -366,7 +551,7 @@
 /datum/pai_rig_hud/proc/remove_body_objects()
 	if(!left_hand)
 		return
-	var/list/removed = list(left_hand, right_hand, intent_obj, pull_obj, throw_obj, move_obj, swap_obj, drop_obj, suit_obj, back_slot, belt_slot, l_store_slot, r_store_slot)
+	var/list/removed = list(left_hand, right_hand, intent_obj, pull_obj, throw_obj, move_obj, swap_obj, drop_obj, suit_obj, back_slot, belt_slot, l_store_slot, r_store_slot, w_uniform_slot, wear_id_slot, wear_mask_slot, head_slot, ears_slot, glasses_slot, gloves_slot, shoes_slot)
 	for(var/obj/abstract/screen/pai_rig/O in removed)
 		clear_slot_item(O)
 	objects -= removed
@@ -387,13 +572,22 @@
 	belt_slot = null
 	l_store_slot = null
 	r_store_slot = null
+	w_uniform_slot = null
+	wear_id_slot = null
+	wear_mask_slot = null
+	head_slot = null
+	ears_slot = null
+	glasses_slot = null
+	gloves_slot = null
+	shoes_slot = null
 
 /datum/pai_rig_hud/Destroy()
 	remove_from_client()
 	for(var/obj/abstract/screen/pai_rig/O in objects)
 		qdel(O)
 	objects.Cut()
-	screen_items.Cut()
+	hand_screen_items.Cut()
+	inventory_screen_items.Cut()
 	left_hand = null
 	right_hand = null
 	intent_obj = null
@@ -407,7 +601,16 @@
 	belt_slot = null
 	l_store_slot = null
 	r_store_slot = null
+	w_uniform_slot = null
+	wear_id_slot = null
+	wear_mask_slot = null
+	head_slot = null
+	ears_slot = null
+	glasses_slot = null
+	gloves_slot = null
+	shoes_slot = null
 	modules_obj = null
+	action_objs.Cut()
 	internals_obj = null
 	owner = null
 	pilot = null
@@ -416,17 +619,18 @@
 /datum/pai_rig_hud/proc/remove_from_client()
 	if(pilot?.client && pilot.client.screen)
 		pilot.client.screen -= objects
-		pilot.client.screen -= screen_items
+		pilot.client.screen -= hand_screen_items
+		pilot.client.screen -= inventory_screen_items
 
 /// Refreshes the mirrored state from the wearer and the rig.
 /datum/pai_rig_hud/proc/update()
 	if(!owner)
 		return
 	var/mob/living/carbon/human/wearer = owner.get_worn_wearer()
-	//Rig-side objects (Hardsuit Control): always present while slotted. The cell
-	//reading lives in the modules button tooltip; there is no floating maptext.
-	var/obj/item/weapon/cell/C = owner.rig?.get_cell()
-	modules_obj.name = "rig modules (cell [C ? "[C.percent()]%" : "--"])"
+	//Rig-side objects (Hardsuit Control): always present while slotted. One mirror
+	//per rig action button the wearer has (the cell reading lives in the modules
+	//button tooltip; there is no floating maptext).
+	sync_rig_actions()
 	internals_obj.icon_state = internals_icon_state(wearer)
 	//Body-side objects follow the current linkage: created when the implant goes in
 	//mid-slot, dropped when it comes out.
@@ -452,17 +656,34 @@
 		pull_obj.icon_state = (wearer && wearer.pulling) ? "pull1" : "pull0"
 		throw_obj.icon_state = "act_throw_off"
 		move_obj.icon_state = (wearer && wearer.m_intent == M_INTENT_RUN) ? "running" : "walking"
-		suit_obj.held = wearer ? wearer.wear_suit : null
-		//Inventory row: back, belt and both pockets, showing the atom the human HUD
-		//puts in that slot (items are already positioned by human update_inv_*).
+		suit_obj.held = wearer ? wearer.get_item_by_slot(slot_wear_suit) : null
+		sync_slot_item(suit_obj, suit_obj.held)
+		//Complete equip/inventory set: each slot shows the atom the human HUD puts
+		//in that slot (items are already positioned by human update_inv_*).
 		back_slot.held = wearer ? wearer.get_item_by_slot(slot_back) : null
 		belt_slot.held = wearer ? wearer.get_item_by_slot(slot_belt) : null
 		l_store_slot.held = wearer ? wearer.get_item_by_slot(slot_l_store) : null
 		r_store_slot.held = wearer ? wearer.get_item_by_slot(slot_r_store) : null
+		w_uniform_slot.held = wearer ? wearer.get_item_by_slot(slot_w_uniform) : null
+		wear_id_slot.held = wearer ? wearer.get_item_by_slot(slot_wear_id) : null
+		wear_mask_slot.held = wearer ? wearer.get_item_by_slot(slot_wear_mask) : null
+		head_slot.held = wearer ? wearer.get_item_by_slot(slot_head) : null
+		ears_slot.held = wearer ? wearer.get_item_by_slot(slot_ears) : null
+		glasses_slot.held = wearer ? wearer.get_item_by_slot(slot_glasses) : null
+		gloves_slot.held = wearer ? wearer.get_item_by_slot(slot_gloves) : null
+		shoes_slot.held = wearer ? wearer.get_item_by_slot(slot_shoes) : null
 		sync_slot_item(back_slot, back_slot.held)
 		sync_slot_item(belt_slot, belt_slot.held)
 		sync_slot_item(l_store_slot, l_store_slot.held)
 		sync_slot_item(r_store_slot, r_store_slot.held)
+		sync_slot_item(w_uniform_slot, w_uniform_slot.held)
+		sync_slot_item(wear_id_slot, wear_id_slot.held)
+		sync_slot_item(wear_mask_slot, wear_mask_slot.held)
+		sync_slot_item(head_slot, head_slot.held)
+		sync_slot_item(ears_slot, ears_slot.held)
+		sync_slot_item(glasses_slot, glasses_slot.held)
+		sync_slot_item(gloves_slot, gloves_slot.held)
+		sync_slot_item(shoes_slot, shoes_slot.held)
 	sync_client() //Picks up a client that connected or reconnected after slotting
 
 /datum/pai_rig_hud/proc/handle_click(var/obj/abstract/screen/pai_rig/obj, var/mob/user)
