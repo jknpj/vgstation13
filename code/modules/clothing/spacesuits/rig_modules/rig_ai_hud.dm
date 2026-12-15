@@ -519,37 +519,51 @@
 			return R
 	return null
 
-/// Same formula as /datum/hud/proc/ButtonNumberToScreenCoords (action_button.dm:119-128)
-/// for the non-radial rig action buttons: the top-left action bar.
+/// Same formula as /datum/hud/proc/ButtonNumberToScreenCoords (action_button.dm:119-128):
+/// the action-bar slot assigned by /mob/proc/update_action_buttons (action_button.dm:92-99).
 /datum/pai_rig_hud/proc/action_bar_loc(var/number)
 	var/row = round((number - 1) / 10)
 	var/col = ((number - 1) % 10) + 1
 	var/col_off = 4 + 2 * col
 	return "WEST+[col-1]:[col_off],NORTH[row ? "-[row]" : "+0"]:-6"
 
-/// Copies the human action button's visible glyph: the action's custom icon/state
-/// when it overrides button_icon_state (toggle_rig_modules -> icons/obj/module.dmi
-/// "std_mod", as before) or the target item's own icon/state (the suit toggle
-/// shows the suit, the helmet light shows the helmet and updates with its lit
-/// icon_state). The modules mirror keeps the cell reading in its tooltip name.
+/// The human action button position for A: its dragged slot when moved, otherwise
+/// the action-bar slot for its index among all wearer.actions (update_action_buttons,
+/// action_button.dm:77-101). The source button's own screen_loc is kept in step so
+/// a clientless wearer (no update_action_buttons run) still exposes the same anchor.
+/datum/pai_rig_hud/proc/action_button_loc(var/datum/action/A, var/mob/living/carbon/human/wearer, var/obj/abstract/screen/movable/action_button/B = null)
+	if(!A || !wearer)
+		return null
+	if(B?.moved)
+		return B.moved
+	var/number = 0
+	for(var/datum/action/other in wearer.actions)
+		number++
+		if(other == A)
+			return action_bar_loc(number)
+	return null
+
+/// Builds the mirror exactly the way the human action button datum builds its own
+/// button (datum/action/UpdateButtonIcon + ApplyIcon, action.dm:89-156): bordered
+/// base icon/state (icons/mob/actions.dmi "bg_default"), the action glyph as an
+/// overlay (custom icon_icon/button_icon_state for toggle_rig_modules; the target
+/// item appearance for suit toggle / helmet light / module actions) and the
+/// availability colour. The modules mirror keeps the cell reading in its tooltip.
 /datum/pai_rig_hud/proc/refresh_action_obj(var/obj/abstract/screen/pai_rig/rig_action/R)
 	var/datum/action/A = R.linked_action
 	if(!A)
 		return
-	var/obj/item/target = A.target
+	if(A.button)
+		A.UpdateButtonIcon() //Human datum builds the bordered button itself
+		R.icon = A.button.icon
+		R.icon_state = A.button.icon_state
+		R.color = A.button.color
+		R.overlays = A.button.overlays.Copy()
 	if(istype(A, /datum/action/item_action/toggle_rig_modules))
-		R.icon = A.icon_icon
-		R.icon_state = A.button_icon_state
 		var/obj/item/weapon/cell/C = owner?.rig?.get_cell()
 		R.name = "rig modules (cell [C ? "[C.percent()]%" : "--"])"
-		return
-	if(A.button_icon_state)
-		R.icon = A.icon_icon
-		R.icon_state = A.button_icon_state
-	else if(target)
-		R.icon = target.icon
-		R.icon_state = target.icon_state
-	R.name = A.name
+	else
+		R.name = A.name
 
 /// Reconciles one mirror per rig action button in wearer.actions. Called from
 /// update() (suit process / clicks / slot paths refresh the HUD).
@@ -576,17 +590,17 @@
 			R.linked_action = A
 			action_objs += R
 			objects += R
-	var/number = 0
 	modules_obj = null
 	for(var/obj/abstract/screen/pai_rig/rig_action/R in action_objs)
-		if(istype(R.linked_action, /datum/action/item_action/toggle_rig_modules))
-			//Inventory-row anchor (ui_sstore1, _defines.dm:23), same SOUTH baseline
-			//as the mirrored back/belt/pocket slots (ui_inventory clips in the pAI skin).
-			R.screen_loc = ui_sstore1
+		var/datum/action/A = R.linked_action
+		var/obj/abstract/screen/movable/action_button/B = A?.button
+		//Same position as the source action button (dragged slot if moved, else the
+		//human action-bar slot for its index in wearer.actions).
+		R.screen_loc = action_button_loc(A, wearer, B)
+		if(B && !B.moved)
+			B.screen_loc = R.screen_loc
+		if(istype(A, /datum/action/item_action/toggle_rig_modules))
 			modules_obj = R
-		else
-			number++
-			R.screen_loc = action_bar_loc(number)
 		refresh_action_obj(R)
 
 /datum/pai_rig_hud/New(var/obj/item/rig_module/ai_container/holder, var/mob/living/silicon/pai/slotted)

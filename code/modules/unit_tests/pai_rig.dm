@@ -1191,8 +1191,11 @@
 	TEST_ASSERT_EQUAL(hud.intent_obj.icon_state, "intent_[wearer.a_intent]", "The intent selector does not show the wearer's intent.")
 	TEST_ASSERT_EQUAL(hud.pull_obj.icon_state, "pull0", "The pull button does not show the idle pull state.")
 	TEST_ASSERT_EQUAL(hud.throw_obj.icon_state, "act_throw_off", "The throw button does not show the idle throw state.")
-	TEST_ASSERT_EQUAL(hud.modules_obj.icon, 'icons/obj/module.dmi', "The rig modules button does not use the human action button icon.")
-	TEST_ASSERT_EQUAL(hud.modules_obj.icon_state, "std_mod", "The rig modules button does not show the human action button state.")
+	TEST_ASSERT_EQUAL(hud.modules_obj.icon, 'icons/mob/actions.dmi', "The rig modules mirror does not use the human action button background icon.")
+	TEST_ASSERT_EQUAL(hud.modules_obj.icon_state, "bg_default", "The rig modules mirror does not show the bordered action button background.")
+	TEST_ASSERT_EQUAL(hud.modules_obj.overlays.len, 1, "The rig modules mirror has no glyph overlay.")
+	TEST_ASSERT_EQUAL(hud.modules_obj.overlays[1]:icon, 'icons/obj/module.dmi', "The rig modules glyph overlay does not use the module icon.")
+	TEST_ASSERT_EQUAL(hud.modules_obj.overlays[1]:icon_state, "std_mod", "The rig modules glyph overlay does not use the std_mod state.")
 	TEST_ASSERT_EQUAL(hud.suit_obj.icon_state, "equip", "The suit slot does not show the human worn-suit slot state.")
 
 /datum/unit_test/pai_rig/mirrored_hud_registers_on_a_client_screen/start()
@@ -1546,17 +1549,27 @@
 	TEST_ASSERT_EQUAL(hud.back_slot.screen_item, backpack, "The backpack registration did not return with the neural link.")
 
 
-// The modules button sits in the human inventory row (ui_sstore1 anchor, same
-// SOUTH baseline as ui_back/ui_belt/ui_storage1/2) instead of ui_inventory at the
-// far-left pixel edge where the pAI client's skin clips it under the status bar.
-/datum/unit_test/pai_rig/mirrored_modules_button_sits_in_the_inventory_row/start()
-	var/list/rig = make_worn_rig(null, null, FALSE, FALSE) //Hardsuit Control only: modules is always present
+// Every rig action mirror takes its source action button's screen_loc: the human
+// action-bar slot assigned by update_action_buttons (action_button.dm:77-128), or
+// the button's dragged slot when moved. The modules radial opener sits wherever
+// the wearer's toggle_rig_modules button sits.
+/datum/unit_test/pai_rig/mirrored_modules_button_matches_source_action_button/start()
+	var/list/rig = make_worn_rig(null, null, FALSE, FALSE) //Hardsuit Control only: action mirrors are always present
 	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
 	var/datum/pai_rig_hud/hud = module.pai_hud
-	TEST_ASSERT_NOTNULL(hud.modules_obj, "The rig modules button is missing.")
-	TEST_ASSERT_EQUAL(hud.modules_obj.screen_loc, ui_sstore1, "The rig modules button is not at the inventory-row ui_sstore1 anchor.")
-	TEST_ASSERT_NOTEQUAL(hud.modules_obj.screen_loc, ui_inventory, "The rig modules button is still at the edge-anchored ui_inventory.")
-	TEST_ASSERT(findtext(hud.modules_obj.screen_loc, "SOUTH:[5*PIXEL_MULTIPLIER]"), "The rig modules button is not on the inventory row's SOUTH baseline.")
+	TEST_ASSERT_NOTNULL(hud.modules_obj, "The rig modules mirror is missing.")
+	var/datum/action/modules_action = hud.modules_obj.linked_action
+	TEST_ASSERT_NOTNULL(modules_action, "The modules mirror has no linked action.")
+	TEST_ASSERT_NOTNULL(modules_action.button, "The modules action has no source button.")
+	TEST_ASSERT_NOTNULL(hud.modules_obj.screen_loc, "The modules mirror has no screen_loc.")
+	TEST_ASSERT_EQUAL(hud.modules_obj.screen_loc, modules_action.button.screen_loc, "The modules mirror is not at the wearer's toggle_rig_modules action button position.")
+	var/expected_number = 0
+	for(var/datum/action/A in wearer.actions)
+		expected_number++
+		if(A == modules_action)
+			break
+	TEST_ASSERT_EQUAL(modules_action.button.screen_loc, hud.action_bar_loc(expected_number), "The source action button does not carry its human action-bar position.")
 
 // Rig action button mirrors: one screen object per rig /datum/action/item_action
 // granted to the wearer (suit/helmet/module), icon/state mirroring the human
@@ -1578,10 +1591,18 @@
 		if(istype(R.linked_action, /datum/action/item_action/toggle_rig_suit))
 			suit_action = R
 	TEST_ASSERT_NOTNULL(suit_action, "The toggle_rig_suit action mirror is missing.")
-	TEST_ASSERT_EQUAL(suit_action.icon, suit.icon, "The suit action mirror does not use the suit icon.")
-	TEST_ASSERT_EQUAL(suit_action.icon_state, suit.icon_state, "The suit action mirror does not match the suit icon_state.")
-	TEST_ASSERT_EQUAL(hud.modules_obj.icon, 'icons/obj/module.dmi', "The modules action mirror does not use the module icon.")
-	TEST_ASSERT_EQUAL(hud.modules_obj.icon_state, "std_mod", "The modules action mirror does not use the module state.")
+	// Every mirror is built like the human action button: bordered background +
+	// glyph overlay, and positioned at its source action button's screen_loc.
+	for(var/obj/abstract/screen/pai_rig/rig_action/R in hud.action_objs)
+		TEST_ASSERT_EQUAL(R.icon, 'icons/mob/actions.dmi', "A rig action mirror does not use the human action button background icon.")
+		TEST_ASSERT_EQUAL(R.icon_state, "bg_default", "A rig action mirror does not show the bordered action button background.")
+		TEST_ASSERT_EQUAL(R.overlays.len, 1, "A rig action mirror does not have its glyph overlay.")
+		TEST_ASSERT_NOTNULL(R.screen_loc, "A rig action mirror has no screen_loc.")
+		TEST_ASSERT_EQUAL(R.screen_loc, R.linked_action.button.screen_loc, "A rig action mirror is not at its source action button's screen_loc.")
+	TEST_ASSERT_EQUAL(suit_action.overlays[1]:icon, suit.icon, "The suit action glyph does not use the suit icon.")
+	TEST_ASSERT_EQUAL(suit_action.overlays[1]:icon_state, suit.icon_state, "The suit action glyph does not match the suit icon_state.")
+	TEST_ASSERT_EQUAL(hud.modules_obj.overlays[1]:icon, 'icons/obj/module.dmi', "The modules action glyph does not use the module icon.")
+	TEST_ASSERT_EQUAL(hud.modules_obj.overlays[1]:icon_state, "std_mod", "The modules action glyph does not use the module state.")
 
 	// Equipping the rig helmet grants its toggle_rig_light action: a third mirror.
 	var/obj/item/clothing/head/helmet/space/rig/helmet = suit.H
@@ -1596,17 +1617,20 @@
 			light_action = R
 	TEST_ASSERT_NOTNULL(light_action, "The toggle_rig_light action mirror is missing.")
 	TEST_ASSERT(istype(light_action.linked_action, /datum/action/item_action/toggle_rig_light), "The helmet action is not the rig light action.")
-	TEST_ASSERT_EQUAL(light_action.icon_state, helmet.icon_state, "The light action mirror does not match the unlit helmet icon_state.")
-	TEST_ASSERT_EQUAL(light_action.icon_state, "rig0-engineering", "The helmet did not start unlit.")
+	TEST_ASSERT_EQUAL(light_action.icon, 'icons/mob/actions.dmi', "The light action mirror does not use the human action button background icon.")
+	TEST_ASSERT_EQUAL(light_action.icon_state, "bg_default", "The light action mirror does not show the bordered action button background.")
+	TEST_ASSERT_EQUAL(light_action.screen_loc, light_action.linked_action.button.screen_loc, "The light action mirror is not at its source action button's screen_loc.")
+	TEST_ASSERT_EQUAL(light_action.overlays[1]:icon_state, helmet.icon_state, "The light action glyph does not match the unlit helmet icon_state.")
+	TEST_ASSERT_EQUAL(light_action.overlays[1]:icon_state, "rig0-engineering", "The helmet did not start unlit.")
 
 	// Clicking flips the wearer's light and refreshes the mirror's icon state.
 	TEST_ASSERT_EQUAL(hud.handle_click(light_action, pai), TRUE, "The mirrored light action refused the pAI.")
 	TEST_ASSERT_EQUAL(helmet.on, TRUE, "The light action click did not turn the wearer's helmet light on.")
 	TEST_ASSERT_EQUAL(helmet.icon_state, "rig1-engineering", "The helmet did not switch to its lit icon_state.")
-	TEST_ASSERT_EQUAL(light_action.icon_state, helmet.icon_state, "The light action mirror did not refresh to the lit icon_state.")
+	TEST_ASSERT_EQUAL(light_action.overlays[1]:icon_state, helmet.icon_state, "The light action glyph did not refresh to the lit icon_state.")
 	TEST_ASSERT_EQUAL(hud.handle_click(light_action, pai), TRUE, "The mirrored light action refused the second click.")
 	TEST_ASSERT_EQUAL(helmet.on, FALSE, "The second light action click did not turn the helmet light off.")
-	TEST_ASSERT_EQUAL(light_action.icon_state, helmet.icon_state, "The light action mirror did not refresh back to unlit.")
+	TEST_ASSERT_EQUAL(light_action.overlays[1]:icon_state, helmet.icon_state, "The light action glyph did not refresh back to unlit.")
 
 	// A foreign pAI cannot click the wearer's rig action buttons.
 	var/mob/living/silicon/pai/stranger = make_pai()
