@@ -826,7 +826,7 @@
 
 	TEST_ASSERT(insert_pai(module, pai, user), "The pAI card was not slotted.")
 	TEST_ASSERT_NOTNULL(module.pai_hud, "No mirrored HUD was created for the slotted pAI.")
-	TEST_ASSERT_EQUAL(count_hud(module), 31, "The mirrored HUD does not have the 31 expected objects (2 rig action mirrors + internals rig-side; 28 body-side).")
+	TEST_ASSERT_EQUAL(count_hud(module), 32, "The mirrored HUD does not have the 32 expected objects (2 rig action mirrors + internals rig-side; 29 body-side).")
 	TEST_ASSERT_NULL(locate(/obj/abstract/screen/alert) in module.pai_hud.objects, "A screen alarm was mirrored.")
 	TEST_ASSERT_EQUAL(locate(/obj/abstract/screen/pai_rig/intent) in module.pai_hud.objects, module.pai_hud.intent_obj, "The intent selector is missing.")
 
@@ -1032,6 +1032,7 @@
 	TEST_ASSERT_NULL(module.pai_hud.throw_obj, "The throw button was created without the neural link.")
 	TEST_ASSERT_NULL(module.pai_hud.move_obj, "The move-intent button was created without the neural link.")
 	TEST_ASSERT_NULL(module.pai_hud.swap_obj, "The swap-hands button was created without the neural link.")
+	TEST_ASSERT_NULL(module.pai_hud.swap_obj2, "The second swap-hands button was created without the neural link.")
 	TEST_ASSERT_NULL(module.pai_hud.drop_obj, "The drop button was created without the neural link.")
 	TEST_ASSERT_NULL(module.pai_hud.rest_obj, "The rest button was created without the neural link.")
 	TEST_ASSERT_NULL(module.pai_hud.resist_obj, "The resist button was created without the neural link.")
@@ -1045,7 +1046,7 @@
 	TEST_ASSERT_NULL(module.pai_hud.belt_slot, "The belt slot was created without the neural link.")
 	TEST_ASSERT_NULL(module.pai_hud.l_store_slot, "The left pocket slot was created without the neural link.")
 	TEST_ASSERT_NULL(module.pai_hud.r_store_slot, "The right pocket slot was created without the neural link.")
-	TEST_ASSERT_NOTEQUAL(module.pai_hud.objects.len, 31, "Hardsuit Control alone mirrored the full body HUD.")
+	TEST_ASSERT_NOTEQUAL(module.pai_hud.objects.len, 32, "Hardsuit Control alone mirrored the full body HUD.")
 
 // Re-review fixes: J1 uninstall completion race, J2 stale body HUD after implant
 // removal + mid-session HUD upgrade, J3 force-rest tiering, install_pai HC check.
@@ -1087,7 +1088,7 @@
 	var/mob/living/carbon/human/wearer = rig["wearer"]
 	var/datum/pai_rig_hud/hud = module.pai_hud
 	TEST_ASSERT_NOTNULL(hud.left_hand, "The body HUD was not created with the full link.")
-	TEST_ASSERT_EQUAL(hud.objects.len, 31, "The full-link HUD does not have 31 objects.")
+	TEST_ASSERT_EQUAL(hud.objects.len, 32, "The full-link HUD does not have 32 objects.")
 
 	// Remove the implant mid-session.
 	for(var/datum/organ/external/O in wearer.organs)
@@ -1117,7 +1118,7 @@
 	TEST_ASSERT_EQUAL(module.pai_neural_linked(pai), TRUE, "The link did not come back with the implant.")
 	module.refresh_pai_hud()
 	TEST_ASSERT_NOTNULL(hud.left_hand, "The body objects did not come back when the implant was reinserted mid-slot.")
-	TEST_ASSERT_EQUAL(hud.objects.len, 31, "The HUD did not return to 31 objects after the reinsert.")
+	TEST_ASSERT_EQUAL(hud.objects.len, 32, "The HUD did not return to 32 objects after the reinsert.")
 
 /datum/unit_test/pai_rig/hardsuit_control_alone_rests_and_does_not_move/start()
 	var/list/rig = make_worn_rig(null, null, FALSE, FALSE)
@@ -1178,7 +1179,7 @@
 	var/obj/item/rig_module/ai_container/module = rig["module"]
 	var/mob/living/carbon/human/wearer = rig["wearer"]
 	var/datum/pai_rig_hud/hud = module.pai_hud
-	TEST_ASSERT_EQUAL(hud.objects.len, 31, "The mirrored HUD does not have 31 objects.")
+	TEST_ASSERT_EQUAL(hud.objects.len, 32, "The mirrored HUD does not have 32 objects.")
 
 	for(var/obj/abstract/screen/pai_rig/O in hud.objects)
 		TEST_ASSERT(istext(O.icon_state) && O.icon_state != "", "[O.name] ([O.type]) has no icon_state.")
@@ -1206,11 +1207,11 @@
 
 	TEST_ASSERT_EQUAL(hud.add_to_client(null), FALSE, "add_to_client accepted a null client.")
 	TEST_ASSERT_EQUAL(hud.add_to_screen(screen), TRUE, "add_to_screen refused a screen list.")
-	TEST_ASSERT_EQUAL(screen.len, 32, "Not every mirrored object registered on the screen list.")
+	TEST_ASSERT_EQUAL(screen.len, 33, "Not every mirrored object registered on the screen list.")
 	for(var/obj/abstract/screen/pai_rig/O in hud.objects)
 		TEST_ASSERT(O in screen, "[O.name] ([O.type]) did not register on the screen list.")
 	TEST_ASSERT_EQUAL(hud.add_to_screen(screen), TRUE, "A second registration was refused.")
-	TEST_ASSERT_EQUAL(screen.len, 32, "Registering twice duplicated objects on the screen list.")
+	TEST_ASSERT_EQUAL(screen.len, 33, "Registering twice duplicated objects on the screen list.")
 
 	// Registering again after the body objects drop only adds the rig-side pair.
 	for(var/datum/organ/external/organ in rig["wearer"].organs)
@@ -1377,7 +1378,7 @@
 
 	var/list/full = make_worn_rig()
 	var/datum/pai_rig_hud/fhud = full["module"].pai_hud
-	TEST_ASSERT_EQUAL(fhud.objects.len, 31, "The full-link mirrored HUD does not have the 31 expected objects.")
+	TEST_ASSERT_EQUAL(fhud.objects.len, 32, "The full-link mirrored HUD does not have the 32 expected objects.")
 	TEST_ASSERT_NOTNULL(fhud.right_hand, "The right hand slot is missing.")
 	TEST_ASSERT_NOTNULL(fhud.left_hand, "The left hand slot is missing.")
 	TEST_ASSERT_NOTNULL(fhud.intent_obj, "The intent selector is missing.")
@@ -1385,6 +1386,7 @@
 	TEST_ASSERT_NOTNULL(fhud.throw_obj, "The throw button is missing.")
 	TEST_ASSERT_NOTNULL(fhud.move_obj, "The move-intent button is missing.")
 	TEST_ASSERT_NOTNULL(fhud.swap_obj, "The swap-hands button is missing.")
+	TEST_ASSERT_NOTNULL(fhud.swap_obj2, "The second swap-hands button is missing.")
 	TEST_ASSERT_NOTNULL(fhud.drop_obj, "The drop button is missing.")
 	TEST_ASSERT_NOTNULL(fhud.rest_obj, "The rest button is missing.")
 	TEST_ASSERT_NOTNULL(fhud.resist_obj, "The resist button is missing.")
@@ -1444,8 +1446,16 @@
 	var/datum/pai_rig_hud/hud = module.pai_hud
 	TEST_ASSERT_EQUAL(wearer.active_hand, 1, "The test human does not start with the right hand active.")
 
+	TEST_ASSERT_EQUAL(hud.swap_obj.screen_loc, ui_swaphand1, "The hand1 swap button is not at the human ui_swaphand1 anchor.")
+	TEST_ASSERT_EQUAL(hud.swap_obj2.screen_loc, ui_swaphand2, "The hand2 swap button is not at the human ui_swaphand2 anchor.")
+	TEST_ASSERT_EQUAL(hud.swap_obj.icon_state, "hand1", "The first swap button does not use the human hand1 state.")
+	TEST_ASSERT_EQUAL(hud.swap_obj2.icon_state, "hand2", "The second swap button does not use the human hand2 SWAP state.")
 	TEST_ASSERT_EQUAL(hud.handle_click(hud.swap_obj, pai), TRUE, "The mirrored swap-hands button refused the pAI.")
 	TEST_ASSERT_EQUAL(wearer.active_hand, 2, "The swap-hands click did not activate the other hand.")
+	TEST_ASSERT_EQUAL(hud.handle_click(hud.swap_obj2, pai), TRUE, "The mirrored SWAP button refused the pAI.")
+	TEST_ASSERT_EQUAL(wearer.active_hand, 1, "The SWAP button click did not activate the other hand.")
+	TEST_ASSERT_EQUAL(hud.handle_click(hud.swap_obj2, pai), TRUE, "The mirrored SWAP button refused the second click.")
+	TEST_ASSERT_EQUAL(wearer.active_hand, 2, "The second SWAP click did not return to the left hand.")
 	wearer.swap_hand()
 	TEST_ASSERT_EQUAL(wearer.active_hand, 1, "The test human could not be put back on the right hand.")
 
@@ -1603,6 +1613,15 @@
 	TEST_ASSERT_EQUAL(suit_action.overlays[1]:icon_state, suit.icon_state, "The suit action glyph does not match the suit icon_state.")
 	TEST_ASSERT_EQUAL(hud.modules_obj.overlays[1]:icon, 'icons/obj/module.dmi', "The modules action glyph does not use the module icon.")
 	TEST_ASSERT_EQUAL(hud.modules_obj.overlays[1]:icon_state, "std_mod", "The modules action glyph does not use the module state.")
+	TEST_ASSERT_EQUAL(suit_action.color, PAI_RIG_HUD_TINT, "The action mirror does not carry the silicon HUD tint.")
+	TEST_ASSERT_EQUAL(suit_action.icon_state, suit_action.linked_action.button.icon_state, "The action mirror background state diverged from the source button.")
+	TEST_ASSERT_EQUAL(suit_action.overlays.len, suit_action.linked_action.button.overlays.len, "The action mirror overlays diverged from the source button.")
+	// A moved source button positions its mirror at the dragged loc.
+	suit_action.linked_action.button.moved = "WEST+5:12,SOUTH:5"
+	module.refresh_pai_hud()
+	TEST_ASSERT_EQUAL(suit_action.screen_loc, "WEST+5:12,SOUTH:5", "The action mirror did not follow the source button's moved slot.")
+	suit_action.linked_action.button.moved = FALSE
+	module.refresh_pai_hud()
 
 	// Equipping the rig helmet grants its toggle_rig_light action: a third mirror.
 	var/obj/item/clothing/head/helmet/space/rig/helmet = suit.H
@@ -2023,3 +2042,19 @@
 	var/before_move = suit.cell.charge
 	TEST_ASSERT_EQUAL(module.pAImove(pai, EAST), TRUE, "The linked pAI step was refused.")
 	TEST_ASSERT_EQUAL(suit.cell.charge, before_move - RIG_AI_MOVE_POWER, "A pAI step charged anything other than RIG_AI_MOVE_POWER.")
+
+/datum/unit_test/pai_rig/mirrored_hud_carries_the_silicon_tint/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/datum/pai_rig_hud/hud = module.pai_hud
+	var/obj/item/tool/crowbar/crowbar = allocate(/obj/item/tool/crowbar, wearer)
+	TEST_ASSERT_EQUAL(wearer.put_in_active_hand(crowbar), TRUE, "The crowbar could not be put in the active hand.")
+	module.refresh_pai_hud()
+	// Representative body, rig-side and inventory background objects carry the
+	// silicon colour-code; the registered item glyph stays native.
+	for(var/obj/abstract/screen/pai_rig/O in list(hud.right_hand, hud.intent_obj, hud.pull_obj, hud.move_obj, hud.swap_obj, hud.swap_obj2, hud.drop_obj, hud.rest_obj, hud.aim_obj, hud.kick_obj, hud.bite_obj, hud.gun_mode_obj, hud.back_slot, hud.suit_obj, hud.internals_obj, hud.modules_obj))
+		TEST_ASSERT_NOTNULL(O, "A representative mirrored object is missing for the tint pin.")
+		TEST_ASSERT_EQUAL(O.color, PAI_RIG_HUD_TINT, "[O.type] does not carry the pAI/silicon HUD tint.")
+	TEST_ASSERT_EQUAL(crowbar.color, null, "The held item atom glyph was tinted instead of staying native.")
+	TEST_ASSERT_EQUAL(hud.right_hand.screen_item, crowbar, "The crowbar was not registered as the native glyph.")

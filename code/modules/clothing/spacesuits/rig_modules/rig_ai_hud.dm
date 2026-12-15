@@ -30,6 +30,15 @@
 // a client; the client-only remainder (adding them to pilot.client.screen and
 // seeing the sprites) is not exercised by the suite.
 
+// Silicon colour-code: the pAI HUD (code/_onclick/hud/pai.dm:4) and every robot
+// HUD object (code/_onclick/hud/robot.dm:12,24,...) take their colour from the
+// silicon icon set icons/mob/screen1_robot.dmi (whose dominant HUD green is
+// rgb(57,216,0) / #39d800). There is no object color var assignment on those
+// datums on this branch, so the mirrored objects carry that same colour-code as
+// their color var; worn item atoms registered on the pAI client keep native
+// colours (the human slot backgrounds tint, the item glyphs do not).
+#define PAI_RIG_HUD_TINT "#39d800"
+
 // Default icon is the human HUD's default ui_style (human.dm human_hud()):
 // icons/mob/screen1_White.dmi, where hand_active/inactive, intent_*, walking/
 // running, act_drop, hand1/hand2, back/belt/pocket and act_throw_* exist.
@@ -37,6 +46,7 @@
 /obj/abstract/screen/pai_rig
 	icon = 'icons/mob/screen1_White.dmi'
 	globalscreen = 1
+	color = PAI_RIG_HUD_TINT
 	var/obj/item/rig_module/ai_container/owner
 	///TRUE for body-control objects (need the full neural link), FALSE for rig-side ones (Hardsuit Control only).
 	var/body_side = FALSE
@@ -83,6 +93,11 @@
 	name = "swap hands"
 	icon_state = "hand1"
 	body_side = TRUE
+
+// Second human swap button object (human.dm:153-164 puts hand1 at ui_swaphand1
+// and hand2 at ui_swaphand2; the hand2 state is the SWAP label beside the hands).
+/obj/abstract/screen/pai_rig/swap/second
+	icon_state = "hand2"
 
 // Mirrors the human drop button (human.dm:98-108, screen_objects.dm "drop").
 /obj/abstract/screen/pai_rig/drop
@@ -388,6 +403,7 @@
 	var/obj/abstract/screen/pai_rig/throw/throw_obj
 	var/obj/abstract/screen/pai_rig/move_intent/move_obj
 	var/obj/abstract/screen/pai_rig/swap/swap_obj
+	var/obj/abstract/screen/pai_rig/swap/second/swap_obj2
 	var/obj/abstract/screen/pai_rig/drop/drop_obj
 	var/obj/abstract/screen/pai_rig/rest/rest_obj
 	var/obj/abstract/screen/pai_rig/resist/resist_obj
@@ -458,13 +474,22 @@
 /datum/pai_rig_hud/proc/sync_slot_item(var/obj/abstract/screen/pai_rig/slot, var/obj/item/I)
 	if(!slot)
 		return
+	var/inv_slot = istype(slot, /obj/abstract/screen/pai_rig/inventory) || istype(slot, /obj/abstract/screen/pai_rig/suit_storage)
 	if(slot.screen_item == I)
+		// Keep the shared item atom anchored and above the slot background even if
+		// the wearer HUD never set its screen_loc (clientless wearer) or reset it.
+		if(I && inv_slot)
+			I.screen_loc = slot.screen_loc
+			I.plane = HUD_PLANE
+			I.layer = HUD_ITEM_LAYER
 		return
 	clear_slot_item(slot)
 	if(!I)
 		return
-	if(istype(slot, /obj/abstract/screen/pai_rig/inventory) || istype(slot, /obj/abstract/screen/pai_rig/suit_storage))
+	if(inv_slot)
 		I.screen_loc = slot.screen_loc
+		I.plane = HUD_PLANE
+		I.layer = HUD_ITEM_LAYER
 	slot.screen_item = I
 	var/list/registry = slot_registry(slot)
 	registry |= I
@@ -557,8 +582,10 @@
 		A.UpdateButtonIcon() //Human datum builds the bordered button itself
 		R.icon = A.button.icon
 		R.icon_state = A.button.icon_state
-		R.color = A.button.color
+		R.color = PAI_RIG_HUD_TINT
 		R.overlays = A.button.overlays.Copy()
+		R.layer = A.button.layer
+		R.plane = A.button.plane
 	if(istype(A, /datum/action/item_action/toggle_rig_modules))
 		var/obj/item/weapon/cell/C = owner?.rig?.get_cell()
 		R.name = "rig modules (cell [C ? "[C.percent()]%" : "--"])"
@@ -647,7 +674,10 @@
 	move_obj.screen_loc = ui_movi
 	swap_obj = new /obj/abstract/screen/pai_rig/swap
 	swap_obj.owner = owner
-	swap_obj.screen_loc = ui_swaphand2 //ui_equip shares the ui_swaphand1 anchor
+	swap_obj.screen_loc = ui_swaphand1
+	swap_obj2 = new /obj/abstract/screen/pai_rig/swap/second
+	swap_obj2.owner = owner
+	swap_obj2.screen_loc = ui_swaphand2
 	drop_obj = new /obj/abstract/screen/pai_rig/drop
 	drop_obj.owner = owner
 	drop_obj.screen_loc = ui_dropbutton
@@ -735,7 +765,7 @@
 	shoes_slot.slot_id = slot_shoes
 	shoes_slot.icon_state = "shoes"
 	shoes_slot.screen_loc = ui_shoes
-	var/list/added = list(left_hand, right_hand, intent_obj, pull_obj, throw_obj, move_obj, swap_obj, drop_obj, rest_obj, resist_obj, equip_obj, aim_obj, kick_obj, bite_obj, gun_mode_obj, suit_obj, back_slot, belt_slot, l_store_slot, r_store_slot, w_uniform_slot, wear_id_slot, wear_mask_slot, head_slot, ears_slot, glasses_slot, gloves_slot, shoes_slot)
+	var/list/added = list(left_hand, right_hand, intent_obj, pull_obj, throw_obj, move_obj, swap_obj, swap_obj2, drop_obj, rest_obj, resist_obj, equip_obj, aim_obj, kick_obj, bite_obj, gun_mode_obj, suit_obj, back_slot, belt_slot, l_store_slot, r_store_slot, w_uniform_slot, wear_id_slot, wear_mask_slot, head_slot, ears_slot, glasses_slot, gloves_slot, shoes_slot)
 	objects += added
 	sync_client()
 
@@ -743,7 +773,7 @@
 /datum/pai_rig_hud/proc/remove_body_objects()
 	if(!left_hand)
 		return
-	var/list/removed = list(left_hand, right_hand, intent_obj, pull_obj, throw_obj, move_obj, swap_obj, drop_obj, rest_obj, resist_obj, equip_obj, aim_obj, kick_obj, bite_obj, gun_mode_obj, suit_obj, back_slot, belt_slot, l_store_slot, r_store_slot, w_uniform_slot, wear_id_slot, wear_mask_slot, head_slot, ears_slot, glasses_slot, gloves_slot, shoes_slot)
+	var/list/removed = list(left_hand, right_hand, intent_obj, pull_obj, throw_obj, move_obj, swap_obj, swap_obj2, drop_obj, rest_obj, resist_obj, equip_obj, aim_obj, kick_obj, bite_obj, gun_mode_obj, suit_obj, back_slot, belt_slot, l_store_slot, r_store_slot, w_uniform_slot, wear_id_slot, wear_mask_slot, head_slot, ears_slot, glasses_slot, gloves_slot, shoes_slot)
 	for(var/obj/abstract/screen/pai_rig/O in removed)
 		clear_slot_item(O)
 	objects -= removed
@@ -758,6 +788,7 @@
 	throw_obj = null
 	move_obj = null
 	swap_obj = null
+	swap_obj2 = null
 	drop_obj = null
 	rest_obj = null
 	resist_obj = null
@@ -794,6 +825,7 @@
 	throw_obj = null
 	move_obj = null
 	swap_obj = null
+	swap_obj2 = null
 	drop_obj = null
 	rest_obj = null
 	resist_obj = null
