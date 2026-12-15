@@ -441,19 +441,27 @@
 		return FALSE
 	return pai_hud.handle_click(obj, user)
 
+///Shows a storage container to the pAI's own client (the suit accessory path and the
+///mirrored inventory slots both use this). pAI callers need the neural link; the
+///wearer's own direct call is unaffected. show_to() returns early without a client,
+///so last_storage_user is the headless pin for the call having happened.
+/obj/item/rig_module/ai_container/proc/show_storage_to(var/obj/item/weapon/storage/S, var/mob/living/silicon/pai/user)
+	if(!S)
+		return FALSE
+	if(user != get_worn_wearer() && !pai_neural_linked(user))
+		return FALSE
+	last_storage_user = user
+	S.show_to(user) //The storage UI is negotiated against the pAI, not the wearer
+	return TRUE
+
 ///Opens the worn suit's storage (a storage accessory on the suit) on the pAI's own client.
 /obj/item/rig_module/ai_container/proc/open_wearer_storage(var/mob/living/silicon/pai/user)
 	if(!rig)
 		return FALSE
-	//pAI callers need the full neural link; the wearer's own direct call is unaffected.
-	if(user != get_worn_wearer() && !pai_neural_linked(user))
-		return FALSE
 	var/obj/item/clothing/accessory/storage/S = locate() in rig.accessories
 	if(!S || !S.hold)
 		return FALSE
-	last_storage_user = user
-	S.hold.show_to(user) //The storage UI is negotiated against the pAI, not the wearer
-	return TRUE
+	return show_storage_to(S.hold, user)
 
 // Click-to-interact: the pAI borrows the wearer's hands through the wearer's own
 // click path. Precedent for an actor-parameterised click in this stack is the mech

@@ -826,7 +826,7 @@
 
 	TEST_ASSERT(insert_pai(module, pai, user), "The pAI card was not slotted.")
 	TEST_ASSERT_NOTNULL(module.pai_hud, "No mirrored HUD was created for the slotted pAI.")
-	TEST_ASSERT_EQUAL(count_hud(module), 8, "The mirrored HUD does not have the 8 expected objects (2 hands, intent, pull, throw, modules, suit storage, charge).")
+	TEST_ASSERT_EQUAL(count_hud(module), 15, "The mirrored HUD does not have the 15 expected objects (modules/internals rig-side; hands, intent, pull, throw, move, swap, drop, suit, back, belt, 2 pockets body-side).")
 	TEST_ASSERT_NULL(locate(/obj/abstract/screen/alert) in module.pai_hud.objects, "A screen alarm was mirrored.")
 	TEST_ASSERT_EQUAL(locate(/obj/abstract/screen/pai_rig/intent) in module.pai_hud.objects, module.pai_hud.intent_obj, "The intent selector is missing.")
 
@@ -1025,13 +1025,20 @@
 	var/obj/item/rig_module/ai_container/module = rig["module"]
 	TEST_ASSERT_EQUAL(module.pai_hud.objects.len, 2, "Hardsuit Control alone should mirror only the rig-side objects.")
 	TEST_ASSERT_NOTNULL(module.pai_hud.modules_obj, "The rig modules button is not rig-side.")
-	TEST_ASSERT_NOTNULL(module.pai_hud.charge_obj, "The rig charge indicator is not rig-side.")
+	TEST_ASSERT_NOTNULL(module.pai_hud.internals_obj, "The rig internals indicator is not rig-side.")
 	TEST_ASSERT_NULL(module.pai_hud.left_hand, "A hand slot was created without the neural link.")
 	TEST_ASSERT_NULL(module.pai_hud.intent_obj, "The intent selector was created without the neural link.")
 	TEST_ASSERT_NULL(module.pai_hud.pull_obj, "The pull button was created without the neural link.")
 	TEST_ASSERT_NULL(module.pai_hud.throw_obj, "The throw button was created without the neural link.")
+	TEST_ASSERT_NULL(module.pai_hud.move_obj, "The move-intent button was created without the neural link.")
+	TEST_ASSERT_NULL(module.pai_hud.swap_obj, "The swap-hands button was created without the neural link.")
+	TEST_ASSERT_NULL(module.pai_hud.drop_obj, "The drop button was created without the neural link.")
 	TEST_ASSERT_NULL(module.pai_hud.suit_obj, "The suit storage button was created without the neural link.")
-	TEST_ASSERT_NOTEQUAL(module.pai_hud.objects.len, 8, "Hardsuit Control alone mirrored the full body HUD.")
+	TEST_ASSERT_NULL(module.pai_hud.back_slot, "The backpack slot was created without the neural link.")
+	TEST_ASSERT_NULL(module.pai_hud.belt_slot, "The belt slot was created without the neural link.")
+	TEST_ASSERT_NULL(module.pai_hud.l_store_slot, "The left pocket slot was created without the neural link.")
+	TEST_ASSERT_NULL(module.pai_hud.r_store_slot, "The right pocket slot was created without the neural link.")
+	TEST_ASSERT_NOTEQUAL(module.pai_hud.objects.len, 15, "Hardsuit Control alone mirrored the full body HUD.")
 
 // Re-review fixes: J1 uninstall completion race, J2 stale body HUD after implant
 // removal + mid-session HUD upgrade, J3 force-rest tiering, install_pai HC check.
@@ -1073,7 +1080,7 @@
 	var/mob/living/carbon/human/wearer = rig["wearer"]
 	var/datum/pai_rig_hud/hud = module.pai_hud
 	TEST_ASSERT_NOTNULL(hud.left_hand, "The body HUD was not created with the full link.")
-	TEST_ASSERT_EQUAL(hud.objects.len, 8, "The full-link HUD does not have 8 objects.")
+	TEST_ASSERT_EQUAL(hud.objects.len, 15, "The full-link HUD does not have 15 objects.")
 
 	// Remove the implant mid-session.
 	for(var/datum/organ/external/O in wearer.organs)
@@ -1103,7 +1110,7 @@
 	TEST_ASSERT_EQUAL(module.pai_neural_linked(pai), TRUE, "The link did not come back with the implant.")
 	module.refresh_pai_hud()
 	TEST_ASSERT_NOTNULL(hud.left_hand, "The body objects did not come back when the implant was reinserted mid-slot.")
-	TEST_ASSERT_EQUAL(hud.objects.len, 8, "The HUD did not return to 8 objects after the reinsert.")
+	TEST_ASSERT_EQUAL(hud.objects.len, 15, "The HUD did not return to 15 objects after the reinsert.")
 
 /datum/unit_test/pai_rig/hardsuit_control_alone_rests_and_does_not_move/start()
 	var/list/rig = make_worn_rig(null, null, FALSE, FALSE)
@@ -1164,7 +1171,7 @@
 	var/obj/item/rig_module/ai_container/module = rig["module"]
 	var/mob/living/carbon/human/wearer = rig["wearer"]
 	var/datum/pai_rig_hud/hud = module.pai_hud
-	TEST_ASSERT_EQUAL(hud.objects.len, 8, "The mirrored HUD does not have 8 objects.")
+	TEST_ASSERT_EQUAL(hud.objects.len, 15, "The mirrored HUD does not have 15 objects.")
 
 	for(var/obj/abstract/screen/pai_rig/O in hud.objects)
 		TEST_ASSERT(istext(O.icon_state) && O.icon_state != "", "[O.name] ([O.type]) has no icon_state.")
@@ -1189,11 +1196,11 @@
 
 	TEST_ASSERT_EQUAL(hud.add_to_client(null), FALSE, "add_to_client accepted a null client.")
 	TEST_ASSERT_EQUAL(hud.add_to_screen(screen), TRUE, "add_to_screen refused a screen list.")
-	TEST_ASSERT_EQUAL(screen.len, 8, "Not every mirrored object registered on the screen list.")
+	TEST_ASSERT_EQUAL(screen.len, 15, "Not every mirrored object registered on the screen list.")
 	for(var/obj/abstract/screen/pai_rig/O in hud.objects)
 		TEST_ASSERT(O in screen, "[O.name] ([O.type]) did not register on the screen list.")
 	TEST_ASSERT_EQUAL(hud.add_to_screen(screen), TRUE, "A second registration was refused.")
-	TEST_ASSERT_EQUAL(screen.len, 8, "Registering twice duplicated objects on the screen list.")
+	TEST_ASSERT_EQUAL(screen.len, 15, "Registering twice duplicated objects on the screen list.")
 
 	// Registering again after the body objects drop only adds the rig-side pair.
 	for(var/datum/organ/external/organ in rig["wearer"].organs)
@@ -1218,7 +1225,7 @@
 	var/datum/pai_rig_hud/hud = module.pai_hud
 	TEST_ASSERT_NULL(hud.right_hand.screen_item, "An empty right hand already registered an item atom.")
 	TEST_ASSERT_NULL(hud.left_hand.screen_item, "An empty left hand already registered an item atom.")
-	TEST_ASSERT_EQUAL(hud.hand_screen_items.len, 0, "An empty HUD already has registered hand items.")
+	TEST_ASSERT_EQUAL(hud.screen_items.len, 0, "An empty HUD already has registered hand items.")
 	TEST_ASSERT_EQUAL(hud.right_hand.screen_loc, wearer.get_held_item_ui_location(1), "The mirrored right-hand slot is not at the human hand-slot location.")
 	TEST_ASSERT_EQUAL(hud.left_hand.screen_loc, wearer.get_held_item_ui_location(2), "The mirrored left-hand slot is not at the human hand-slot location.")
 
@@ -1229,8 +1236,8 @@
 	TEST_ASSERT_EQUAL(hud.right_hand.held, crowbar, "The right-hand slot does not track the held crowbar.")
 	TEST_ASSERT_EQUAL(hud.right_hand.screen_item, crowbar, "The right-hand slot did not register the crowbar atom.")
 	TEST_ASSERT_NULL(hud.left_hand.screen_item, "The empty left hand registered an item atom.")
-	TEST_ASSERT_EQUAL(hud.hand_screen_items.len, 1, "The HUD registered more than the right hand's item.")
-	TEST_ASSERT(crowbar in hud.hand_screen_items, "The crowbar atom is not in the HUD's registered hand items.")
+	TEST_ASSERT_EQUAL(hud.screen_items.len, 1, "The HUD registered more than the right hand's item.")
+	TEST_ASSERT(crowbar in hud.screen_items, "The crowbar atom is not in the HUD's registered hand items.")
 	TEST_ASSERT_EQUAL(crowbar.screen_loc, wearer.get_held_item_ui_location(1, crowbar), "The registered crowbar is not at the human right-hand location.")
 	TEST_ASSERT_EQUAL(hud.right_hand.icon_state, "hand_active", "The active right-hand slot lost its active styling.")
 	var/list/screen = list()
@@ -1244,7 +1251,7 @@
 	TEST_ASSERT_EQUAL(hud.left_hand.held, second_pen, "The left-hand slot does not track its held pen.")
 	TEST_ASSERT_EQUAL(hud.left_hand.screen_item, second_pen, "The left-hand slot did not register the pen atom.")
 	TEST_ASSERT_EQUAL(hud.right_hand.screen_item, crowbar, "Registering the left hand disturbed the right hand.")
-	TEST_ASSERT_EQUAL(hud.hand_screen_items.len, 2, "The HUD did not register both held items.")
+	TEST_ASSERT_EQUAL(hud.screen_items.len, 2, "The HUD did not register both held items.")
 	TEST_ASSERT_EQUAL(second_pen.screen_loc, wearer.get_held_item_ui_location(2, second_pen), "The registered pen is not at the human left-hand location.")
 
 	// Swapping hands moves the active styling, not the items: each registration stays
@@ -1253,7 +1260,7 @@
 	module.refresh_pai_hud()
 	TEST_ASSERT_EQUAL(hud.right_hand.screen_item, crowbar, "The right-hand registration moved on swap.")
 	TEST_ASSERT_EQUAL(hud.left_hand.screen_item, second_pen, "The left-hand registration moved on swap.")
-	TEST_ASSERT_EQUAL(hud.hand_screen_items.len, 2, "The swap left stale or duplicate hand item registrations.")
+	TEST_ASSERT_EQUAL(hud.screen_items.len, 2, "The swap left stale or duplicate hand item registrations.")
 	TEST_ASSERT_EQUAL(hud.right_hand.icon_state, "hand_inactive", "The swapped-out right hand did not become inactive.")
 	TEST_ASSERT_EQUAL(hud.left_hand.icon_state, "hand_active", "The swapped-in left hand did not become active.")
 
@@ -1261,13 +1268,13 @@
 	TEST_ASSERT(wearer.drop_item(crowbar), "The right-hand crowbar could not be dropped.")
 	module.refresh_pai_hud()
 	TEST_ASSERT_NULL(hud.right_hand.screen_item, "Dropping the right-hand item left it registered.")
-	TEST_ASSERT(!(crowbar in hud.hand_screen_items), "The dropped crowbar is still in the registered hand items.")
+	TEST_ASSERT(!(crowbar in hud.screen_items), "The dropped crowbar is still in the registered hand items.")
 	TEST_ASSERT_EQUAL(hud.left_hand.screen_item, second_pen, "Dropping the right-hand item cleared the left-hand registration.")
-	TEST_ASSERT_EQUAL(hud.hand_screen_items.len, 1, "Dropping the right-hand item did not drop its registration.")
+	TEST_ASSERT_EQUAL(hud.screen_items.len, 1, "Dropping the right-hand item did not drop its registration.")
 	TEST_ASSERT(wearer.drop_item(second_pen), "The left-hand pen could not be dropped.")
 	module.refresh_pai_hud()
 	TEST_ASSERT_NULL(hud.left_hand.screen_item, "Dropping the left-hand item left it registered.")
-	TEST_ASSERT_EQUAL(hud.hand_screen_items.len, 0, "The empty hands still have registered items.")
+	TEST_ASSERT_EQUAL(hud.screen_items.len, 0, "The empty hands still have registered items.")
 
 /datum/unit_test/pai_rig/mirrored_hands_show_the_item_before_slotting/start()
 	var/mob/living/carbon/human/wearer = make_user()
@@ -1289,7 +1296,7 @@
 	TEST_ASSERT_EQUAL(module.on_integrated_pai_click(pai, crowbar, ""), TRUE, "The pAI could not pick up the crowbar for the hand pin.")
 	TEST_ASSERT_EQUAL(hud.right_hand.held, crowbar, "The active slot did not track the picked-up crowbar.")
 	TEST_ASSERT_EQUAL(hud.right_hand.screen_item, crowbar, "The pickup click did not register the crowbar atom for the pAI client.")
-	TEST_ASSERT(crowbar in hud.hand_screen_items, "The picked-up crowbar is not in the registered hand items.")
+	TEST_ASSERT(crowbar in hud.screen_items, "The picked-up crowbar is not in the registered hand items.")
 	TEST_ASSERT_NULL(hud.left_hand.screen_item, "The empty inactive slot registered an item after the pickup.")
 
 	// The throw key refreshes the HUD too and the empty hand drops its registration.
@@ -1297,7 +1304,7 @@
 	TEST_ASSERT_EQUAL(module.throwkey_integrated_pai(pai), TRUE, "The pAI could not throw the held crowbar for the hand pin.")
 	TEST_ASSERT_EQUAL(hud.right_hand.held, null, "The slot still tracks the thrown item.")
 	TEST_ASSERT_NULL(hud.right_hand.screen_item, "Throwing the item left it registered for the pAI client.")
-	TEST_ASSERT_EQUAL(hud.hand_screen_items.len, 0, "The thrown item stayed in the registered hand items.")
+	TEST_ASSERT_EQUAL(hud.screen_items.len, 0, "The thrown item stayed in the registered hand items.")
 
 /datum/unit_test/pai_rig/mirrored_hand_items_leave_with_the_link/start()
 	var/list/rig = make_worn_rig()
@@ -1315,7 +1322,7 @@
 			I.remove(null)
 	module.refresh_pai_hud()
 	TEST_ASSERT_NULL(hud.right_hand, "The body-side hand objects survived losing the neural link.")
-	TEST_ASSERT_EQUAL(hud.hand_screen_items.len, 0, "The hand item registrations survived losing the neural link.")
+	TEST_ASSERT_EQUAL(hud.screen_items.len, 0, "The hand item registrations survived losing the neural link.")
 	TEST_ASSERT_EQUAL(crowbar.loc, wearer, "Unlinking moved the wearer's held crowbar.")
 
 	// Link back: the body objects and the registration return.
@@ -1331,5 +1338,186 @@
 	usr = null
 	TEST_ASSERT_NULL(module.pai_hud, "Ejecting left the mirrored HUD behind.")
 	TEST_ASSERT(QDELETED(hud), "Ejecting did not destroy the mirrored HUD datum.")
-	TEST_ASSERT_EQUAL(hud.hand_screen_items.len, 0, "Ejecting left hand item registrations behind.")
+	TEST_ASSERT_EQUAL(hud.screen_items.len, 0, "Ejecting left hand item registrations behind.")
 	TEST_ASSERT_EQUAL(crowbar.loc, wearer, "Ejecting moved the wearer's held crowbar.")
+
+// Missing human-HUD elements: move intent, swap hands, drop, the inventory row
+// (back/belt/pockets), internals/air, and the charge reading moved from a floating
+// maptext into the modules button tooltip. Health, alarms, zone select and the rest
+// of the human HUD stay excluded by user decision.
+
+/datum/unit_test/pai_rig/mirrored_hud_presence_matrix/start()
+	var/list/rig = make_worn_rig(null, null, FALSE, FALSE) //Hardsuit Control only
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/datum/pai_rig_hud/hud = module.pai_hud
+	TEST_ASSERT_EQUAL(hud.objects.len, 2, "Hardsuit Control alone should mirror only the two rig-side objects.")
+	TEST_ASSERT_NOTNULL(hud.modules_obj, "The rig modules button is not rig-side.")
+	TEST_ASSERT_NOTNULL(hud.internals_obj, "The internals indicator is not rig-side.")
+	TEST_ASSERT_NULL(hud.move_obj, "The move-intent button is not body-side.")
+	TEST_ASSERT_NULL(hud.back_slot, "The backpack slot is not body-side.")
+	for(var/obj/abstract/screen/pai_rig/O in hud.objects)
+		TEST_ASSERT_NOTEQUAL(O.name, "rig charge", "A standalone charge maptext object is still mirrored.")
+
+	// The cell reading lives in the modules tooltip.
+	var/obj/item/clothing/suit/space/rig/suit = rig["suit"]
+	suit.cell.charge = suit.cell.maxcharge / 2
+	module.refresh_pai_hud()
+	TEST_ASSERT_EQUAL(hud.modules_obj.name, "rig modules (cell [suit.cell.percent()]%)", "The modules tooltip does not carry the cell charge.")
+
+	var/list/full = make_worn_rig()
+	var/datum/pai_rig_hud/fhud = full["module"].pai_hud
+	TEST_ASSERT_EQUAL(fhud.objects.len, 15, "The full-link mirrored HUD does not have the 15 expected objects.")
+	TEST_ASSERT_NOTNULL(fhud.right_hand, "The right hand slot is missing.")
+	TEST_ASSERT_NOTNULL(fhud.left_hand, "The left hand slot is missing.")
+	TEST_ASSERT_NOTNULL(fhud.intent_obj, "The intent selector is missing.")
+	TEST_ASSERT_NOTNULL(fhud.pull_obj, "The pull button is missing.")
+	TEST_ASSERT_NOTNULL(fhud.throw_obj, "The throw button is missing.")
+	TEST_ASSERT_NOTNULL(fhud.move_obj, "The move-intent button is missing.")
+	TEST_ASSERT_NOTNULL(fhud.swap_obj, "The swap-hands button is missing.")
+	TEST_ASSERT_NOTNULL(fhud.drop_obj, "The drop button is missing.")
+	TEST_ASSERT_NOTNULL(fhud.suit_obj, "The suit slot is missing.")
+	TEST_ASSERT_NOTNULL(fhud.back_slot, "The backpack slot is missing.")
+	TEST_ASSERT_NOTNULL(fhud.belt_slot, "The belt slot is missing.")
+	TEST_ASSERT_NOTNULL(fhud.l_store_slot, "The left pocket slot is missing.")
+	TEST_ASSERT_NOTNULL(fhud.r_store_slot, "The right pocket slot is missing.")
+	TEST_ASSERT_NOTNULL(fhud.modules_obj, "The rig modules button is missing.")
+	TEST_ASSERT_NOTNULL(fhud.internals_obj, "The internals indicator is missing.")
+	for(var/obj/abstract/screen/pai_rig/O in fhud.objects)
+		TEST_ASSERT_NOTEQUAL(O.name, "rig charge", "A standalone charge maptext object is still mirrored.")
+		TEST_ASSERT_NOTEQUAL(O.name, "health", "A health doll object was mirrored.")
+	TEST_ASSERT_NULL(locate(/obj/abstract/screen/alert) in fhud.objects, "A health alarm object was mirrored.")
+	TEST_ASSERT_NULL(locate(/obj/abstract/screen/zone_sel) in fhud.objects, "A zone selector was mirrored.")
+
+/datum/unit_test/pai_rig/mirrored_move_intent_toggles_the_wearer/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/datum/pai_rig_hud/hud = module.pai_hud
+	// A clientless test human has no hud_used.move_intent for toggle_move_intent to
+	// write, so give it the minimal HUD object the production human has.
+	wearer.hud_used = new /datum/hud(wearer)
+	wearer.hud_used.move_intent = new /obj/abstract/screen
+	wearer.m_intent = M_INTENT_RUN
+	module.refresh_pai_hud()
+	TEST_ASSERT_EQUAL(hud.move_obj.icon_state, "running", "The move-intent button does not show the running state.")
+
+	TEST_ASSERT_EQUAL(hud.handle_click(hud.move_obj, pai), TRUE, "The mirrored move-intent button refused the pAI.")
+	TEST_ASSERT_EQUAL(wearer.m_intent, M_INTENT_WALK, "The move-intent click did not switch the wearer to walk.")
+	TEST_ASSERT_EQUAL(hud.move_obj.icon_state, "walking", "The move-intent button did not refresh to walking.")
+	TEST_ASSERT_EQUAL(hud.handle_click(hud.move_obj, pai), TRUE, "The mirrored move-intent button refused the second click.")
+	TEST_ASSERT_EQUAL(wearer.m_intent, M_INTENT_RUN, "The second move-intent click did not switch the wearer back to run.")
+	TEST_ASSERT_EQUAL(hud.move_obj.icon_state, "running", "The move-intent button did not refresh to running.")
+
+/datum/unit_test/pai_rig/mirrored_swap_and_drop_act_on_the_wearer/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/datum/pai_rig_hud/hud = module.pai_hud
+	TEST_ASSERT_EQUAL(wearer.active_hand, 1, "The test human does not start with the right hand active.")
+
+	TEST_ASSERT_EQUAL(hud.handle_click(hud.swap_obj, pai), TRUE, "The mirrored swap-hands button refused the pAI.")
+	TEST_ASSERT_EQUAL(wearer.active_hand, 2, "The swap-hands click did not activate the other hand.")
+	wearer.swap_hand()
+	TEST_ASSERT_EQUAL(wearer.active_hand, 1, "The test human could not be put back on the right hand.")
+
+	var/obj/item/tool/crowbar/crowbar = allocate(/obj/item/tool/crowbar, wearer)
+	TEST_ASSERT_EQUAL(wearer.put_in_active_hand(crowbar), TRUE, "The crowbar could not be put in the active hand.")
+	module.refresh_pai_hud()
+	TEST_ASSERT_EQUAL(hud.right_hand.screen_item, crowbar, "The active-hand crowbar was not registered before the drop.")
+	TEST_ASSERT_EQUAL(hud.handle_click(hud.drop_obj, pai), TRUE, "The mirrored drop button refused the pAI.")
+	TEST_ASSERT_EQUAL(crowbar.loc, get_turf(wearer), "The drop click did not drop the active-hand item on the wearer's turf.")
+	TEST_ASSERT_NULL(hud.right_hand.screen_item, "The dropped item stayed registered in the hand slot.")
+
+/datum/unit_test/pai_rig/mirrored_inventory_slots_show_items_and_open_storage/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/datum/pai_rig_hud/hud = module.pai_hud
+
+	var/obj/item/weapon/storage/backpack/backpack = allocate(/obj/item/weapon/storage/backpack, wearer)
+	TEST_ASSERT_EQUAL(wearer.equip_to_slot_or_del(backpack, slot_back), TRUE, "The backpack could not be equipped.")
+	var/obj/item/weapon/storage/belt/utility/belt = allocate(/obj/item/weapon/storage/belt/utility, wearer)
+	TEST_ASSERT_EQUAL(wearer.equip_to_slot_or_del(belt, slot_belt), TRUE, "The belt could not be equipped.")
+	var/obj/item/weapon/pen/pen = allocate(/obj/item/weapon/pen, wearer)
+	wearer.l_store = pen
+	wearer.update_inv_pockets()
+	module.refresh_pai_hud()
+
+	TEST_ASSERT_EQUAL(hud.back_slot.screen_item, backpack, "The backpack slot does not show the worn backpack.")
+	TEST_ASSERT_EQUAL(hud.belt_slot.screen_item, belt, "The belt slot does not show the worn belt.")
+	TEST_ASSERT_EQUAL(hud.l_store_slot.screen_item, pen, "The left pocket slot does not show its item.")
+	TEST_ASSERT_NULL(hud.r_store_slot.screen_item, "The empty right pocket registered an item.")
+	TEST_ASSERT(backpack in hud.screen_items, "The backpack atom is not in the registered slot items.")
+
+	// Storage containers open on the pAI's own screen (show_to path, pinned by last_storage_user).
+	module.last_storage_user = null
+	TEST_ASSERT_EQUAL(hud.handle_click(hud.back_slot, pai), TRUE, "The mirrored backpack slot refused the pAI.")
+	TEST_ASSERT_EQUAL(module.last_storage_user, pai, "The backpack slot did not open the storage to the pAI.")
+	module.last_storage_user = null
+	TEST_ASSERT_EQUAL(hud.handle_click(hud.belt_slot, pai), TRUE, "The mirrored belt slot refused the pAI.")
+	TEST_ASSERT_EQUAL(module.last_storage_user, pai, "The belt slot did not open the storage to the pAI.")
+
+	// A foreign pAI cannot open the wearer's storage.
+	module.last_storage_user = null
+	var/mob/living/silicon/pai/stranger = make_pai()
+	TEST_ASSERT_EQUAL(hud.handle_click(hud.back_slot, stranger), FALSE, "A foreign pAI clicked the wearer's backpack slot.")
+	TEST_ASSERT_NULL(module.last_storage_user, "A foreign pAI opened the wearer's backpack.")
+
+	// Plain worn items use the wearer-actor slot interaction: the pocket pen goes to the wearer's hand.
+	TEST_ASSERT_NULL(wearer.get_active_hand(), "The wearer started with something in hand.")
+	TEST_ASSERT_EQUAL(hud.handle_click(hud.l_store_slot, pai), TRUE, "The mirrored pocket slot refused the pAI.")
+	TEST_ASSERT_EQUAL(wearer.get_active_hand(), pen, "The pocket click did not run the wearer's slot interaction.")
+
+/datum/unit_test/pai_rig/mirrored_internals_reflects_and_toggles/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/datum/pai_rig_hud/hud = module.pai_hud
+	var/obj/item/clothing/mask/breath/mask = allocate(/obj/item/clothing/mask/breath, wearer)
+	TEST_ASSERT_EQUAL(wearer.equip_to_slot_or_del(mask, slot_wear_mask), TRUE, "The breath mask could not be equipped.")
+	var/obj/item/weapon/tank/oxygen/tank = allocate(/obj/item/weapon/tank/oxygen, wearer)
+	TEST_ASSERT_EQUAL(wearer.equip_to_slot_or_del(tank, slot_s_store), TRUE, "The oxygen tank could not be equipped.")
+	module.refresh_pai_hud()
+	TEST_ASSERT_EQUAL(hud.internals_obj.icon_state, "internal-oxy-0", "The internals indicator does not start off.")
+
+	TEST_ASSERT_EQUAL(hud.handle_click(hud.internals_obj, pai), TRUE, "The mirrored internals indicator refused the pAI.")
+	TEST_ASSERT_EQUAL(wearer.internal, tank, "The internals click did not turn the wearer's internals on.")
+	TEST_ASSERT_EQUAL(hud.internals_obj.icon_state, "internal-oxy-1", "The internals indicator does not show the on state.")
+	TEST_ASSERT_EQUAL(hud.handle_click(hud.internals_obj, pai), TRUE, "The mirrored internals indicator refused the second click.")
+	TEST_ASSERT_NULL(wearer.internal, "The second internals click did not turn the wearer's internals off.")
+	TEST_ASSERT_EQUAL(hud.internals_obj.icon_state, "internal-oxy-0", "The internals indicator does not show the off state.")
+
+/datum/unit_test/pai_rig/new_mirrored_objects_leave_with_the_link/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/datum/pai_rig_hud/hud = module.pai_hud
+	var/obj/item/weapon/storage/backpack/backpack = allocate(/obj/item/weapon/storage/backpack, wearer)
+	TEST_ASSERT_EQUAL(wearer.equip_to_slot_or_del(backpack, slot_back), TRUE, "The backpack could not be equipped.")
+	module.refresh_pai_hud()
+	TEST_ASSERT_EQUAL(hud.back_slot.screen_item, backpack, "The backpack was not registered before the unlink.")
+
+	for(var/datum/organ/external/organ in wearer.organs)
+		for(var/obj/item/weapon/implant/rig_neural_link/I in organ.implants)
+			I.remove(null)
+	module.refresh_pai_hud()
+	TEST_ASSERT_NULL(hud.move_obj, "The move-intent button survived losing the neural link.")
+	TEST_ASSERT_NULL(hud.swap_obj, "The swap-hands button survived losing the neural link.")
+	TEST_ASSERT_NULL(hud.drop_obj, "The drop button survived losing the neural link.")
+	TEST_ASSERT_NULL(hud.back_slot, "The backpack slot survived losing the neural link.")
+	TEST_ASSERT_NULL(hud.belt_slot, "The belt slot survived losing the neural link.")
+	TEST_ASSERT_NULL(hud.l_store_slot, "The left pocket slot survived losing the neural link.")
+	TEST_ASSERT_NULL(hud.r_store_slot, "The right pocket slot survived losing the neural link.")
+	TEST_ASSERT_EQUAL(hud.screen_items.len, 0, "Item registrations survived losing the neural link.")
+	TEST_ASSERT_EQUAL(backpack.loc, wearer, "Unlinking moved the wearer's backpack.")
+
+	TEST_ASSERT(implant_neural_link(wearer), "The neural link implant could not be reinserted.")
+	module.refresh_pai_hud()
+	TEST_ASSERT_NOTNULL(hud.move_obj, "The move-intent button did not return with the neural link.")
+	TEST_ASSERT_NOTNULL(hud.back_slot, "The backpack slot did not return with the neural link.")
+	TEST_ASSERT_EQUAL(hud.back_slot.screen_item, backpack, "The backpack registration did not return with the neural link.")
+
