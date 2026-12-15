@@ -151,14 +151,21 @@
 // gun_setting_icon. No wearer client -> no gun mode to read or toggle.
 /obj/abstract/screen/pai_rig/gun_mode
 	name = "Toggle Gun Mode"
-	icon = 'icons/mob/screen1.dmi'
 	icon_state = "gun0"
 	body_side = TRUE
 
 // Rig-side: mirrors the human internals/air indicator (human.dm:409-419, screen_objects.dm "internal").
+// Rig-side battery/skin indicator at the human nutrition slot (Bay IPC pattern:
+// /obj/screen/cells at ui_nutrition, charge0-charge4 / charge-empty).
+// Sprites in icons/mob/pai_charge.dmi are ported from Baystation12
+// icons/mob/screen1_robot.dmi charge0-charge4 + charge-empty, CC-BY-SA 3.0.
+/obj/abstract/screen/pai_rig/battery
+	name = "rig cell"
+	icon = 'icons/mob/pai_charge.dmi'
+	icon_state = "charge-empty"
+
 /obj/abstract/screen/pai_rig/internals
 	name = "internal"
-	icon = 'icons/mob/screen1.dmi'
 	icon_state = "blank"
 
 // Mirrors one human inventory slot (human.dm inv_box rows): back, belt and the two pockets.
@@ -411,6 +418,7 @@
 	var/obj/abstract/screen/pai_rig/gun_mode/gun_mode_obj
 	var/obj/abstract/screen/pai_rig/rig_action/modules_obj
 	var/obj/abstract/screen/pai_rig/internals/internals_obj
+	var/obj/abstract/screen/pai_rig/battery/battery_obj
 	var/list/obj/abstract/screen/pai_rig/rig_action/action_objs = list()
 	var/obj/abstract/screen/pai_rig/suit_storage/suit_obj
 	var/obj/abstract/screen/pai_rig/inventory/back_slot
@@ -507,6 +515,13 @@
 /// The human internals icon state (human/update_internals, internals.dm:100-109).
 /datum/pai_rig_hud/proc/internals_icon_state(var/mob/living/carbon/human/wearer)
 	return "blank" //robot skin has no internals/air glyph
+
+/// Bay IPC battery formula: clamp(ceil(C.percent()/25), 0, 4), charge-empty when no cell.
+/datum/pai_rig_hud/proc/battery_icon_state(var/obj/item/weapon/cell/C)
+	if(!C)
+		return "charge-empty"
+	var/level = clamp(ceil(C.percent() / 25), 0, 4)
+	return "charge[level]"
 
 /datum/pai_rig_hud/proc/is_rig_action(var/datum/action/A)
 	if(!owner?.rig || !A || QDELETED(A))
@@ -623,7 +638,10 @@
 	internals_obj = new /obj/abstract/screen/pai_rig/internals
 	internals_obj.owner = holder
 	internals_obj.screen_loc = ui_internal
-	objects = list(internals_obj)
+	battery_obj = new /obj/abstract/screen/pai_rig/battery
+	battery_obj.owner = holder
+	battery_obj.screen_loc = "EAST-1:[28*PIXEL_MULTIPLIER],CENTER-2:[11*PIXEL_MULTIPLIER]"
+	objects = list(internals_obj, battery_obj)
 	add_to_client(pilot?.client)
 	update() //Creates the rig action mirrors if the wearer has them and the body-side objects if linked
 
@@ -836,6 +854,7 @@
 	modules_obj = null
 	action_objs.Cut()
 	internals_obj = null
+	battery_obj = null
 	owner = null
 	pilot = null
 	return ..()
@@ -856,6 +875,7 @@
 	//button tooltip; there is no floating maptext).
 	sync_rig_actions()
 	internals_obj.icon_state = internals_icon_state(wearer)
+	battery_obj.icon_state = battery_icon_state(owner.rig?.get_cell())
 	//Body-side objects follow the current linkage: created when the implant goes in
 	//mid-slot, dropped when it comes out.
 	var/mob/living/silicon/pai/slotted = pilot
@@ -936,3 +956,4 @@
 		return FALSE
 	. = obj.activate(wearer, user, params)
 	update()
+

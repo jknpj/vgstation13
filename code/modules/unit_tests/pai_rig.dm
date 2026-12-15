@@ -826,7 +826,7 @@
 
 	TEST_ASSERT(insert_pai(module, pai, user), "The pAI card was not slotted.")
 	TEST_ASSERT_NOTNULL(module.pai_hud, "No mirrored HUD was created for the slotted pAI.")
-	TEST_ASSERT_EQUAL(count_hud(module), 32, "The mirrored HUD does not have the 32 expected objects (2 rig action mirrors + internals rig-side; 29 body-side).")
+	TEST_ASSERT_EQUAL(count_hud(module), 33, "The mirrored HUD does not have the 33 expected objects (2 rig action mirrors + internals + battery rig-side; 29 body-side).")
 	TEST_ASSERT_NULL(locate(/obj/abstract/screen/alert) in module.pai_hud.objects, "A screen alarm was mirrored.")
 	TEST_ASSERT_EQUAL(locate(/obj/abstract/screen/pai_rig/intent) in module.pai_hud.objects, module.pai_hud.intent_obj, "The intent selector is missing.")
 
@@ -965,7 +965,7 @@
 	TEST_ASSERT_EQUAL(wearer.get_active_hand(), held, "The throw took the item without Neural Link.")
 	wearer.stat = UNCONSCIOUS
 	TEST_ASSERT_EQUAL(module.pAImove(pai, EAST), FALSE, "Movement worked without Neural Link.")
-	TEST_ASSERT_EQUAL(module.pai_hud.objects.len, 3, "Body HUD objects appeared without Neural Link.")
+	TEST_ASSERT_EQUAL(module.pai_hud.objects.len, 4, "Body HUD objects appeared without Neural Link.")
 
 /datum/unit_test/pai_rig/neural_link_needs_software_and_implant/start()
 	var/list/rig = make_worn_rig(null, null, TRUE, FALSE) //Neural Link software, no implant
@@ -976,11 +976,11 @@
 	var/turf/adjacent = get_step(wearer, EAST)
 	var/obj/item/weapon/pen/pen = allocate(/obj/item/weapon/pen, adjacent)
 	TEST_ASSERT_EQUAL(module.on_integrated_pai_click(pai, pen, ""), FALSE, "Hands worked without the wearer implant.")
-	TEST_ASSERT_EQUAL(module.pai_hud.objects.len, 3, "Body HUD objects appeared without the wearer implant.")
+	TEST_ASSERT_EQUAL(module.pai_hud.objects.len, 4, "Body HUD objects appeared without the wearer implant.")
 
 	TEST_ASSERT(implant_neural_link(wearer), "The neural link implant could not be inserted.")
 	TEST_ASSERT_EQUAL(module.pai_neural_linked(pai), TRUE, "Body control did not link with software and implant.")
-	TEST_ASSERT_EQUAL(module.pai_hud.objects.len, 3, "The HUD set is only rebuilt on slot; it should not grow mid-slot.")
+	TEST_ASSERT_EQUAL(module.pai_hud.objects.len, 4, "The HUD set is only rebuilt on slot; it should not grow mid-slot.")
 	TEST_ASSERT_EQUAL(module.on_integrated_pai_click(pai, pen, ""), TRUE, "Hands refused with the full neural link.")
 	TEST_ASSERT_EQUAL(wearer.get_active_hand(), pen, "The pen was not picked up with the full neural link.")
 
@@ -1023,7 +1023,7 @@
 /datum/unit_test/pai_rig/mirrored_hud_splits_rig_and_body_sides/start()
 	var/list/rig = make_worn_rig(null, null, FALSE, FALSE) //Hardsuit Control only
 	var/obj/item/rig_module/ai_container/module = rig["module"]
-	TEST_ASSERT_EQUAL(module.pai_hud.objects.len, 3, "Hardsuit Control alone should mirror only the rig-side objects.")
+	TEST_ASSERT_EQUAL(module.pai_hud.objects.len, 4, "Hardsuit Control alone should mirror only the rig-side objects.")
 	TEST_ASSERT_NOTNULL(module.pai_hud.modules_obj, "The rig modules button is not rig-side.")
 	TEST_ASSERT_NOTNULL(module.pai_hud.internals_obj, "The rig internals indicator is not rig-side.")
 	TEST_ASSERT_NULL(module.pai_hud.left_hand, "A hand slot was created without the neural link.")
@@ -1046,7 +1046,7 @@
 	TEST_ASSERT_NULL(module.pai_hud.belt_slot, "The belt slot was created without the neural link.")
 	TEST_ASSERT_NULL(module.pai_hud.l_store_slot, "The left pocket slot was created without the neural link.")
 	TEST_ASSERT_NULL(module.pai_hud.r_store_slot, "The right pocket slot was created without the neural link.")
-	TEST_ASSERT_NOTEQUAL(module.pai_hud.objects.len, 32, "Hardsuit Control alone mirrored the full body HUD.")
+	TEST_ASSERT_NOTEQUAL(module.pai_hud.objects.len, 33, "Hardsuit Control alone mirrored the full body HUD.")
 
 // Re-review fixes: J1 uninstall completion race, J2 stale body HUD after implant
 // removal + mid-session HUD upgrade, J3 force-rest tiering, install_pai HC check.
@@ -1088,7 +1088,7 @@
 	var/mob/living/carbon/human/wearer = rig["wearer"]
 	var/datum/pai_rig_hud/hud = module.pai_hud
 	TEST_ASSERT_NOTNULL(hud.left_hand, "The body HUD was not created with the full link.")
-	TEST_ASSERT_EQUAL(hud.objects.len, 32, "The full-link HUD does not have 32 objects.")
+	TEST_ASSERT_EQUAL(hud.objects.len, 33, "The full-link HUD does not have 33 objects.")
 
 	// Remove the implant mid-session.
 	for(var/datum/organ/external/O in wearer.organs)
@@ -1109,7 +1109,7 @@
 	hud.update()
 	TEST_ASSERT_NULL(hud.left_hand, "The body objects were not dropped when the implant went away.")
 	TEST_ASSERT_NULL(hud.intent_obj, "The intent selector survived the implant removal.")
-	TEST_ASSERT_EQUAL(hud.objects.len, 3, "The HUD did not fall back to the three rig-side objects.")
+	TEST_ASSERT_EQUAL(hud.objects.len, 4, "The HUD did not fall back to the four rig-side objects.")
 	TEST_ASSERT_NOTNULL(hud.modules_obj, "The rig modules button was dropped with the body objects.")
 	TEST_ASSERT_EQUAL(hud.handle_click(hud.modules_obj, pai), TRUE, "The rig-side modules button stopped working without the neural link.")
 
@@ -1118,7 +1118,7 @@
 	TEST_ASSERT_EQUAL(module.pai_neural_linked(pai), TRUE, "The link did not come back with the implant.")
 	module.refresh_pai_hud()
 	TEST_ASSERT_NOTNULL(hud.left_hand, "The body objects did not come back when the implant was reinserted mid-slot.")
-	TEST_ASSERT_EQUAL(hud.objects.len, 32, "The HUD did not return to 32 objects after the reinsert.")
+	TEST_ASSERT_EQUAL(hud.objects.len, 33, "The HUD did not return to 33 objects after the reinsert.")
 
 /datum/unit_test/pai_rig/hardsuit_control_alone_rests_and_does_not_move/start()
 	var/list/rig = make_worn_rig(null, null, FALSE, FALSE)
@@ -1178,7 +1178,7 @@
 	var/list/rig = make_worn_rig()
 	var/obj/item/rig_module/ai_container/module = rig["module"]
 	var/datum/pai_rig_hud/hud = module.pai_hud
-	TEST_ASSERT_EQUAL(hud.objects.len, 32, "The mirrored HUD does not have 32 objects.")
+	TEST_ASSERT_EQUAL(hud.objects.len, 33, "The mirrored HUD does not have 33 objects.")
 
 	for(var/obj/abstract/screen/pai_rig/O in hud.objects)
 		TEST_ASSERT(istext(O.icon_state) && O.icon_state != "", "[O.name] ([O.type]) has no icon_state.")
@@ -1206,11 +1206,11 @@
 
 	TEST_ASSERT_EQUAL(hud.add_to_client(null), FALSE, "add_to_client accepted a null client.")
 	TEST_ASSERT_EQUAL(hud.add_to_screen(screen), TRUE, "add_to_screen refused a screen list.")
-	TEST_ASSERT_EQUAL(screen.len, 33, "Not every mirrored object registered on the screen list.")
+	TEST_ASSERT_EQUAL(screen.len, 34, "Not every mirrored object registered on the screen list.")
 	for(var/obj/abstract/screen/pai_rig/O in hud.objects)
 		TEST_ASSERT(O in screen, "[O.name] ([O.type]) did not register on the screen list.")
 	TEST_ASSERT_EQUAL(hud.add_to_screen(screen), TRUE, "A second registration was refused.")
-	TEST_ASSERT_EQUAL(screen.len, 33, "Registering twice duplicated objects on the screen list.")
+	TEST_ASSERT_EQUAL(screen.len, 34, "Registering twice duplicated objects on the screen list.")
 
 	// Registering again after the body objects drop only adds the rig-side pair.
 	for(var/datum/organ/external/organ in rig["wearer"].organs)
@@ -1219,7 +1219,7 @@
 	hud.update()
 	var/list/screen2 = list()
 	hud.add_to_screen(screen2)
-	TEST_ASSERT_EQUAL(screen2.len, 3, "The screen registration did not follow the body-object drop.")
+	TEST_ASSERT_EQUAL(screen2.len, 4, "The screen registration did not follow the body-object drop.")
 	TEST_ASSERT(hud.modules_obj in screen2, "The rig modules button did not re-register.")
 
 // Mirrored hand slots show the held item the same way the human HUD does: the
@@ -1360,9 +1360,10 @@
 	var/list/rig = make_worn_rig(null, null, FALSE, FALSE) //Hardsuit Control only
 	var/obj/item/rig_module/ai_container/module = rig["module"]
 	var/datum/pai_rig_hud/hud = module.pai_hud
-	TEST_ASSERT_EQUAL(hud.objects.len, 3, "Hardsuit Control alone should mirror only the three rig-side objects.")
+	TEST_ASSERT_EQUAL(hud.objects.len, 4, "Hardsuit Control alone should mirror only the four rig-side objects.")
 	TEST_ASSERT_NOTNULL(hud.modules_obj, "The rig modules button is not rig-side.")
 	TEST_ASSERT_NOTNULL(hud.internals_obj, "The internals indicator is not rig-side.")
+	TEST_ASSERT_NOTNULL(hud.battery_obj, "The battery indicator is not rig-side.")
 	TEST_ASSERT_EQUAL(hud.action_objs.len, 2, "Hardsuit Control alone should still mirror the wearer's rig action buttons.")
 	TEST_ASSERT_NULL(hud.move_obj, "The move-intent button is not body-side.")
 	TEST_ASSERT_NULL(hud.back_slot, "The backpack slot is not body-side.")
@@ -1377,7 +1378,7 @@
 
 	var/list/full = make_worn_rig()
 	var/datum/pai_rig_hud/fhud = full["module"].pai_hud
-	TEST_ASSERT_EQUAL(fhud.objects.len, 32, "The full-link mirrored HUD does not have the 32 expected objects.")
+	TEST_ASSERT_EQUAL(fhud.objects.len, 33, "The full-link mirrored HUD does not have the 33 expected objects.")
 	TEST_ASSERT_NOTNULL(fhud.right_hand, "The right hand slot is missing.")
 	TEST_ASSERT_NOTNULL(fhud.left_hand, "The left hand slot is missing.")
 	TEST_ASSERT_NOTNULL(fhud.intent_obj, "The intent selector is missing.")
@@ -1402,6 +1403,7 @@
 	TEST_ASSERT_NOTNULL(fhud.modules_obj, "The rig modules button is missing.")
 	TEST_ASSERT_EQUAL(fhud.action_objs.len, 2, "The wearer's two rig suit action buttons were not mirrored.")
 	TEST_ASSERT_NOTNULL(fhud.internals_obj, "The internals indicator is missing.")
+	TEST_ASSERT_NOTNULL(fhud.battery_obj, "The battery indicator is missing.")
 	TEST_ASSERT_NOTNULL(fhud.w_uniform_slot, "The uniform slot is missing.")
 	TEST_ASSERT_NOTNULL(fhud.wear_id_slot, "The id slot is missing.")
 	TEST_ASSERT_NOTNULL(fhud.wear_mask_slot, "The mask slot is missing.")
@@ -1998,7 +2000,7 @@
 	TEST_ASSERT_NULL(module.pai_hud.left_hand, "Body HUD hands stayed on a dead cell.")
 	TEST_ASSERT_NULL(module.pai_hud.aim_obj, "Body HUD aim stayed on a dead cell.")
 	TEST_ASSERT_NULL(module.pai_hud.back_slot, "Body HUD inventory stayed on a dead cell.")
-	TEST_ASSERT_EQUAL(module.pai_hud.objects.len, 3, "Rig-side objects were dropped on a dead cell.")
+	TEST_ASSERT_EQUAL(module.pai_hud.objects.len, 4, "Rig-side objects were dropped on a dead cell.")
 	TEST_ASSERT_EQUAL(module.ai_check_charge(pai), TRUE, "Check charge stopped working on a dead cell.")
 
 /datum/unit_test/pai_rig/neural_link_action_costs/start()
@@ -2055,3 +2057,24 @@
 		TEST_ASSERT_EQUAL(O.color, null, "[O.type] still carries a transform tint.")
 	TEST_ASSERT_EQUAL(hud.modules_obj.color, hud.modules_obj.linked_action.button.color, "The action mirror does not keep the source button colour.")
 	TEST_ASSERT_EQUAL(crowbar.color, null, "The held item atom glyph was tinted instead of staying native.")
+
+/datum/unit_test/pai_rig/mirrored_battery_indicator_follows_the_rig_cell/start()
+	var/list/rig = make_worn_rig(null, null, FALSE, FALSE) //Hardsuit Control only
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/obj/item/clothing/suit/space/rig/suit = rig["suit"]
+	var/datum/pai_rig_hud/hud = module.pai_hud
+	TEST_ASSERT_NOTNULL(hud.battery_obj, "The battery indicator is not a rig-side object.")
+	TEST_ASSERT_EQUAL(hud.battery_obj.icon, 'icons/mob/pai_charge.dmi', "The battery indicator does not use the ported Bay charge icons.")
+	TEST_ASSERT_EQUAL(hud.battery_obj.icon_state, "charge4", "A full cell is not shown at charge4.")
+	suit.cell.maxcharge = 100
+	// Bay formula: clamp(ceil(percent/25), 0, 4); percent is rounded by the cell.
+	for(var/spec in list(list(0, "charge0"), list(1, "charge1"), list(25, "charge1"), list(26, "charge2"), list(50, "charge2"), list(75, "charge3"), list(100, "charge4")))
+		suit.cell.charge = spec[1]
+		module.refresh_pai_hud()
+		TEST_ASSERT_EQUAL(hud.battery_obj.icon_state, spec[2], "The battery indicator does not follow the Bay percent band at [spec[1]]%.")
+	// Missing cell -> charge-empty.
+	qdel(suit.cell)
+	suit.cell = null
+	module.refresh_pai_hud()
+	TEST_ASSERT_EQUAL(hud.battery_obj.icon_state, "charge-empty", "A missing cell does not show charge-empty.")
+
