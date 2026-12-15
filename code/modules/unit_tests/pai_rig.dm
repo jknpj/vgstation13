@@ -826,7 +826,7 @@
 
 	TEST_ASSERT(insert_pai(module, pai, user), "The pAI card was not slotted.")
 	TEST_ASSERT_NOTNULL(module.pai_hud, "No mirrored HUD was created for the slotted pAI.")
-	TEST_ASSERT_EQUAL(count_hud(module), 28, "The mirrored HUD does not have the 28 expected objects (2 rig action mirrors + internals rig-side; 25 body-side).")
+	TEST_ASSERT_EQUAL(count_hud(module), 31, "The mirrored HUD does not have the 31 expected objects (2 rig action mirrors + internals rig-side; 28 body-side).")
 	TEST_ASSERT_NULL(locate(/obj/abstract/screen/alert) in module.pai_hud.objects, "A screen alarm was mirrored.")
 	TEST_ASSERT_EQUAL(locate(/obj/abstract/screen/pai_rig/intent) in module.pai_hud.objects, module.pai_hud.intent_obj, "The intent selector is missing.")
 
@@ -1037,12 +1037,15 @@
 	TEST_ASSERT_NULL(module.pai_hud.resist_obj, "The resist button was created without the neural link.")
 	TEST_ASSERT_NULL(module.pai_hud.equip_obj, "The equip button was created without the neural link.")
 	TEST_ASSERT_NULL(module.pai_hud.aim_obj, "The aim/zone-select doll was created without the neural link.")
+	TEST_ASSERT_NULL(module.pai_hud.kick_obj, "The kick button was created without the neural link.")
+	TEST_ASSERT_NULL(module.pai_hud.bite_obj, "The bite button was created without the neural link.")
+	TEST_ASSERT_NULL(module.pai_hud.gun_mode_obj, "The gun-mode button was created without the neural link.")
 	TEST_ASSERT_NULL(module.pai_hud.suit_obj, "The suit storage button was created without the neural link.")
 	TEST_ASSERT_NULL(module.pai_hud.back_slot, "The backpack slot was created without the neural link.")
 	TEST_ASSERT_NULL(module.pai_hud.belt_slot, "The belt slot was created without the neural link.")
 	TEST_ASSERT_NULL(module.pai_hud.l_store_slot, "The left pocket slot was created without the neural link.")
 	TEST_ASSERT_NULL(module.pai_hud.r_store_slot, "The right pocket slot was created without the neural link.")
-	TEST_ASSERT_NOTEQUAL(module.pai_hud.objects.len, 28, "Hardsuit Control alone mirrored the full body HUD.")
+	TEST_ASSERT_NOTEQUAL(module.pai_hud.objects.len, 31, "Hardsuit Control alone mirrored the full body HUD.")
 
 // Re-review fixes: J1 uninstall completion race, J2 stale body HUD after implant
 // removal + mid-session HUD upgrade, J3 force-rest tiering, install_pai HC check.
@@ -1084,7 +1087,7 @@
 	var/mob/living/carbon/human/wearer = rig["wearer"]
 	var/datum/pai_rig_hud/hud = module.pai_hud
 	TEST_ASSERT_NOTNULL(hud.left_hand, "The body HUD was not created with the full link.")
-	TEST_ASSERT_EQUAL(hud.objects.len, 28, "The full-link HUD does not have 28 objects.")
+	TEST_ASSERT_EQUAL(hud.objects.len, 31, "The full-link HUD does not have 31 objects.")
 
 	// Remove the implant mid-session.
 	for(var/datum/organ/external/O in wearer.organs)
@@ -1114,7 +1117,7 @@
 	TEST_ASSERT_EQUAL(module.pai_neural_linked(pai), TRUE, "The link did not come back with the implant.")
 	module.refresh_pai_hud()
 	TEST_ASSERT_NOTNULL(hud.left_hand, "The body objects did not come back when the implant was reinserted mid-slot.")
-	TEST_ASSERT_EQUAL(hud.objects.len, 28, "The HUD did not return to 28 objects after the reinsert.")
+	TEST_ASSERT_EQUAL(hud.objects.len, 31, "The HUD did not return to 31 objects after the reinsert.")
 
 /datum/unit_test/pai_rig/hardsuit_control_alone_rests_and_does_not_move/start()
 	var/list/rig = make_worn_rig(null, null, FALSE, FALSE)
@@ -1175,7 +1178,7 @@
 	var/obj/item/rig_module/ai_container/module = rig["module"]
 	var/mob/living/carbon/human/wearer = rig["wearer"]
 	var/datum/pai_rig_hud/hud = module.pai_hud
-	TEST_ASSERT_EQUAL(hud.objects.len, 28, "The mirrored HUD does not have 28 objects.")
+	TEST_ASSERT_EQUAL(hud.objects.len, 31, "The mirrored HUD does not have 31 objects.")
 
 	for(var/obj/abstract/screen/pai_rig/O in hud.objects)
 		TEST_ASSERT(istext(O.icon_state) && O.icon_state != "", "[O.name] ([O.type]) has no icon_state.")
@@ -1200,11 +1203,11 @@
 
 	TEST_ASSERT_EQUAL(hud.add_to_client(null), FALSE, "add_to_client accepted a null client.")
 	TEST_ASSERT_EQUAL(hud.add_to_screen(screen), TRUE, "add_to_screen refused a screen list.")
-	TEST_ASSERT_EQUAL(screen.len, 29, "Not every mirrored object registered on the screen list.")
+	TEST_ASSERT_EQUAL(screen.len, 32, "Not every mirrored object registered on the screen list.")
 	for(var/obj/abstract/screen/pai_rig/O in hud.objects)
 		TEST_ASSERT(O in screen, "[O.name] ([O.type]) did not register on the screen list.")
 	TEST_ASSERT_EQUAL(hud.add_to_screen(screen), TRUE, "A second registration was refused.")
-	TEST_ASSERT_EQUAL(screen.len, 29, "Registering twice duplicated objects on the screen list.")
+	TEST_ASSERT_EQUAL(screen.len, 32, "Registering twice duplicated objects on the screen list.")
 
 	// Registering again after the body objects drop only adds the rig-side pair.
 	for(var/datum/organ/external/organ in rig["wearer"].organs)
@@ -1371,7 +1374,7 @@
 
 	var/list/full = make_worn_rig()
 	var/datum/pai_rig_hud/fhud = full["module"].pai_hud
-	TEST_ASSERT_EQUAL(fhud.objects.len, 28, "The full-link mirrored HUD does not have the 28 expected objects.")
+	TEST_ASSERT_EQUAL(fhud.objects.len, 31, "The full-link mirrored HUD does not have the 31 expected objects.")
 	TEST_ASSERT_NOTNULL(fhud.right_hand, "The right hand slot is missing.")
 	TEST_ASSERT_NOTNULL(fhud.left_hand, "The left hand slot is missing.")
 	TEST_ASSERT_NOTNULL(fhud.intent_obj, "The intent selector is missing.")
@@ -1384,6 +1387,9 @@
 	TEST_ASSERT_NOTNULL(fhud.resist_obj, "The resist button is missing.")
 	TEST_ASSERT_NOTNULL(fhud.equip_obj, "The equip button is missing.")
 	TEST_ASSERT_NOTNULL(fhud.aim_obj, "The aim/zone-select doll is missing.")
+	TEST_ASSERT_NOTNULL(fhud.kick_obj, "The kick button is missing.")
+	TEST_ASSERT_NOTNULL(fhud.bite_obj, "The bite button is missing.")
+	TEST_ASSERT_NOTNULL(fhud.gun_mode_obj, "The gun-mode button is missing.")
 	TEST_ASSERT_NOTNULL(fhud.suit_obj, "The suit slot is missing.")
 	TEST_ASSERT_NOTNULL(fhud.back_slot, "The backpack slot is missing.")
 	TEST_ASSERT_NOTNULL(fhud.belt_slot, "The belt slot is missing.")
@@ -1792,4 +1798,94 @@
 	var/mob/living/silicon/pai/stranger = make_pai()
 	TEST_ASSERT_EQUAL(hud.handle_click(hud.equip_obj, stranger), FALSE, "A foreign pAI clicked the wearer's equip button.")
 	TEST_ASSERT_EQUAL(hud.handle_click(hud.resist_obj, stranger), FALSE, "A foreign pAI clicked the wearer's resist button.")
+
+// Kick/bite attack-type mirrors (body-side) and the client-bound gun-mode toggle.
+
+/datum/unit_test/pai_rig/mirrored_kick_and_bite_follow_attack_type/start()
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/datum/pai_rig_hud/hud = module.pai_hud
+	TEST_ASSERT_NOTNULL(hud.kick_obj, "The kick attack-type button is missing with the full link.")
+	TEST_ASSERT_NOTNULL(hud.bite_obj, "The bite attack-type button is missing with the full link.")
+	TEST_ASSERT_EQUAL(hud.kick_obj.icon_state, "act_kick", "The kick button does not start in the off state.")
+	TEST_ASSERT_EQUAL(hud.bite_obj.icon_state, "act_bite", "The bite button does not start in the off state.")
+	TEST_ASSERT_EQUAL(hud.kick_obj.screen_loc, ui_kick_bite, "The kick button is not at the human kick/bite location.")
+	TEST_ASSERT_EQUAL(hud.bite_obj.screen_loc, ui_kick_bite, "The bite button is not at the human kick/bite location.")
+	TEST_ASSERT_EQUAL(wearer.attack_type, NORMAL_ATTACK, "The wearer does not start on the normal attack type.")
+
+	// Clicking kick selects kick (human set_attack_type handler with the wearer as actor).
+	TEST_ASSERT_EQUAL(hud.handle_click(hud.kick_obj, pai), TRUE, "The mirrored kick button refused the pAI.")
+	TEST_ASSERT_EQUAL(wearer.attack_type, ATTACK_KICK, "The kick click did not select the wearer's kick attack type.")
+	TEST_ASSERT_EQUAL(hud.kick_obj.icon_state, "act_kick_on", "The kick button did not refresh to its on state.")
+	TEST_ASSERT_EQUAL(hud.bite_obj.icon_state, "act_bite", "The bite button changed state on a kick.")
+
+	// Clicking bite selects bite; clicking bite again toggles back to normal.
+	TEST_ASSERT_EQUAL(hud.handle_click(hud.bite_obj, pai), TRUE, "The mirrored bite button refused the pAI.")
+	TEST_ASSERT_EQUAL(wearer.attack_type, ATTACK_BITE, "The bite click did not select the wearer's bite attack type.")
+	TEST_ASSERT_EQUAL(hud.bite_obj.icon_state, "act_bite_on", "The bite button did not refresh to its on state.")
+	TEST_ASSERT_EQUAL(hud.kick_obj.icon_state, "act_kick", "The kick button stayed on after selecting bite.")
+	TEST_ASSERT_EQUAL(hud.handle_click(hud.bite_obj, pai), TRUE, "The mirrored bite button refused the reset click.")
+	TEST_ASSERT_EQUAL(wearer.attack_type, NORMAL_ATTACK, "The second bite click did not cycle back to the normal attack type.")
+	TEST_ASSERT_EQUAL(hud.bite_obj.icon_state, "act_bite", "The bite button did not refresh back to its off state.")
+
+	// A wearer-side attack-type change is synced by the next update()/refresh.
+	wearer.attack_type = ATTACK_KICK
+	module.refresh_pai_hud()
+	TEST_ASSERT_EQUAL(hud.kick_obj.icon_state, "act_kick_on", "The kick mirror did not sync a wearer-side attack-type change.")
+
+	// A foreign pAI cannot change the wearer's attack type.
+	var/mob/living/silicon/pai/stranger = make_pai()
+	TEST_ASSERT_EQUAL(hud.handle_click(hud.kick_obj, stranger), FALSE, "A foreign pAI clicked the wearer's kick button.")
+	TEST_ASSERT_EQUAL(wearer.attack_type, ATTACK_KICK, "A foreign pAI changed the wearer's attack type.")
+
+	// HC-only has no body-side attack-type buttons; link loss drops them.
+	var/list/hc = make_worn_rig(null, null, FALSE, FALSE)
+	var/datum/pai_rig_hud/hchud = hc["module"].pai_hud
+	TEST_ASSERT_NULL(hchud.kick_obj, "The kick button exists without the neural link.")
+	TEST_ASSERT_NULL(hchud.bite_obj, "The bite button exists without the neural link.")
+	for(var/datum/organ/external/organ in wearer.organs)
+		for(var/obj/item/weapon/implant/rig_neural_link/I in organ.implants)
+			I.remove(null)
+	module.refresh_pai_hud()
+	TEST_ASSERT_NULL(hud.kick_obj, "The kick button survived losing the neural link.")
+	TEST_ASSERT_NULL(hud.bite_obj, "The bite button survived losing the neural link.")
+
+/datum/unit_test/pai_rig/mirrored_gun_mode_follows_the_wearer_client/start()
+	// Trace: the human gun-mode button is /obj/abstract/screen/gun/mode (human.dm:447-452);
+	// its click calls usr.client.ToggleGunMode() (screen_objects.dm:637-638). The state is
+	// the server-side /client var gun_mode (targeting.dm:256-260), flipped by
+	// /client/proc ToggleGunMode (targeting.dm:300-312) which also drives the wearer's
+	// gun_setting_icon and client.add_gun_icons() permission buttons. It is client-bound:
+	// without a wearer /client there is no gun-mode state to mirror or toggle, so the
+	// button mirrors the off state and a clientless click is refused (no fake client state).
+	var/list/rig = make_worn_rig()
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/mob/living/silicon/pai/pai = rig["pai"]
+	var/mob/living/carbon/human/wearer = rig["wearer"]
+	var/datum/pai_rig_hud/hud = module.pai_hud
+	TEST_ASSERT_NULL(wearer.client, "The headless fixture unexpectedly has a wearer client.")
+	TEST_ASSERT_NOTNULL(hud.gun_mode_obj, "The gun-mode toggle is missing with the full link.")
+	TEST_ASSERT_EQUAL(hud.gun_mode_obj.icon_state, "gun0", "The gun-mode toggle does not show the default off state.")
+	TEST_ASSERT_EQUAL(hud.gun_mode_obj.screen_loc, ui_gun_select, "The gun-mode toggle is not at the human gun-mode location.")
+	TEST_ASSERT_EQUAL(hud.handle_click(hud.gun_mode_obj, pai), FALSE, "A clientless wearer was toggled into gun mode.")
+
+	// The targeting permission sub-buttons (client.add_gun_icons, targeting.dm:263-282)
+	// are client-screen state for a targeting gun and are not mirrored as widgets.
+	for(var/obj/abstract/screen/pai_rig/O in hud.objects)
+		TEST_ASSERT_NOTEQUAL(O.name, "Allow Walking", "A gun targeting permission sub-button was mirrored.")
+		TEST_ASSERT_NOTEQUAL(O.name, "Allow Running", "A gun targeting permission sub-button was mirrored.")
+		TEST_ASSERT_NOTEQUAL(O.name, "Allow Item Use", "A gun targeting permission sub-button was mirrored.")
+
+	var/mob/living/silicon/pai/stranger = make_pai()
+	TEST_ASSERT_EQUAL(hud.handle_click(hud.gun_mode_obj, stranger), FALSE, "A foreign pAI clicked the wearer's gun-mode toggle.")
+
+	var/list/hc = make_worn_rig(null, null, FALSE, FALSE)
+	TEST_ASSERT_NULL(hc["module"].pai_hud.gun_mode_obj, "The gun-mode toggle exists without the neural link.")
+	for(var/datum/organ/external/organ in wearer.organs)
+		for(var/obj/item/weapon/implant/rig_neural_link/I in organ.implants)
+			I.remove(null)
+	module.refresh_pai_hud()
+	TEST_ASSERT_NULL(hud.gun_mode_obj, "The gun-mode toggle survived losing the neural link.")
 

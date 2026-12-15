@@ -15,11 +15,15 @@
 //     toggle_rig_modules when the wearer has it (cell % in its tooltip name).
 //   Body-side (Neural Link + implant): hands x2, intent_obj, pull_obj,
 //     throw_obj, move_obj, swap_obj, drop_obj, rest_obj, resist_obj, equip_obj,
-//     aim_obj (zone-select), suit_obj, and the inventory slots back/belt/
+//     aim_obj (zone-select), kick_obj, bite_obj, gun_mode_obj (wearer's
+//     client.gun_mode toggle), suit_obj, and the inventory slots back/belt/
 //     l_store/r_store/w_uniform/wear_id/wear_mask/head/ears/glasses/gloves/
 //     shoes. Each slot object holds one of the wearer's worn item atoms
 //     registered in the pAI client's screen (hand_screen_items /
-//     inventory_screen_items).
+//     inventory_screen_items). Gun-mode targeting permission sub-buttons
+//     (Allow TargetClick/Move/Run) are not mirrored: client.add_gun_icons()
+//     creates them only while a gun on the wearer targets someone and they are
+//     wearer.client targeting state controls.
 //
 // The objects live in /datum/pai_rig_hud (created while holds_controller and
 // destroyed with the verb holder) so the tests can drive their Click() without
@@ -113,6 +117,31 @@
 	icon_state = "zone_sel"
 	body_side = TRUE
 	var/selecting = LIMB_CHEST
+
+// Mirrors the human kick/bite attack-type buttons (human.dm:385-407,
+// screen_objects.dm:440-457 -> human.set_attack_type(ATTACK_KICK/ATTACK_BITE)).
+// States act_kick/act_kick_on and act_bite/act_bite_on follow wearer.attack_type.
+/obj/abstract/screen/pai_rig/kick
+	name = "kick"
+	icon_state = "act_kick"
+	body_side = TRUE
+
+/obj/abstract/screen/pai_rig/bite
+	name = "bite"
+	icon_state = "act_bite"
+	body_side = TRUE
+
+// Mirrors the human gun-mode toggle button (human.dm:447-452, the
+// /obj/abstract/screen/gun/mode datum; screen_objects.dm:637-638 calls
+// usr.client.ToggleGunMode()). The mode state is server-side but client-bound:
+// /client var/gun_mode (targeting.dm:256-260), flipped by /client/proc
+// ToggleGunMode (targeting.dm:300-312), which also updates the wearer's
+// gun_setting_icon. No wearer client -> no gun mode to read or toggle.
+/obj/abstract/screen/pai_rig/gun_mode
+	name = "Toggle Gun Mode"
+	icon = 'icons/mob/screen1.dmi'
+	icon_state = "gun0"
+	body_side = TRUE
 
 // Rig-side: mirrors the human internals/air indicator (human.dm:409-419, screen_objects.dm "internal").
 /obj/abstract/screen/pai_rig/internals
@@ -281,6 +310,48 @@
 	if(!.)
 		. = TRUE
 
+/// Mirrors screen_objects.dm "kick": wearer.set_attack_type(ATTACK_KICK). The
+/// human proc writes wearer.kick_icon/bite_icon, so give a clientless wearer
+/// stub screen objects to avoid a null write (production has the human HUD ones).
+/obj/abstract/screen/pai_rig/kick/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user, var/params)
+	if(!wearer || !ishuman(wearer))
+		return FALSE
+	if(!wearer.kick_icon)
+		wearer.kick_icon = new /obj/abstract/screen
+	if(!wearer.bite_icon)
+		wearer.bite_icon = new /obj/abstract/screen
+	var/prev_usr = usr
+	usr = wearer
+	wearer.set_attack_type(ATTACK_KICK)
+	usr = prev_usr
+	return TRUE
+
+/// Mirrors screen_objects.dm "bite": wearer.set_attack_type(ATTACK_BITE).
+/obj/abstract/screen/pai_rig/bite/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user, var/params)
+	if(!wearer || !ishuman(wearer))
+		return FALSE
+	if(!wearer.kick_icon)
+		wearer.kick_icon = new /obj/abstract/screen
+	if(!wearer.bite_icon)
+		wearer.bite_icon = new /obj/abstract/screen
+	var/prev_usr = usr
+	usr = wearer
+	wearer.set_attack_type(ATTACK_BITE)
+	usr = prev_usr
+	return TRUE
+
+/// Mirrors screen_objects.dm "Toggle Gun Mode": usr.client.ToggleGunMode() with
+/// the wearer as usr. The state lives on the wearer's /client (targeting.dm:260);
+/// without a connected wearer client there is no gun mode to toggle.
+/obj/abstract/screen/pai_rig/gun_mode/activate(var/mob/living/carbon/human/wearer, var/mob/living/silicon/pai/user, var/params)
+	if(!wearer || !wearer.client)
+		return FALSE
+	var/prev_usr = usr
+	usr = wearer
+	wearer.client.ToggleGunMode()
+	usr = prev_usr
+	return TRUE
+
 /// Triggers the mirrored action's own handler (action.dm:231/241/253) with the
 /// wearer as actor. The modules radial is opened on the pAI's client, like the
 /// pre-existing mirrored button; the rig's toggle_module_menu accepts the
@@ -322,6 +393,9 @@
 	var/obj/abstract/screen/pai_rig/resist/resist_obj
 	var/obj/abstract/screen/pai_rig/equip/equip_obj
 	var/obj/abstract/screen/pai_rig/aim/aim_obj
+	var/obj/abstract/screen/pai_rig/kick/kick_obj
+	var/obj/abstract/screen/pai_rig/bite/bite_obj
+	var/obj/abstract/screen/pai_rig/gun_mode/gun_mode_obj
 	var/obj/abstract/screen/pai_rig/rig_action/modules_obj
 	var/obj/abstract/screen/pai_rig/internals/internals_obj
 	var/list/obj/abstract/screen/pai_rig/rig_action/action_objs = list()
@@ -568,13 +642,22 @@
 	rest_obj.screen_loc = ui_rest
 	resist_obj = new /obj/abstract/screen/pai_rig/resist
 	resist_obj.owner = owner
-	resist_obj.screen_loc = ui_kick_bite //ui_pull_resist is the mirrored pull button; ui_kick_bite is free
+	resist_obj.screen_loc = ui_pull_resist //Same shared pull/resist anchor as the human HUD (human.dm:252)
 	equip_obj = new /obj/abstract/screen/pai_rig/equip
 	equip_obj.owner = owner
 	equip_obj.screen_loc = ui_equip
 	aim_obj = new /obj/abstract/screen/pai_rig/aim
 	aim_obj.owner = owner
 	aim_obj.screen_loc = ui_zonesel
+	kick_obj = new /obj/abstract/screen/pai_rig/kick
+	kick_obj.owner = owner
+	kick_obj.screen_loc = ui_kick_bite
+	bite_obj = new /obj/abstract/screen/pai_rig/bite
+	bite_obj.owner = owner
+	bite_obj.screen_loc = ui_kick_bite
+	gun_mode_obj = new /obj/abstract/screen/pai_rig/gun_mode
+	gun_mode_obj.owner = owner
+	gun_mode_obj.screen_loc = ui_gun_select
 	suit_obj = new /obj/abstract/screen/pai_rig/suit_storage
 	suit_obj.owner = owner
 	suit_obj.screen_loc = ui_oclothing
@@ -638,7 +721,7 @@
 	shoes_slot.slot_id = slot_shoes
 	shoes_slot.icon_state = "shoes"
 	shoes_slot.screen_loc = ui_shoes
-	var/list/added = list(left_hand, right_hand, intent_obj, pull_obj, throw_obj, move_obj, swap_obj, drop_obj, rest_obj, resist_obj, equip_obj, aim_obj, suit_obj, back_slot, belt_slot, l_store_slot, r_store_slot, w_uniform_slot, wear_id_slot, wear_mask_slot, head_slot, ears_slot, glasses_slot, gloves_slot, shoes_slot)
+	var/list/added = list(left_hand, right_hand, intent_obj, pull_obj, throw_obj, move_obj, swap_obj, drop_obj, rest_obj, resist_obj, equip_obj, aim_obj, kick_obj, bite_obj, gun_mode_obj, suit_obj, back_slot, belt_slot, l_store_slot, r_store_slot, w_uniform_slot, wear_id_slot, wear_mask_slot, head_slot, ears_slot, glasses_slot, gloves_slot, shoes_slot)
 	objects += added
 	sync_client()
 
@@ -646,7 +729,7 @@
 /datum/pai_rig_hud/proc/remove_body_objects()
 	if(!left_hand)
 		return
-	var/list/removed = list(left_hand, right_hand, intent_obj, pull_obj, throw_obj, move_obj, swap_obj, drop_obj, rest_obj, resist_obj, equip_obj, aim_obj, suit_obj, back_slot, belt_slot, l_store_slot, r_store_slot, w_uniform_slot, wear_id_slot, wear_mask_slot, head_slot, ears_slot, glasses_slot, gloves_slot, shoes_slot)
+	var/list/removed = list(left_hand, right_hand, intent_obj, pull_obj, throw_obj, move_obj, swap_obj, drop_obj, rest_obj, resist_obj, equip_obj, aim_obj, kick_obj, bite_obj, gun_mode_obj, suit_obj, back_slot, belt_slot, l_store_slot, r_store_slot, w_uniform_slot, wear_id_slot, wear_mask_slot, head_slot, ears_slot, glasses_slot, gloves_slot, shoes_slot)
 	for(var/obj/abstract/screen/pai_rig/O in removed)
 		clear_slot_item(O)
 	objects -= removed
@@ -666,6 +749,9 @@
 	resist_obj = null
 	equip_obj = null
 	aim_obj = null
+	kick_obj = null
+	bite_obj = null
+	gun_mode_obj = null
 	suit_obj = null
 	back_slot = null
 	belt_slot = null
@@ -699,6 +785,9 @@
 	resist_obj = null
 	equip_obj = null
 	aim_obj = null
+	kick_obj = null
+	bite_obj = null
+	gun_mode_obj = null
 	suit_obj = null
 	back_slot = null
 	belt_slot = null
@@ -765,6 +854,12 @@
 		aim_obj.selecting = (wearer && wearer.zone_sel) ? wearer.zone_sel.selecting : LIMB_CHEST
 		aim_obj.overlays.len = 0
 		aim_obj.overlays += image('icons/mob/zone_sel.dmi', "[aim_obj.selecting]")
+		//Kick/bite attack-type buttons follow wearer.attack_type (states written by
+		//human.set_attack_type, human.dm:1896-1911).
+		kick_obj.icon_state = (ishuman(wearer) && wearer.attack_type == ATTACK_KICK) ? "act_kick_on" : "act_kick"
+		bite_obj.icon_state = (ishuman(wearer) && wearer.attack_type == ATTACK_BITE) ? "act_bite_on" : "act_bite"
+		//Gun mode is the wearer client's server-side /client.gun_mode (targeting.dm:260).
+		gun_mode_obj.icon_state = "gun[(wearer && wearer.client && wearer.client.gun_mode) ? 1 : 0]"
 		suit_obj.held = wearer ? wearer.get_item_by_slot(slot_wear_suit) : null
 		sync_slot_item(suit_obj, suit_obj.held)
 		//Complete equip/inventory set: each slot shows the atom the human HUD puts
