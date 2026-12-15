@@ -103,7 +103,7 @@
 // Mirrors the human drop button (human.dm:98-108, screen_objects.dm "drop").
 /obj/abstract/screen/pai_rig/drop
 	name = "drop"
-	icon_state = "blank"
+	icon_state = "act_drop"
 	body_side = TRUE
 
 // Mirrors the human rest button (human.dm:260-271, screen_objects.dm "rest"):
@@ -913,6 +913,7 @@
 		intent_obj.icon_state = "intent_[wearer ? wearer.a_intent : "help"]"
 		pull_obj.icon_state = (wearer && wearer.pulling) ? "pull1" : "pull0"
 		throw_obj.icon_state = "act_throw_off"
+		drop_obj.icon_state = "act_drop" // human.dm drop object state; throw mode does not change it
 		move_obj.icon_state = (wearer && wearer.m_intent == M_INTENT_RUN) ? "running" : "walking"
 		rest_obj.icon_state = (wearer && wearer.resting) ? "act_rest_on" : "act_rest_off"
 		//Aim doll: icon_state stays zone_sel; the per-zone overlay follows the

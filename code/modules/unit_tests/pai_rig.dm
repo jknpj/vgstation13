@@ -1464,6 +1464,7 @@
 	TEST_ASSERT_EQUAL(wearer.put_in_active_hand(crowbar), TRUE, "The crowbar could not be put in the active hand.")
 	module.refresh_pai_hud()
 	TEST_ASSERT_EQUAL(hud.right_hand.screen_item, crowbar, "The active-hand crowbar was not registered before the drop.")
+	TEST_ASSERT_EQUAL(hud.drop_obj.icon_state, "act_drop", "The mirrored drop button does not show the human act_drop state.")
 	TEST_ASSERT_EQUAL(hud.handle_click(hud.drop_obj, pai), TRUE, "The mirrored drop button refused the pAI.")
 	TEST_ASSERT_EQUAL(crowbar.loc, get_turf(wearer), "The drop click did not drop the active-hand item on the wearer's turf.")
 	TEST_ASSERT_NULL(hud.right_hand.screen_item, "The dropped item stayed registered in the hand slot.")
@@ -2065,3 +2066,22 @@
 			TEST_ASSERT_NOTEQUAL(O.icon, 'icons/mob/pai_charge.dmi', "A non-battery object uses the charge icon file.")
 	TEST_ASSERT_EQUAL(crowbar.color, null, "The held item atom glyph was tinted instead of staying native.")
 
+/datum/unit_test/pai_rig/mirrored_battery_indicator_follows_the_rig_cell/start()
+	var/list/rig = make_worn_rig(null, null, FALSE, FALSE) //Hardsuit Control only
+	var/obj/item/rig_module/ai_container/module = rig["module"]
+	var/obj/item/clothing/suit/space/rig/suit = rig["suit"]
+	var/datum/pai_rig_hud/hud = module.pai_hud
+	TEST_ASSERT_NOTNULL(hud.battery_obj, "The battery indicator is not a rig-side object.")
+	TEST_ASSERT_EQUAL(hud.battery_obj.icon, 'icons/mob/pai_charge.dmi', "The battery indicator does not use the ported Bay charge icons.")
+	TEST_ASSERT_EQUAL(hud.battery_obj.icon_state, "charge4", "A full cell is not shown at charge4.")
+	suit.cell.maxcharge = 100
+	// Bay formula: clamp(ceil(percent/25), 0, 4); percent is rounded by the cell.
+	for(var/spec in list(list(0, "charge0"), list(1, "charge1"), list(25, "charge1"), list(26, "charge2"), list(50, "charge2"), list(75, "charge3"), list(100, "charge4")))
+		suit.cell.charge = spec[1]
+		module.refresh_pai_hud()
+		TEST_ASSERT_EQUAL(hud.battery_obj.icon_state, spec[2], "The battery indicator does not follow the Bay percent band at [spec[1]]%.")
+	// Missing cell -> charge-empty.
+	qdel(suit.cell)
+	suit.cell = null
+	module.refresh_pai_hud()
+	TEST_ASSERT_EQUAL(hud.battery_obj.icon_state, "charge-empty", "A missing cell does not show charge-empty.")
