@@ -567,6 +567,13 @@ var/global/list/turf/phazontiles = list()
 				remove_floor_tile()
 			make_plating()
 
+//A floor (tiles, reinforcing) built under a catwalk would be drawn over it, and the catwalk can be clicked through to reach the turf
+/turf/simulated/floor/proc/catwalk_blocks_flooring(mob/user)
+	if(locate(/obj/structure/catwalk) in src)
+		to_chat(user, "<span class='warning'>You need to remove the catwalk before you can floor this.</span>")
+		return TRUE
+	return FALSE
+
 /turf/simulated/floor/attackby(obj/item/C as obj, mob/user as mob)
 	if(!C || !user)
 		return 0
@@ -625,6 +632,8 @@ var/global/list/turf/phazontiles = list()
 	else if(istype(C, /obj/item/stack/rods))
 		var/obj/item/stack/rods/R = C
 		if (is_plating())
+			if(catwalk_blocks_flooring(user))
+				return
 			if (R.amount >= 2)
 				to_chat(user, "<span class='notice'>Reinforcing the floor...</span>")
 				if(do_after(user, src, 30) && R && R.amount >= 2 && is_plating())
@@ -644,9 +653,8 @@ var/global/list/turf/phazontiles = list()
 		if(istype(C, /obj/item/stack/tile/metal/plasteel))
 			to_chat(user, "<span class='warning'>This floor needs something to anchor this kind of tile to, add some rods first.</span>")
 		else if(is_plating())
-			if(locate(/obj/structure/catwalk) in src)
-				//The floor would be drawn over the catwalk, which can be clicked through
-				to_chat(user, "<span class='warning'>You need to remove the catwalk before you can floor this.</span>")
+			if(catwalk_blocks_flooring(user))
+				return
 			else if(!broken && !burnt)
 				var/obj/item/stack/tile/T = C
 				if(T.use(1))

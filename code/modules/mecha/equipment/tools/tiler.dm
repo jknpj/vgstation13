@@ -47,7 +47,7 @@
 
 /obj/item/mecha_parts/mecha_equipment/tool/tiler/on_mech_step()
 	var/turf/T = get_turf(src)
-	if(T.is_plating() && tiling_active)
+	if(T.is_plating() && tiling_active && !(locate(/obj/structure/catwalk) in T))
 		T.ChangeTurf(/turf/simulated/floor)
 		playsound(T, 'sound/weapons/Genhit.ogg', 50, 1)
 		return

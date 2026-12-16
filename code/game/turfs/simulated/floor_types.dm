@@ -123,10 +123,14 @@
 					// Can't play sounds from areas. - N3X
 					C.playtoolsound(src, 80)
 	if(istype(C, /obj/item/stack/tile/metal/plasteel) && !floor_tile)
+		if(catwalk_blocks_flooring(user))
+			return
 		var/obj/item/stack/tile/T = C
 		if(T.use(1))
 			make_tiled_floor(T)
 	if(istype(C, /obj/item/stack/bolts) && !floor_tile)
+		if(catwalk_blocks_flooring(user))
+			return
 		var/obj/item/stack/bolts/B = C
 		if(B.use(1))
 			ChangeTurf(/turf/simulated/floor/engine/bolted)
