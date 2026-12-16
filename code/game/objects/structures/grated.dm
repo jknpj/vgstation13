@@ -1,106 +1,51 @@
-// Grated catwalks and lattices, ported from Baystation12 (code/game/objects/structures/catwalk.dm,
-// lattice.dm, the corner helper in code/modules/tables/tables.dm and the icons in
-// icons/obj/structures/catwalks.dmi and smoothlattice.dmi), licensed CC BY-SA 3.0.
-// They are separate types: the stock catwalk and lattice are untouched.
-// Art credit: icons/obj/structures/catwalks.dmi and smoothlattice.dmi are from Baystation12 dev at
-// 0c2ac8c2823646981e0749d3eecd02a8a1337cd2, CC BY-SA 3.0. The lattice0 state of smoothlattice.dmi is modified
-// (redrawn as the closed box shared by Bay's lattice4 and lattice8 end pieces); the rest is unchanged.
+// Grated catwalk, ported from Baystation12 (code/game/objects/structures/catwalk.dm and the corner helper in
+// code/modules/tables/tables.dm), licensed CC BY-SA 3.0.
+// Art credit: icons/obj/structures/catwalks.dmi is from Baystation12 dev at 0c2ac8c2823646981e0749d3eecd02a8a1337cd2,
+// CC BY-SA 3.0, unchanged.
+// It is a separate type: the stock catwalk is untouched apart from the few hook lines that call into this file.
 //
-// They subtype the stock ones so that everything that looks for a catwalk or a lattice (building plating, laying
-// cable, space movement, support checks) treats them the same, and only what differs is overridden here.
-// Grated and stock catwalks connect to each other visually, and so do the lattices.
-// Players get a grated lattice by cutting a stock one with wirecutters, and a grated catwalk by using rods on it.
+// It subtypes the stock catwalk so that everything that looks for a catwalk (building plating, laying cable, space
+// movement, support checks) treats it the same, and only what differs is overridden here.
+// Grated and stock catwalks connect to each other visually.
+// Players get a grated catwalk by cutting a stock one with wirecutters, or with the RCD.
 
 // The corner overlays of the catwalk sprite sheet are stored as the four dirs of a state, in this order.
 var/global/list/catwalk_corner_dirs = list(NORTHWEST, SOUTHEAST, NORTHEAST, SOUTHWEST) //The corner each overlay covers
 var/global/list/catwalk_overlay_dirs = list(NORTH, SOUTH, EAST, WEST) //The icon dir that holds the art for that corner
 
-/*
- * Grated lattice
- */
-/obj/structure/lattice/bay
-	name = "grated lattice"
-	desc = "A lightweight support lattice of open grating. A plain lattice can be cut into one with wirecutters."
-	icon = 'icons/obj/structures/smoothlattice.dmi'
-	icon_state = "lattice0"
-	mouse_opacity = 2 //Clicks anywhere on the tile hit the lattice, not the turf behind its gaps (so rods never reach the stock catwalk code through the turf)
-
-/obj/structure/lattice/bay/New(loc)
-	..(loc)
-	icon = 'icons/obj/structures/smoothlattice.dmi' //The stock lattice sets its own icon in New
-
-// The sprites hold one picture per side, the one that is used is the south one
-/obj/structure/lattice/bay/relativewall()
-	dir = SOUTH
-	icon_state = "lattice[findSmoothingNeighbors()]"
-
-/obj/structure/lattice/bay/isSmoothableNeighbor(atom/A)
-	if(istype(A, /turf/space) || istype(A, /turf/simulated/open) || istype(A, /obj/structure/lattice/wood))
-		return 0
-	return ..()
-
-//The stock catwalk and lattice code never refreshes the grated pieces around it when it is built (catwalk diagonals) or
-//destroyed (nothing at all), so mixed rows would keep stale connections. The stock procs call this: a grated piece
-//refreshes every catwalk and lattice around it, a stock one only the grated ones, so stock-to-stock stays as it was.
+//The stock catwalk code never refreshes the grated catwalks around it when it is built (diagonals) or destroyed
+//(nothing at all), so mixed rows would keep stale connections. The stock catwalk procs call this: a grated catwalk
+//refreshes every catwalk around it, a stock one only the grated ones, so stock-to-stock stays as it was.
 /obj/structure/proc/refresh_grated_around(turf/center)
 	if(!center)
 		return
-	var/grated = istype(src, /obj/structure/catwalk/bay) || istype(src, /obj/structure/lattice/bay)
-	var/catwalk = istype(src, /obj/structure/catwalk)
+	var/grated = istype(src, /obj/structure/catwalk/bay)
 	for(var/cdir in alldirs)
-		var/turf/T = get_step(center, cdir)
-		if(catwalk)
-			for(var/obj/structure/catwalk/C in T)
-				if(grated || istype(C, /obj/structure/catwalk/bay))
-					C.relativewall()
-		if(cdir in cardinal)
-			for(var/obj/structure/lattice/L in T)
-				if(L.canSmoothWith() && (grated || istype(L, /obj/structure/lattice/bay))) //Wood foundations do not smooth
-					L.relativewall()
+		for(var/obj/structure/catwalk/C in get_step(center, cdir))
+			if(grated || istype(C, /obj/structure/catwalk/bay))
+				C.relativewall()
 
-//Called from the stock lattice's attackby: a stock lattice is cut into a grated one with wirecutters (not scissors or clippers).
+//Called from the stock catwalk's attackby: a stock catwalk is cut into a grated one with wirecutters (not scissors or clippers).
 //Returns TRUE if it took the tool.
-/obj/structure/lattice/proc/cut_into_grated(mob/user, obj/item/C)
+/obj/structure/catwalk/proc/cut_into_grated(mob/user, obj/item/C)
 	if(istype(C, /obj/item/tool/wirecutters/scissors) || istype(C, /obj/item/tool/wirecutters/clippers))
 		return FALSE
 	var/turf/T = get_turf(src)
 	to_chat(user, "<span class='notice'>You begin cutting \the [src] into a grating.</span>")
 	C.playtoolsound(src, 50)
-	if(do_after(user, src, 1 SECONDS) && T && loc == T && type == /obj/structure/lattice)
+	if(do_after(user, src, 1 SECONDS) && T && loc == T && type == /obj/structure/catwalk)
 		C.playtoolsound(src, 50)
-		user.visible_message("<span class='notice'>[user] cuts \the [src] into a grated lattice.</span>", "<span class='notice'>You cut \the [src] into a grated lattice.</span>")
-		new /obj/structure/lattice/bay(T)
+		user.visible_message("<span class='notice'>[user] cuts \the [src] into a grated catwalk.</span>", "<span class='notice'>You cut \the [src] into a grated catwalk.</span>")
+		new /obj/structure/catwalk/bay(T)
 		qdel(src)
 	return TRUE
-
-/obj/structure/lattice/bay/attackby(obj/item/C as obj, mob/user as mob)
-	if(istype(C, /obj/item/weapon/pickaxe/plasmacutter))
-		to_chat(user, "<span class='notice'>Slicing [src] joints...</span>")
-		C.playtoolsound(src, 80)
-		new /obj/item/stack/rods(loc)
-		qdel(src)
-		return
-	if(istype(C, /obj/item/stack/rods))
-		//Same as the stock rods code, but building a grated catwalk
-		var/obj/item/stack/rods/R = C
-		var/turf/T = get_turf(src)
-		if(!istype(T.canBuildCatwalk(R), /obj/structure/lattice)) //A catwalk is already there
-			return 1
-		to_chat(user, "<span class='notice'>You begin to build a catwalk.</span>")
-		if(do_after(user, src, 15) && T && loc == T && !(locate(/obj/structure/catwalk) in T) && R.use(1))
-			playsound(src, 'sound/weapons/Genhit.ogg', 50, 1)
-			to_chat(user, "<span class='notice'>You build a catwalk!</span>")
-			new /obj/structure/catwalk/bay(T)
-			qdel(src)
-		return 1 //The rods' afterattack would build a stock catwalk
-	return ..() //Welders slice it, anything else goes to the turf below
 
 /*
  * Grated catwalk
  */
 /obj/structure/catwalk/bay
 	name = "grated catwalk"
-	desc = "A catwalk of open grating. You can see through it. Cats really don't like these things."
+	desc = "A catwalk of open grating. You can see through it. Cats really don't like these things. A plain catwalk can be cut into one with wirecutters."
 	icon = 'icons/obj/structures/catwalks.dmi'
 	icon_state = "catwalk"
 
@@ -161,11 +106,11 @@ var/global/list/catwalk_overlay_dirs = list(NORTH, SOUTH, EAST, WEST) //The icon
 			if(prob(75))
 				qdel(src)
 			else
-				new /obj/structure/lattice/bay(src.loc)
+				new /obj/structure/lattice(src.loc)
 				qdel(src)
 		if(3.0)
 			if(prob(10))
-				new /obj/structure/lattice/bay(src.loc)
+				new /obj/structure/lattice(src.loc)
 				qdel(src)
 
 //Gives back the rods and the plating tile. The lattice is only left where it is needed, unless the caller wants it regardless.
@@ -173,7 +118,7 @@ var/global/list/catwalk_overlay_dirs = list(NORTH, SOUTH, EAST, WEST) //The icon
 	var/turf/T = get_turf(src)
 	new /obj/item/stack/rods(T, 2)
 	if(always_lattice || istype(T, /turf/space) || istype(T, /turf/simulated/open))
-		new /obj/structure/lattice/bay(T)
+		new /obj/structure/lattice(T)
 	if(plated_tile_type)
 		new plated_tile_type(T)
 		plated_tile_type = null
@@ -279,34 +224,8 @@ var/global/list/catwalk_overlay_dirs = list(NORTH, SOUTH, EAST, WEST) //The icon
 
 
 /*
- * RCD schematics. Same rules and costs as the stock lattice and catwalk ones (engineering_rcd.dm), placing the grated types.
+ * RCD schematic. Same rules and cost as the stock catwalk one (engineering_rcd.dm), placing the grated catwalk.
  */
-/datum/rcd_grouped_schematic/lattice/bay
-	name = "grated lattice"
-	cost = 1
-
-/datum/rcd_grouped_schematic/lattice/bay/build(var/atom/A, var/mob/user)
-	var/turf/T = get_turf(A)
-	if(!istype(T, /turf/space) && !istype(T, /turf/unsimulated/floor))
-		to_chat(user, "You can only build this in space!")
-		return 0
-	if(linked_rcd.get_energy(user) < cost)
-		to_chat(user, "The [linked_rcd] doesn't have enough charge to build a [name]!")
-		return 0
-	if(locate(/obj/structure/lattice) in T.contents)
-		to_chat(user, "There's already a [name] here!")
-		return 0
-	if(locate(/obj/structure/catwalk) in T.contents)
-		to_chat(user, "There's already a catwalk here!")
-		return 0
-	new /obj/structure/lattice/bay(T)
-	playsound(linked_rcd, 'sound/items/Deconstruct.ogg', 50, 1)
-	return cost
-
-/datum/rcd_grouped_schematic/lattice/bay/generate_html()
-	var/a = "<a href='?src=\ref[linked_rcd.interface];set_schematic=[name];'>"
-	return "<tr class='[linked_rcd.selected_schem==src ? "schem_selected" : "schem"]'><td>[a]<img src='grated_lattice_RCD.png'></a></td><td>[a][cost]</a></td><td>[a]0</a></td><td>[a]&emsp;</a></td></tr>"
-
 /datum/rcd_grouped_schematic/catwalk/bay
 	name = "grated catwalk"
 	cost = 2
@@ -332,4 +251,4 @@ var/global/list/catwalk_overlay_dirs = list(NORTH, SOUTH, EAST, WEST) //The icon
 
 /datum/rcd_grouped_schematic/catwalk/bay/generate_html()
 	var/a = "<a href='?src=\ref[linked_rcd.interface];set_schematic=[name];'>"
-	return "<tr class='[linked_rcd.selected_schem==src ? "schem_selected" : "schem"]'><td>[a]<img src='grated_catwalk_RCD.png'></a></td><td>[a][cost]</a></td><td>[a]0</a></td><td>[a]<img src='grated_lattice_RCD.png'></a></td></tr>"
+	return "<tr class='[linked_rcd.selected_schem==src ? "schem_selected" : "schem"]'><td>[a]<img src='grated_catwalk_RCD.png'></a></td><td>[a][cost]</a></td><td>[a]0</a></td><td>[a]<img src='lattice_RCD.png'></a></td></tr>"

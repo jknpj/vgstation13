@@ -41,6 +41,8 @@
 /obj/structure/catwalk/attackby(obj/item/C as obj, mob/user as mob)
 	if(!C || !user)
 		return 0
+	if(type == /obj/structure/catwalk && C.is_wirecutter(user) && cut_into_grated(user, C))
+		return 1
 	if(C.is_screwdriver(user))
 		to_chat(user, "<span class='notice'>You begin undoing the screws holding the catwalk together.</span>")
 		C.playtoolsound(src, 80)

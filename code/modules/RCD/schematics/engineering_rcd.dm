@@ -406,9 +406,6 @@
 	register_asset("catwalk_RCD.png", new/icon('icons/turf/catwalks.dmi', "catwalk0" ))
 	send_asset(client, "catwalk_RCD.png")
 
-	register_asset("grated_lattice_RCD.png", new/icon('icons/obj/structures/smoothlattice.dmi', "lattice15" ))
-	send_asset(client, "grated_lattice_RCD.png")
-
 	register_asset("grated_catwalk_RCD.png", new/icon('icons/obj/structures/catwalks.dmi', "catwalk" ))
 	send_asset(client, "grated_catwalk_RCD.png")
 
@@ -551,7 +548,7 @@
 	if(linked_rcd.get_energy(user) < cost)
 		to_chat(user, "The [linked_rcd] doesn't have enough charge to build a [name]!")
 		return 0
-	if((locate(/obj/structure/lattice) in T.contents) || (locate(/obj/structure/catwalk/bay) in T.contents))
+	if(locate(/obj/structure/lattice) in T.contents)
 		to_chat(user, "There's already a [name] here!")
 		return 0
 	new /obj/structure/lattice(T)
@@ -1446,7 +1443,6 @@
 	schematics+= new /datum/rcd_grouped_schematic/lattice(rcdtouse)
 	schematics+= new /datum/rcd_grouped_schematic/catwalk(rcdtouse)
 	schematics+= new /datum/rcd_grouped_schematic/catwalk/bay(rcdtouse)
-	schematics+= new /datum/rcd_grouped_schematic/lattice/bay(rcdtouse)
 
 /datum/rcd_scematic_grouping/build_floors/engi_std/CE
 
