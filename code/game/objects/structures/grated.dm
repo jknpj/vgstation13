@@ -26,11 +26,18 @@ var/global/list/catwalk_overlay_dirs = list(NORTH, SOUTH, EAST, WEST) //The icon
 				C.relativewall()
 
 //Called from the stock catwalk's attackby: a stock catwalk is cut into a grated one with wirecutters (not scissors or clippers).
+//Refused (but still consumes the click) while cable lies on the tile or on harm intent, so a pixel-precise click
+//meant for the cable cannot irreversibly grate the catwalk under it.
 //Returns TRUE if it took the tool.
 /obj/structure/catwalk/proc/cut_into_grated(mob/user, obj/item/C)
 	if(istype(C, /obj/item/tool/wirecutters/scissors) || istype(C, /obj/item/tool/wirecutters/clippers))
 		return FALSE
 	var/turf/T = get_turf(src)
+	if(locate(/obj/structure/cable) in T)
+		to_chat(user, "<span class='warning'>There's cable in the way. Cut it first, or clear the tile.</span>")
+		return TRUE
+	if(user.a_intent == I_HURT)
+		return TRUE
 	to_chat(user, "<span class='notice'>You begin cutting \the [src] into a grating.</span>")
 	C.playtoolsound(src, 50)
 	if(do_after(user, src, 1 SECONDS) && T && loc == T && type == /obj/structure/catwalk)
@@ -45,7 +52,7 @@ var/global/list/catwalk_overlay_dirs = list(NORTH, SOUTH, EAST, WEST) //The icon
  */
 /obj/structure/catwalk/bay
 	name = "grated catwalk"
-	desc = "A catwalk of open grating. You can see through it. Cats really don't like these things. A plain catwalk can be cut into one with wirecutters."
+	desc = "A catwalk of open grating. You can see through it. Cats really don't like these things. A plain catwalk can be cut into one with wirecutters, unless cable lies on its tile or you are on harm intent."
 	icon = 'icons/obj/structures/catwalks.dmi'
 	icon_state = "catwalk"
 
