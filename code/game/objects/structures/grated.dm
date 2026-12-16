@@ -2,6 +2,9 @@
 // lattice.dm, the corner helper in code/modules/tables/tables.dm and the icons in
 // icons/obj/structures/catwalks.dmi and smoothlattice.dmi), licensed CC BY-SA 3.0.
 // They are separate types: the stock catwalk and lattice are untouched.
+// Art credit: icons/obj/structures/catwalks.dmi and smoothlattice.dmi are from Baystation12 dev at
+// 0c2ac8c2823646981e0749d3eecd02a8a1337cd2, CC BY-SA 3.0. The lattice0 state of smoothlattice.dmi is modified
+// (redrawn as the closed box shared by Bay's lattice4 and lattice8 end pieces); the rest is unchanged.
 //
 // They subtype the stock ones so that everything that looks for a catwalk or a lattice (building plating, laying
 // cable, space movement, support checks) treats them the same, and only what differs is overridden here.
@@ -39,7 +42,7 @@ var/global/list/catwalk_overlay_dirs = list(NORTH, SOUTH, EAST, WEST) //The icon
 //The stock catwalk and lattice code never refreshes the grated pieces around it when it is built (catwalk diagonals) or
 //destroyed (nothing at all), so mixed rows would keep stale connections. The stock procs call this: a grated piece
 //refreshes every catwalk and lattice around it, a stock one only the grated ones, so stock-to-stock stays as it was.
-/atom/proc/refresh_grated_around(turf/center)
+/obj/structure/proc/refresh_grated_around(turf/center)
 	if(!center)
 		return
 	var/grated = istype(src, /obj/structure/catwalk/bay) || istype(src, /obj/structure/lattice/bay)
