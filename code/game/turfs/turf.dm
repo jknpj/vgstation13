@@ -835,7 +835,7 @@ var/highest_player_entry = 0
 	return !ispath(tiletype,/obj/item/stack/tile/metal/plasteel) && is_plating()
 
 /turf/simulated/floor/canBuildFloortile(var/tiletype)
-	return ..() && !burnt && !broken && !(locate(/obj/structure/catwalk) in src)
+	return ..() && !burnt && !broken && !(locate(/obj/structure/catwalk/bay) in src)
 
 /turf/simulated/floor/engine/canBuildFloortile(var/tiletype)
 	return ispath(tiletype,/obj/item/stack/tile/metal/plasteel) && is_plating()

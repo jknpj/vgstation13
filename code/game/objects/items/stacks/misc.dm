@@ -16,6 +16,11 @@
 	w_type=RECYK_METAL
 	melt_temperature = MELTPOINT_STEEL
 	var/active = 0
+	var/grated = FALSE //Lattices built with these rods are grated lattices
+
+/obj/item/stack/rods/examine(mob/user)
+	..()
+	to_chat(user, "<span class='info'>They are set to build [grated ? "grated" : "standard"] lattices. A wrench switches this.</span>")
 
 /obj/item/stack/rods/Destroy()
 	..()
@@ -32,7 +37,10 @@
 
 /obj/item/stack/rods/drag_use(mob/user, turf/T)
 	playsound(T, 'sound/weapons/Genhit.ogg', 25, 1)
-	new /obj/structure/lattice(T)
+	if(grated)
+		new /obj/structure/lattice/bay(T)
+	else
+		new /obj/structure/lattice(T)
 
 /obj/item/stack/rods/end_drag_use()
 	active = null
@@ -61,18 +69,30 @@
 					playsound(src, 'sound/weapons/Genhit.ogg', 50, 1)
 					to_chat(user, "<span class='notice'>You build a catwalk!</span>")
 					use(1)
-					new /obj/structure/catwalk(T)
+					if(istype(L, /obj/structure/lattice/bay))
+						new /obj/structure/catwalk/bay(T)
+					else
+						new /obj/structure/catwalk(T)
 					qdel(L)
 					return
 
 			if(T.canBuildLattice(src))
 				to_chat(user, "<span class='notice'>Constructing support lattice...</span>")
 				playsound(src, 'sound/weapons/Genhit.ogg', 50, 1)
-				new /obj/structure/lattice(T)
+				if(grated)
+					new /obj/structure/lattice/bay(T)
+				else
+					new /obj/structure/lattice(T)
 				use(1)
 				return
 
 /obj/item/stack/rods/attackby(obj/item/W as obj, mob/user as mob)
+	//Rods have no recipes (and recipes build on the builder's own tile), and using them in hand is drag building, so a wrench switches the lattices they build
+	if(W.is_wrench(user))
+		grated = !grated
+		W.playtoolsound(src, 50)
+		to_chat(user, "<span class='notice'>You bend [src] into [grated ? "a grating pattern" : "plain bars"]. They will now build [grated ? "grated" : "standard"] lattices. A catwalk built on a lattice keeps its kind.</span>")
+		return 1
 	if(iswelder(W))
 		var/obj/item/tool/weldingtool/WT = W
 

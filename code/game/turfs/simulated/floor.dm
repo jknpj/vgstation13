@@ -567,9 +567,9 @@ var/global/list/turf/phazontiles = list()
 				remove_floor_tile()
 			make_plating()
 
-//A floor (tiles, reinforcing) built under a catwalk would be drawn over it, and the catwalk can be clicked through to reach the turf
+//A floor (tiles, reinforcing) built under a grated catwalk would be drawn over it, and the grate can be clicked through to reach the turf
 /turf/simulated/floor/proc/catwalk_blocks_flooring(mob/user)
-	if(locate(/obj/structure/catwalk) in src)
+	if(locate(/obj/structure/catwalk/bay) in src)
 		to_chat(user, "<span class='warning'>You need to remove the catwalk before you can floor this.</span>")
 		return TRUE
 	return FALSE
