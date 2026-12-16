@@ -1,8 +1,9 @@
+// Lattice art (icons/obj/structures/smoothlattice.dmi) is from Baystation12, licensed CC BY-SA 3.0.
 /obj/structure/lattice
 	desc = "A lightweight support lattice."
 	name = "lattice"
-	icon = 'icons/obj/structures.dmi'
-	icon_state = "latticefull"
+	icon = 'icons/obj/structures/smoothlattice.dmi'
+	icon_state = "lattice0"
 	density = 0
 	anchored = 1.0
 	layer = LATTICE_LAYER
@@ -19,18 +20,24 @@
 	)
 	return smoothables
 
-/obj/structure/lattice/New(loc)
-	..(loc)
-	icon = 'icons/obj/smoothlattice.dmi'
-
 /obj/structure/lattice/relativewall()
+	dir = SOUTH //The sprites hold one picture per side, the one that is used is the south one
 	icon_state = "lattice[..()]"
 
 /obj/structure/lattice/isSmoothableNeighbor(atom/A)
-	if (istype(A, /turf/space))
+	if (istype(A, /turf/space) || istype(A, /turf/simulated/open))
 		return 0
 
 	return ..()
+
+//Neighbours have to forget about us, the stock relativewall_neighbours needs src to still be on the map
+/obj/structure/lattice/Destroy()
+	var/turf/old_loc = get_turf(src)
+	. = ..()
+	if(old_loc)
+		for(var/cdir in cardinal)
+			for(var/obj/structure/lattice/L in get_step(old_loc, cdir))
+				L.relativewall()
 
 /obj/structure/lattice/blob_act()
 	qdel(src)
@@ -65,6 +72,7 @@
 /obj/structure/lattice/wood
 	name = "wood foundations"
 	desc = "It's a foundation, for building on."
+	icon = 'icons/obj/structures.dmi'
 	icon_state = "lattice-wood"
 /obj/structure/lattice/wood/canSmoothWith()
 	return null

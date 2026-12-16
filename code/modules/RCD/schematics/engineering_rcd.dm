@@ -400,10 +400,10 @@
 	register_asset("plasglassfloor_RCD.png", new/icon('icons/turf/overlays.dmi', "plasma_glass_floor" ))
 	send_asset(client, "plasglassfloor_RCD.png")
 
-	register_asset("lattice_RCD.png", new/icon('icons/obj/smoothlattice.dmi', "lattice15" ))
+	register_asset("lattice_RCD.png", new/icon('icons/obj/structures/smoothlattice.dmi', "lattice15" ))
 	send_asset(client, "lattice_RCD.png")
 
-	register_asset("catwalk_RCD.png", new/icon('icons/turf/catwalks.dmi', "catwalk0" ))
+	register_asset("catwalk_RCD.png", new/icon('icons/obj/structures/catwalks.dmi', "catwalk" ))
 	send_asset(client, "catwalk_RCD.png")
 
 	register_asset("RCD_HEADER_FLOORS.png", new/icon('icons/turf/floors.dmi', "floor" ))
