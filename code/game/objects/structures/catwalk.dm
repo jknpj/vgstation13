@@ -61,7 +61,8 @@ var/global/list/catwalk_overlay_dirs = list(NORTH, SOUTH, EAST, WEST) //The icon
 			C.relativewall()
 		if(cdir in cardinal)
 			for(var/obj/structure/lattice/L in T)
-				L.relativewall()
+				if(L.canSmoothWith()) //Wood foundations do not smooth
+					L.relativewall()
 
 /obj/structure/catwalk/Destroy()
 	var/turf/old_loc = get_turf(src)
@@ -73,6 +74,7 @@ var/global/list/catwalk_overlay_dirs = list(NORTH, SOUTH, EAST, WEST) //The icon
 /obj/structure/catwalk/update_icon()
 	overlays.Cut()
 	icon_state = ""
+	dir = SOUTH //The overlays pick their art by their own dir. A rotated catwalk (map rotation, map dir edits) would turn them all
 	if(!hatch_open)
 		for(var/i = 1 to 4)
 			overlays += image(icon = icon, icon_state = "catwalk[connections[i]]", dir = catwalk_overlay_dirs[i])

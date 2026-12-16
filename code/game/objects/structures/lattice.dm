@@ -37,7 +37,8 @@
 	if(old_loc)
 		for(var/cdir in cardinal)
 			for(var/obj/structure/lattice/L in get_step(old_loc, cdir))
-				L.relativewall()
+				if(L.canSmoothWith()) //Wood foundations do not smooth
+					L.relativewall()
 
 /obj/structure/lattice/blob_act()
 	qdel(src)
@@ -76,6 +77,10 @@
 	icon_state = "lattice-wood"
 /obj/structure/lattice/wood/canSmoothWith()
 	return null
+
+//Its icon has a single state. Whatever asks it to smooth (the lattices around it, update_near_walls) has to leave it alone
+/obj/structure/lattice/wood/relativewall()
+	return
 
 /obj/structure/lattice/wood/New()
 	return

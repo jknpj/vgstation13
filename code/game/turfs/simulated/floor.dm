@@ -644,7 +644,10 @@ var/global/list/turf/phazontiles = list()
 		if(istype(C, /obj/item/stack/tile/metal/plasteel))
 			to_chat(user, "<span class='warning'>This floor needs something to anchor this kind of tile to, add some rods first.</span>")
 		else if(is_plating())
-			if(!broken && !burnt)
+			if(locate(/obj/structure/catwalk) in src)
+				//The floor would be drawn over the catwalk, which can be clicked through
+				to_chat(user, "<span class='warning'>You need to remove the catwalk before you can floor this.</span>")
+			else if(!broken && !burnt)
 				var/obj/item/stack/tile/T = C
 				if(T.use(1))
 					make_tiled_floor(T)
