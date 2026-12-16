@@ -406,6 +406,12 @@
 	register_asset("catwalk_RCD.png", new/icon('icons/turf/catwalks.dmi', "catwalk0" ))
 	send_asset(client, "catwalk_RCD.png")
 
+	register_asset("grated_lattice_RCD.png", new/icon('icons/obj/structures/smoothlattice.dmi', "lattice15" ))
+	send_asset(client, "grated_lattice_RCD.png")
+
+	register_asset("grated_catwalk_RCD.png", new/icon('icons/obj/structures/catwalks.dmi', "catwalk" ))
+	send_asset(client, "grated_catwalk_RCD.png")
+
 	register_asset("RCD_HEADER_FLOORS.png", new/icon('icons/turf/floors.dmi', "floor" ))
 	send_asset(client, "RCD_HEADER_FLOORS.png")
 
@@ -1439,6 +1445,8 @@
 	schematics+= new /datum/rcd_grouped_schematic/glassfloor(rcdtouse)
 	schematics+= new /datum/rcd_grouped_schematic/lattice(rcdtouse)
 	schematics+= new /datum/rcd_grouped_schematic/catwalk(rcdtouse)
+	schematics+= new /datum/rcd_grouped_schematic/catwalk/bay(rcdtouse)
+	schematics+= new /datum/rcd_grouped_schematic/lattice/bay(rcdtouse)
 
 /datum/rcd_scematic_grouping/build_floors/engi_std/CE
 

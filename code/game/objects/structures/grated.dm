@@ -6,6 +6,7 @@
 // They subtype the stock ones so that everything that looks for a catwalk or a lattice (building plating, laying
 // cable, space movement, support checks) treats them the same, and only what differs is overridden here.
 // Grated and stock catwalks connect to each other visually, and so do the lattices.
+// Players get a grated lattice by cutting a stock one with wirecutters, and a grated catwalk by using rods on it.
 
 // The corner overlays of the catwalk sprite sheet are stored as the four dirs of a state, in this order.
 var/global/list/catwalk_corner_dirs = list(NORTHWEST, SOUTHEAST, NORTHEAST, SOUTHWEST) //The corner each overlay covers
@@ -16,7 +17,7 @@ var/global/list/catwalk_overlay_dirs = list(NORTH, SOUTH, EAST, WEST) //The icon
  */
 /obj/structure/lattice/bay
 	name = "grated lattice"
-	desc = "A lightweight support lattice of open grating."
+	desc = "A lightweight support lattice of open grating. A plain lattice can be cut into one with wirecutters."
 	icon = 'icons/obj/structures/smoothlattice.dmi'
 	icon_state = "lattice0"
 
@@ -30,19 +31,69 @@ var/global/list/catwalk_overlay_dirs = list(NORTH, SOUTH, EAST, WEST) //The icon
 	icon_state = "lattice[findSmoothingNeighbors()]"
 
 /obj/structure/lattice/bay/isSmoothableNeighbor(atom/A)
-	if(istype(A, /turf/space) || istype(A, /turf/simulated/open))
+	if(istype(A, /turf/space) || istype(A, /turf/simulated/open) || istype(A, /obj/structure/lattice/wood))
 		return 0
 	return ..()
 
-//Neighbours have to forget about us, the stock relativewall_neighbours needs src to still be on the map
 /obj/structure/lattice/bay/Destroy()
 	var/turf/old_loc = get_turf(src)
 	. = ..()
 	if(old_loc)
-		for(var/cdir in cardinal)
-			for(var/obj/structure/lattice/L in get_step(old_loc, cdir))
-				if(L.canSmoothWith()) //Wood foundations do not smooth
-					L.relativewall()
+		//Rods used on a grated lattice run the stock code, which builds a stock catwalk and then deletes the lattice. Swap that catwalk for a grated one.
+		var/obj/structure/catwalk/C = locate(/obj/structure/catwalk) in old_loc
+		if(C && C.type == /obj/structure/catwalk)
+			qdel(C)
+			new /obj/structure/catwalk/bay(old_loc)
+
+//The stock lattice and catwalk code does not refresh grated neighbours when one of them goes away (it never refreshes
+//diagonals and does nothing on destroy), so mixed rows would keep stale connections. These add only that:
+//stock-to-stock behaviour is unchanged.
+/obj/structure/lattice/Destroy()
+	var/turf/old_loc = get_turf(src)
+	. = ..()
+	if(!old_loc)
+		return
+	var/grated = istype(src, /obj/structure/lattice/bay)
+	for(var/cdir in cardinal)
+		for(var/obj/structure/lattice/L in get_step(old_loc, cdir))
+			if(L.canSmoothWith() && (grated || istype(L, /obj/structure/lattice/bay))) //Wood foundations do not smooth
+				L.relativewall()
+
+/obj/structure/catwalk/proc/refresh_grated_around(turf/center)
+	for(var/cdir in alldirs)
+		var/turf/T = get_step(center, cdir)
+		for(var/obj/structure/catwalk/bay/C in T)
+			C.relativewall()
+		if(cdir in cardinal)
+			for(var/obj/structure/lattice/bay/L in T)
+				L.relativewall()
+
+/obj/structure/catwalk/relativewall_neighbours(var/at = null)
+	..()
+	var/turf/center = at || get_turf(src)
+	if(center)
+		refresh_grated_around(center)
+
+/obj/structure/catwalk/Destroy()
+	var/turf/old_loc = get_turf(src)
+	. = ..()
+	if(old_loc)
+		refresh_grated_around(old_loc)
+
+//A stock lattice is turned into a grated one by cutting it with wirecutters. The stock lattice does nothing with
+//wirecutters (the turf below ignores them too), so this hooks the click from the tool's side.
+/obj/item/tool/wirecutters/afterattack(atom/target, mob/user, proximity_flag, click_parameters)
+	. = ..()
+	if(proximity_flag && target && target.type == /obj/structure/lattice) //Exactly the stock one: not wood, not grated
+		var/obj/structure/lattice/L = target
+		var/turf/T = get_turf(L)
+		to_chat(user, "<span class='notice'>You begin cutting \the [L] into a grating.</span>")
+		playtoolsound(L, 50)
+		if(do_after(user, L, 1 SECONDS) && L && L.loc == T && T)
+			playtoolsound(L, 50)
+			user.visible_message("<span class='notice'>[user] cuts \the [L] into a grated lattice.</span>", "<span class='notice'>You cut \the [L] into a grated lattice.</span>")
+			new /obj/structure/lattice/bay(T)
+			qdel(L)
 
 /obj/structure/lattice/bay/attackby(obj/item/C as obj, mob/user as mob)
 	if(istype(C, /obj/item/weapon/pickaxe/plasmacutter))
@@ -254,3 +305,57 @@ var/global/list/catwalk_overlay_dirs = list(NORTH, SOUTH, EAST, WEST) //The icon
 			state |= 4
 		ret += "[state]"
 	return ret
+
+
+/*
+ * RCD schematics. Same rules and costs as the stock lattice and catwalk ones (engineering_rcd.dm), placing the grated types.
+ */
+/datum/rcd_grouped_schematic/lattice/bay
+	name = "grated lattice"
+	cost = 1
+
+/datum/rcd_grouped_schematic/lattice/bay/build(var/atom/A, var/mob/user)
+	var/turf/T = get_turf(A)
+	if(!istype(T, /turf/space) && !istype(T, /turf/unsimulated/floor))
+		to_chat(user, "You can only build this in space!")
+		return 0
+	if(linked_rcd.get_energy(user) < cost)
+		to_chat(user, "The [linked_rcd] doesn't have enough charge to build a [name]!")
+		return 0
+	if(locate(/obj/structure/lattice) in T.contents)
+		to_chat(user, "There's already a [name] here!")
+		return 0
+	new /obj/structure/lattice/bay(T)
+	playsound(linked_rcd, 'sound/items/Deconstruct.ogg', 50, 1)
+	return cost
+
+/datum/rcd_grouped_schematic/lattice/bay/generate_html()
+	var/a = "<a href='?src=\ref[linked_rcd.interface];set_schematic=[name];'>"
+	return "<tr class='[linked_rcd.selected_schem==src ? "schem_selected" : "schem"]'><td>[a]<img src='grated_lattice_RCD.png'></a></td><td>[a][cost]</a></td><td>[a]0</a></td><td>[a]&emsp;</a></td></tr>"
+
+/datum/rcd_grouped_schematic/catwalk/bay
+	name = "grated catwalk"
+	cost = 2
+
+/datum/rcd_grouped_schematic/catwalk/bay/build(var/atom/A, var/mob/user)
+	var/turf/T = get_turf(A)
+	if(!istype(T, /turf/space) && !istype(T, /turf/unsimulated/floor))
+		to_chat(user, "You can only build this in space!")
+		return 0
+	if(linked_rcd.get_energy(user) < cost)
+		to_chat(user, "The [linked_rcd] doesn't have enough charge to build a [name]!")
+		return 0
+	if(locate(/obj/structure/catwalk) in T.contents)
+		to_chat(user, "There's already a [name] here!")
+		return 0
+	var/refund = 0
+	for(var/obj/structure/lattice/L in T.contents)
+		qdel(L)
+		refund = 1
+	new /obj/structure/catwalk/bay(T)
+	playsound(linked_rcd, 'sound/items/Deconstruct.ogg', 50, 1)
+	return cost - refund
+
+/datum/rcd_grouped_schematic/catwalk/bay/generate_html()
+	var/a = "<a href='?src=\ref[linked_rcd.interface];set_schematic=[name];'>"
+	return "<tr class='[linked_rcd.selected_schem==src ? "schem_selected" : "schem"]'><td>[a]<img src='grated_catwalk_RCD.png'></a></td><td>[a][cost]</a></td><td>[a]0</a></td><td>[a]<img src='grated_lattice_RCD.png'></a></td></tr>"
