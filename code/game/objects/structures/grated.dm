@@ -20,6 +20,7 @@ var/global/list/catwalk_overlay_dirs = list(NORTH, SOUTH, EAST, WEST) //The icon
 	desc = "A lightweight support lattice of open grating. A plain lattice can be cut into one with wirecutters."
 	icon = 'icons/obj/structures/smoothlattice.dmi'
 	icon_state = "lattice0"
+	mouse_opacity = 2 //Clicks anywhere on the tile hit the lattice, not the turf behind its gaps (so rods never reach the stock catwalk code through the turf)
 
 /obj/structure/lattice/bay/New(loc)
 	..(loc)
@@ -35,65 +36,39 @@ var/global/list/catwalk_overlay_dirs = list(NORTH, SOUTH, EAST, WEST) //The icon
 		return 0
 	return ..()
 
-/obj/structure/lattice/bay/Destroy()
-	var/turf/old_loc = get_turf(src)
-	. = ..()
-	if(old_loc)
-		//Rods used on a grated lattice run the stock code, which builds a stock catwalk and then deletes the lattice. Swap that catwalk for a grated one.
-		var/obj/structure/catwalk/C = locate(/obj/structure/catwalk) in old_loc
-		if(C && C.type == /obj/structure/catwalk)
-			qdel(C)
-			new /obj/structure/catwalk/bay(old_loc)
-
-//The stock lattice and catwalk code does not refresh grated neighbours when one of them goes away (it never refreshes
-//diagonals and does nothing on destroy), so mixed rows would keep stale connections. These add only that:
-//stock-to-stock behaviour is unchanged.
-/obj/structure/lattice/Destroy()
-	var/turf/old_loc = get_turf(src)
-	. = ..()
-	if(!old_loc)
+//The stock catwalk and lattice code never refreshes the grated pieces around it when it is built (catwalk diagonals) or
+//destroyed (nothing at all), so mixed rows would keep stale connections. The stock procs call this: a grated piece
+//refreshes every catwalk and lattice around it, a stock one only the grated ones, so stock-to-stock stays as it was.
+/atom/proc/refresh_grated_around(turf/center)
+	if(!center)
 		return
-	var/grated = istype(src, /obj/structure/lattice/bay)
-	for(var/cdir in cardinal)
-		for(var/obj/structure/lattice/L in get_step(old_loc, cdir))
-			if(L.canSmoothWith() && (grated || istype(L, /obj/structure/lattice/bay))) //Wood foundations do not smooth
-				L.relativewall()
-
-/obj/structure/catwalk/proc/refresh_grated_around(turf/center)
+	var/grated = istype(src, /obj/structure/catwalk/bay) || istype(src, /obj/structure/lattice/bay)
+	var/catwalk = istype(src, /obj/structure/catwalk)
 	for(var/cdir in alldirs)
 		var/turf/T = get_step(center, cdir)
-		for(var/obj/structure/catwalk/bay/C in T)
-			C.relativewall()
+		if(catwalk)
+			for(var/obj/structure/catwalk/C in T)
+				if(grated || istype(C, /obj/structure/catwalk/bay))
+					C.relativewall()
 		if(cdir in cardinal)
-			for(var/obj/structure/lattice/bay/L in T)
-				L.relativewall()
+			for(var/obj/structure/lattice/L in T)
+				if(L.canSmoothWith() && (grated || istype(L, /obj/structure/lattice/bay))) //Wood foundations do not smooth
+					L.relativewall()
 
-/obj/structure/catwalk/relativewall_neighbours(var/at = null)
-	..()
-	var/turf/center = at || get_turf(src)
-	if(center)
-		refresh_grated_around(center)
-
-/obj/structure/catwalk/Destroy()
-	var/turf/old_loc = get_turf(src)
-	. = ..()
-	if(old_loc)
-		refresh_grated_around(old_loc)
-
-//A stock lattice is turned into a grated one by cutting it with wirecutters. The stock lattice does nothing with
-//wirecutters (the turf below ignores them too), so this hooks the click from the tool's side.
-/obj/item/tool/wirecutters/afterattack(atom/target, mob/user, proximity_flag, click_parameters)
-	. = ..()
-	if(proximity_flag && target && target.type == /obj/structure/lattice) //Exactly the stock one: not wood, not grated
-		var/obj/structure/lattice/L = target
-		var/turf/T = get_turf(L)
-		to_chat(user, "<span class='notice'>You begin cutting \the [L] into a grating.</span>")
-		playtoolsound(L, 50)
-		if(do_after(user, L, 1 SECONDS) && L && L.loc == T && T)
-			playtoolsound(L, 50)
-			user.visible_message("<span class='notice'>[user] cuts \the [L] into a grated lattice.</span>", "<span class='notice'>You cut \the [L] into a grated lattice.</span>")
-			new /obj/structure/lattice/bay(T)
-			qdel(L)
+//Called from the stock lattice's attackby: a stock lattice is cut into a grated one with wirecutters (not scissors or clippers).
+//Returns TRUE if it took the tool.
+/obj/structure/lattice/proc/cut_into_grated(mob/user, obj/item/C)
+	if(istype(C, /obj/item/tool/wirecutters/scissors) || istype(C, /obj/item/tool/wirecutters/clippers))
+		return FALSE
+	var/turf/T = get_turf(src)
+	to_chat(user, "<span class='notice'>You begin cutting \the [src] into a grating.</span>")
+	C.playtoolsound(src, 50)
+	if(do_after(user, src, 1 SECONDS) && T && loc == T && type == /obj/structure/lattice)
+		C.playtoolsound(src, 50)
+		user.visible_message("<span class='notice'>[user] cuts \the [src] into a grated lattice.</span>", "<span class='notice'>You cut \the [src] into a grated lattice.</span>")
+		new /obj/structure/lattice/bay(T)
+		qdel(src)
+	return TRUE
 
 /obj/structure/lattice/bay/attackby(obj/item/C as obj, mob/user as mob)
 	if(istype(C, /obj/item/weapon/pickaxe/plasmacutter))
@@ -102,6 +77,19 @@ var/global/list/catwalk_overlay_dirs = list(NORTH, SOUTH, EAST, WEST) //The icon
 		new /obj/item/stack/rods(loc)
 		qdel(src)
 		return
+	if(istype(C, /obj/item/stack/rods))
+		//Same as the stock rods code, but building a grated catwalk
+		var/obj/item/stack/rods/R = C
+		var/turf/T = get_turf(src)
+		if(!istype(T.canBuildCatwalk(R), /obj/structure/lattice)) //A catwalk is already there
+			return 1
+		to_chat(user, "<span class='notice'>You begin to build a catwalk.</span>")
+		if(do_after(user, src, 15) && T && loc == T && !(locate(/obj/structure/catwalk) in T) && R.use(1))
+			playsound(src, 'sound/weapons/Genhit.ogg', 50, 1)
+			to_chat(user, "<span class='notice'>You build a catwalk!</span>")
+			new /obj/structure/catwalk/bay(T)
+			qdel(src)
+		return 1 //The rods' afterattack would build a stock catwalk
 	return ..() //Welders slice it, anything else goes to the turf below
 
 /*
@@ -141,27 +129,7 @@ var/global/list/catwalk_overlay_dirs = list(NORTH, SOUTH, EAST, WEST) //The icon
 
 // The stock one only wakes the four cardinal neighbours, but a corner depends on the diagonals too.
 /obj/structure/catwalk/bay/relativewall_neighbours(var/at = null)
-	if(!at)
-		at = get_turf(src)
-	if(at)
-		resmooth_around(at)
-
-//Catwalks around the turf look at it through their corners, lattices only through their sides
-/obj/structure/catwalk/bay/proc/resmooth_around(turf/center)
-	for(var/cdir in alldirs)
-		var/turf/T = get_step(center, cdir)
-		for(var/obj/structure/catwalk/C in T)
-			C.relativewall()
-		if(cdir in cardinal)
-			for(var/obj/structure/lattice/L in T)
-				if(L.canSmoothWith()) //Wood foundations do not smooth
-					L.relativewall()
-
-/obj/structure/catwalk/bay/Destroy()
-	var/turf/old_loc = get_turf(src)
-	. = ..()
-	if(old_loc)
-		resmooth_around(old_loc)
+	refresh_grated_around(at || get_turf(src))
 
 //Overlays are append-only, so the whole set is rebuilt from the state vars on each update
 /obj/structure/catwalk/bay/update_icon()
@@ -324,6 +292,9 @@ var/global/list/catwalk_overlay_dirs = list(NORTH, SOUTH, EAST, WEST) //The icon
 		return 0
 	if(locate(/obj/structure/lattice) in T.contents)
 		to_chat(user, "There's already a [name] here!")
+		return 0
+	if(locate(/obj/structure/catwalk) in T.contents)
+		to_chat(user, "There's already a catwalk here!")
 		return 0
 	new /obj/structure/lattice/bay(T)
 	playsound(linked_rcd, 'sound/items/Deconstruct.ogg', 50, 1)

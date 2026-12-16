@@ -13,6 +13,12 @@
 
 /obj/structure/catwalk/relativewall()
 	icon_state = "catwalk[..()]"
+	refresh_grated_around(get_turf(src))
+
+/obj/structure/catwalk/Destroy()
+	var/turf/T = get_turf(src)
+	. = ..()
+	refresh_grated_around(T)
 
 /obj/structure/catwalk/isSmoothableNeighbor(atom/A)
 	return !istype(A, /turf/space) && istype(A, /obj/structure/catwalk)

@@ -551,7 +551,7 @@
 	if(linked_rcd.get_energy(user) < cost)
 		to_chat(user, "The [linked_rcd] doesn't have enough charge to build a [name]!")
 		return 0
-	if(locate(/obj/structure/lattice) in T.contents)
+	if((locate(/obj/structure/lattice) in T.contents) || (locate(/obj/structure/catwalk/bay) in T.contents))
 		to_chat(user, "There's already a [name] here!")
 		return 0
 	new /obj/structure/lattice(T)

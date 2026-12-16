@@ -32,6 +32,11 @@
 
 	return ..()
 
+/obj/structure/lattice/Destroy()
+	var/turf/T = get_turf(src)
+	. = ..()
+	refresh_grated_around(T)
+
 /obj/structure/lattice/blob_act()
 	qdel(src)
 
@@ -43,6 +48,8 @@
 			qdel(src)
 
 /obj/structure/lattice/attackby(obj/item/C as obj, mob/user as mob)
+	if(type == /obj/structure/lattice && C.is_wirecutter(user) && cut_into_grated(user, C))
+		return 1
 	if(iswelder(C))
 		var/obj/item/tool/weldingtool/WeldingTool = C
 		if(WeldingTool.remove_fuel(0, user))
