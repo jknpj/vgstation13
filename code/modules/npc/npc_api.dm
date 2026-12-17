@@ -66,6 +66,8 @@
 		return FALSE
 	if(get_dist(body, T) != 1)
 		return api_refuse("[T] is not one tile away")
+	if(body.pulling && get_turf(body.pulling) == T)
+		return api_refuse("cannot step onto its own towed [body.pulling]")
 	var/sdir = get_dir(body, T)
 	if((sdir & (sdir - 1)) && !npc_corner_open(get_step(body, sdir & (NORTH|SOUTH))) && !npc_corner_open(get_step(body, sdir & (EAST|WEST))))
 		return api_refuse("a diagonal step past two blocked corners")

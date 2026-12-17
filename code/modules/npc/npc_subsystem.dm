@@ -197,6 +197,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 			var/pinned_on_start = (S.expanded <= 1 && ismob(S.mover) && S.mover:pulling)
 			if(dispatcher && isnull(S.result) && !S.exclude && !S.blocked_by_movable && !pinned_on_start && S.expanded < S.max_nodes)
 				dispatcher.remember_component(S.closed)
+				dispatcher.remember_pocket(goal, A.body)
 			A.last_error = "no engine route to ([goal.x],[goal.y],[goal.z])"
 			A.last_path_ms = 0
 			A.path_queue_failed(goal, S.blocked_by_movable)
@@ -214,6 +215,9 @@ var/datum/subsystem/npc_units/SSnpc_units
 	var/list/map_cache = list()
 	/// Walkable areas seen whole by exhaustive long searches: list(turfs reached, npc_map_version, world.time).
 	var/list/components = list()
+	/// Small sealed pockets found by reverse BFS from a missed goal: list(turfs, npc_map_version, world.time, min_x, max_x, min_y, max_y, z).
+	/// Retired only by digs touching the pocket itself, not by mining elsewhere on the main asteroid.
+	var/list/sealed_pockets = list()
 	/// goal turf -> validated route ending at it, shared by all units.
 	var/list/route_cache = list()
 	/// world.time before which the latejoin scan is not repeated.
@@ -265,8 +269,56 @@ var/datum/subsystem/npc_units/SSnpc_units
 			return turfs
 	return null
 
-/// A dig opened a rock here: a remembered walkable area whose box (one tile wider) holds the turf is stale.
-/// Areas elsewhere are untouched, so one unit's digging does not blind the other.
+/// Floods outward from an unreachable `goal` up to NPC_POCKET_FLOOD_NODES. If the pocket is
+/// bounded (sealed off from the main area), caches its turfs and tight bounding box so digging
+/// elsewhere on the asteroid does not force repeated full-map floods for every tile in the pocket.
+/datum/npc_dispatcher/proc/remember_pocket(var/turf/goal, var/atom/movable/mover)
+	if(!goal || !mover)
+		return
+	var/list/queue = list(goal)
+	var/list/seen = list()
+	seen[goal] = TRUE
+	var/i = 1
+	while(i <= length(queue))
+		if(length(seen) > NPC_POCKET_FLOOD_NODES)
+			return // not a small pocket; rely on the main component cache instead
+		var/turf/cur = queue[i++]
+		for(var/dir in cardinal)
+			var/turf/N = get_step(cur, dir)
+			if(!N || seen[N] || !npc_can_step(mover, cur, N, mover))
+				continue
+			seen[N] = TRUE
+			queue += N
+	var/min_x = world.maxx
+	var/max_x = 0
+	var/min_y = world.maxy
+	var/max_y = 0
+	var/zed = goal.z
+	for(var/turf/T in seen)
+		min_x = min(min_x, T.x)
+		max_x = max(max_x, T.x)
+		min_y = min(min_y, T.y)
+		max_y = max(max_y, T.y)
+	sealed_pockets += list(list(seen, npc_map_version, world.time, min_x, max_x, min_y, max_y, zed))
+	while(length(sealed_pockets) > NPC_POCKET_CACHE_MAX)
+		sealed_pockets.Cut(1, 2)
+
+/// The remembered sealed pocket holding `goal`, or null.
+/datum/npc_dispatcher/proc/pocket_of(var/turf/goal)
+	if(!goal)
+		return null
+	for(var/i = length(sealed_pockets) to 1 step -1)
+		var/list/entry = sealed_pockets[i]
+		if(entry[2] != npc_map_version || world.time > entry[3] + NPC_REACH_CACHE_TTL)
+			sealed_pockets.Cut(i, i + 1)
+			continue
+		var/list/turfs = entry[1]
+		if(turfs[goal])
+			return turfs
+	return null
+
+/// A dig opened a rock here: a remembered walkable area or sealed pocket whose box (one tile wider)
+/// holds the turf is stale. Areas elsewhere are untouched, so one unit's digging does not blind the other.
 /datum/npc_dispatcher/proc/map_changed(var/turf/T)
 	if(!T)
 		return
@@ -274,6 +326,10 @@ var/datum/subsystem/npc_units/SSnpc_units
 		var/list/entry = components[i]
 		if(T.z == entry[8] && T.x >= entry[4] - 1 && T.x <= entry[5] + 1 && T.y >= entry[6] - 1 && T.y <= entry[7] + 1)
 			components.Cut(i, i + 1)
+	for(var/i = length(sealed_pockets) to 1 step -1)
+		var/list/entry = sealed_pockets[i]
+		if(T.z == entry[8] && T.x >= entry[4] - 1 && T.x <= entry[5] + 1 && T.y >= entry[6] - 1 && T.y <= entry[7] + 1)
+			sealed_pockets.Cut(i, i + 1)
 
 /// Forgets the remembered walkable area holding this turf (a box was moved on it).
 /datum/npc_dispatcher/proc/forget_component_at(var/turf/T)
@@ -283,12 +339,16 @@ var/datum/subsystem/npc_units/SSnpc_units
 		if(turfs[T])
 			components.Cut(i, i + 1)
 
-/// TRUE when the start lies in a remembered walkable area that does not hold the goal.
+/// TRUE when the start lies in a remembered walkable area that does not hold the goal, OR when
+/// the goal lies in a remembered sealed pocket that does not hold the start.
 /datum/npc_dispatcher/proc/known_unreachable(var/turf/start, var/turf/goal)
 	if(!start || !goal)
 		return FALSE
 	var/list/area_walkable = component_of(start)
-	return area_walkable && !area_walkable[goal]
+	if(area_walkable && !area_walkable[goal])
+		return TRUE
+	var/list/pocket = pocket_of(goal)
+	return pocket && !pocket[start]
 
 /datum/npc_dispatcher/proc/claim(var/atom/A, var/datum/owner, var/stale = null)
 	if(!A || !owner)

@@ -1062,6 +1062,8 @@
 /// Otherwise the box is taken to open ground on the unit's side and the haul retried once with a
 /// fresh search; if that finds no route either, the box is given up.
 /datum/npc_borg_job/miner/proc/haul_no_route()
+	if(!ore_box || ore_box.gcDestroyed)
+		return
 	if(brain.actor.last_queue_blocked_by_movable || world.time - brain.actor.mover_block_time <= NPC_MOVER_BLOCK_MEMORY)
 		return
 	reparks++

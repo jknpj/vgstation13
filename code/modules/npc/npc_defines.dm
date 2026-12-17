@@ -292,6 +292,10 @@
 #define NPC_REACH_CACHE_TTL 600
 /// Walkable areas remembered at once.
 #define NPC_REACH_CACHE_MAX 6
+/// Node cap for the reverse BFS from a missed goal that identifies a small sealed pocket.
+#define NPC_POCKET_FLOOD_NODES 200
+/// Sealed pockets remembered at once.
+#define NPC_POCKET_CACHE_MAX 12
 /// Bumped when the map changes everywhere at once (a rebuilt fixture in a test): every remembered walkable
 /// area older than it is stale. A dig retires only the areas it touches (dispatcher map_changed).
 var/global/npc_map_version = 0

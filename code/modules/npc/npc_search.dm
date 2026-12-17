@@ -210,7 +210,7 @@
 		for(var/turf/B in movable_blocks)
 			for(var/dir in cardinal)
 				var/turf/N = get_step(B, dir)
-				if(N && !closed[N] && npc_turf_static_walkable(N))
+				if(N && !closed[N] && npc_can_step(mover, B, N, opener, mobs_block, exclude))
 					blocked_by_movable = TRUE
 					break
 			if(blocked_by_movable)

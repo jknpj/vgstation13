@@ -217,13 +217,16 @@
 /datum/npc_actor/proc/goal_reachable(var/turf/goal, var/allow_dig = FALSE)
 	if(!goal || !SSnpc_units || !SSnpc_units.dispatcher)
 		return TRUE
-	var/list/area_walkable = SSnpc_units.dispatcher.component_of(get_turf(body))
-	if(!area_walkable || area_walkable[goal])
+	var/turf/here = get_turf(body)
+	var/list/area_walkable = SSnpc_units.dispatcher.component_of(here)
+	var/list/pocket = SSnpc_units.dispatcher.pocket_of(goal)
+	var/known_blocked = (area_walkable && !area_walkable[goal]) || (pocket && !pocket[here])
+	if(!known_blocked)
 		return TRUE
 	if(!allow_dig || !npc_can_dig(body))
 		return FALSE
 	// Within the dig cap means through rock a drill opens: a breadth-first walk from the goal over diggable
-	// rock, at most NPC_DIG_ROUTE_CAP tiles, that meets the walkable area.
+	// rock, at most NPC_DIG_ROUTE_CAP tiles, that meets the walkable area (or escapes the sealed pocket).
 	var/list/queue = list(goal)
 	var/list/depth = list()
 	depth[goal] = 0
@@ -234,7 +237,7 @@
 			var/turf/N = get_step(T, dir)
 			if(!N || !isnull(depth[N]))
 				continue
-			if(area_walkable[N])
+			if(area_walkable ? area_walkable[N] : (pocket && !pocket[N] && npc_turf_walkable(N)))
 				return TRUE
 			if(depth[T] < NPC_DIG_ROUTE_CAP && npc_rock_diggable(N))
 				depth[N] = depth[T] + 1

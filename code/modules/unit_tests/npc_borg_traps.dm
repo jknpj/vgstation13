@@ -940,10 +940,11 @@
 		fail("the re-park did not leave the box and send the unit for it again (state [J.state], parked [J.box_parked])")
 	J.set_state(MINER_STATE_HAUL)
 	A.paths_this_think = 0
-	J.haul_step() // retry clears stale backoff and runs one fresh search
-	npc_test_serve_queue()
-	A.paths_this_think = 0
-	J.haul_step() // still no route after the fresh retry: the box is given up, not retried
+	J.haul_step() // retry: either proves unreachable immediately (sealed pocket) or queues a fresh search
+	if(length(SSnpc_units.path_queue))
+		npc_test_serve_queue()
+		A.paths_this_think = 0
+		J.haul_step()
 	if(J.ore_box)
 		fail("the box was kept after the retry found no route either")
 	if(J.state != MINER_STATE_GET_BOX)
@@ -1535,3 +1536,45 @@
 	qdel(J.body)
 	qdel(M)
 	npc_test_clear(T, 4)
+
+/*
+	Regression 8: a sealed pocket discovered by a missed long search stays known-unreachable even
+	when another unit digs on the main asteroid (wiping the main component cache), and retires
+	only when a dig touches the pocket itself. Also verifies api_step refuses to step onto the
+	unit's own towed box.
+*/
+/datum/unit_test/npc_borg_trap_sealed_pocket_survives_main_dig/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/turf/pocket = npc_test_pocket_rig(T)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	var/datum/npc_actor/A = J.brain.actor
+	SSnpc_units.path_queue = list()
+	A.in_tick = TRUE
+	A.api_walk_to(pocket, TRUE, TRUE, NPC_ROUTE_WORK)
+	npc_test_serve_queue()
+	// Digging on the unit's own side retires the main component cache, but the sealed pocket stays cached.
+	SSnpc_units.dispatcher.map_changed(locate(T.x - 4, T.y, T.z))
+	if(SSnpc_units.dispatcher.component_of(T))
+		fail("test setup: main component was not retired by the dig")
+	if(!SSnpc_units.dispatcher.pocket_of(pocket))
+		fail("sealed pocket cache was wiped by a dig on the main asteroid")
+	var/turf/other_pocket_tile = locate(pocket.x + 2, pocket.y, pocket.z)
+	if(A.goal_reachable(other_pocket_tile, TRUE))
+		fail("another tile inside the sealed pocket was still considered reachable after main dig")
+	// Digging at the pocket's own wall retires the pocket cache.
+	SSnpc_units.dispatcher.map_changed(locate(pocket.x - 1, pocket.y, pocket.z))
+	if(SSnpc_units.dispatcher.pocket_of(pocket))
+		fail("a dig touching the sealed pocket did not retire its cache")
+	// api_step must refuse stepping onto the unit's own towed box.
+	var/turf/box_t = get_step(T, WEST)
+	var/obj/structure/ore_box/box = new(box_t)
+	J.body.start_pulling(box)
+	if(A.api_step(box_t))
+		fail("api_step allowed stepping onto the unit's own towed box")
+	A.in_tick = FALSE
+	qdel(box)
+	qdel(J.body)
+	npc_test_clear(T, 8)
