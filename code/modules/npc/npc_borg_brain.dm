@@ -34,6 +34,10 @@
 	var/halted = FALSE
 	/// Why the brain stopped, for the trace and the round log.
 	var/halt_reason = null
+	/// TRUE when paused by an operator console; holds safely until resumed.
+	var/paused = FALSE
+	/// TRUE when recalled to its dock by an operator console; pauses inside dock after charging.
+	var/manual_recall = FALSE
 	/// Wall time of the last think, in milliseconds (trace field `ms`).
 	var/last_think_ms = 0
 	/// Decision time of the last think: total minus walking (`cpu` in the trace).
@@ -334,55 +338,64 @@
 			else
 			{
 				unconscious_since = 0
-				// Recharging preempts the job: drop its walk and dig the first tick the cell
-				// needs charging, so think() reaches do_recharge() at once.
-				if(!recharge_mode && should_recharge())
+				if(paused)
 				{
-					recharge_mode = TRUE
-					actor.stop_walk()
-					actor.dig_cancel = TRUE
-				}
-				else if(recharge_mode && !should_recharge())
-				{
-					recharge_mode = FALSE
-					clear_recharge_report()
-				}
-				// A target requested over a live walk gets this think: the replaced walk is
-				// planned inside the think's own path budget.
-				if(actor.retarget_target)
-				{
-					actor.paths_this_think = 0
-					actor.apply_retarget()
-				}
-				// A live retreat path is stepped BEFORE the threat is re-evaluated: otherwise
-				// do_retreat() would see `walking` every fire and never move the unit (B2).
-				else if(actor.walking && retreating)
-				{
-					var/w0 = REALTIMEOFDAY
-					actor.step_path(NPC_STEPS_PER_TICK)
-					actor.last_walk_ms = (REALTIMEOFDAY - w0) * NPC_TICK_TO_MS
-					if(!actor.walking)
-						actor.retreat_goal = null
-				}
-				// Retreat interrupts a job walk or dig: a hostile can arrive mid-action.
-				else if(should_retreat())
-					do_retreat()
-				else if(actor.walking)
-				{
-					var/w1 = REALTIMEOFDAY
-					actor.step_path(NPC_STEPS_PER_TICK)
-					actor.last_walk_ms = (REALTIMEOFDAY - w1) * NPC_TICK_TO_MS
-				}
-				else if(actor.digging)
-				{
-					// A spawned dig owns the body until it finishes.
-				}
-				else if(ticker && ticker.current_state != GAME_STATE_PLAYING)
-				{
-					// Round not running.
+					// Operator-paused via control console: hold position (or stay docked) until resumed.
+					if(actor.walking)
+						actor.stop_walk()
 				}
 				else
-					think()
+				{
+					// Recharging preempts the job: drop its walk and dig the first tick the cell
+					// needs charging, so think() reaches do_recharge() at once.
+					if(!recharge_mode && should_recharge())
+					{
+						recharge_mode = TRUE
+						actor.stop_walk()
+						actor.dig_cancel = TRUE
+					}
+					else if(recharge_mode && !should_recharge())
+					{
+						recharge_mode = FALSE
+						clear_recharge_report()
+					}
+					// A target requested over a live walk gets this think: the replaced walk is
+					// planned inside the think's own path budget.
+					if(actor.retarget_target)
+					{
+						actor.paths_this_think = 0
+						actor.apply_retarget()
+					}
+					// A live retreat path is stepped BEFORE the threat is re-evaluated: otherwise
+					// do_retreat() would see `walking` every fire and never move the unit (B2).
+					else if(actor.walking && retreating)
+					{
+						var/w0 = REALTIMEOFDAY
+						actor.step_path(NPC_STEPS_PER_TICK)
+						actor.last_walk_ms = (REALTIMEOFDAY - w0) * NPC_TICK_TO_MS
+						if(!actor.walking)
+							actor.retreat_goal = null
+					}
+					// Retreat interrupts a job walk or dig: a hostile can arrive mid-action.
+					else if(should_retreat())
+						do_retreat()
+					else if(actor.walking)
+					{
+						var/w1 = REALTIMEOFDAY
+						actor.step_path(NPC_STEPS_PER_TICK)
+						actor.last_walk_ms = (REALTIMEOFDAY - w1) * NPC_TICK_TO_MS
+					}
+					else if(actor.digging)
+					{
+						// A spawned dig owns the body until it finishes.
+					}
+					else if(ticker && ticker.current_state != GAME_STATE_PLAYING)
+					{
+						// Round not running.
+					}
+					else
+						think()
+				}
 			}
 		}
 	last_think_ms = (REALTIMEOFDAY - t0) * NPC_TICK_TO_MS
@@ -515,6 +528,8 @@
 		return FALSE
 	if(!ensure_dock())
 		return FALSE
+	if(manual_recall)
+		return TRUE
 	if(body.get_cell_charge_fraction() <= NPC_RECHARGE_FRACTION || C.charge <= NPC_CELL_RESERVE)
 		return TRUE
 	// Far from the dock, head back while the charge still covers the trip with a margin.
@@ -562,8 +577,6 @@
 	return null
 
 /datum/npc_borg_brain/proc/do_recharge()
-	if(!job)
-		return
 	if(!ensure_dock())
 		return
 	if(body.loc == body.npc_dock)
@@ -572,8 +585,13 @@
 		if(charge >= NPC_RECHARGED_FRACTION)
 			dock_stall_since = 0
 			recharge_mode = FALSE
+			if(manual_recall)
+				manual_recall = FALSE
+				paused = TRUE
+				return
 			body.npc_dock.go_out()
-			job.on_recharged()
+			if(job)
+				job.on_recharged()
 			return
 		// A dock with no power keeps the unit but charges nothing: leave and say so
 		// instead of sitting in it until the round ends.
@@ -590,19 +608,26 @@
 			actor.fail("the recharge dock is not charging the unit")
 		return
 	dock_stall_since = 0
-	if(!job.at_recharge_area())
-		job.route_to_recharge()
+	if(job)
+		if(!job.at_recharge_area())
+			job.route_to_recharge()
+			return
+	else if(body.z != body.npc_dock.z)
+		report_recharge("cannot travel to its recharge dock on another level without an active job")
+		manual_recall = FALSE
+		recharge_mode = FALSE
 		return
 	if(!actor.usable())
 		return
 	if(!npc_in_reach(body, body.npc_dock))
 		if(!recharge_deadline)
-			recharge_deadline = world.time + job.return_time_ds() * NPC_RETURN_MARGIN + NPC_RECHARGE_DEADLINE_SLACK
+			var/trip_ds = job ? job.return_time_ds() : (get_dist(body, body.npc_dock) * NPC_RETURN_DS_PER_TILE)
+			recharge_deadline = world.time + trip_ds * NPC_RETURN_MARGIN + NPC_RECHARGE_DEADLINE_SLACK
 		// A recharge never digs (I5): with no walking route to the dock the unit reports and stands by.
 		if(!actor.api_walk_to(body.npc_dock, TRUE, TRUE, NPC_ROUTE_RECHARGE) && actor.last_walk_result == NPC_WALK_FAILED && actor.last_error_code == NPC_FAIL_NO_ROUTE)
 		{
 			// Something of the unit's own (a towed box) may be what pins it: free the way and look again.
-			if(job.on_recharge_blocked())
+			if(job && job.on_recharge_blocked())
 			{
 				actor.forget_plans()
 				actor.forget_abandoned(npc_standable_near(get_turf(body.npc_dock)))
@@ -656,3 +681,177 @@
 
 /datum/npc_borg_brain/proc/clear_intent()
 	intent = null
+
+/// Returns one of `NPC_CONSOLE_STATUS_*` describing the unit's operational state.
+/datum/npc_borg_brain/proc/status_code()
+	if(!body || body.gcDestroyed || body.stat == DEAD)
+		return NPC_CONSOLE_STATUS_DEAD
+	if(halted)
+		return NPC_CONSOLE_STATUS_HALTED
+	if(body.lockdown)
+		return NPC_CONSOLE_STATUS_LOCKED
+	if(disabled || body.stat != CONSCIOUS || !body.canmove)
+		return NPC_CONSOLE_STATUS_DISABLED
+	if(paused)
+		return NPC_CONSOLE_STATUS_PAUSED
+	if(manual_recall)
+		return NPC_CONSOLE_STATUS_RECALLING
+	if(recharge_mode || (body.npc_dock && body.loc == body.npc_dock))
+		return NPC_CONSOLE_STATUS_RECHARGING
+	if(retreating)
+		return NPC_CONSOLE_STATUS_RETREATING
+	if(!job)
+		return NPC_CONSOLE_STATUS_IDLE
+	return NPC_CONSOLE_STATUS_ACTIVE
+
+/// Returns a refusal reason if the chassis cannot accept operator commands, or null.
+/datum/npc_borg_brain/proc/control_refusal()
+	if(!body || body.gcDestroyed)
+		return "unit is gone"
+	if(body.client)
+		return "a crewmember controls this unit"
+	if(body.emagged)
+		return "chassis safety protocols are overridden"
+	if(body.stat == DEAD)
+		return "unit is destroyed"
+	if(!body.get_cell())
+		return "chassis has no power cell"
+	return null
+
+/// Stops any active walk, dig, tow, claim, or queued intent before changing state or job.
+/datum/npc_borg_brain/proc/clear_current_work()
+	if(actor)
+		actor.stop_walk()
+		actor.dig_cancel = TRUE
+		actor.api_release()
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.release_all(src)
+	intent = null
+
+/// Ejects the unit from its dock once charged enough to operate outside.
+/datum/npc_borg_brain/proc/exit_dock_if_charged()
+	if(!body || !body.npc_dock || body.loc != body.npc_dock)
+		return
+	if(body.get_cell_charge_fraction() >= NPC_RECHARGED_FRACTION)
+		recharge_mode = FALSE
+		body.npc_dock.go_out()
+
+/// Pauses the unit safely in place until resumed from the console. Returns null or refusal reason.
+/datum/npc_borg_brain/proc/pause(var/reason = "paused by console")
+	var/refusal = control_refusal()
+	if(refusal)
+		return refusal
+	if(halted)
+		return "unit is halted"
+	paused = TRUE
+	manual_recall = FALSE
+	clear_current_work()
+	log_game("[NPC_TRACE_PREFIX] unit [body.name] paused ([reason])")
+	return null
+
+/// Resumes a paused or halted unit, exiting its dock if already charged. Returns null or refusal reason.
+/datum/npc_borg_brain/proc/resume()
+	var/refusal = control_refusal()
+	if(refusal)
+		return refusal
+	paused = FALSE
+	manual_recall = FALSE
+	unconscious_since = 0
+	dock_warned = FALSE
+	last_error = "-"
+	if(halted)
+		halted = FALSE
+		halt_reason = null
+		start()
+	exit_dock_if_charged()
+	log_game("[NPC_TRACE_PREFIX] unit [body.name] resumed")
+	return null
+
+/// Recalls the unit to its recharge dock, pausing inside once charged. Returns null or refusal reason.
+/datum/npc_borg_brain/proc/recall_to_dock()
+	var/refusal = control_refusal()
+	if(refusal)
+		return refusal
+	if(!body.npc_dock || body.npc_dock.gcDestroyed)
+		body.npc_dock = find_replacement_dock()
+	if(!body.npc_dock)
+		return "no recharge dock available"
+	if(body.loc == body.npc_dock)
+		paused = TRUE
+		manual_recall = FALSE
+		recharge_mode = FALSE
+		return null
+	if(halted)
+		halted = FALSE
+		halt_reason = null
+		start()
+	if(actor)
+		actor.stop_walk()
+		actor.dig_cancel = TRUE
+	intent = null
+	paused = FALSE
+	manual_recall = TRUE
+	recharge_mode = TRUE
+	clear_recharge_report()
+	log_game("[NPC_TRACE_PREFIX] unit [body.name] recalled to dock")
+	return null
+
+/// Assigns `job_type` (or clears the job to Idle when null). Installs the required module only if none
+/// is installed yet, and refuses on module mismatch or deploy-check failure. Returns null or refusal reason.
+/datum/npc_borg_brain/proc/assign_job(var/job_type, var/skip_deploy_check = FALSE)
+	var/refusal = control_refusal()
+	if(refusal)
+		return refusal
+	if(!job_type)
+		clear_current_work()
+		manual_recall = FALSE
+		recharge_mode = FALSE
+		paused = FALSE
+		last_error = "-"
+		QDEL_NULL(job)
+		if(halted)
+			halted = FALSE
+			halt_reason = null
+			start()
+		log_game("[NPC_TRACE_PREFIX] unit [body.name] set to idle")
+		return null
+	if(!ispath(job_type, /datum/npc_borg_job) || job_type == /datum/npc_borg_job)
+		return "unknown job"
+	var/datum/npc_borg_job/probe_path = job_type
+	if(!initial(probe_path.job_id))
+		return "unknown job"
+	var/datum/npc_borg_job/probe = new job_type(null)
+	var/req_mod = probe.required_module()
+	if(req_mod && body.module && body.modtype != req_mod)
+		qdel(probe)
+		return "installed module ([body.modtype]) does not match required module ([req_mod])"
+	var/turf/T = get_turf(body)
+	var/reason = skip_deploy_check ? null : probe.deploy_check(T)
+	qdel(probe)
+	if(reason)
+		return reason
+	if(req_mod && !body.module)
+		body.pick_module(req_mod)
+		if(!body.module)
+			return "could not install the required module ([req_mod])"
+		if(access_key)
+			access_key.access = islist(body.robot_access) ? body.robot_access.Copy() : list()
+		body.updateicon()
+	clear_current_work()
+	manual_recall = FALSE
+	paused = FALSE
+	last_error = "-"
+	QDEL_NULL(job)
+	if(!body.npc_dock || body.npc_dock.gcDestroyed)
+		body.npc_dock = find_replacement_dock()
+	job = new job_type(src)
+	if(halted)
+		halted = FALSE
+		halt_reason = null
+		start()
+	exit_dock_if_charged()
+	job.on_deployed()
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.note_deployment(job)
+	log_game("[NPC_TRACE_PREFIX] unit [body.name] assigned job [job.job_name]")
+	return null

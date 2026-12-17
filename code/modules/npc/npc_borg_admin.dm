@@ -18,12 +18,15 @@
 		T = npc_find_deploy_turf()
 	if(!T)
 		return "no spawn turf"
-	var/datum/npc_borg_job/probe = new job_type(null)
-	var/reason = skip_deploy_check ? null : probe.deploy_check(T)
-	var/req_module = probe.required_module()
-	qdel(probe)
-	if(reason)
-		return reason
+	var/resolved_job_type = ispath(job_type, /datum/npc_borg_job) ? job_type : null
+	var/req_module = null
+	if(resolved_job_type)
+		var/datum/npc_borg_job/probe = new resolved_job_type(null)
+		var/reason = skip_deploy_check ? null : probe.deploy_check(T)
+		req_module = probe.required_module()
+		qdel(probe)
+		if(reason)
+			return reason
 
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	if(req_module)
@@ -34,7 +37,7 @@
 	U.updateicon()
 
 	U.npc_dock = npc_ensure_dock(T)
-	var/datum/npc_borg_brain/B = new(U, job_type)
+	var/datum/npc_borg_brain/B = new(U, resolved_job_type)
 	U.npc_brain = B
 	if(!(U in npc_units))
 		npc_units.Add(U)

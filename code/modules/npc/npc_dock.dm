@@ -19,6 +19,11 @@
 
 /obj/machinery/recharge_station/npc_dock/New()
 	. = ..()
+	for(var/obj/item/weapon/circuitboard/CB in component_parts)
+		component_parts -= CB
+		qdel(CB)
+	component_parts.Add(new /obj/item/weapon/circuitboard/npc_dock(src))
+	RefreshParts()
 	if(!(src in npc_docks))
 		npc_docks.Add(src)
 
@@ -44,3 +49,15 @@
 	anchored = TRUE
 	state = NPC_DOCK_STATE_WELDED
 	return TRUE
+
+/obj/item/weapon/circuitboard/npc_dock
+	name = "Circuit Board (Autonomous Unit Dock)"
+	desc = "A circuit board used to run a recharging cradle for autonomous cyborg units."
+	build_path = /obj/machinery/recharge_station/npc_dock
+	board_type = MACHINE
+	origin_tech = Tc_POWERSTORAGE + "=4;" + Tc_PROGRAMMING + "=4"
+	req_components = list(
+		/obj/item/weapon/stock_parts/capacitor = 2,
+		/obj/item/weapon/stock_parts/manipulator = 1,
+		/obj/item/weapon/stock_parts/matter_bin = 1,
+	)

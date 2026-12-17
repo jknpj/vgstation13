@@ -11,6 +11,8 @@
 	var/datum/npc_borg_brain/npc_brain = null
 	/// Recharge dock assigned at spawn.
 	var/obj/machinery/recharge_station/npc_dock/npc_dock = null
+	/// Automaton control circuit installed during player robotics assembly, if any.
+	var/obj/item/device/automaton_circuit/automaton_core = null
 	/// Why the last `npc_act` on an object was refused, and its structured code.
 	var/npc_act_reason = null
 	var/npc_act_code = null
@@ -33,9 +35,29 @@
 
 /mob/living/silicon/robot/npc_unit/Destroy()
 	QDEL_NULL(npc_brain)
+	QDEL_NULL(automaton_core)
 	npc_dock = null
 	npc_units -= src
 	return ..()
+
+/mob/living/silicon/robot/npc_unit/updatename(var/prefix as text)
+	if(!automaton_core)
+		return ..()
+	if(prefix)
+		modtype = prefix
+	braintype = "Automaton"
+	var/changed_name = ""
+	if(custom_name)
+		custom_name = replacetext(custom_name, "{AINAME}", (connected_ai ? connected_ai.name : "AI"))
+		custom_name = replacetext(custom_name, "{###}", num2text(ident))
+		changed_name = custom_name
+	else
+		changed_name = "[modtype] [braintype]-[num2text(ident)]"
+	if(connected_ai)
+		to_chat(connected_ai, "<span class='notice' style=\"font-family:Courier\">Notice: unit [name] renamed to [changed_name].</span>")
+	real_name = changed_name
+	name = real_name
+	setup_PDA()
 
 /// Stops the brain without touching the chassis. Used by despawn and by the brain itself.
 /mob/living/silicon/robot/npc_unit/proc/stop_brain()

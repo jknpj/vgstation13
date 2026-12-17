@@ -344,3 +344,31 @@
 #define NPC_WALK_MISS_TTL 50
 /// Goals whose miss one actor remembers.
 #define NPC_WALK_MISS_MAX 8
+
+/// Job id representing an unassigned/idle NPC unit in the control console.
+#define NPC_JOB_IDLE "idle"
+/// Console status codes reported in TGUI telemetry.
+#define NPC_CONSOLE_STATUS_ACTIVE "active"
+#define NPC_CONSOLE_STATUS_IDLE "idle"
+#define NPC_CONSOLE_STATUS_PAUSED "paused"
+#define NPC_CONSOLE_STATUS_RECHARGING "recharging"
+#define NPC_CONSOLE_STATUS_RECALLING "recalling"
+#define NPC_CONSOLE_STATUS_RETREATING "retreating"
+#define NPC_CONSOLE_STATUS_DISABLED "disabled"
+#define NPC_CONSOLE_STATUS_LOCKED "locked"
+#define NPC_CONSOLE_STATUS_HALTED "halted"
+#define NPC_CONSOLE_STATUS_DEAD "dead"
+/// R&D imprinter design costs and tech level for the autonomous unit control console board.
+#define NPC_CONSOLE_TECH_PROG 4
+#define NPC_CONSOLE_BOARD_GLASS 2000
+#define NPC_CONSOLE_BOARD_ACID 20
+/// Maximum live autonomous units permitted when activating a player-built Automaton.
+#define NPC_MAX_PLAYER_UNITS 4
+/// R&D tech levels and material costs for the Autonomous Unit Dock board and Automaton Control Circuit.
+#define NPC_DOCK_TECH_POWER 4
+#define NPC_AUTOMATON_TECH_PROG 4
+#define NPC_AUTOMATON_TECH_MAT 4
+#define NPC_AUTOMATON_TECH_ENG 3
+#define NPC_AUTOMATON_MAT_IRON 1500
+#define NPC_AUTOMATON_MAT_GLASS 1000
+#define NPC_AUTOMATON_MAT_GOLD 500

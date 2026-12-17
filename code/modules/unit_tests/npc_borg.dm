@@ -5385,3 +5385,299 @@
 	qdel(conv)
 	qdel(M)
 	npc_test_clear(T, 8)
+
+/// The NPC control console exposes R&D/circuitboard buildability, health/location telemetry, and access gates.
+/datum/unit_test/npc_borg_console_telemetry_and_access/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/obj/machinery/computer/npc_manager/C = new(T)
+	C.stat = 0
+	TEST_ASSERT_EQUAL(C.circuit, /obj/item/weapon/circuitboard/npc_manager, "console should reference its circuitboard")
+	var/datum/design/npc_manager/D = new
+	TEST_ASSERT_EQUAL(D.build_path, /obj/item/weapon/circuitboard/npc_manager, "design should build the NPC console circuitboard")
+	TEST_ASSERT_EQUAL(D.build_type, IMPRINTER, "design should print on the R&D imprinter")
+	qdel(D)
+
+	var/turf/unit_spot = locate(T.x + 1, T.y, T.z)
+	var/before_units = length(npc_units)
+	var/spawn_err = npc_borg_spawn_unit(unit_spot, NPC_JOB_IDLE, TRUE)
+	if(spawn_err)
+		fail("idle npc spawn failed: [spawn_err]")
+		qdel(C)
+		npc_test_clear(T, 5)
+		return
+	var/mob/living/silicon/robot/npc_unit/U = npc_last_spawned
+	var/obj/machinery/recharge_station/npc_dock/dock = U.npc_dock
+	U.adjustBruteLoss(20)
+	U.adjustFireLoss(15)
+	U.updatehealth()
+
+	var/mob/living/carbon/human/outsider = new(T)
+	var/list/data = C.ui_data(outsider)
+	TEST_ASSERT_EQUAL(data["can_control"], FALSE, "outsider without Robotics/RD access must have read-only telemetry")
+	var/list/units_list = data["units"]
+	var/list/unit_entry = null
+	for(var/list/entry in units_list)
+		if(entry["ref"] == ref(U))
+			unit_entry = entry
+			break
+	if(!unit_entry)
+		fail("telemetry did not report spawned NPC unit")
+	else
+		TEST_ASSERT_EQUAL(unit_entry["name"], U.name, "")
+		TEST_ASSERT_EQUAL(unit_entry["status"], NPC_CONSOLE_STATUS_IDLE, "")
+		TEST_ASSERT_EQUAL(unit_entry["job_id"], NPC_JOB_IDLE, "")
+		TEST_ASSERT_EQUAL(unit_entry["brute"], 20, "")
+		TEST_ASSERT_EQUAL(unit_entry["burn"], 15, "")
+		TEST_ASSERT_EQUAL(unit_entry["health"], U.maxHealth - 35, "")
+		TEST_ASSERT_EQUAL(unit_entry["max_health"], U.maxHealth, "")
+		if(!length(unit_entry["damaged_components"]))
+			fail("damaged_components telemetry missing after applying damage")
+		if(!findtext(unit_entry["location"], "([U.x - get_world_x_offset(unit_spot.vz())],"))
+			fail("location telemetry missing formatted coordinates: [unit_entry["location"]]")
+	var/list/jobs_list = data["jobs"]
+	var/found_miner = FALSE
+	for(var/list/job_entry in jobs_list)
+		if(job_entry["id"] == "miner")
+			found_miner = TRUE
+			TEST_ASSERT_EQUAL(job_entry["required_module"], SUPPLY_MODULE, "")
+	TEST_ASSERT_EQUAL(found_miner, TRUE, "registered jobs list must include miner")
+
+	// Direct ui_act without an active UI is blocked, and perform_action refuses users without access.
+	TEST_ASSERT_EQUAL(C.ui_act("pause", list("ref" = ref(U)), null, null), TRUE, "")
+	TEST_ASSERT_EQUAL(U.npc_brain.paused, FALSE, "ui_act without active UI must not pause unit")
+	TEST_ASSERT_EQUAL(C.perform_action(outsider, "pause", list("ref" = ref(U))), FALSE, "unauthorized user must be refused")
+	TEST_ASSERT_EQUAL(U.npc_brain.paused, FALSE, "unauthorized perform_action must not pause unit")
+
+	C.emag_act(outsider)
+	var/list/emag_data = C.ui_data(outsider)
+	TEST_ASSERT_EQUAL(emag_data["can_control"], TRUE, "emagged console should unlock operator actions")
+
+	var/mob/living/silicon/robot/plain = new(locate(T.x + 2, T.y, T.z))
+	TEST_ASSERT_EQUAL(C.perform_action(outsider, "pause", list("ref" = ref(plain))), FALSE, "forged ref to non-NPC borg must be rejected")
+
+	qdel(plain)
+	qdel(outsider)
+	npc_borg_despawn_unit(U)
+	if(dock)
+		qdel(dock)
+	TEST_ASSERT_EQUAL(length(npc_units), before_units, "")
+	qdel(C)
+	npc_test_clear(T, 5)
+
+/// The NPC control console enforces module rules on job assignment and drives pause, resume, and dock recall.
+/datum/unit_test/npc_borg_console_job_and_lifecycle/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 6)
+	var/obj/machinery/computer/npc_manager/C = new(T)
+	C.stat = 0
+
+	var/mob/living/carbon/human/operator = new(T)
+	var/obj/item/weapon/card/id/id_card = new(operator)
+	id_card.registered_name = "Test Roboticist"
+	id_card.assignment = "Roboticist"
+	id_card.access = list(access_robotics)
+	if(!operator.put_in_active_hand(id_card))
+		fail("test operator could not hold robotics ID")
+
+	if(npc_borg_spawn_unit(locate(T.x + 1, T.y, T.z), NPC_JOB_IDLE, TRUE))
+		fail("could not spawn idle unit 1")
+		qdel(operator)
+		qdel(C)
+		npc_test_clear(T, 6)
+		return
+	var/mob/living/silicon/robot/npc_unit/U1 = npc_last_spawned
+	var/obj/machinery/recharge_station/npc_dock/dock1 = U1.npc_dock
+	TEST_ASSERT_EQUAL(U1.module, null, "idle unit should start without a module")
+
+	TEST_ASSERT_EQUAL(C.perform_action(operator, "assign_job", list("ref" = ref(U1), "job_id" = "miner"), TRUE), TRUE, "unmoduled unit should receive job and auto-install module")
+	TEST_ASSERT_EQUAL(U1.modtype, SUPPLY_MODULE, "assigning miner should install supply module")
+	TEST_ASSERT_EQUAL(istype(U1.npc_brain.job, /datum/npc_borg_job/miner), TRUE, "")
+	TEST_ASSERT_EQUAL(U1.npc_brain.status_code(), NPC_CONSOLE_STATUS_ACTIVE, "")
+
+	TEST_ASSERT_EQUAL(C.perform_action(operator, "assign_job", list("ref" = ref(U1), "job_id" = NPC_JOB_IDLE), TRUE), TRUE, "clearing job to idle should succeed")
+	TEST_ASSERT_EQUAL(U1.npc_brain.job, null, "")
+	TEST_ASSERT_EQUAL(U1.npc_brain.status_code(), NPC_CONSOLE_STATUS_IDLE, "")
+
+	// Incompatible installed module must be refused rather than silently swapped.
+	if(npc_borg_spawn_unit(locate(T.x + 2, T.y, T.z), NPC_JOB_IDLE, TRUE))
+		fail("could not spawn idle unit 2")
+	var/mob/living/silicon/robot/npc_unit/U2 = npc_last_spawned
+	var/obj/machinery/recharge_station/npc_dock/dock2 = (U2 && U2.npc_dock != dock1) ? U2.npc_dock : null
+	if(U2)
+		U2.pick_module(ENGINEERING_MODULE)
+		TEST_ASSERT_EQUAL(C.perform_action(operator, "assign_job", list("ref" = ref(U2), "job_id" = "miner"), TRUE), FALSE, "mismatched installed module must be refused")
+		TEST_ASSERT_EQUAL(U2.npc_brain.job, null, "refused assignment must keep unit idle")
+		TEST_ASSERT_EQUAL(U2.modtype, ENGINEERING_MODULE, "refused assignment must keep installed module")
+		TEST_ASSERT_EQUAL(C.last_notice_is_error, TRUE, "")
+
+	// Pause / resume and dock recall hold inside dock.
+	TEST_ASSERT_EQUAL(C.perform_action(operator, "pause", list("ref" = ref(U1))), TRUE, "")
+	TEST_ASSERT_EQUAL(U1.npc_brain.paused, TRUE, "")
+	TEST_ASSERT_EQUAL(U1.npc_brain.status_code(), NPC_CONSOLE_STATUS_PAUSED, "")
+	TEST_ASSERT_EQUAL(C.perform_action(operator, "resume", list("ref" = ref(U1))), TRUE, "")
+	TEST_ASSERT_EQUAL(U1.npc_brain.paused, FALSE, "")
+
+	TEST_ASSERT_EQUAL(C.perform_action(operator, "recall", list("ref" = ref(U1))), TRUE, "")
+	TEST_ASSERT_EQUAL(U1.npc_brain.manual_recall, TRUE, "")
+	TEST_ASSERT_EQUAL(U1.npc_brain.recharge_mode, TRUE, "")
+	TEST_ASSERT_EQUAL(U1.npc_brain.should_recharge(), TRUE, "")
+	TEST_ASSERT_EQUAL(U1.npc_brain.status_code(), NPC_CONSOLE_STATUS_RECALLING, "")
+
+	if(dock1)
+		U1.forceMove(get_step(dock1, WEST) || get_turf(dock1))
+		U1.npc_brain.actor.api_enter(dock1)
+		U1.npc_brain.do_recharge()
+		TEST_ASSERT_EQUAL(U1.loc, dock1, "recalled charged unit should hold inside dock")
+		TEST_ASSERT_EQUAL(U1.npc_brain.paused, TRUE, "completed recall should transition to paused")
+		TEST_ASSERT_EQUAL(U1.npc_brain.manual_recall, FALSE, "")
+
+		TEST_ASSERT_EQUAL(C.perform_action(operator, "resume", list("ref" = ref(U1))), TRUE, "resuming charged docked unit should succeed")
+		TEST_ASSERT_EQUAL(U1.npc_brain.paused, FALSE, "")
+		if(U1.loc == dock1)
+			fail("resuming a charged docked unit should release it from the dock")
+
+	U1.SetEmagged(TRUE)
+	TEST_ASSERT_EQUAL(C.perform_action(operator, "resume", list("ref" = ref(U1))), FALSE, "emagged unit must refuse operator resume")
+
+	if(U2)
+		npc_borg_despawn_unit(U2)
+	if(dock2)
+		qdel(dock2)
+	npc_borg_despawn_unit(U1)
+	if(dock1)
+		qdel(dock1)
+	qdel(operator)
+	qdel(C)
+	npc_test_clear(T, 6)
+
+/// Assembling a cyborg endoskeleton with an Automaton control circuit creates an idle Automaton
+/// controllable from the console, links to newly built docks, and respects `NPC_MAX_PLAYER_UNITS`.
+/datum/unit_test/npc_borg_automaton_circuit_construction/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 6)
+	var/datum/design/automaton_circuit/AD = new
+	TEST_ASSERT_EQUAL(AD.build_type, PROTOLATHE | MECHFAB, "automaton circuit should fabricate in protolathe or mechfab")
+	TEST_ASSERT_EQUAL(AD.build_path, /obj/item/device/automaton_circuit, "")
+	qdel(AD)
+	var/datum/design/npc_dock/DD = new
+	TEST_ASSERT_EQUAL(DD.build_type, IMPRINTER, "dock board should print on the R&D imprinter")
+	TEST_ASSERT_EQUAL(DD.build_path, /obj/item/weapon/circuitboard/npc_dock, "")
+	qdel(DD)
+
+	var/before_units = length(npc_units)
+	var/mob/living/carbon/human/builder = new(T)
+	var/obj/item/weapon/card/id/id_card = new(builder)
+	id_card.registered_name = "Test Roboticist"
+	id_card.assignment = "Roboticist"
+	id_card.access = list(access_robotics)
+	if(!builder.put_in_active_hand(id_card))
+		fail("test builder could not hold robotics ID")
+
+	// Incomplete frame must refuse the circuit.
+	var/obj/item/robot_parts/robot_suit/suit = new(locate(T.x + 1, T.y, T.z))
+	var/obj/item/device/automaton_circuit/circuit = new(builder)
+	if(!builder.put_in_inactive_hand(circuit))
+		fail("test builder could not hold automaton circuit")
+	circuit.preattack(suit, builder, TRUE)
+	TEST_ASSERT_EQUAL(!!QDELETED(suit), FALSE, "incomplete frame must reject automaton circuit")
+	TEST_ASSERT_EQUAL(length(npc_units), before_units, "")
+
+	// Complete the frame and insert the circuit instead of an MMI/posibrain.
+	suit.l_arm = new /obj/item/robot_parts/l_arm(suit)
+	suit.r_arm = new /obj/item/robot_parts/r_arm(suit)
+	suit.l_leg = new /obj/item/robot_parts/l_leg(suit)
+	suit.r_leg = new /obj/item/robot_parts/r_leg(suit)
+	suit.chest = new /obj/item/robot_parts/chest(suit)
+	suit.chest.wires = 1
+	var/obj/item/weapon/cell/high/custom_cell = new(suit.chest)
+	suit.chest.cell = custom_cell
+	suit.head = new /obj/item/robot_parts/head(suit)
+	suit.head.flash1 = new /obj/item/device/flash(suit.head)
+	suit.head.flash2 = new /obj/item/device/flash(suit.head)
+	suit.created_name = "Test Automaton"
+
+	circuit.preattack(suit, builder, TRUE)
+	TEST_ASSERT_EQUAL(!!QDELETED(suit), TRUE, "completed frame should be consumed into an Automaton")
+	TEST_ASSERT_EQUAL(length(npc_units), before_units + 1, "")
+	var/mob/living/silicon/robot/npc_unit/U = npc_last_spawned
+	if(!istype(U))
+		fail("automaton activation did not spawn an npc_unit")
+		qdel(builder)
+		npc_test_clear(T, 6)
+		return
+	TEST_ASSERT_EQUAL(U.automaton_core, circuit, "")
+	TEST_ASSERT_EQUAL(U.braintype, "Automaton", "")
+	TEST_ASSERT_EQUAL(U.name, "Test Automaton", "")
+	TEST_ASSERT_EQUAL(U.get_cell(), custom_cell, "automaton should inherit the frame chest power cell")
+	TEST_ASSERT_EQUAL(U.module, null, "newly built automaton should start unmoduled")
+	TEST_ASSERT_EQUAL(U.npc_brain.status_code(), NPC_CONSOLE_STATUS_IDLE, "")
+
+	var/obj/machinery/computer/npc_manager/C = new(locate(T.x + 2, T.y, T.z))
+	C.stat = 0
+	TEST_ASSERT_EQUAL(C.perform_action(builder, "assign_job", list("ref" = ref(U), "job_id" = "miner"), TRUE), TRUE, "console should assign job to player-built automaton")
+	TEST_ASSERT_EQUAL(U.modtype, SUPPLY_MODULE, "")
+	TEST_ASSERT_EQUAL(U.braintype, "Automaton", "assigning a module should keep Automaton braintype")
+
+	// Building an Autonomous Unit Dock afterwards makes Recall available and links automatically.
+	var/obj/machinery/recharge_station/npc_dock/late_dock = new(locate(T.x + 3, T.y, T.z))
+	late_dock.prepare()
+	var/has_dock_flag = FALSE
+	var/list/ui_payload = C.ui_data(builder)
+	for(var/list/entry in ui_payload["units"])
+		if(entry["ref"] == ref(U))
+			has_dock_flag = entry["has_dock"]
+			break
+	TEST_ASSERT_EQUAL(has_dock_flag, TRUE, "console should detect newly built dock on the same z-level")
+	TEST_ASSERT_EQUAL(C.perform_action(builder, "recall", list("ref" = ref(U))), TRUE, "recall should link to newly built dock")
+	TEST_ASSERT_EQUAL(U.npc_dock, late_dock, "")
+
+	// Unit cap prevents activating an Automaton beyond NPC_MAX_PLAYER_UNITS.
+	var/list/extra_units = list()
+	var/list/extra_docks = list()
+	while(npc_live_unit_count() < NPC_MAX_PLAYER_UNITS)
+		if(npc_borg_spawn_unit(locate(T.x, T.y + 1, T.z), NPC_JOB_IDLE, TRUE))
+			fail("failed spawning cap-filler unit")
+			break
+		var/mob/living/silicon/robot/npc_unit/E = npc_last_spawned
+		extra_units.Add(E)
+		if(E.npc_dock && E.npc_dock != late_dock && !(E.npc_dock in extra_docks))
+			extra_docks.Add(E.npc_dock)
+
+	var/obj/item/robot_parts/robot_suit/suit2 = new(locate(T.x + 1, T.y + 1, T.z))
+	suit2.l_arm = new /obj/item/robot_parts/l_arm(suit2)
+	suit2.r_arm = new /obj/item/robot_parts/r_arm(suit2)
+	suit2.l_leg = new /obj/item/robot_parts/l_leg(suit2)
+	suit2.r_leg = new /obj/item/robot_parts/r_leg(suit2)
+	suit2.chest = new /obj/item/robot_parts/chest(suit2)
+	suit2.chest.wires = 1
+	suit2.chest.cell = new /obj/item/weapon/cell/high(suit2.chest)
+	suit2.head = new /obj/item/robot_parts/head(suit2)
+	suit2.head.flash1 = new /obj/item/device/flash(suit2.head)
+	suit2.head.flash2 = new /obj/item/device/flash(suit2.head)
+	var/obj/item/device/automaton_circuit/circuit2 = new(locate(T.x, T.y + 2, T.z))
+	circuit2.preattack(suit2, builder, TRUE)
+	TEST_ASSERT_EQUAL(!!QDELETED(suit2), FALSE, "automaton cap must block activating beyond NPC_MAX_PLAYER_UNITS")
+	TEST_ASSERT_EQUAL(npc_live_unit_count() <= NPC_MAX_PLAYER_UNITS, TRUE, "")
+
+	qdel(circuit2)
+	qdel(suit2)
+	for(var/mob/living/silicon/robot/npc_unit/E in extra_units)
+		npc_borg_despawn_unit(E)
+	for(var/obj/machinery/recharge_station/npc_dock/ED in extra_docks)
+		qdel(ED)
+	npc_borg_despawn_unit(U)
+	qdel(late_dock)
+	qdel(C)
+	qdel(builder)
+	TEST_ASSERT_EQUAL(length(npc_units), before_units, "")
+	npc_test_clear(T, 6)

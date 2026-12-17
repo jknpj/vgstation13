@@ -10,6 +10,16 @@
 	category = "Console Boards"
 	build_path = /obj/item/weapon/circuitboard/robotics
 
+/datum/design/npc_manager
+	name = "Circuit Design (Autonomous Unit Control Console)"
+	desc = "Allows for the construction of circuit boards used to build an Autonomous Unit Control console."
+	id = "npc_manager"
+	req_tech = list(Tc_PROGRAMMING = NPC_CONSOLE_TECH_PROG)
+	build_type = IMPRINTER
+	materials = list(MAT_GLASS = NPC_CONSOLE_BOARD_GLASS, SACID = NPC_CONSOLE_BOARD_ACID)
+	category = "Console Boards"
+	build_path = /obj/item/weapon/circuitboard/npc_manager
+
 /datum/design/mechacontrol
 	name = "Circuit Design (Exosuit Control Console)"
 	desc = "Allows for the construction of circuit boards used to build an exosuit control console."

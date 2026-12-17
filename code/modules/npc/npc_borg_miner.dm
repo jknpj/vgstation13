@@ -22,6 +22,10 @@
 */
 
 /datum/npc_borg_job/miner
+	job_id = "miner"
+	job_name = "Shaft Miner"
+	job_desc = "Mines asteroid ore, hauls boxes to the outpost processing line, and turns the smelter on."
+	required_module_name = SUPPLY_MODULE
 	/// Station-side and outpost-side destination ports, and the z-level of each end.
 	var/obj/docking_port/destination/station_port = null
 	var/obj/docking_port/destination/outpost_port = null
@@ -1574,9 +1578,6 @@
 /datum/npc_borg_job/miner/on_recharged()
 	recharge_unblocks = 0
 	set_state(MINER_STATE_GEAR)
-
-/datum/npc_borg_job/miner/required_module()
-	return SUPPLY_MODULE
 
 /datum/npc_borg_job/miner/station_job_type()
 	return /datum/job/mining

@@ -58,6 +58,16 @@
 	category = "Machine Boards"
 	build_path = /obj/item/weapon/circuitboard/mechfab
 
+/datum/design/npc_dock
+	name = "Circuit Design (Autonomous Unit Dock)"
+	desc = "Allows for the construction of circuit boards used to build a recharging cradle for autonomous cyborg units."
+	id = "npc_dock"
+	req_tech = list(Tc_POWERSTORAGE = NPC_DOCK_TECH_POWER, Tc_PROGRAMMING = NPC_CONSOLE_TECH_PROG)
+	build_type = IMPRINTER
+	materials = list(MAT_GLASS = NPC_CONSOLE_BOARD_GLASS, SACID = NPC_CONSOLE_BOARD_ACID)
+	category = "Machine Boards"
+	build_path = /obj/item/weapon/circuitboard/npc_dock
+
 /datum/design/monkey_recycler
 	name = "Circuit Design (Animal Recycler)"
 	desc = "Allows for the construction of circuit boards used to build an Animal Recycler."

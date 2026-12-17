@@ -11,6 +11,14 @@
 	var/datum/npc_borg_brain/brain
 	/// Chassis, cached for brevity.
 	var/mob/living/silicon/robot/npc_unit/body
+	/// Stable string identifier for console assignment (null on abstract base types).
+	var/job_id = null
+	/// Human-readable display name shown in the control console.
+	var/job_name = "Idle"
+	/// Short summary shown in the control console.
+	var/job_desc = "No job assigned."
+	/// Robot module constant required when assigning or deploying this job, or null.
+	var/required_module_name = null
 
 /datum/npc_borg_job/New(var/datum/npc_borg_brain/new_brain)
 	brain = new_brain
@@ -86,9 +94,9 @@
 		zs.Add(hz)
 	return zs
 
-/// Robot module constant required when spawning a unit for this job.
+/// Robot module constant required when assigning or deploying this job.
 /datum/npc_borg_job/proc/required_module()
-	return null
+	return required_module_name
 
 /// Crew `/datum/job` type this autonomous unit covers, for latejoin notices.
 /datum/npc_borg_job/proc/station_job_type()
@@ -109,3 +117,21 @@
 /// TRUE when `T` lies in this job's delivery approach area.
 /datum/npc_borg_job/proc/in_delivery_approach(var/turf/T)
 	return FALSE
+
+/// Associative list of job_id -> /datum/npc_borg_job subtype for every concrete NPC job.
+/proc/npc_registered_jobs()
+	var/list/jobs = list()
+	for(var/J in subtypesof(/datum/npc_borg_job))
+		var/datum/npc_borg_job/T = J
+		var/id = initial(T.job_id)
+		if(!id)
+			continue
+		jobs[id] = T
+	return jobs
+
+/// Resolves a console job id to its `/datum/npc_borg_job` subtype, or null.
+/proc/npc_job_type_by_id(var/id)
+	if(!istext(id))
+		return null
+	var/list/jobs = npc_registered_jobs()
+	return jobs[id]
