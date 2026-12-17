@@ -372,3 +372,52 @@
 #define NPC_AUTOMATON_MAT_IRON 1500
 #define NPC_AUTOMATON_MAT_GLASS 1000
 #define NPC_AUTOMATON_MAT_GOLD 500
+
+/// Hauler job state labels.
+#define HAULER_STATE_RESOLVE "resolving"
+#define HAULER_STATE_GEAR "gearing up"
+#define HAULER_STATE_TO_OUTPOST "to outpost"
+#define HAULER_STATE_COLLECT "collecting sheets"
+#define HAULER_STATE_PACK "packing crate"
+#define HAULER_STATE_TO_STATION "to station"
+#define HAULER_STATE_DELIVER "delivering"
+#define HAULER_STATE_MULE_VERIFY "dispatching mule"
+#define HAULER_STATE_RECHARGE "recharging"
+#define HAULER_STATE_STANDBY "standing by"
+
+/// MULEbot `npc_act` action constants.
+#define NPC_MULE_ACT_POWER "power"
+#define NPC_MULE_ACT_DISPATCH "dispatch"
+#define NPC_MULE_ACT_UNLOAD "unload"
+
+/// Max consecutive conveyor tiles traced from `stacking_machine.out_dir`.
+#define NPC_STACKER_BELT_MAX_STEPS 8
+/// Scan radius around stacker output landing tile for loose material sheets.
+#define NPC_HAULER_SHEET_RADIUS 4
+/// Scan radius for unclaimed usable crates at outpost or station.
+#define NPC_HAULER_CRATE_RADIUS 20
+/// Scan radius on station z-level for idle MULEbots.
+#define NPC_HAULER_MULE_RADIUS 40
+/// Minimum distance from MULEbot to destination navbeacon so it is not dispatched to its own tile.
+#define NPC_MULE_MIN_DIST 2
+/// Thinks to confirm a MULEbot accepted a navbeacon order before falling back.
+#define NPC_MULE_VERIFY_THINKS 5
+/// Sheet count threshold triggering immediate hauler departure once output is clear.
+#define NPC_HAULER_DISPATCH_SHEETS 50
+/// Buffered sheet threshold to release partial stacks from `stacking_machine` when output is clear.
+#define NPC_HAULER_STACKER_RELEASE_MIN 10
+/// Deciseconds with no loose sheets before releasing remaining buffered sheets from stacker.
+#define NPC_HAULER_STACKER_IDLE_DS 200
+/// Deciseconds between stacker console release requests.
+#define NPC_STACKER_RELEASE_COOLDOWN 50
+/// Deciseconds with no newly collected sheets before departing with a partial load.
+#define NPC_HAULER_BATCH_WAIT_DS 150
+/// Maximum distance from station `delivery_turf` to unload a crate.
+#define NPC_HAULER_DELIVER_DIST 2
+/// Minimum steps to pull an open crate off unloaded sheets before closing it empty.
+#define NPC_HAULER_UNLOAD_CLEAR_DIST 1
+/// MULEbot navbeacon destination priority tiers.
+#define NPC_MULE_BEACON_PRIORITY_SCIENCE 1
+#define NPC_MULE_BEACON_PRIORITY_CARGO 2
+#define NPC_MULE_BEACON_PRIORITY_ENGINEERING 3
+#define NPC_MULE_BEACON_PRIORITY_OTHER 4

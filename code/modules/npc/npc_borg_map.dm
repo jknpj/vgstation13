@@ -802,3 +802,244 @@
 			seen[N] = TRUE
 			queue.Add(N)
 	return null
+
+/// Nearest non-destroyed material stacking machine linked to `P` (or inside outpost areas on `z`).
+/proc/npc_find_line_stacker(var/obj/machinery/mineral/processing_unit/P, var/turf/fallback_near = null, var/z = 0)
+	#if UNIT_TESTS_ENABLED
+	var/any_area = SSnpc_units && SSnpc_units.dispatcher && SSnpc_units.dispatcher.allow_any_line_area
+	#else
+	var/any_area = FALSE
+	#endif
+	var/obj/machinery/mineral/stacking_machine/best = null
+	if(P && !P.gcDestroyed)
+		for(var/obj/machinery/mineral/stacking_machine/S in range(NPC_LINE_RADIUS, P))
+			if(S.gcDestroyed || S.z != P.z)
+				continue
+			if(!any_area && !istype(get_area(S), /area/mine))
+				continue
+			if(!best || get_dist(P, S) < get_dist(P, best))
+				best = S
+		if(best)
+			return best
+	var/target_z = z || (P && !P.gcDestroyed ? P.z : (fallback_near ? fallback_near.z : 0))
+	if(!target_z)
+		return null
+	for(var/obj/machinery/mineral/stacking_machine/S in machines)
+		if(S.gcDestroyed || S.z != target_z)
+			continue
+		if(!any_area && !npc_turf_in_outpost(get_turf(S)))
+			continue
+		if(fallback_near && get_dist(fallback_near, S) > NPC_LINE_RADIUS)
+			continue
+		if(!best || (fallback_near && get_dist(fallback_near, S) < get_dist(fallback_near, best)))
+			best = S
+	return best
+
+/// Nearest stacking machine console matching `S.id_tag` on the same z-level.
+/proc/npc_find_stacker_console(var/obj/machinery/mineral/stacking_machine/S)
+	if(!S || S.gcDestroyed || !S.id_tag)
+		return null
+	var/obj/machinery/computer/stacking_unit/best = null
+	for(var/obj/machinery/computer/stacking_unit/C in machines)
+		if(C.gcDestroyed || C.z != S.z || C.stacker_tag != S.id_tag)
+			continue
+		if(!best || get_dist(S, C) < get_dist(S, best))
+			best = C
+	return best
+
+/// Ordered turfs along the stacking machine's output conveyor up to and including its landing tile.
+/proc/npc_stacker_output_turfs(var/obj/machinery/mineral/stacking_machine/S)
+	var/list/turfs = list()
+	if(!S || S.gcDestroyed)
+		return turfs
+	var/turf/cur = get_step(S, S.out_dir)
+	var/list/seen = list()
+	var/steps = 0
+	while(cur && steps < NPC_STACKER_BELT_MAX_STEPS && !seen[cur])
+		seen[cur] = TRUE
+		var/obj/machinery/conveyor/C = locate(/obj/machinery/conveyor) in cur
+		if(!C)
+			if(!cur.density)
+				turfs.Add(cur)
+			break
+		turfs.Add(cur)
+		var/move_dir = C.movedir ? C.movedir : (C.forwards ? C.forwards : C.dir)
+		if(!move_dir)
+			break
+		cur = get_step(cur, move_dir)
+		steps++
+	return turfs
+
+/// Final sheet landing turf at the end of the stacking machine's output path.
+/proc/npc_stacker_output_turf(var/obj/machinery/mineral/stacking_machine/S)
+	var/list/turfs = npc_stacker_output_turfs(S)
+	if(!length(turfs))
+		return null
+	return turfs[length(turfs)]
+
+/// Conveyor switch controlling the belt directly at `S`'s output step.
+/proc/npc_find_stacker_switch(var/obj/machinery/mineral/stacking_machine/S)
+	if(!S || S.gcDestroyed)
+		return null
+	var/turf/out_T = get_step(S, S.out_dir)
+	if(!out_T)
+		return null
+	var/obj/machinery/conveyor/C = locate(/obj/machinery/conveyor) in out_T
+	if(!C || !C.id_tag)
+		return null
+	for(var/obj/machinery/conveyor_switch/SW in range(NPC_LINE_SWITCH_RADIUS, S))
+		if(!SW.gcDestroyed && SW.id_tag == C.id_tag)
+			return SW
+	return null
+
+/// Station cargo/mining drop-off area types searched by the hauler when delivering directly.
+/proc/npc_station_delivery_areas()
+	return list(/area/supply/storage, /area/supply/miningdock, /area/supply/miningdelivery, /area/supply/office)
+
+/// Nearest doorless, non-conveyor free floor tile in station Cargo/Mining delivery areas.
+/proc/npc_find_station_delivery_turf(var/z, var/turf/near = null)
+	if(!z)
+		return null
+	var/turf/best_open = null
+	var/turf/best_free = null
+	for(var/area_type in npc_station_delivery_areas())
+		for(var/area/A in areas)
+			if(!istype(A, area_type))
+				continue
+			for(var/turf/T in A.contents)
+				if(T.z != z || npc_turf_has_door(T) || npc_turf_moves_objects(T) || !npc_turf_free(T))
+					continue
+				if(npc_open_ground(T))
+					if(!best_open || (near && get_dist(near, T) < get_dist(near, best_open)))
+						best_open = T
+				else if(!best_free || (near && get_dist(near, T) < get_dist(near, best_free)))
+					best_free = T
+		if(best_open)
+			return best_open
+	return best_free
+
+/// TRUE when at least one material sheet stack sits directly on `T`.
+/proc/npc_turf_has_sheets(var/turf/T)
+	if(!T)
+		return FALSE
+	for(var/obj/item/stack/sheet/S in T)
+		return TRUE
+	return FALSE
+
+/// TRUE when a crate is empty or holds only `/obj/item/stack/sheet` stacks.
+/proc/npc_crate_has_only_sheets(var/obj/structure/closet/crate/C)
+	if(!C || C.gcDestroyed)
+		return FALSE
+	for(var/atom/A in C.contents)
+		if(!istype(A, /obj/item/stack/sheet))
+			return FALSE
+	return TRUE
+
+/// TRUE when `C` is a normal unlocked, unrigged, unanchored shipping crate safe for hauler packing.
+/proc/npc_crate_usable(var/obj/structure/closet/crate/C)
+	if(!C || C.gcDestroyed || !isturf(C.loc))
+		return FALSE
+	if(C.anchored || C.welded || C.broken || C.locked || C.rigged || C.locked_to)
+		return FALSE
+	if(istype(C, /obj/structure/closet/crate/secure) || istype(C, /obj/structure/closet/crate/freezer) || istype(C, /obj/structure/closet/crate/chest) || istype(C, /obj/structure/closet/crate/radiation) || istype(C, /obj/structure/closet/crate/large) || istype(C, /obj/structure/closet/crate/bin) || istype(C, /obj/structure/closet/crate/trashcart))
+		return FALSE
+	return npc_crate_has_only_sheets(C)
+
+/// Nearest unclaimed, reachable, usable shipping crate near `around` on `z`.
+/proc/npc_find_crate_near(var/turf/around, var/z, var/radius = NPC_HAULER_CRATE_RADIUS, var/datum/claimant = null, var/allow_shuttle = FALSE, var/empty_only = FALSE)
+	if(!around || !z)
+		return null
+	var/obj/structure/closet/crate/best = null
+	var/datum/npc_borg_brain/claimant_brain = istype(claimant, /datum/npc_borg_brain) ? claimant : null
+	for(var/obj/structure/closet/crate/C in range(radius, around))
+		if(C.z != z || !npc_crate_usable(C))
+			continue
+		if(empty_only && (length(C.contents) || (C.opened && npc_turf_has_sheets(get_turf(C)))))
+			continue
+		if(!allow_shuttle && istype(get_area(C), /area/shuttle))
+			continue
+		if(npc_box_taken(C, claimant))
+			continue
+		if(claimant_brain && claimant_brain.memory && claimant_brain.memory.is_blacklisted(C))
+			continue
+		var/turf/stand = npc_nearest_standable(get_turf(C), around)
+		if(!stand)
+			continue
+		if(claimant_brain && claimant_brain.memory && claimant_brain.memory.is_blacklisted(stand))
+			continue
+		if(!best || get_dist(around, C) < get_dist(around, best))
+			best = C
+	return best
+
+/// Nearest powered, idle, unlocked, unclaimed MULEbot within `NPC_HAULER_MULE_RADIUS` of `near` on `z`.
+/proc/npc_find_available_mulebot(var/turf/near, var/z, var/datum/claimant = null)
+	if(!near || !z)
+		return null
+	var/obj/machinery/bot/mulebot/best = null
+	var/datum/npc_borg_brain/claimant_brain = istype(claimant, /datum/npc_borg_brain) ? claimant : null
+	for(var/obj/machinery/bot/mulebot/M in bots_list)
+		if(M.gcDestroyed || !isturf(M.loc) || M.z != z)
+			continue
+		if(get_dist(near, M) > NPC_HAULER_MULE_RADIUS)
+			continue
+		if(M.open || !M.has_power() || !M.wires || !(M.wires.Motor1() || M.wires.Motor2()) || !M.wires.BeaconRX())
+			continue
+		if(M.is_locking(/datum/locking_category/mulebot) || M.mode != MODE_IDLE || M.current_order || length(M.destinations_queue))
+			continue
+		if(npc_box_taken(M, claimant))
+			continue
+		if(claimant_brain && claimant_brain.memory && claimant_brain.memory.is_blacklisted(M))
+			continue
+		var/turf/stand = npc_nearest_standable(get_turf(M), near)
+		if(!stand)
+			continue
+		if(claimant_brain && claimant_brain.memory && claimant_brain.memory.is_blacklisted(stand))
+			continue
+		if(!best || get_dist(near, M) < get_dist(near, best))
+			best = M
+	return best
+
+/// Chooses the highest-priority delivery navbeacon reachable for `M`, rotating across peers.
+/proc/npc_pick_mulebot_beacon(var/obj/machinery/bot/mulebot/M, var/rotation_index = 1, var/datum/npc_memory/memory = null)
+	if(!M || M.gcDestroyed || !isturf(M.loc))
+		return null
+	var/area/mule_area = get_area(M)
+	var/in_cargo = istype(mule_area, /area/supply/storage) || istype(mule_area, /area/supply/office)
+	var/list/buckets = list(list(), list(), list(), list())
+
+	for(var/obj/machinery/navbeacon/N in navbeacons)
+		if(N.gcDestroyed || !isturf(N.loc) || N.z != M.z || N.freq != M.beacon_freq)
+			continue
+		if(!istext(N.location) || !length(N.location))
+			continue
+		if(!N.codes || !N.codes["delivery"])
+			continue
+		if(get_dist(M, N) <= NPC_MULE_MIN_DIST)
+			continue
+		if(memory && memory.is_blacklisted(N))
+			continue
+		var/area/A = get_area(N)
+		var/tier = NPC_MULE_BEACON_PRIORITY_OTHER
+		if(istype(A, /area/science))
+			tier = NPC_MULE_BEACON_PRIORITY_SCIENCE
+		else if(istype(A, /area/supply/storage) || istype(A, /area/supply/office))
+			tier = NPC_MULE_BEACON_PRIORITY_CARGO
+		else if(istype(A, /area/engineering) || istype(A, /area/storage/primary))
+			tier = NPC_MULE_BEACON_PRIORITY_ENGINEERING
+		buckets[tier].Add(N)
+
+	var/list/order = in_cargo ? list(NPC_MULE_BEACON_PRIORITY_SCIENCE, NPC_MULE_BEACON_PRIORITY_ENGINEERING, NPC_MULE_BEACON_PRIORITY_CARGO, NPC_MULE_BEACON_PRIORITY_OTHER) : list(NPC_MULE_BEACON_PRIORITY_CARGO, NPC_MULE_BEACON_PRIORITY_SCIENCE, NPC_MULE_BEACON_PRIORITY_ENGINEERING, NPC_MULE_BEACON_PRIORITY_OTHER)
+	var/list/pool = null
+	for(var/tier in order)
+		if(length(buckets[tier]))
+			pool = buckets[tier]
+			break
+	if(!length(pool))
+		return null
+	var/idx = ((max(rotation_index, 1) - 1) % length(pool)) + 1
+	return pool[idx]
+
+/// Chooses the destination tag string for `M` from matching station delivery navbeacons.
+/proc/npc_pick_mulebot_destination(var/obj/machinery/bot/mulebot/M, var/rotation_index = 1, var/datum/npc_memory/memory = null)
+	var/obj/machinery/navbeacon/B = npc_pick_mulebot_beacon(M, rotation_index, memory)
+	return B ? B.location : null

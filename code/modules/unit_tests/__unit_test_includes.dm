@@ -39,6 +39,7 @@
 #include "nanoui_minimap.dm"
 #include "nanoui_templates.dm"
 #include "npc_borg.dm"
+#include "npc_borg_hauler.dm"
 #include "npc_borg_traps.dm"
 #include "outfit_datums.dm"
 #include "overmap.dm"

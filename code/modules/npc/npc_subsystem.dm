@@ -449,7 +449,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 /datum/npc_dispatcher/proc/taken(var/atom/A, var/datum/owner)
 	prune()
 	var/datum/current = claims[A]
-	return current && current != owner
+	return (current && current != owner) ? TRUE : FALSE
 
 /*
 	Shared map knowledge. One entry per z-level, invalidated when the cached atom is gone.

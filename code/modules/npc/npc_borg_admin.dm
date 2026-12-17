@@ -107,23 +107,32 @@
 	Admin verbs. Registered in code/modules/admin/admin_verbs.dm.
 */
 
-/client/proc/npc_borg_spawn()
-	set name = "Spawn NPC Miner Unit"
-	set category = "Admin"
-	set desc = "Deploys an autonomous mining chassis on your turf. It refuses maps with no mining loop."
-	if(!check_rights(R_ADMIN))
+/proc/npc_borg_admin_deploy(var/client/caller, var/job_type, var/label)
+	if(!caller || !check_rights(R_ADMIN))
 		return
-	var/turf/T = get_turf(src.mob)
-	var/reason = npc_borg_spawn_unit(T, /datum/npc_borg_job/miner)
+	var/turf/T = get_turf(caller.mob)
+	var/reason = npc_borg_spawn_unit(T, job_type)
 	if(reason)
-		to_chat(src, "<span class='warning'>Deployment refused: [reason]</span>")
-		log_admin("[key_name(src)] tried to spawn an NPC miner unit and was refused: [reason]")
+		to_chat(caller, "<span class='warning'>Deployment refused: [reason]</span>")
+		log_admin("[key_name(caller)] tried to spawn an NPC [label] unit and was refused: [reason]")
 		return
 	// From the lobby the admin has no turf: report the unit's actual tile, never a null T.
 	var/turf/UT = npc_last_spawned ? get_turf(npc_last_spawned) : null
 	var/where = UT ? "([UT.x],[UT.y],[UT.z])" : "an unknown tile"
-	message_admins("[key_name(src)] deployed an NPC mining unit on [where].")
-	log_admin("[key_name(src)] deployed an NPC mining unit on [where].")
+	message_admins("[key_name(caller)] deployed an NPC [label] unit on [where].")
+	log_admin("[key_name(caller)] deployed an NPC [label] unit on [where].")
+
+/client/proc/npc_borg_spawn()
+	set name = "Spawn NPC Miner Unit"
+	set category = "Admin"
+	set desc = "Deploys an autonomous mining chassis on your turf. It refuses maps with no mining loop."
+	npc_borg_admin_deploy(src, /datum/npc_borg_job/miner, "miner")
+
+/client/proc/npc_borg_spawn_hauler()
+	set name = "Spawn NPC Hauler Unit"
+	set category = "Admin"
+	set desc = "Deploys an autonomous material hauler chassis on your turf. It refuses maps without a stacker/shuttle loop."
+	npc_borg_admin_deploy(src, /datum/npc_borg_job/hauler, "hauler")
 
 /client/proc/npc_borg_despawn()
 	set name = "Despawn NPC Unit"

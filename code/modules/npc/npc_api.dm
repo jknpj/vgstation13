@@ -34,6 +34,9 @@
 	api_flip_switch    empty-hand click on a  `npc_act` (switch)        `npc_act_gate`, hand empty
 	                   conveyor switch
 	api_send_shuttle   console "send" (tgui)  `npc_act` (console)       `npc_act_gate`, silicons, access
+	api_release_stacker stacker release link  `npc_act` (stacker)       `npc_act_gate`, link, typepath
+	api_dispatch_mulebot mulebot control/go   `npc_act` (mulebot)       `npc_act_gate`, panel, power, wires
+	api_load_mulebot   mousedrop crate->mule  `MouseDropTo`             `Adjacent`, unlocked/empty mulebot
 	api_enter          walk into a machine    `Move`, then `Bumped`     target `Adjacent`
 */
 
@@ -119,14 +122,18 @@
 	return TRUE
 
 /// Clicks a module item that is in a slot (`cyborg.dm:63`): `attack_self`, which for the
-/// ore satchel switches its auto-loader on and off.
+/// ore satchel switches its auto-loader on and off, and for storage bags dumps contents.
 /datum/npc_actor/proc/api_use_in_hand(var/obj/item/I)
 	if(!api_can_act() || !I)
 		return FALSE
 	if(!body.activated(I))
 		return api_refuse("[I] is not in a module slot")
+	var/obj/item/previous = body.module_active
+	body.module_active = I
 	usr = body
 	I.attack_self(body)
+	if(!previous || body.activated(previous))
+		body.module_active = previous
 	return TRUE
 
 
@@ -255,6 +262,43 @@
 	usr = body
 	body.module_active = null
 	return act_result(C.npc_act(body))
+
+/// Releases a material stack type from a stacking machine console through its `npc_act` (npc_act.dm).
+/datum/npc_actor/proc/api_release_stacker(var/obj/machinery/computer/stacking_unit/C, var/typepath)
+	if(!api_can_act() || !C)
+		return NPC_ACT_REFUSED
+	usr = body
+	body.module_active = null
+	return act_result(C.npc_act(body, typepath))
+
+/// Controls a MULEbot (power on, set destination + start, or unload) through its `npc_act` (npc_act.dm).
+/datum/npc_actor/proc/api_dispatch_mulebot(var/obj/machinery/bot/mulebot/M, var/action = NPC_MULE_ACT_DISPATCH, var/dest_location = null)
+	if(!api_can_act() || !M)
+		return NPC_ACT_REFUSED
+	usr = body
+	body.module_active = null
+	return act_result(M.npc_act(body, action, dest_location))
+
+/// Loads a crate or movable onto a MULEbot via `MouseDropTo` (`mulebot.dm:542-570`).
+/datum/npc_actor/proc/api_load_mulebot(var/obj/machinery/bot/mulebot/M, var/atom/movable/C)
+	clear_walk_error()
+	if(!api_can_act() || !M || !C)
+		return FALSE
+	if(!M.on)
+		return api_refuse("[M] is turned off")
+	if(C.anchored)
+		return api_refuse("[C] is anchored")
+	if(get_dist(body, M) > 1)
+		return api_refuse("[M] is out of reach")
+	if(get_dist(M, C) > 1)
+		return api_refuse("[C] is too far from [M]")
+	if(M.is_locking(/datum/locking_category/mulebot))
+		return api_refuse("[M] is already full")
+	if(body.pulling == C)
+		api_release()
+	usr = body
+	M.MouseDropTo(C, body)
+	return (M.return_load() == C) ? TRUE : FALSE
 
 /datum/npc_actor/proc/act_result(var/result)
 	if(result == NPC_ACT_REFUSED)

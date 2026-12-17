@@ -1,9 +1,10 @@
 /*
-	npc_act exists only on the three types below, each bridging a client gate that a client-less
+	npc_act exists only on the types below, each bridging a client gate that a client-less
 	unit cannot pass. Anything a client-less mob can do through the game's own procs is called
 	directly by the API (npc_api.dm), never from here. Add a type only when its client gate is
 	proven and cited, and never add behaviour: gates, then the exact proc the player path ends in.
-	Not verbs, no other Topics; only `api_flip_switch`, `api_send_shuttle`, and `api_toggle_smelter` call them.
+	Not verbs, no other Topics; only `api_flip_switch`, `api_send_shuttle`, `api_toggle_smelter`,
+	`api_release_stacker`, and `api_dispatch_mulebot` call them.
 */
 
 /// Bridges the robot empty-hand click, which reaches `attack_hand` only with a client
@@ -76,3 +77,89 @@
 	U.unset_machine()
 	usr = old_usr
 	return NPC_ACT_DONE
+
+/// Bridges nano/browser HTML Topic links on the stacking machine console (`machine_stacking.dm:43,64-69`,
+/// `machinery.dm:569-596`), which require an open browser window on a client-less unit.
+/obj/machinery/computer/stacking_unit/proc/npc_act(var/mob/living/silicon/robot/npc_unit/U, var/typepath)
+	if(!istype(U)) // only NPC units, never a player's mob
+		return NPC_ACT_REFUSED
+	var/reason = U.npc_act_gate(src)
+	var/code = NPC_FAIL_GATE
+	if(!reason && (stat & (NOPOWER|BROKEN|FORCEDISABLE))) // machinery.dm:571
+		reason = "[src] is unpowered or broken"
+	if(!reason && is_pulselocked(U)) // machinery.dm:597
+		reason = "[src] is locked against silicons"
+	if(!reason && (!frequency || !radio_connection || !stacker_tag)) // machine_stacking.dm:71-81
+		reason = "[src] is not linked to a stacking machine"
+		code = NPC_FAIL_UNSUPPORTED
+	if(!reason && (!istext(typepath) || !length(typepath)))
+		reason = "no stack type specified for [src]"
+		code = NPC_FAIL_UNSUPPORTED
+	if(reason)
+		U.npc_act_reason = reason
+		U.npc_act_code = code
+		return NPC_ACT_REFUSED
+	var/mob/old_usr = usr
+	usr = U
+	Topic("release=[typepath]", list("release" = typepath)) // machine_stacking.dm:64-69
+	U.unset_machine()
+	usr = old_usr
+	return NPC_ACT_DONE
+
+/// Bridges MULEbot HTML Topic controls and interactive `input()` destination selection
+/// (`mulebot.dm:373-496`), letting a client-less unit power on, dispatch to a navbeacon, or unload.
+/obj/machinery/bot/mulebot/proc/npc_act(var/mob/living/silicon/robot/npc_unit/U, var/action = NPC_MULE_ACT_DISPATCH, var/dest_location = null)
+	if(!istype(U)) // only NPC units, never a player's mob
+		return NPC_ACT_REFUSED
+	var/reason = U.npc_act_gate(src)
+	var/code = NPC_FAIL_GATE
+	if(!reason && open) // mulebot.dm:242,287-299
+		reason = "[src] has its maintenance hatch open"
+	if(!reason && !has_power()) // mulebot.dm:389,507-508
+		reason = "[src] has no power"
+	if(!reason && is_pulselocked(U)) // machinery.dm:597
+		reason = "[src] is locked against silicons"
+	if(!reason && (!wires || !(wires.Motor1() || wires.Motor2()) || !wires.BeaconRX())) // mulebot.dm:911
+		reason = "[src] has damaged motor or beacon wiring"
+		code = NPC_FAIL_UNSUPPORTED
+	if(!reason && locked && !allowed(U) && !issilicon(U)) // mulebot.dm:266
+		reason = "no access to [src]"
+	if(reason)
+		U.npc_act_reason = reason
+		U.npc_act_code = code
+		return NPC_ACT_REFUSED
+
+	switch(action)
+		if(NPC_MULE_ACT_POWER)
+			if(!on)
+				turn_on()
+			return NPC_ACT_DONE
+		if(NPC_MULE_ACT_DISPATCH)
+			var/obj/machinery/navbeacon/dest_beacon = null
+			if(istext(dest_location) && length(dest_location))
+				for(var/obj/machinery/navbeacon/N in navbeacons)
+					if(N.gcDestroyed || !isturf(N.loc) || N.z != src.z || N.freq != beacon_freq)
+						continue
+					if(N.location == dest_location)
+						dest_beacon = N
+						break
+			if(!dest_beacon)
+				U.npc_act_reason = "[dest_location] is not a reachable delivery beacon for [src]"
+				U.npc_act_code = NPC_FAIL_UNSUPPORTED
+				return NPC_ACT_REFUSED
+			if(!on)
+				turn_on()
+			auto_unload = TRUE
+			auto_return = TRUE
+			if(mode == MODE_WAITING)
+				mode = MODE_IDLE
+			set_destination(dest_location) // mulebot.dm:450
+			start() // mulebot.dm:426
+			return NPC_ACT_DONE
+		if(NPC_MULE_ACT_UNLOAD)
+			if(return_load() && mode != MODE_LOADING)
+				unload(0) // mulebot.dm:482
+			return NPC_ACT_DONE
+	U.npc_act_reason = "unsupported mulebot action: [action]"
+	U.npc_act_code = NPC_FAIL_UNSUPPORTED
+	return NPC_ACT_REFUSED

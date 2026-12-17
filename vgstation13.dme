@@ -2410,6 +2410,7 @@
 #include "code\modules\npc\npc_automaton.dm"
 #include "code\modules\npc\npc_borg_admin.dm"
 #include "code\modules\npc\npc_borg_brain.dm"
+#include "code\modules\npc\npc_borg_hauler.dm"
 #include "code\modules\npc\npc_borg_job.dm"
 #include "code\modules\npc\npc_borg_map.dm"
 #include "code\modules\npc\npc_borg_miner.dm"
