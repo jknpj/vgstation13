@@ -192,12 +192,14 @@ var/datum/subsystem/npc_units/SSnpc_units
 			A.begin_path(path)
 		else
 			// A search that ran out of tiles, not of budget, has seen every tile the unit can walk to,
-			// unless a transient movable (such as an unpushable ore box) severed the corridor.
-			if(dispatcher && isnull(S.result) && !S.exclude && !S.blocked_by_movable && S.expanded < S.max_nodes)
+			// unless a transient movable (such as an unpushable ore box) or the mover's own tow
+			// pinning it on the start tile severed the corridor.
+			var/pinned_on_start = (S.expanded <= 1 && ismob(S.mover) && S.mover:pulling)
+			if(dispatcher && isnull(S.result) && !S.exclude && !S.blocked_by_movable && !pinned_on_start && S.expanded < S.max_nodes)
 				dispatcher.remember_component(S.closed)
 			A.last_error = "no engine route to ([goal.x],[goal.y],[goal.z])"
 			A.last_path_ms = 0
-			A.path_queue_failed(goal)
+			A.path_queue_failed(goal, S.blocked_by_movable)
 
 /*
 	Dispatcher.

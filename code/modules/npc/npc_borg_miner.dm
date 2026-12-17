@@ -981,6 +981,11 @@
 	if(!ore_box || ore_box.gcDestroyed)
 		set_state(MINER_STATE_GET_BOX)
 		return
+	// A box that ended up under the unit (e.g. pushed in an airlock) must be stepped off first.
+	if(get_turf(ore_box) == get_turf(body))
+		brain.actor.api_release()
+		step_aside()
+		return
 	if(haul_reparking)
 	{
 		haul_repark_step()
@@ -1052,9 +1057,13 @@
 	if(!brain.actor.api_walk_to(endpoint_turf, TRUE, TRUE, NPC_ROUTE_HAUL) && brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
 		haul_no_route()
 
-/// The haul has no walking route to the line, definitively. Not retried forever: the box is taken to open
-/// ground on the unit's side and the haul tried once more; if that finds no route either, the box is given up.
+/// The haul has no walking route to the line, definitively. A transient movable blocker (another
+/// unit or loose box in a doorway) is a wait, never a reason to abandon a full box in the hallway.
+/// Otherwise the box is taken to open ground on the unit's side and the haul retried once with a
+/// fresh search; if that finds no route either, the box is given up.
 /datum/npc_borg_job/miner/proc/haul_no_route()
+	if(brain.actor.last_queue_blocked_by_movable || world.time - brain.actor.mover_block_time <= NPC_MOVER_BLOCK_MEMORY)
+		return
 	reparks++
 	if(haul_reparks >= NPC_HAUL_REPARK_LIMIT)
 		log_game("[NPC_TRACE_PREFIX] repark: unit=[body.name] gives up the box at ([ore_box ? ore_box.x : 0],[ore_box ? ore_box.y : 0]): still no route to the line")
@@ -1070,10 +1079,13 @@
 	haul_repark_thinks = 0
 	log_game("[NPC_TRACE_PREFIX] repark: unit=[body.name] re-parks the box at ([ore_box.x],[ore_box.y]): no route to the line")
 
-/// One think of the haul's re-park: take hold of the box, leave it on open ground (park_box), then fetch it again.
+/// One think of the haul's re-park: take hold of the box, leave it on open ground (park_box),
+/// clear stale queue backoffs so the retry actually searches again, then fetch it again.
 /datum/npc_borg_job/miner/proc/haul_repark_step()
 	if(++haul_repark_thinks > NPC_REPARK_THINKS)
 		haul_reparking = FALSE // the next haul finds no route again and gives the box up
+		brain.actor.forget_abandoned(endpoint_turf)
+		brain.actor.forget_plans()
 		return
 	if(body.pulling != ore_box)
 		if(!brain.actor.api_pull(ore_box))
@@ -1081,6 +1093,8 @@
 		return
 	if(park_box())
 		haul_reparking = FALSE
+		brain.actor.forget_abandoned(endpoint_turf)
+		brain.actor.forget_plans()
 		set_state(MINER_STATE_GET_BOX)
 
 /// A failed haul. At the cap the line is marked bad for this unit and mining resumes with

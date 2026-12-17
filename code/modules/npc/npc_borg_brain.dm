@@ -411,11 +411,13 @@
 		return
 	trace()
 
-/// RC4, I7: a unit that has not moved for NPC_YIELD_THINKS and stands on a one-wide passage steps off it
-/// to the nearest tile that is not one, when another unit's walk needs its tile (its next step, or the
-/// step that keeps failing). A unit whose own goal is on the passage yields only when its ref is the
-/// lower of the two, so two units never give way to each other. After the step the unit stays off the
-/// passage for NPC_YIELD_HOLD_DS. TRUE while this think is spent yielding or holding.
+/// RC4, I7: a unit steps off a tile another unit needs. Two cases:
+///  - Direct block: another unit already failed its obstacle wait on `here` (e.g. a hauler trapped
+///    in an airlock behind an unencumbered unit standing outside it). Right-of-way goes to a
+///    towing unit, then a unit inside a choke, then the higher ref.
+///  - Idle on a choke: a unit that has not moved for NPC_YIELD_THINKS on a one-wide passage or
+///    line approach steps off before the approaching unit's wait expires.
+/// After stepping onto `spot`, the unit holds off for NPC_YIELD_HOLD_DS. TRUE while yielding/holding.
 /datum/npc_borg_brain/proc/maybe_yield()
 	if(!body || !isturf(body.loc))
 		return FALSE
@@ -423,18 +425,35 @@
 	if(here != still_turf || actor.walking || actor.digging)
 		still_turf = here
 		still_thinks = 0
+		if(world.time < yield_until && !actor.walking && !actor.digging)
+			return TRUE
 		return FALSE
 	still_thinks++
 	if(world.time < yield_until)
 		return TRUE
-	if(still_thinks < NPC_YIELD_THINKS || !(job ? job.is_choke(here) : npc_turf_one_wide_passage(here)))
-		return FALSE
 	var/datum/npc_borg_brain/other = unit_needing_tile(here)
 	if(!other)
 		return FALSE
-	var/goal_here = intent && isturf(intent.target) && (job ? job.is_choke(intent.target) : npc_turf_one_wide_passage(intent.target))
-	if(goal_here && !("\ref[src]" < "\ref[other]"))
-		return FALSE
+	var/here_choke = (job ? job.is_choke(here) : npc_turf_one_wide_passage(here))
+	var/direct_block = (other.actor.mover_block_turf == here && world.time - other.actor.mover_block_time <= NPC_MOVER_BLOCK_MEMORY)
+	if(direct_block)
+		var/i_pull = body.pulling ? TRUE : FALSE
+		var/other_pull = (other.body && other.body.pulling) ? TRUE : FALSE
+		if(i_pull && !other_pull)
+			return FALSE
+		if(i_pull == other_pull)
+			var/turf/other_turf = other.body ? get_turf(other.body) : null
+			var/other_choke = other_turf && (other.job ? other.job.is_choke(other_turf) : npc_turf_one_wide_passage(other_turf))
+			if(here_choke && !other_choke)
+				return FALSE
+			if(here_choke == other_choke && !("\ref[src]" < "\ref[other]"))
+				return FALSE
+	else
+		if(still_thinks < NPC_YIELD_THINKS || !here_choke)
+			return FALSE
+		var/goal_here = intent && isturf(intent.target) && (job ? job.is_choke(intent.target) : npc_turf_one_wide_passage(intent.target))
+		if(goal_here && !("\ref[src]" < "\ref[other]"))
+			return FALSE
 	var/turf/spot = yield_spot(here, other)
 	if(!spot)
 		return FALSE
@@ -458,23 +477,30 @@
 	return null
 
 /// The nearest tile off every one-wide passage that the other unit's walk does not need, by a
-/// breadth-first walk over this unit's own crossing rules with mobs in the way.
+/// breadth-first walk over this unit's own crossing rules with mobs in the way. Prefers stepping
+/// sideways out of `other`'s exit axis rather than backing straight down its path.
 /datum/npc_borg_brain/proc/yield_spot(var/turf/here, var/datum/npc_borg_brain/other)
 	var/list/queue = list(here)
 	var/list/seen = list()
 	seen[here] = TRUE
+	var/turf/other_turf = (other && other.body) ? get_turf(other.body) : null
+	var/avoid_dir = (other_turf && get_dist(other_turf, here) == 1) ? get_dir(other_turf, here) : 0
+	var/turf/fallback = null
 	var/i = 1
 	while(i <= length(queue) && i <= NPC_PARK_SEARCH_NODES)
 		var/turf/T = queue[i++]
-		if(T != here && !(job ? job.is_choke(T) : npc_turf_one_wide_passage(T)) && !(T in other.actor.path) && T != other.actor.path_goal && T != get_turf(other.body))
-			return T
+		if(T != here && !(job ? job.is_choke(T) : npc_turf_one_wide_passage(T)) && !(T in other.actor.path) && T != other.actor.path_goal && T != other_turf)
+			if(!avoid_dir || get_dir(here, T) != avoid_dir)
+				return T
+			if(!fallback)
+				fallback = T
 		for(var/dir in cardinal)
 			var/turf/N = get_step(T, dir)
 			if(!N || seen[N] || !npc_can_step(body, T, N, body, TRUE))
 				continue
 			seen[N] = TRUE
 			queue += N
-	return null
+	return fallback
 
 /datum/npc_borg_brain/proc/should_recharge()
 	if(!body)

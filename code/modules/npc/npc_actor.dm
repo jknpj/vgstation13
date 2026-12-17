@@ -105,6 +105,8 @@
 	/// An engine-queue goal that exhausted its retries, with the retry window.
 	var/turf/queue_giveup_goal
 	var/queue_giveup_until = 0
+	/// TRUE when the most recent long-search miss hit a transient movable blocker.
+	var/last_queue_blocked_by_movable = FALSE
 	#if UNIT_TESTS_ENABLED
 	/// Test seam: treat every queued engine result as rejected by the body's crossing.
 	var/force_path_reject = FALSE
@@ -536,9 +538,10 @@
 	return world.time < queue_giveup_until
 
 /// Called by the subsystem when an engine route exhausted its retry cap.
-/datum/npc_actor/proc/path_queue_failed(var/turf/goal)
+/datum/npc_actor/proc/path_queue_failed(var/turf/goal, var/movable_block = FALSE)
 	queue_giveup_goal = goal
-	queue_giveup_until = world.time + NPC_PATH_QUEUE_BACKOFF
+	last_queue_blocked_by_movable = movable_block
+	queue_giveup_until = world.time + (movable_block ? NPC_PATH_QUEUE_MOVABLE_BACKOFF : NPC_PATH_QUEUE_BACKOFF)
 	last_error = "engine route to ([goal.x],[goal.y],[goal.z]) abandoned"
 	last_error_code = NPC_FAIL_NO_ROUTE
 

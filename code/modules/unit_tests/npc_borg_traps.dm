@@ -940,7 +940,10 @@
 		fail("the re-park did not leave the box and send the unit for it again (state [J.state], parked [J.box_parked])")
 	J.set_state(MINER_STATE_HAUL)
 	A.paths_this_think = 0
-	J.haul_step() // still no route: the box is given up, not retried
+	J.haul_step() // retry clears stale backoff and runs one fresh search
+	npc_test_serve_queue()
+	A.paths_this_think = 0
+	J.haul_step() // still no route after the fresh retry: the box is given up, not retried
 	if(J.ore_box)
 		fail("the box was kept after the retry found no route either")
 	if(J.state != MINER_STATE_GET_BOX)
@@ -1447,3 +1450,88 @@
 	qdel(box)
 	qdel(J.body)
 	npc_test_clear(T, 6)
+
+/*
+	Regression 6: head-on doorway collision. A hauler towing a box inside a 1-wide doorway is
+	blocked by an unencumbered unit standing on the open room tile directly outside. The
+	unencumbered unit yields sideways (even though its own tile is open ground) and holds off
+	the doorway during NPC_YIELD_HOLD_DS; the towing hauler keeps right-of-way.
+*/
+/datum/unit_test/npc_borg_trap_doorway_headon_yield/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	// Doorway at T (walls east and west); open room south (T.y - 1).
+	var/turf/door_t = T
+	var/turf/outside = get_step(door_t, SOUTH)
+	var/turf/box_t = get_step(door_t, NORTH)
+	get_step(door_t, EAST).ChangeTurf(/turf/simulated/wall)
+	get_step(door_t, WEST).ChangeTurf(/turf/simulated/wall)
+	var/datum/npc_borg_job/miner/hauler = npc_test_miner(door_t, box_t, MINER_STATE_HAUL)
+	var/datum/npc_borg_job/miner/walker = npc_test_miner(outside, null, MINER_STATE_MINE)
+	SSnpc_units.units |= hauler.brain
+	SSnpc_units.units |= walker.brain
+	// Simulate mutual head-on block at the doorway.
+	hauler.brain.actor.mover_block_turf = outside
+	hauler.brain.actor.mover_block_time = world.time
+	walker.brain.actor.mover_block_turf = door_t
+	walker.brain.actor.mover_block_time = world.time
+	hauler.brain.still_turf = door_t
+	walker.brain.still_turf = outside
+	hauler.brain.actor.in_tick = TRUE
+	walker.brain.actor.in_tick = TRUE
+	if(hauler.brain.maybe_yield())
+		fail("the towing hauler yielded to an unencumbered unit")
+	if(!walker.brain.maybe_yield())
+		fail("the unencumbered unit outside the doorway did not yield to the blocked hauler")
+	if(walker.brain.actor.walking)
+		walker.brain.actor.step_path(NPC_STEPS_PER_TICK)
+	var/turf/stepped = get_turf(walker.body)
+	if(stepped == outside)
+		fail("the yielding unit did not leave the tile in front of the doorway")
+	else if(get_dir(outside, stepped) == SOUTH)
+		fail("the yielding unit backed straight down the doorway exit axis instead of stepping sideways")
+	// Once arrived at the yield spot, maybe_yield must hold until yield_until passes.
+	if(!walker.brain.maybe_yield())
+		fail("the yielding unit did not hold off the doorway after stepping onto the yield spot")
+	hauler.brain.actor.in_tick = FALSE
+	walker.brain.actor.in_tick = FALSE
+	SSnpc_units.units -= hauler.brain
+	SSnpc_units.units -= walker.brain
+	qdel(hauler.ore_box)
+	qdel(hauler.body)
+	qdel(walker.body)
+	npc_test_clear(T, 5)
+
+/*
+	Regression 7: a haul whose route miss hit a transient movable blocker does not abandon a
+	full ore box, and st_haul steps off a box that ended up under the unit even while reparking.
+*/
+/datum/unit_test/npc_borg_trap_haul_keeps_box_on_movable_block/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 4)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, get_step(T, WEST), MINER_STATE_HAUL)
+	J.endpoint_turf = locate(T.x + 3, T.y, T.z)
+	J.brain.actor.last_queue_blocked_by_movable = TRUE
+	J.haul_reparks = NPC_HAUL_REPARK_LIMIT
+	J.haul_no_route()
+	if(!J.ore_box)
+		fail("haul_no_route gave up a box on a transient movable block")
+	// Box under unit during haul_reparking: st_haul must release and step aside.
+	J.ore_box.forceMove(T)
+	J.haul_reparking = TRUE
+	var/obj/machinery/mineral/unloading_machine/M = new(locate(T.x + 4, T.y, T.z))
+	M.dir = EAST
+	J.endpoint = M
+	J.st_haul()
+	if(get_turf(J.ore_box) == get_turf(J.body))
+		fail("st_haul left the ore box under the unit while haul_reparking was set")
+	qdel(J.ore_box)
+	qdel(J.body)
+	qdel(M)
+	npc_test_clear(T, 4)

@@ -197,6 +197,8 @@
 #define NPC_PATH_QUEUE_RETRIES 3
 /// Deciseconds an actor will not re-queue a goal whose engine route was abandoned.
 #define NPC_PATH_QUEUE_BACKOFF 300
+/// Shorter backoff (deciseconds) when a long search missed only because a transient movable blocked it.
+#define NPC_PATH_QUEUE_MOVABLE_BACKOFF 50
 /// Fraction of cell charge below which the unit returns to its dock.
 #define NPC_RECHARGE_FRACTION 0.25
 /// Fraction of cell charge at which the unit leaves the dock and resumes work.

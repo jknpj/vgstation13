@@ -26,9 +26,12 @@
 	var/expanded = 0
 	/// advance() calls that did work (for the long-search log line).
 	var/slices = 0
-	/// TRUE when at least one step was refused because of a transient movable (loose box or mob).
-	/// A miss that hit a movable blocker does not prove a static disconnected component.
+	/// TRUE when at least one unvisited statically-walkable tile sat behind a transient movable
+	/// (loose box or mob) on the search frontier. A miss that hit a frontier movable does not
+	/// prove a static disconnected component.
 	var/blocked_by_movable = FALSE
+	/// Candidate turfs blocked by a transient movable during this search, checked on miss.
+	var/list/movable_blocks = null
 	var/done = FALSE
 	/// The route (excluding the start), or null when there is none.
 	var/list/result = null
@@ -146,10 +149,14 @@
 					continue
 				if(ismob(AM))
 					if(mobs_block)
-						blocked_by_movable = TRUE
+						if(!movable_blocks)
+							movable_blocks = list()
+						movable_blocks[next] = TRUE
 						break
 				else if(!AM.anchored)
-					blocked_by_movable = TRUE
+					if(!movable_blocks)
+						movable_blocks = list()
+					movable_blocks[next] = TRUE
 					break
 	if(!(locate(/obj/structure/ore_box) in next))
 		pass[next] = .
@@ -199,6 +206,15 @@
 					continue
 				step_cost += dig_step_cost(next)
 			push(next, cur, g[cur] + step_cost, dug_count)
+	if(movable_blocks)
+		for(var/turf/B in movable_blocks)
+			for(var/dir in cardinal)
+				var/turf/N = get_step(B, dir)
+				if(N && !closed[N] && npc_turf_static_walkable(N))
+					blocked_by_movable = TRUE
+					break
+			if(blocked_by_movable)
+				break
 	done = TRUE
 	return TRUE
 
