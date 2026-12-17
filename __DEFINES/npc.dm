@@ -125,6 +125,8 @@
 #define NPC_LINE_SWITCH_RADIUS 8
 /// Clicks of the line's conveyor switch before the unit gives up on the forward position.
 #define NPC_LINE_SWITCH_TRIES 4
+/// Deciseconds to back off before re-trying the outpost smelter console after a fault or missing link.
+#define NPC_SMELTER_CONSOLE_RETRY 300
 /// Radius of the local search for an ore box at the outpost.
 #define NPC_ORE_BOX_RADIUS 20
 /// Consecutive failures to move a box before the unit gives the load up and says so.

@@ -4312,7 +4312,7 @@
 	qdel(P)
 	qdel(C)
 
-/// `npc_act` is declared only on the two client-gated types: not on doors or boxes.
+/// `npc_act` is declared only on the three client-gated types: not on doors or boxes.
 /datum/unit_test/npc_borg_npc_act_confined/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 2)
@@ -5261,3 +5261,127 @@
 	qdel(A)
 	qdel(U)
 	npc_test_clear(T, 3)
+
+/// `computer/smelting/proc/npc_act` enforces NPC type, reach, power/broken, and link gates, and cleans `machine`.
+/datum/unit_test/npc_borg_smelter_act_gates/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/obj/machinery/mineral/processing_unit/P = new(locate(T.x + 2, T.y, T.z))
+	P.id_tag = "test_smelter"
+	P.initialize()
+	P.stat = 0
+	P.on = FALSE
+	var/obj/machinery/computer/smelting/C = new(locate(T.x + 3, T.y, T.z))
+	C.smelter_tag = "test_smelter"
+	C.stat = 0
+	var/mob/living/silicon/robot/plain = new /mob/living/silicon/robot(locate(T.x + 2, T.y + 1, T.z))
+	TEST_ASSERT_EQUAL(C.npc_act(plain), NPC_ACT_REFUSED, "plain borg must be refused")
+	qdel(plain)
+
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	TEST_ASSERT_EQUAL(A.api_toggle_smelter(C), NPC_ACT_REFUSED, "out of reach must be refused")
+	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_GATE, "")
+
+	U.forceMove(locate(T.x + 3, T.y + 1, T.z))
+	C.stat = NOPOWER
+	TEST_ASSERT_EQUAL(A.api_toggle_smelter(C), NPC_ACT_REFUSED, "unpowered console must be refused")
+	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_GATE, "")
+
+	C.stat = BROKEN
+	TEST_ASSERT_EQUAL(A.api_toggle_smelter(C), NPC_ACT_REFUSED, "broken console must be refused")
+	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_GATE, "")
+
+	C.stat = 0
+	if(radio_controller)
+		radio_controller.remove_object(C, C.frequency)
+	C.radio_connection = null
+	TEST_ASSERT_EQUAL(A.api_toggle_smelter(C), NPC_ACT_REFUSED, "unlinked console without radio_connection must be refused")
+	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_UNSUPPORTED, "")
+
+	C.initialize()
+	TEST_ASSERT_EQUAL(A.api_toggle_smelter(C), NPC_ACT_DONE, "linked powered console should toggle")
+	TEST_ASSERT_EQUAL(P.on, TRUE, "smelter should turn on when toggled")
+	TEST_ASSERT_EQUAL(U.machine, null, "npc_act should not leave U.machine set")
+
+	if(radio_controller)
+		radio_controller.remove_object(C, C.frequency)
+		radio_controller.remove_object(P, P.frequency)
+	qdel(A)
+	qdel(U)
+	qdel(C)
+	qdel(P)
+	npc_test_clear(T, 5)
+
+/// During delivery, the miner walks to the outpost smelting console, switches the furnace ON, and backs off cleanly if it breaks.
+/datum/unit_test/npc_borg_deliver_turns_smelter_on/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 8)
+	var/old_any = SSnpc_units.dispatcher.allow_any_line_area
+	SSnpc_units.dispatcher.allow_any_line_area = TRUE
+
+	var/turf/input = T
+	var/obj/machinery/mineral/unloading_machine/M = new(get_step(input, SOUTH))
+	M.dir = SOUTH
+	var/obj/machinery/conveyor/conv = new(get_step(M, SOUTH))
+	conv.id_tag = "deliver_smelter_line"
+	var/obj/machinery/conveyor_switch/S = new(get_step(M, EAST))
+	S.id_tag = "deliver_smelter_line"
+	S.convdir = NPC_CONVEYOR_OFF
+	S.position = NPC_CONVEYOR_FORWARD
+	var/obj/machinery/mineral/processing_unit/P = new(locate(T.x + 2, T.y, T.z))
+	P.id_tag = "deliver_smelter"
+	P.initialize()
+	P.stat = 0
+	P.on = FALSE
+	var/obj/machinery/computer/smelting/C = new(locate(T.x + 4, T.y, T.z))
+	C.smelter_tag = "deliver_smelter"
+	C.initialize()
+	C.stat = 0
+
+	var/datum/npc_borg_job/miner/J = npc_test_miner(locate(T.x - 1, T.y, T.z), input, MINER_STATE_DELIVER)
+	J.endpoint = M
+	J.endpoint_turf = input
+	TEST_ASSERT_EQUAL(npc_pushable(J.ore_box, locate(T.x - 1, T.y, T.z), input, J.body), FALSE, "npc_pushable must not shove a box off the line input")
+	var/datum/npc_actor/A = J.brain.actor
+	A.in_tick = TRUE
+	for(var/fire = 1 to 20)
+		A.paths_this_think = 0
+		if(A.walking)
+			A.step_path(NPC_STEPS_PER_TICK)
+		else
+			J.st_deliver()
+		if(P.on)
+			break
+	A.in_tick = FALSE
+	A.stop_walk()
+
+	TEST_ASSERT_EQUAL(P.on, TRUE, "delivery should turn the linked ore processor on")
+	TEST_ASSERT_EQUAL(J.body.machine, null, "delivering should not leave U.machine set")
+
+	// Broken console resilience: backs off and returns TRUE so ore unloading continues.
+	P.on = FALSE
+	C.stat = BROKEN
+	J.smelter_retry_at = 0
+	TEST_ASSERT_EQUAL(J.ensure_smelter_on(), TRUE, "broken smelting console must not stall delivery")
+	if(J.smelter_retry_at <= world.time)
+		fail("expected smelter_retry_at backoff to be set after broken console failure")
+
+	SSnpc_units.dispatcher.allow_any_line_area = old_any
+	if(radio_controller)
+		radio_controller.remove_object(C, C.frequency)
+		radio_controller.remove_object(P, P.frequency)
+	qdel(J.ore_box)
+	qdel(J.body)
+	qdel(C)
+	qdel(P)
+	qdel(S)
+	qdel(conv)
+	qdel(M)
+	npc_test_clear(T, 8)

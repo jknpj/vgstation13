@@ -201,8 +201,9 @@
 	var/turf/beyond = get_step(dest, sdir)
 	if(!beyond || istype(beyond, /turf/space) || !npc_turf_free(beyond))
 		return FALSE
-	// Never shove a loose ore box onto the processing line input, where it cannot be pushed further.
-	if(beyond == npc_line_input_of(mover))
+	// Never shove an ore box onto or off the processing line input: a box placed there is unloading.
+	var/turf/line_input = npc_line_input_of(mover)
+	if(line_input && (dest == line_input || beyond == line_input))
 		return FALSE
 	return TRUE
 

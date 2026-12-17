@@ -31,6 +31,37 @@
 			return S
 	return null
 
+/// Nearest non-recycling ore processor linked to an unloading machine on its mining line.
+/proc/npc_find_line_smelter(var/obj/machinery/mineral/unloading_machine/M)
+	if(!M || M.gcDestroyed)
+		return null
+	#if UNIT_TESTS_ENABLED
+	var/any_area = SSnpc_units && SSnpc_units.dispatcher && SSnpc_units.dispatcher.allow_any_line_area
+	#else
+	var/any_area = FALSE
+	#endif
+	var/obj/machinery/mineral/processing_unit/best = null
+	for(var/obj/machinery/mineral/processing_unit/P in range(NPC_LINE_RADIUS, M))
+		if(P.gcDestroyed || P.z != M.z || istype(P, /obj/machinery/mineral/processing_unit/recycle))
+			continue
+		if(!any_area && !istype(get_area(P), /area/mine))
+			continue
+		if(!best || get_dist(M, P) < get_dist(M, best))
+			best = P
+	return best
+
+/// Ore processing console sharing `id_tag`/`smelter_tag` with `P` on the same z-level.
+/proc/npc_find_smelter_console(var/obj/machinery/mineral/processing_unit/P)
+	if(!P || P.gcDestroyed || !P.id_tag)
+		return null
+	var/obj/machinery/computer/smelting/best = null
+	for(var/obj/machinery/computer/smelting/C in machines)
+		if(C.gcDestroyed || C.z != P.z || C.smelter_tag != P.id_tag)
+			continue
+		if(!best || get_dist(P, C) < get_dist(P, best))
+			best = C
+	return best
+
 /// The map's ore processing line: an unloading machine next to a processing unit, on the
 /// mining z-level, that loads boxes from a built floor. Candidates are de-duplicated,
 /// ranked by straight-line distance from the outpost and only the nearest

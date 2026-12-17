@@ -248,6 +248,14 @@
 	body.module_active = null
 	return act_result(C.npc_act(body, port))
 
+/// Toggles an ore processing console's smelter power through its `npc_act` (npc_act.dm), hand emptied first.
+/datum/npc_actor/proc/api_toggle_smelter(var/obj/machinery/computer/smelting/C)
+	if(!api_can_act() || !C)
+		return NPC_ACT_REFUSED
+	usr = body
+	body.module_active = null
+	return act_result(C.npc_act(body))
+
 /datum/npc_actor/proc/act_result(var/result)
 	if(result == NPC_ACT_REFUSED)
 		last_error = body.npc_act_reason

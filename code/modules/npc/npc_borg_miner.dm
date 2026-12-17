@@ -37,6 +37,10 @@
 	var/turf/endpoint_turf = null
 	/// The conveyor switch that drives the line, once matched by id.
 	var/obj/machinery/conveyor_switch/line_switch_cache = null
+	/// Cached ore processor and its console on the mining line.
+	var/obj/machinery/mineral/processing_unit/line_smelter_cache = null
+	var/obj/machinery/computer/smelting/line_smelter_console_cache = null
+	var/smelter_retry_at = 0
 	/// Cached mining consoles (there are a handful, and they do not move).
 	var/list/consoles = null
 	/// The ore box this unit pulls.
@@ -126,6 +130,8 @@
 	endpoint = null
 	endpoint_turf = null
 	line_switch_cache = null
+	line_smelter_cache = null
+	line_smelter_console_cache = null
 	ore_box = null
 	consoles = null
 	warned = null
@@ -1129,6 +1135,9 @@
 	endpoint = null
 	endpoint_turf = null
 	line_switch_cache = null
+	line_smelter_cache = null
+	line_smelter_console_cache = null
+	smelter_retry_at = 0
 	haul_failures = 0
 	busy_waits = 0
 	unload_wait = 0
@@ -1159,6 +1168,8 @@
 		set_state(MINER_STATE_HAUL)
 		return
 	if(!ensure_line_on())
+		return
+	if(!ensure_smelter_on())
 		return
 	if(satchel_amount() > 0)
 		// What the last move left in the satchel goes into the box, the way a player clicks the box with it.
@@ -1223,6 +1234,58 @@
 			return TRUE
 	mark_line_bad("the line's conveyor switch will not stay forward")
 	return FALSE
+
+/// Cached non-recycling ore processor linked to the current line.
+/datum/npc_borg_job/miner/proc/line_smelter()
+	if(line_smelter_cache && !line_smelter_cache.gcDestroyed)
+		return line_smelter_cache
+	line_smelter_cache = npc_find_line_smelter(endpoint)
+	return line_smelter_cache
+
+/// Cached ore processing console matching the current ore processor's tag.
+/datum/npc_borg_job/miner/proc/line_smelter_console()
+	var/obj/machinery/mineral/processing_unit/P = line_smelter()
+	if(line_smelter_console_cache && !line_smelter_console_cache.gcDestroyed && P && line_smelter_console_cache.smelter_tag == P.id_tag)
+		return line_smelter_console_cache
+	line_smelter_console_cache = npc_find_smelter_console(P)
+	return line_smelter_console_cache
+
+/// Ensures the outpost ore processor is switched ON via its processing console so unloaded
+/// ore is smelted instead of sitting in the buffer. Faulty, unlinked, or unreachable gear warns
+/// once and backs off instead of stalling ore delivery.
+/datum/npc_borg_job/miner/proc/ensure_smelter_on()
+	if(world.time < smelter_retry_at)
+		return TRUE
+	var/obj/machinery/mineral/processing_unit/P = line_smelter()
+	if(!P || P.on)
+		return TRUE
+	if(P.stat & (NOPOWER|BROKEN|FORCEDISABLE))
+		warn_once("smelter_down", "found the ore processor unpowered or broken; continuing to unload.")
+		smelter_retry_at = world.time + NPC_SMELTER_CONSOLE_RETRY
+		return TRUE
+	var/obj/machinery/computer/smelting/C = line_smelter_console()
+	if(!C || (C.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
+		warn_once("nosmelterconsole", "found no powered ore processing console for the line; continuing to unload.")
+		smelter_retry_at = world.time + NPC_SMELTER_CONSOLE_RETRY
+		return TRUE
+	if(!npc_in_reach(body, C))
+		brain.actor.api_walk_beside(C, NPC_ROUTE_LINE)
+		if(!brain.actor.walking && brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
+			warn_once("smelter_unreachable", "cannot reach the ore processing console; continuing to unload.")
+			smelter_retry_at = world.time + NPC_SMELTER_CONSOLE_RETRY
+			return TRUE
+		return FALSE
+	var/res = brain.actor.api_toggle_smelter(C)
+	if(res != NPC_ACT_DONE)
+		if(brain.actor.api_can_act())
+			warn_once("smelter_refused", "could not use the ore processing console ([brain.actor.last_error]); continuing to unload.")
+			smelter_retry_at = world.time + NPC_SMELTER_CONSOLE_RETRY
+			return TRUE
+		return FALSE
+	if(!P.on)
+		warn_once("smelter_no_start", "could not turn on the ore processor; continuing to unload.")
+		smelter_retry_at = world.time + NPC_SMELTER_CONSOLE_RETRY
+	return TRUE
 
 /datum/npc_borg_job/miner/proc/st_standby()
 	if(area_exhausted)
