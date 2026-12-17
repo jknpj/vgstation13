@@ -611,11 +611,47 @@
 	var/list/approach = J.endpoint_turf ? J.line_approach_tiles() : J.line_approach_cache
 	return approach && (T in approach)
 
+/// Cardinal neighbours of `T` (other than `exclude`) that have no dense turf and no dense atom
+/// other than `ignore_mob`. Used by `npc_box_pinches_other` so the releasing unit standing beside
+/// its box does not count as a wall, while walls, machines, doors, and other boxes do.
+/proc/npc_free_sides_ignoring(var/turf/T, var/turf/exclude = null, var/atom/ignore_atom = null)
+	. = 0
+	for(var/dir in cardinal)
+		var/turf/N = get_step(T, dir)
+		if(!N || N == exclude || N.density || istype(N, /turf/unsimulated/mineral) || istype(N, /turf/space))
+			continue
+		var/blocked = FALSE
+		for(var/atom/A in N)
+			if(A.density && A != ignore_atom)
+				blocked = TRUE
+				break
+		if(!blocked)
+			.++
+
+/// TRUE when releasing a box on `box_turf` puts it cardinally beside another ore box in a
+/// tight space (fewer than NPC_OPEN_GROUND_SIDES free cardinal sides excluding each other):
+/// two adjacent boxes cannot be pushed through each other and turn a two-wide corridor into a wall.
+/proc/npc_box_pinches_other(var/atom/movable/mover, var/turf/box_turf)
+	if(!box_turf)
+		return FALSE
+	var/atom/movable/own = ismob(mover) ? mover:pulling : null
+	for(var/dir in cardinal)
+		var/turf/N = get_step(box_turf, dir)
+		if(!N)
+			continue
+		var/obj/structure/ore_box/other = locate(/obj/structure/ore_box) in N
+		if(!other || other == own)
+			continue
+		if(npc_free_sides_ignoring(box_turf, N, mover) < NPC_OPEN_GROUND_SIDES || npc_free_sides_ignoring(N, box_turf, mover) < NPC_OPEN_GROUND_SIDES)
+			return TRUE
+	return FALSE
+
 /// TRUE when the unit standing on `here` may let go of the box on `box_turf`: not on a running
-/// belt, not on the line input or its approach tiles, the unit keeps a way out that is not the
-/// box's tile, and the box does not sit in a one-tile passage. This is the release rule,
-/// deliberately looser than npc_open_ground (the entry rule): a box already beside a machine
-/// and a window can be left there as long as nobody is trapped and the way through stays open.
+/// belt, not on the line input or its approach tiles, not pinching beside another box in a
+/// narrow corridor, the unit keeps a way out that is not the box's tile, and the box does not
+/// sit in a one-tile passage. This is the release rule, deliberately looser than npc_open_ground
+/// (the entry rule): a box already beside a machine and a window can be left there as long as
+/// nobody is trapped and the way through stays open.
 /proc/npc_can_release_box(var/mob/living/mover, var/turf/here, var/turf/box_turf)
 	if(!mover || !here || !box_turf)
 		return FALSE
@@ -623,6 +659,9 @@
 		return FALSE
 	// Never park a box on the processing line input or its approach tiles.
 	if(npc_in_line_approach(mover, box_turf))
+		return FALSE
+	// Never park a second box right beside an existing box where it turns a corridor into a wall.
+	if(npc_box_pinches_other(mover, box_turf))
 		return FALSE
 	// Never park across the corridor to the line input or the unit's dock (scoped to those two; the general
 	// passage check is later).
@@ -682,11 +721,21 @@
 		targets += dock_stand
 	if(!length(targets))
 		return FALSE
-	var/turf/beyond = get_step(box_turf, get_dir(here, box_turf))
+	var/list/sides = list(here)
+	for(var/dir in cardinal)
+		var/turf/N = get_step(box_turf, dir)
+		if(!N)
+			continue
+		if(npc_turf_walkable(N))
+			sides |= N
+		else if(locate(/obj/structure/ore_box) in N)
+			var/turf/past = get_step(N, dir)
+			if(past && npc_turf_walkable(past))
+				sides |= past
 	for(var/turf/target in targets)
 		if(get_dist(box_turf, target) > NPC_LANE_CHECK_RADIUS || here.z != target.z)
 			continue
-		for(var/turf/side in list(here, beyond))
+		for(var/turf/side in sides)
 			if(!side || !npc_turf_walkable(side))
 				continue
 			if(npc_lane_reaches(mover, side, target, box_turf) == 0 && npc_lane_reaches(mover, side, target, null) == 1)
@@ -708,7 +757,7 @@
 	var/i = 1
 	while(i <= length(queue) && i <= max_nodes)
 		var/turf/T = queue[i++]
-		if(T != avoid && npc_open_ground(T) && !npc_turf_moves_objects(T) && !npc_in_line_approach(mover, T))
+		if(T != avoid && npc_open_ground(T) && !npc_turf_moves_objects(T) && !npc_in_line_approach(mover, T) && !npc_box_pinches_other(mover, T))
 			return T
 		for(var/dir in cardinal)
 			var/turf/N = get_step(T, dir)

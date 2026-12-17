@@ -1578,3 +1578,42 @@
 	qdel(box)
 	qdel(J.body)
 	npc_test_clear(T, 8)
+
+/*
+	Regression 9: never park a second ore box directly beside an existing box inside a two-wide
+	corridor (creating an unpushable two-box wall). In wide open floor, parking beside another
+	box remains allowed.
+*/
+/datum/unit_test/npc_borg_trap_adjacent_boxes_never_seal_corridor/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/bx = T.x
+	var/by = T.y
+	var/bz = T.z
+	npc_test_clear(T, 6)
+	// Two-wide east-west corridor: walls at y - 1 and y + 2, floor on y and y + 1.
+	for(var/x = bx - 3 to bx + 4)
+		locate(x, by - 1, bz).ChangeTurf(/turf/simulated/wall)
+		locate(x, by + 2, bz).ChangeTurf(/turf/simulated/wall)
+	var/turf/first_t = locate(bx, by + 1, bz)
+	var/turf/second_t = locate(bx + 1, by + 1, bz)
+	var/turf/here = locate(bx + 2, by + 1, bz)
+	var/obj/structure/ore_box/first_box = new(first_t)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(here, second_t, MINER_STATE_MINE)
+	if(npc_can_release_box(J.body, here, second_t))
+		fail("npc_can_release_box allowed parking a second box side-by-side in a two-wide corridor")
+	qdel(first_box)
+	qdel(J.ore_box)
+	qdel(J.body)
+	// In wide open ground (no walls), parking beside another box still keeps >= NPC_OPEN_GROUND_SIDES free sides.
+	npc_test_clear(T, 6)
+	var/obj/structure/ore_box/open_first = new(first_t)
+	var/datum/npc_borg_job/miner/J2 = npc_test_miner(here, second_t, MINER_STATE_MINE)
+	if(!npc_can_release_box(J2.body, here, second_t))
+		fail("npc_can_release_box refused parking beside another box in wide open floor")
+	qdel(open_first)
+	qdel(J2.ore_box)
+	qdel(J2.body)
+	npc_test_clear(T, 6)
