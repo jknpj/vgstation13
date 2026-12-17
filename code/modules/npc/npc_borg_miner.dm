@@ -98,6 +98,9 @@
 	var/unload_timeouts = 0
 	/// TRUE once no reachable rock is left around the unit.
 	var/area_exhausted = FALSE
+	/// Confirmation scans when rock still exists in range but none was currently selectable.
+	var/exhausted_retries = 0
+	var/exhausted_retry_at = 0
 	/// The box was left on open ground while the unit mines a passage.
 	var/box_parked = FALSE
 	/// Where the unit was mining when it went to charge; it heads back there first.
@@ -412,6 +415,7 @@
 	brain.memory.note_unreachable(ore_box)
 	npc_release_box(ore_box, brain)
 	ore_box = null
+	box_parked = FALSE
 
 /// A free neighbouring tile, so a box that ended up on the unit's tile is left behind.
 /datum/npc_borg_job/miner/proc/step_aside()
@@ -699,23 +703,45 @@
 	if(length(ore_seen) > NPC_ORE_MEMORY_MAX)
 		ore_seen.Cut(1, 2)
 
+/// Cardinal unmined mineral neighbours of a rock face: digging a solid face exposes more new rock
+/// (and veins) than shaving an isolated pillar.
+/datum/npc_borg_job/miner/proc/mineral_neighbours(var/turf/T)
+	. = 0
+	for(var/dir in cardinal)
+		var/turf/N = get_step(T, dir)
+		if(istype(N, /turf/unsimulated/mineral) && N.density)
+			.++
+
 /// The face to dig next. An ore face beside the unit wins; then the nearest visible ore
 /// face; with ore only far away, the visible face that leads toward it (a tunnel); with no
-/// ore known, the nearest face. Plain faces are never dug just because they are beside the unit.
+/// ore known, the nearest solid face into unmined rock. Plain faces are ranked across the
+/// whole viewport before calling `face_ok()`, so viewport scan order never biases the unit
+/// toward one corner.
 /datum/npc_borg_job/miner/proc/pick_face()
-	var/turf/unsimulated/mineral/nearest
-	var/list/faces = list()
 	var/list/veins = list()
 	var/list/plain = list()
-	// One pass over what is in view: every vein is seen and remembered (the overlay is on the face), but only
-	// the first few plain faces are looked at closely, so a crowd of plain rock never hides a vein.
+	var/list/plain_scores = list()
+	var/turf/target = scan_aim()
+	// One pass over what is in view: every vein is seen and remembered (the overlay is on the face),
+	// and plain faces keep the best NPC_ROCK_FACES_PER_THINK candidates by distance / rock depth.
 	for(var/turf/unsimulated/mineral/M in view(NPC_VIEW_RANGE, body))
 		if(M.GetScanState())
 			if(!istype(M, /turf/unsimulated/mineral/gibtonite))
 				note_ore_seen(M)
 				veins += M
-		else if(length(plain) < NPC_ROCK_FACES_PER_THINK)
-			plain += M
+		else
+			var/d = get_dist(body, M)
+			var/score = target ? (get_dist(M, target) * NPC_PLAIN_FACE_DIST_WEIGHT + d) : (d * NPC_PLAIN_FACE_DIST_WEIGHT - mineral_neighbours(M))
+			var/pos = length(plain) + 1
+			while(pos > 1 && plain_scores[pos - 1] > score)
+				pos--
+			if(pos > NPC_ROCK_FACES_PER_THINK)
+				continue
+			plain.Insert(pos, M)
+			plain_scores.Insert(pos, score)
+			if(length(plain) > NPC_ROCK_FACES_PER_THINK)
+				plain.len = NPC_ROCK_FACES_PER_THINK
+				plain_scores.len = NPC_ROCK_FACES_PER_THINK
 	// The nearest vein that can be reached is taken, nearest first.
 	var/looked = 0
 	while(length(veins) && ++looked <= NPC_ROCK_FACES_PER_THINK)
@@ -725,21 +751,13 @@
 				closest = V
 		veins -= closest
 		if(face_ok(closest))
+			exhausted_retries = 0
 			return closest
 	for(var/turf/unsimulated/mineral/M in plain)
-		if(!face_ok(M))
-			continue
-		faces += M
-		if(!nearest || get_dist(body, M) < get_dist(body, nearest))
-			nearest = M
-	var/turf/target = scan_aim()
-	if(!target || !length(faces))
-		return nearest
-	var/turf/unsimulated/mineral/toward = faces[1]
-	for(var/turf/unsimulated/mineral/M in faces)
-		if(get_dist(M, target) < get_dist(toward, target))
-			toward = M
-	return toward
+		if(face_ok(M))
+			exhausted_retries = 0
+			return M
+	return null
 
 /// No face in view: leave the outpost, or walk to the nearest reachable rock; with none
 /// left, the area is mined out.
@@ -752,6 +770,10 @@
 		brain.set_intent(new /datum/npc_intent("explore", outside, "walk out to the asteroid"))
 		brain.actor.api_walk_to(outside, TRUE, TRUE, NPC_ROUTE_WALK)
 		return
+	if(exhausted_retry_at && world.time < exhausted_retry_at)
+		return
+	exhausted_retry_at = 0
+	var/had_candidates = FALSE
 	if(!istype(explore_face, /turf/unsimulated/mineral) || explore_face.gcDestroyed || world.time - explore_time > NPC_ROCK_CACHE_TICKS)
 		// The nearest faces are scanned once and kept for a while: a face that cannot be reached is dropped from
 		// that list, not answered by another scan of the whole radius.
@@ -759,6 +781,7 @@
 			face_scans++
 			explore_faces = npc_find_rock_faces_near(get_turf(body), NPC_ROCK_SCAN_RADIUS, brain.memory, NPC_EXPLORE_FACE_LIST)
 			explore_scan_time = world.time
+		had_candidates = length(explore_faces) > 0
 		explore_face = null
 		explore_time = world.time
 		while(length(explore_faces) && !explore_face)
@@ -772,15 +795,26 @@
 			// A face whose stand tile lies outside the area the unit has seen it can walk (and beyond a short dig
 			// of it) is a dead end already: remember it and take the next, not a search per face.
 			var/turf/reach_stand = npc_standable_near(candidate)
-			if(!reach_stand || !brain.actor.goal_reachable(reach_stand, TRUE))
+			if(!reach_stand || brain.actor.goal_abandoned(reach_stand) || !brain.actor.goal_reachable(reach_stand, TRUE))
 			{
 				brain.memory.note_unreachable(candidate)
 				continue
 			}
 			explore_face = candidate
 	if(!explore_face)
+		// If rock still existed in range and every candidate was filtered out (claimed, temporarily
+		// abandoned, or behind a transient blocker), confirm with a fresh scan before permanently halting.
+		if(had_candidates && exhausted_retries < NPC_EXHAUSTED_RETRIES)
+			exhausted_retries++
+			exhausted_retry_at = world.time + NPC_EXHAUSTED_RETRY_DS
+			explore_faces = list()
+			explore_scan_time = 0
+			if(SSnpc_units && SSnpc_units.dispatcher)
+				SSnpc_units.dispatcher.forget_component_at(get_turf(body))
+			return
 		exhausted()
 		return
+	exhausted_retries = 0
 	var/turf/stand = npc_standable_near(explore_face)
 	brain.set_intent(new /datum/npc_intent("explore", explore_face, "head for rock"))
 	if(!stand || (!brain.actor.api_walk_to(stand, TRUE, TRUE, NPC_ROUTE_WORK) && brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE))
@@ -838,7 +872,9 @@
 		var/turf/cur = queue[i++]
 		for(var/dir in cardinal)
 			var/turf/N = get_step(cur, dir)
-			if(!N || seen[N] || !npc_can_step(body, cur, N, body))
+			if(!N || seen[N])
+				continue
+			if(!npc_can_step(body, cur, N, body) && !((locate(/obj/structure/ore_box) in N) && npc_turf_static_walkable(N)))
 				continue
 			seen[N] = TRUE
 			queue += N
@@ -855,13 +891,15 @@
 	var/turf/here = get_turf(body)
 	if(!here)
 		return
-	var/list/approach = line_approach_tiles()
+	var/list/approach = endpoint_turf ? line_approach_tiles() : line_approach_cache
+	if(!length(approach))
+		return
 	var/turf/fallback = null
 	var/list/seen = list(here)
 	seen[here] = TRUE
 	var/list/queue = list(here)
 	var/i = 1
-	while(i <= length(queue) && i <= 40)
+	while(i <= length(queue) && i <= NPC_LINE_LEAVE_NODES)
 		var/turf/cur = queue[i++]
 		for(var/dir in cardinal)
 			var/turf/N = get_step(cur, dir)
@@ -871,7 +909,7 @@
 			if(N in approach)
 				queue += N
 				continue
-			if(npc_can_release_box(body, N, get_turf(ore_box)))
+			if(!ore_box || npc_can_release_box(body, N, get_turf(ore_box)))
 				brain.actor.api_walk_to(N, TRUE, TRUE, NPC_ROUTE_LINE)
 				return
 			if(!fallback)
@@ -930,9 +968,12 @@
 	// One unit at a time at a shared input: claim it before the box enters the approach.
 	if(!line_claim_allows())
 		return
-	// Another unit's box on the input blocks ours: wait for it to leave.
+	// Another unit's box on the input blocks ours: wait outside the approach for it to leave.
 	var/obj/structure/ore_box/line_box = locate(/obj/structure/ore_box) in endpoint_turf
 	if(line_box && line_box != ore_box)
+		var/turf/wait_here = get_turf(body)
+		if(wait_here && (wait_here in line_approach_tiles()))
+			leave_line_approach()
 		if(++busy_waits >= NPC_LINE_BUSY_WAITS)
 			mark_line_bad("the line input stayed occupied")
 		return
@@ -970,7 +1011,37 @@
 	var/turf/here = get_turf(body)
 	if(here == endpoint_turf)
 		var/turf/exit = npc_input_exit_turf(endpoint_turf)
-		if(!exit || !brain.actor.api_step(exit))
+		if(!exit)
+			// Check whether a movable (another unit or a loose box) blocks the only exit so
+			// maybe_yield() receives the block signal instead of condemning the line.
+			var/turf/blocked_tile = null
+			var/atom/blocker = null
+			for(var/dir in cardinal)
+				var/turf/N = get_step(endpoint_turf, dir)
+				if(!npc_turf_static_free(N))
+					continue
+				for(var/mob/living/M in N)
+					if(M != body && M.density)
+						blocked_tile = N
+						blocker = M
+						break
+				if(blocker)
+					break
+				for(var/atom/movable/AM in N)
+					if(AM != ore_box && AM.density && !AM.anchored)
+						blocked_tile = N
+						blocker = AM
+						break
+				if(blocker)
+					break
+			if(blocker)
+				brain.actor.mover_block_time = world.time
+				brain.actor.mover_block_turf = blocked_tile
+				brain.actor.fail("waiting for \the [blocker] at ([blocked_tile.x],[blocked_tile.y],[blocked_tile.z]) to move", NPC_FAIL_BLOCKED)
+				return
+			haul_failed("the unit cannot leave the line input")
+			return
+		if(!brain.actor.api_step(exit))
 			haul_failed("the unit cannot leave the line input")
 		return
 	if(get_dist(ore_box, endpoint_turf) == 1 && (get_dir(ore_box, endpoint_turf) in cardinal) && npc_in_reach(body, ore_box) && body.Adjacent(endpoint_turf))
@@ -1140,6 +1211,11 @@
 			brain.actor.api_walk_to(station_dock_turf, TRUE, TRUE, NPC_ROUTE_SHUTTLE)
 		return
 	warn_once("standby", "has no usable ore line or box; standing by.")
+	var/turf/stand_here = get_turf(body)
+	var/list/approach = endpoint_turf ? line_approach_tiles() : line_approach_cache
+	if(stand_here && length(approach) && (stand_here in approach))
+		leave_line_approach()
+		return
 	if(world.time >= next_resolve_time)
 		set_state(MINER_STATE_RESOLVE)
 
@@ -1204,12 +1280,12 @@
 /datum/npc_borg_job/miner/proc/shuttle_turf()
 	if(!mining_shuttle)
 		return null
-	if(shuttle_board_turf && shuttle_board_z == body.z && !shuttle_board_turf.gcDestroyed && npc_turf_free(shuttle_board_turf))
+	if(shuttle_board_turf && shuttle_board_z == body.z && !shuttle_board_turf.gcDestroyed && npc_turf_free(shuttle_board_turf) && !brain.memory.is_blacklisted(shuttle_board_turf))
 		return shuttle_board_turf
 	var/turf/best
 	for(var/area/A in mining_shuttle.linked_areas)
 		for(var/turf/T in A.contents)
-			if(T.z != body.z || !npc_turf_free(T))
+			if(T.z != body.z || !npc_turf_free(T) || brain.memory.is_blacklisted(T))
 				continue
 			if(!best || get_dist(body, T) < get_dist(body, best))
 				best = T
@@ -1307,7 +1383,10 @@
 		brain.actor.fail("no free turf inside the shuttle")
 		return FALSE
 	brain.actor.api_release()
-	brain.actor.api_walk_to(board, FALSE, TRUE, NPC_ROUTE_SHUTTLE)
+	// mobs_block=FALSE (matching disembark above): another unit walking through the shuttle
+	// airlock is a brief wait in step_path(), not a dead end.
+	if(!brain.actor.api_walk_to(board, FALSE, FALSE, NPC_ROUTE_SHUTTLE) && brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
+		shuttle_board_turf = null
 	return FALSE
 
 /datum/npc_borg_job/miner/proc/at_station_dock()
@@ -1392,8 +1471,11 @@
 /// A walk to the dock with no route while the unit tows its box: the box can be what pins it in a dead end,
 /// so it is let go once, and the walk looked at again.
 /// The line approach is a choke too (design I7): the input and the tiles a box is walked in over.
+/// Keeps the last known approach even while the line is temporarily cleared, so a unit in standby
+/// still yields the line approach to a hauler.
 /datum/npc_borg_job/miner/is_choke(var/turf/T)
-	return ..() || (endpoint_turf && (T in line_approach_tiles()))
+	var/list/approach = endpoint_turf ? line_approach_tiles() : line_approach_cache
+	return ..() || (length(approach) && (T in approach))
 
 /datum/npc_borg_job/miner/on_recharge_blocked()
 	if(!ore_box || ore_box.gcDestroyed || body.pulling != ore_box || recharge_unblocks >= NPC_RECHARGE_UNBLOCK_LIMIT)

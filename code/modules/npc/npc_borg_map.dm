@@ -152,20 +152,43 @@
 /proc/npc_in_reach(var/mob/body, var/atom/A)
 	return body && A && body.Adjacent(A)
 
+/// Static walkable turf: open floor or door (not space, wall, or anchored dense object).
+/// Ignores mobs and loose movables (boxes), so static topology caches like line_approach_tiles()
+/// never omit a tile just because an ore box sat on it when the cache was built.
+/proc/npc_turf_static_walkable(var/turf/T)
+	if(!T || T.density || istype(T, /turf/space) || istype(T, /turf/unsimulated/wall))
+		return FALSE
+	for(var/atom/A in T)
+		if(!A.density || ismob(A) || istype(A, /obj/machinery/door))
+			continue
+		if(istype(A, /atom/movable) && !A:anchored)
+			continue
+		return FALSE
+	return TRUE
+
+/// Static free floor for geometry checks (processing-line inputs): open turf, not space, and
+/// no pinned/anchored dense object. Mobs and loose movables (a unit standing by, a loose box)
+/// move away and must never disqualify a valid processing line during resolution.
+/proc/npc_turf_static_free(var/turf/T)
+	if(!T || T.density || istype(T, /turf/space))
+		return FALSE
+	return !npc_turf_pinned(T)
+
 /// TRUE when a box can legally be delivered to this input: there is a cardinal staging
 /// tile S for the box, and a standing tile U (cardinal or diagonal, not S or the input)
 /// that is Adjacent() to the input under the corner rule with S treated dense. Mirrors
-/// /turf/Adjacent (adjacent.dm:36-72) without moving anything.
+/// /turf/Adjacent (adjacent.dm:36-72) without moving anything. Uses static geometry so a
+/// unit or loose box beside the input never makes the line vanish during resolve().
 /proc/npc_input_usable(var/turf/input)
 	if(!input || npc_raw_asteroid(input))
 		return FALSE
 	for(var/sdir in cardinal)
 		var/turf/S = get_step(input, sdir)
-		if(!S || npc_raw_asteroid(S) || !npc_turf_free(S))
+		if(!S || npc_raw_asteroid(S) || !npc_turf_static_free(S))
 			continue
 		for(var/udir in alldirs)
 			var/turf/U = get_step(input, udir)
-			if(!U || U == S || U == input || !npc_turf_free(U))
+			if(!U || U == S || U == input || !npc_turf_static_free(U))
 				continue
 			if(udir & (udir - 1))
 				// Diagonal U: at least one of the two orthogonal tiles must be passable.
@@ -173,7 +196,7 @@
 				var/passable = FALSE
 				for(var/d in NPC_ORTHOGONALS_OF(udir))
 					var/turf/T = get_step(input, d)
-					if(!T || T == S || T.density || !npc_turf_free(T))
+					if(!T || T == S || T.density || !npc_turf_static_free(T))
 						continue
 					passable = TRUE
 					break
@@ -347,12 +370,13 @@
 			best = T
 	return best
 
-/// Free cardinal neighbours of a line input. The unit walks in over one and leaves over
-/// another, which drops the trailing box onto the input.
+/// Statically free cardinal neighbours of a line input. The unit walks in over one and
+/// leaves over another, which drops the trailing box onto the input. Uses static geometry so
+/// a unit or loose box temporarily beside the input never disqualifies the line.
 /proc/npc_input_free_sides(var/turf/input)
 	var/sides = 0
 	for(var/dir in cardinal)
-		if(npc_turf_free(get_step(input, dir)))
+		if(npc_turf_static_free(get_step(input, dir)))
 			sides++
 	return sides
 
@@ -573,15 +597,32 @@
 	var/dy = abs(A.y - B.y)
 	return (dx == 2 && dy == 0) || (dx == 0 && dy == 2)
 
+/// TRUE when `T` lies in this mover's processing-line approach (the input and its entry tiles).
+/proc/npc_in_line_approach(var/atom/movable/mover, var/turf/T)
+	if(!mover || !T)
+		return FALSE
+	var/mob/living/silicon/robot/npc_unit/U = mover
+	if(!istype(U) || !U.npc_brain)
+		return FALSE
+	var/datum/npc_borg_brain/B = U.npc_brain
+	var/datum/npc_borg_job/miner/J = B.job
+	if(!istype(J))
+		return FALSE
+	var/list/approach = J.endpoint_turf ? J.line_approach_tiles() : J.line_approach_cache
+	return approach && (T in approach)
+
 /// TRUE when the unit standing on `here` may let go of the box on `box_turf`: not on a running
-/// belt, the unit keeps a way out that is not the box's tile, and the box does not sit in a
-/// one-tile passage. This is the release rule, deliberately looser than npc_open_ground (the entry
-/// rule): a box already beside a machine and a window can be left there as long as nobody is
-/// trapped and the way through stays open.
+/// belt, not on the line input or its approach tiles, the unit keeps a way out that is not the
+/// box's tile, and the box does not sit in a one-tile passage. This is the release rule,
+/// deliberately looser than npc_open_ground (the entry rule): a box already beside a machine
+/// and a window can be left there as long as nobody is trapped and the way through stays open.
 /proc/npc_can_release_box(var/mob/living/mover, var/turf/here, var/turf/box_turf)
 	if(!mover || !here || !box_turf)
 		return FALSE
 	if(npc_turf_moves_objects(box_turf))
+		return FALSE
+	// Never park a box on the processing line input or its approach tiles.
+	if(npc_in_line_approach(mover, box_turf))
 		return FALSE
 	// Never park across the corridor to the line input or the unit's dock (scoped to those two; the general
 	// passage check is later).
@@ -667,7 +708,7 @@
 	var/i = 1
 	while(i <= length(queue) && i <= max_nodes)
 		var/turf/T = queue[i++]
-		if(T != avoid && npc_open_ground(T) && !npc_turf_moves_objects(T))
+		if(T != avoid && npc_open_ground(T) && !npc_turf_moves_objects(T) && !npc_in_line_approach(mover, T))
 			return T
 		for(var/dir in cardinal)
 			var/turf/N = get_step(T, dir)

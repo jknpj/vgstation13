@@ -152,9 +152,12 @@
 #define NPC_HAUL_REPARK_LIMIT 1
 /// Releases of a towed box a blocked recharge may spend before it reports instead.
 #define NPC_RECHARGE_UNBLOCK_LIMIT 1
-/// Tiles counted as the approach to a line input: the input plus its nearest walkable tiles. A unit
-/// must hold the input claim before its box enters them, so the box never queues on the input.
-#define NPC_LINE_APPROACH_TILES 3
+/// Tiles counted as the approach to a line input: the input plus its nearest walkable tiles
+/// (up to four, so every cardinal side of an open input is covered). A unit must hold the
+/// input claim before its box enters them, so the box never queues on the input.
+#define NPC_LINE_APPROACH_TILES 4
+/// BFS node budget when stepping a unit out of a line input's approach.
+#define NPC_LINE_LEAVE_NODES 40
 /// A unit waiting for the input claim re-checks it this often (deciseconds).
 #define NPC_LINE_CLAIM_RETRY 20
 /// Waiting longer than this for the input claim marks the line bad (deciseconds).
@@ -229,9 +232,14 @@
 #define NPC_LONG_SEARCH_NODES 20000
 /// Nodes a long search may expand per subsystem fire; it also stops early when the tick is full.
 #define NPC_SEARCH_NODES_PER_FIRE 400
-/// Percent of a tick one search slice may spend before it yields, about 3 ms: a fire is one slice, and one
-/// flood must not take a whole tick (the node cap alone let a slice run to 280 ms).
-#define NPC_SEARCH_SLICE_TICK_PCT 6
+/// Percent of a tick one search slice may spend before it yields, about 7.5 ms: a fire is one slice,
+/// fast enough to resolve asteroid routes in a couple of fires without stalling the tick.
+#define NPC_SEARCH_SLICE_TICK_PCT 15
+/// Fresh explore scans that must confirm no reachable rock (when faces still exist in range)
+/// before the unit permanently declares the mining area exhausted.
+#define NPC_EXHAUSTED_RETRIES 2
+/// Deciseconds to wait between exhaustion confirmation scans.
+#define NPC_EXHAUSTED_RETRY_DS 50
 /// Heuristic weight for long searches: a slightly longer route for far fewer nodes.
 #define NPC_LONG_SEARCH_WEIGHT 1.2
 /// How far a unit may stand from a cached route and still join it with a local walk.
@@ -260,6 +268,9 @@
 #define NPC_EXPLORE_FACE_LIST 16
 /// Rock faces examined per think when choosing a dig target; the rest wait for later.
 #define NPC_ROCK_FACES_PER_THINK 12
+/// Weight of each step of distance vs one cardinal mineral neighbour when choosing plain rock:
+/// keeps mining local while favouring solid rock faces over isolated thin pillars.
+#define NPC_PLAIN_FACE_DIST_WEIGHT 2
 /// Deciseconds to suppress a repeated failure log line.
 #define NPC_FAILURE_LOG_COOLDOWN 300
 /// Budget for the path part of a think, in milliseconds. Exceeding it is logged.

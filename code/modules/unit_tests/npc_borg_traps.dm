@@ -1279,3 +1279,171 @@
 	qdel(first.body)
 	qdel(second.body)
 	npc_test_clear(T, 8)
+
+/*
+	Regression 1: a two-side (L-corner) processing line input stays valid when a unit stands on one
+	open side and a loose ore box sits on the other (static geometry, no self-disqualification).
+*/
+/datum/unit_test/npc_borg_trap_two_side_input_stays_valid_with_unit/start()
+	var/turf/input = npc_test_spot(0, 0)
+	if(!input)
+		fail("no test turf")
+		return
+	npc_test_clear(input, 3)
+	var/obj/machinery/mineral/unloading_machine/M = new(get_step(input, NORTH))
+	M.dir = NORTH
+	get_step(input, EAST).ChangeTurf(/turf/simulated/wall)
+	var/mob/living/silicon/robot/npc_unit/U = new(get_step(input, SOUTH))
+	var/obj/structure/ore_box/box = new(get_step(input, WEST))
+	if(!npc_input_usable(input))
+		fail("a valid two-side input was rejected because a unit and loose box occupied its sides")
+	if(!npc_input_haulable(input))
+		fail("a valid two-side input was not haulable because a unit and loose box occupied its sides")
+	qdel(box)
+	qdel(U)
+	qdel(M)
+	npc_test_clear(input, 3)
+
+/*
+	Regression 2: walk-time auto-park never drops a box inside a line input's approach, and
+	npc_pushable never shoves a loose box onto a line input.
+*/
+/datum/unit_test/npc_borg_trap_walk_park_never_drops_in_line_approach/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/turf/input = locate(T.x, T.y + 1, T.z)
+	var/turf/box_t = locate(T.x, T.y, T.z)
+	var/turf/here = locate(T.x + 1, T.y, T.z)
+	var/turf/narrow = locate(T.x + 2, T.y, T.z)
+	// Narrow tile east: walls north and south.
+	locate(narrow.x, narrow.y + 1, T.z).ChangeTurf(/turf/simulated/wall)
+	locate(narrow.x, narrow.y - 1, T.z).ChangeTurf(/turf/simulated/wall)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(here, box_t, MINER_STATE_MINE)
+	J.endpoint_turf = input
+	var/datum/npc_actor/A = J.brain.actor
+	A.park_before_narrow = TRUE
+	A.in_tick = TRUE
+	A.begin_path(list(narrow))
+	A.step_path(NPC_STEPS_PER_TICK)
+	A.in_tick = FALSE
+	if(J.body.pulling != J.ore_box || !A.tow_needs_parking)
+		fail("walk-time auto-park dropped the box inside the line approach (pulling=[J.body.pulling] needs_park=[A.tow_needs_parking])")
+	// Pushing a loose box north from `box_t` toward `input` must be refused.
+	var/obj/structure/ore_box/loose = new(box_t)
+	var/turf/south = get_step(box_t, SOUTH)
+	if(npc_pushable(loose, south, box_t, J.body))
+		fail("npc_pushable allowed shoving a loose ore box onto the line input")
+	qdel(loose)
+	qdel(J.ore_box)
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
+/*
+	Regression 3: a mob blocking the only exit of a line input triggers NPC_FAIL_BLOCKED and sets
+	mover_block_turf instead of condemning the line; a standby unit whose endpoint was cleared
+	still recognises the cached approach as a choke.
+*/
+/datum/unit_test/npc_borg_trap_input_exit_blocked_by_mob_yields/start()
+	var/turf/input = npc_test_spot(0, 0)
+	if(!input)
+		fail("no test turf")
+		return
+	npc_test_clear(input, 4)
+	var/obj/machinery/mineral/unloading_machine/M = new(get_step(input, NORTH))
+	M.dir = NORTH
+	get_step(input, EAST).ChangeTurf(/turf/simulated/wall)
+	var/turf/south = get_step(input, SOUTH)
+	var/turf/west = get_step(input, WEST)
+	var/datum/npc_borg_job/miner/hauler = npc_test_miner(input, west, MINER_STATE_HAUL)
+	var/datum/npc_borg_job/miner/idle = npc_test_miner(south, null, MINER_STATE_STANDBY)
+	hauler.endpoint = M
+	hauler.endpoint_turf = input
+	idle.endpoint = M
+	idle.endpoint_turf = input
+	idle.line_approach_tiles() // populates cache, then simulate mark_line_bad clearing endpoint_turf
+	idle.endpoint_turf = null
+	if(!idle.is_choke(south))
+		fail("standby unit with cleared endpoint_turf did not recognise its cached line approach as a choke")
+	hauler.haul_step()
+	if(hauler.brain.actor.last_error_code != NPC_FAIL_BLOCKED)
+		fail("mob blocking line input exit did not report NPC_FAIL_BLOCKED (code=[hauler.brain.actor.last_error_code] err=[hauler.brain.actor.last_error])")
+	if(hauler.brain.actor.mover_block_turf != south)
+		fail("mob blocking line input exit did not record mover_block_turf")
+	if(hauler.haul_failures)
+		fail("mob blocking line input exit incremented haul_failures ([hauler.haul_failures])")
+	qdel(hauler.ore_box)
+	qdel(hauler.body)
+	qdel(idle.body)
+	qdel(M)
+	npc_test_clear(input, 4)
+
+/*
+	Regression 4: a long search blocked by a transient movable (such as a loose ore box sealing a
+	1-wide corridor) must not cache a poisoned reachability component in the dispatcher.
+*/
+/datum/unit_test/npc_borg_trap_movable_block_no_component_cache/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	var/turf/goal = npc_test_rock_rig(T, 3, 2, FALSE, TRUE)
+	var/turf/choke1 = locate(T.x + 1, T.y, T.z)
+	var/turf/choke2 = locate(T.x + 2, T.y, T.z)
+	// Two boxes back-to-back in a 1-wide corridor cannot be pushed.
+	var/obj/structure/ore_box/b1 = new(choke1)
+	var/obj/structure/ore_box/b2 = new(choke2)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	var/datum/npc_actor/A = J.brain.actor
+	SSnpc_units.path_queue = list()
+	SSnpc_units.dispatcher.forget_component_at(T)
+	A.in_tick = TRUE
+	A.api_walk_to(goal, TRUE, TRUE, NPC_ROUTE_WORK)
+	npc_test_serve_queue()
+	A.in_tick = FALSE
+	if(SSnpc_units.dispatcher.component_of(T))
+		fail("a long search blocked by loose ore boxes cached a disconnected component")
+	qdel(b1)
+	qdel(b2)
+	qdel(J.body)
+	npc_test_clear(T, 12)
+
+/*
+	Regression 5: pick_face ranks plain rock across the whole viewport and prefers a solid rock
+	wall over an isolated 1-tile pillar; give_up_box resets box_parked.
+*/
+/datum/unit_test/npc_borg_trap_plain_face_prefers_solid_wall/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 6)
+	// Isolated plain pillar adjacent west (0 mineral neighbours).
+	var/turf/pillar_t = get_step(T, WEST)
+	pillar_t.ChangeTurf(/turf/unsimulated/mineral)
+	var/turf/unsimulated/mineral/pillar = pillar_t
+	pillar.busy = FALSE
+	pillar.mineral = null
+	// Solid plain rock wall adjacent east (3 mineral neighbours).
+	var/turf/wall_face_t = get_step(T, EAST)
+	for(var/turf/R in list(wall_face_t, get_step(wall_face_t, NORTH), get_step(wall_face_t, SOUTH), get_step(wall_face_t, EAST)))
+		R.ChangeTurf(/turf/unsimulated/mineral)
+		var/turf/unsimulated/mineral/M = R
+		M.busy = FALSE
+		M.mineral = null
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	var/turf/picked = J.pick_face()
+	if(picked != wall_face_t)
+		fail("pick_face chose [picked] at ([picked ? picked.x : 0],[picked ? picked.y : 0]) instead of the solid rock wall at ([wall_face_t.x],[wall_face_t.y])")
+	// give_up_box resets box_parked.
+	var/obj/structure/ore_box/box = new(get_step(T, NORTH))
+	J.ore_box = box
+	J.box_parked = TRUE
+	J.give_up_box("test_reset")
+	if(J.box_parked)
+		fail("give_up_box left box_parked TRUE")
+	qdel(box)
+	qdel(J.body)
+	npc_test_clear(T, 6)

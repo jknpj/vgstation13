@@ -191,8 +191,9 @@ var/datum/subsystem/npc_units/SSnpc_units
 				dispatcher.remember_route(goal, path)
 			A.begin_path(path)
 		else
-			// A search that ran out of tiles, not of budget, has seen every tile the unit can walk to.
-			if(dispatcher && isnull(S.result) && !S.exclude && S.expanded < S.max_nodes)
+			// A search that ran out of tiles, not of budget, has seen every tile the unit can walk to,
+			// unless a transient movable (such as an unpushable ore box) severed the corridor.
+			if(dispatcher && isnull(S.result) && !S.exclude && !S.blocked_by_movable && S.expanded < S.max_nodes)
 				dispatcher.remember_component(S.closed)
 			A.last_error = "no engine route to ([goal.x],[goal.y],[goal.z])"
 			A.last_path_ms = 0

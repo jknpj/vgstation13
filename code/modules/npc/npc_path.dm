@@ -197,17 +197,24 @@
 	if(sdir & (sdir - 1))
 		return FALSE
 	var/turf/beyond = get_step(dest, sdir)
-	return beyond && !istype(beyond, /turf/space) && npc_turf_free(beyond)
+	if(!beyond || istype(beyond, /turf/space) || !npc_turf_free(beyond))
+		return FALSE
+	// Never shove a loose ore box onto the processing line input, where it cannot be pushed further.
+	if(beyond == npc_line_input_of(mover))
+		return FALSE
+	return TRUE
 
 /// Repairs an engine route around tiles the body cannot cross (plastic flaps and other
 /// Cross() refusals the engine ignores): each blocked stretch becomes a short local detour
 /// that honours the body's own crossing, rejoining the route further on. Null if a stretch
-/// cannot be bypassed.
+/// cannot be bypassed within the total node/tick budget (falling back to the sliced queue).
 /proc/npc_repair_path(var/mob/living/mover, var/list/path, var/mob/opener = null)
 	if(!mover || !length(path))
 		return null
 	var/list/out = list()
 	var/turf/prev = get_turf(mover)
+	var/nodes_left = NPC_PATH_REPAIR_NODES
+	var/usage_at_start = world.tick_usage
 	var/i = 1
 	while(i <= length(path))
 		var/turf/T = path[i]
@@ -218,13 +225,26 @@
 			continue
 		var/list/detour = null
 		var/j
-		for(j = i + 1 to min(length(path), i + NPC_PATH_REPAIR_LOOKAHEAD))
+		var/max_j = min(length(path), i + NPC_PATH_REPAIR_LOOKAHEAD)
+		for(j = i + 1 to max_j)
+			if(nodes_left <= 0)
+				return null
 			var/turf/rejoin = path[j]
 			if(!npc_turf_walkable(rejoin))
 				continue
-			detour = npc_find_path(mover, rejoin, NPC_PATH_REPAIR_NODES, opener, FALSE, null, prev)
-			if(length(detour))
+			var/datum/npc_search/S = new(mover, rejoin, nodes_left, opener, FALSE, null, prev)
+			S.advance(nodes_left + 1)
+			var/budget_before = nodes_left
+			nodes_left -= S.expanded
+			if(length(S.result))
+				detour = S.result
 				break
+			// Exhausting the open set without hitting the node cap proves `prev` is sealed off
+			// from this stretch; trying further rejoin tiles will fail the same way.
+			if(S.expanded < budget_before)
+				return null
+			if(TICK_CHECK || world.tick_usage < usage_at_start || world.tick_usage - usage_at_start > npc_search_slice_pct)
+				return null
 		if(!length(detour))
 			return null
 		out += detour

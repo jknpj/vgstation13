@@ -26,6 +26,9 @@
 	var/expanded = 0
 	/// advance() calls that did work (for the long-search log line).
 	var/slices = 0
+	/// TRUE when at least one step was refused because of a transient movable (loose box or mob).
+	/// A miss that hit a movable blocker does not prove a static disconnected component.
+	var/blocked_by_movable = FALSE
 	var/done = FALSE
 	/// The route (excluding the start), or null when there is none.
 	var/list/result = null
@@ -137,6 +140,17 @@
 		. = 2
 	else
 		. = npc_can_step(mover, cur, next, opener, mobs_block, exclude) ? 1 : 0
+		if(!. && next && next != exclude && !next.density && !istype(next, /turf/space) && !istype(next, /turf/unsimulated/wall))
+			for(var/atom/movable/AM in next)
+				if(!AM.density)
+					continue
+				if(ismob(AM))
+					if(mobs_block)
+						blocked_by_movable = TRUE
+						break
+				else if(!AM.anchored)
+					blocked_by_movable = TRUE
+					break
 	if(!(locate(/obj/structure/ore_box) in next))
 		pass[next] = .
 

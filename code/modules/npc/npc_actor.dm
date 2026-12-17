@@ -649,13 +649,15 @@
 				return FALSE
 			break
 		// Tow only on open ground (the user's rule): leave the box on this open tile before a
-		// one-tile passage, so it can never end up between the unit and the way back.
+		// one-tile passage, so it can never end up between the unit and the way back. Never
+		// drop it where the release rule refuses (the line approach, a lane cut, a running belt).
 		if(park_before_narrow && body.pulling && !npc_open_ground(next_turf))
-			if(npc_open_ground(get_turf(body.pulling)))
+			var/turf/tow_turf = get_turf(body.pulling)
+			if(npc_open_ground(tow_turf) && npc_can_release_box(body, get_turf(body), tow_turf))
 				api_release()
 				tow_released_on_walk = TRUE
 			else
-				// The box is not on open ground: take it there before it is left.
+				// The box is not on releasable open ground: take it there before it is left.
 				stop_walk()
 				tow_needs_parking = TRUE
 				return FALSE
