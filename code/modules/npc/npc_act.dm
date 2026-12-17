@@ -26,23 +26,28 @@
 	return NPC_ACT_DONE
 
 /// Bridges tgui's `ui_act`, which needs an open window (`tgui/external.dm:95`,
-/// `shuttle_computers.dm:503-530`): the "select" and "send" actions with their own gates.
+/// `shuttle_computers.dm:561-605`): the "select" and "send" actions with their own gates.
 /obj/machinery/computer/shuttle_control/proc/npc_act(var/mob/living/silicon/robot/npc_unit/U, var/obj/docking_port/destination/port)
 	if(!istype(U)) // only NPC units, never a player's mob
 		return NPC_ACT_REFUSED
 	var/reason = U.npc_act_gate(src)
 	var/code = NPC_FAIL_GATE
-	if(!reason && !allow_silicons) // :496
+	if(!reason && (stat & (NOPOWER|BROKEN|FORCEDISABLE))) // computer.dm:45, tgui/states/default.dm:51
+		reason = "[src] is unpowered or broken"
+	if(!reason && is_pulselocked(U)) // machinery.dm:597
+		reason = "[src] is locked against silicons"
+	if(!reason && !allow_silicons) // shuttle_computers.dm:565
 		reason = "[src] refuses silicons"
-	if(!reason && !allowed(U)) // :504, :526
+	if(!reason && !allowed(U)) // shuttle_computers.dm:576, :600
 		reason = "no access to [src]"
-	if(!reason && (!port || !(port in all_docking_ports))) // :507
+	if(!reason && (!port || !(port in all_docking_ports))) // shuttle_computers.dm:579
 		reason = "[port] is not a docking port"
 		code = NPC_FAIL_UNSUPPORTED
 	if(reason)
 		U.npc_act_reason = reason
 		U.npc_act_code = code
 		return NPC_ACT_REFUSED
-	selected_port = port // :510
-	try_move(U) // :529
+	selected_port = port // shuttle_computers.dm:582
+	procgen_target = null // shuttle_computers.dm:583
+	try_move(U) // shuttle_computers.dm:603
 	return NPC_ACT_DONE

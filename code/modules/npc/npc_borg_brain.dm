@@ -117,8 +117,9 @@
 	body.register_event(/event/living_login, src, nameof(src::on_login()))
 	body.register_event(/event/death, src, nameof(src::on_death()))
 	// The subsystem owns the tick: no per-unit sleep loop.
-	SSnpc_units.units |= src
-	SSnpc_units.can_fire = 1
+	if(!(src in SSnpc_units.units))
+		SSnpc_units.units.Add(src)
+	SSnpc_units.refresh_scheduling()
 	return TRUE
 
 /datum/npc_borg_brain/proc/on_login(mob/user)
@@ -133,7 +134,7 @@
 	halted = TRUE
 	halt_reason = reason
 	SSnpc_units.units -= src
-	SSnpc_units.can_fire = length(SSnpc_units.units) ? 1 : 0
+	SSnpc_units.refresh_scheduling()
 	if(actor)
 		actor.stop_walk()
 	if(SSnpc_units.dispatcher)
@@ -205,7 +206,7 @@
 			if(!N || !isnull(depth[N]) || !npc_can_step(mover, T, N, mover))
 				continue
 			depth[N] = depth[T] + 1
-			queue += N
+			queue.Add(N)
 	return null
 
 /// A hostile that can hurt: it has a melee attack, or a ranged one.
@@ -347,7 +348,7 @@
 					clear_recharge_report()
 				}
 				// A target requested over a live walk gets this think: the replaced walk is
-				// planned inside the think's own path budget (tg's update_movement_target).
+				// planned inside the think's own path budget.
 				if(actor.retarget_target)
 				{
 					actor.paths_this_think = 0
@@ -499,7 +500,7 @@
 			if(!N || seen[N] || !npc_can_step(body, T, N, body, TRUE))
 				continue
 			seen[N] = TRUE
-			queue += N
+			queue.Add(N)
 	return fallback
 
 /datum/npc_borg_brain/proc/should_recharge()
@@ -550,14 +551,9 @@
 /// A surviving dock on the job's home z-level, then the station as a fallback: a destroyed
 /// outpost dock must not strand the unit.
 /datum/npc_borg_brain/proc/find_replacement_dock()
-	var/list/zs = list()
-	if(job)
-		zs += job.home_z()
-		var/datum/npc_borg_job/miner/miner_job = job
-		if(istype(miner_job) && miner_job.station_z)
-			zs += miner_job.station_z
-	else if(body)
-		zs += body.z
+	var/list/zs = job ? job.home_zs() : list()
+	if(!length(zs) && body)
+		zs.Add(body.z)
 	for(var/z in zs)
 		for(var/obj/machinery/recharge_station/npc_dock/D in npc_docks)
 			if(D.gcDestroyed || D.z != z)

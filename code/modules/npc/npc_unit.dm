@@ -8,7 +8,7 @@
 
 /mob/living/silicon/robot/npc_unit
 	/// Brain driving this chassis.
-	var/npc_brain = null // /datum/npc_borg_brain (declared later; kept untyped to allow the cycle)
+	var/datum/npc_borg_brain/npc_brain = null
 	/// Recharge dock assigned at spawn.
 	var/obj/machinery/recharge_station/npc_dock/npc_dock = null
 	/// Why the last `npc_act` on an object was refused, and its structured code.
@@ -40,4 +40,4 @@
 /// Stops the brain without touching the chassis. Used by despawn and by the brain itself.
 /mob/living/silicon/robot/npc_unit/proc/stop_brain()
 	if(npc_brain)
-		npc_brain:halt("chassis stopped")
+		npc_brain.halt("chassis stopped")

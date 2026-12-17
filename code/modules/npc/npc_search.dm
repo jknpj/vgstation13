@@ -1,6 +1,6 @@
-/// One cardinal A* search that can be advanced across subsystem fires. Modelled on tg's
-/// navmap DM search: a binary heap with a position index, a per-search crossing cache, and
-/// ties broken toward the node that has travelled further.
+/// One cardinal A* search that can be advanced across subsystem fires: a binary heap with
+/// a position index, a per-search crossing cache, and ties broken toward the node that has
+/// travelled further.
 /datum/npc_search
 	var/atom/movable/mover
 	var/mob/opener
@@ -43,8 +43,6 @@
 	var/list/closed = list()
 	var/list/pass = list()
 
-#define NPC_SEARCH_BEFORE(A, B) (f[A] < f[B] || (f[A] == f[B] && g[A] > g[B]))
-
 /datum/npc_search/New(var/atom/movable/mover, var/turf/goal, var/max_nodes = NPC_PATH_NODE_LIMIT, var/mob/opener = null, var/mobs_block = FALSE, var/turf/exclude = null, var/turf/from = null, var/weight = 1, var/dig_cap = 0)
 	src.mover = mover
 	src.goal = goal
@@ -73,6 +71,25 @@
 		max_y = max(start.y, goal.y) + dig_cap
 	push(start, null, 0, 0)
 
+/datum/npc_search/Destroy()
+	mover = null
+	opener = null
+	start = null
+	goal = null
+	exclude = null
+	drill = null
+	dug = null
+	movable_blocks = null
+	result = null
+	heap = null
+	heap_pos = null
+	g = null
+	f = null
+	parent = null
+	closed = null
+	pass = null
+	return ..()
+
 /datum/npc_search/proc/push(var/turf/T, var/turf/from_turf, var/cost, var/dug_count = 0)
 	if(closed[T])
 		return
@@ -85,7 +102,7 @@
 	parent[T] = from_turf
 	var/i = heap_pos[T]
 	if(!i)
-		heap += T
+		heap.Add(T)
 		i = heap.len
 		heap_pos[T] = i
 	sift_up(i)
@@ -132,17 +149,17 @@
 	closed[top] = TRUE
 	return top
 
-/// Cardinal crossing class, cached per destination: 0 blocked, 1 walk, 2 dig (rock the drill opens,
-/// only in a dig search). A tile holding an ore box is not cached: whether it can be pushed depends
-/// on the direction of the step.
+/// Cardinal crossing class, cached per destination: NPC_STEP_BLOCKED, NPC_STEP_WALK, or
+/// NPC_STEP_DIG (rock the drill opens, only in a dig search). A tile holding an ore box is
+/// not cached: whether it can be pushed depends on the direction of the step.
 /datum/npc_search/proc/can_pass(var/turf/cur, var/turf/next)
 	var/cached = pass[next]
 	if(!isnull(cached))
 		return cached
 	if(dig_cap && next != exclude && next.density && npc_rock_diggable(next))
-		. = 2
+		. = NPC_STEP_DIG
 	else
-		. = npc_can_step(mover, cur, next, opener, mobs_block, exclude) ? 1 : 0
+		. = npc_can_step(mover, cur, next, opener, mobs_block, exclude) ? NPC_STEP_WALK : NPC_STEP_BLOCKED
 		if(!. && next && next != exclude && !next.density && !istype(next, /turf/space) && !istype(next, /turf/unsimulated/wall))
 			for(var/atom/movable/AM in next)
 				if(!AM.density)
@@ -195,11 +212,11 @@
 			if(dig_cap && (next.x < min_x || next.x > max_x || next.y < min_y || next.y > max_y))
 				continue
 			var/step_class = can_pass(cur, next)
-			if(!step_class)
+			if(step_class == NPC_STEP_BLOCKED)
 				continue
 			var/dug_count = dug[cur]
 			var/step_cost = 1
-			if(step_class == 2)
+			if(step_class == NPC_STEP_DIG)
 				// A dig costs more than an open step, so an open route of similar length stays preferred.
 				dug_count++
 				if(dug_count > dig_cap)
@@ -222,14 +239,12 @@
 	var/list/rev = list()
 	var/turf/w = end
 	while(w && w != start)
-		rev += w
+		rev.Add(w)
 		w = parent[w]
 	var/list/out = list()
 	for(var/i = rev.len to 1 step -1)
-		out += rev[i]
+		out.Add(rev[i])
 	return out
-
-#undef NPC_SEARCH_BEFORE
 
 /// The one long (engine-queue) search: walk-only by construction, whatever the purpose of the walk.
 /proc/npc_new_long_search(var/atom/movable/mover, var/turf/goal, var/mob/opener = null, var/turf/exclude = null)

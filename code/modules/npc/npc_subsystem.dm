@@ -13,14 +13,41 @@
 	- one latejoin notice when a player joins the unit's job after a deployment.
 */
 
+/// Bumped when the map changes everywhere at once (a rebuilt fixture in a test): every remembered walkable
+/// area older than it is stale. A dig retires only the areas it touches (dispatcher map_changed).
+var/global/npc_map_version = 0
+/// The slice limit the searches use (a variable so a unit test can open it, like CURRENT_TICKLIMIT).
+var/global/npc_search_slice_pct = NPC_SEARCH_SLICE_TICK_PCT
+/// Every live unit, so spawn/despawn and the lowpop policy have one registry.
+var/global/list/npc_units = list()
+/// Every recharge dock in the world, so a unit can be moved to a surviving one.
+var/global/list/npc_docks = list()
+/// Most recently deployed unit, for the spawn proc's callers and the unit tests.
+var/global/mob/living/silicon/robot/npc_unit/npc_last_spawned = null
+
+/// Claim helpers kept for the miner code, backed by the shared dispatcher (one claim table
+/// for every atom: boxes, rock faces, docks, later patients and machines).
+/proc/npc_box_taken(var/atom/A, var/datum/claimant)
+	if(!SSnpc_units || !SSnpc_units.dispatcher)
+		return FALSE
+	return SSnpc_units.dispatcher.taken(A, claimant)
+
+/proc/npc_claim_box(var/atom/A, var/datum/claimant)
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.claim(A, claimant)
+
+/proc/npc_release_box(var/atom/A, var/datum/claimant)
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.release(A, claimant)
+
 var/datum/subsystem/npc_units/SSnpc_units
 
 /datum/subsystem/npc_units
 	name = "NPC Units"
 	wait = NPC_THINK_WAIT
 	flags = SS_NO_INIT | SS_KEEP_TIMING
-	priority = SS_PRIORITY_MOB
-	display_order = SS_DISPLAY_MOB
+	priority = SS_PRIORITY_NPC_UNITS
+	display_order = SS_DISPLAY_NPC_UNITS
 
 	var/list/units = list()
 	var/list/currentrun = list()
@@ -68,7 +95,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 
 /// Only schedule the subsystem while a brain is registered.
 /datum/subsystem/npc_units/proc/refresh_scheduling()
-	can_fire = length(units) ? 1 : 0
+	can_fire = length(units) ? TRUE : FALSE
 
 /// One pass over the registered brains. Split from `fire()` so a test can tick the loop
 /// without touching the MC pause/bookkeeping state.
@@ -97,14 +124,14 @@ var/datum/subsystem/npc_units/SSnpc_units
 				entry[4] = 0
 				entry[5] = null
 			return TRUE
-	path_queue += list(list(A, goal, key, 0, null))
+	path_queue.Add(list(list(A, goal, key, 0, null)))
 	return TRUE
 
 /// Appends one well-formed queue entry: list(A, goal, key, tries, search). Never append scalars.
 /datum/subsystem/npc_units/proc/requeue_path(var/datum/npc_actor/A, var/turf/goal, var/obj/item/weapon/card/id/key, var/tries = 0)
 	if(!A || !goal || !key)
 		return
-	path_queue += list(list(A, goal, key, tries, null))
+	path_queue.Add(list(list(A, goal, key, tries, null)))
 
 /// TRUE while this actor has a route waiting in the queue.
 /datum/subsystem/npc_units/proc/has_pending_path(var/datum/npc_actor/A)
@@ -122,7 +149,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 		var/list/entry = path_queue[1]
 		var/datum/npc_actor/A = entry[1]
 		// Drop entries whose owner stopped while they waited.
-		if(!A || !A.body || A.body.gcDestroyed || (A.owner && A.owner:halted))
+		if(!A || !A.body || A.body.gcDestroyed || (A.owner && A.owner.halted))
 			path_queue.Cut(1, 2)
 			continue
 		if(MC_TICK_CHECK)
@@ -159,7 +186,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 			var/list/join = npc_find_path(A.body, S.start, NPC_PATH_NODE_LIMIT, A.body)
 			path = join ? join + path : null
 		// The unit may have stopped while the search ran.
-		if(!A || !A.body || A.body.gcDestroyed || (A.owner && A.owner:halted))
+		if(!A || !A.body || A.body.gcDestroyed || (A.owner && A.owner.halted))
 			continue
 		if(islist(path) && length(path))
 			// A sliced search may cross tiles this body cannot: validate here, exactly as the
@@ -194,7 +221,8 @@ var/datum/subsystem/npc_units/SSnpc_units
 			// A search that ran out of tiles, not of budget, has seen every tile the unit can walk to,
 			// unless a transient movable (such as an unpushable ore box) or the mover's own tow
 			// pinning it on the start tile severed the corridor.
-			var/pinned_on_start = (S.expanded <= 1 && ismob(S.mover) && S.mover:pulling)
+			var/mob/mover_mob = ismob(S.mover) ? S.mover : null
+			var/pinned_on_start = (S.expanded <= 1 && mover_mob && mover_mob.pulling)
 			if(dispatcher && isnull(S.result) && !S.exclude && !S.blocked_by_movable && !pinned_on_start && S.expanded < S.max_nodes)
 				dispatcher.remember_component(S.closed)
 				dispatcher.remember_pocket(goal, A.body)
@@ -231,10 +259,24 @@ var/datum/subsystem/npc_units/SSnpc_units
 	var/latejoin_reported = FALSE
 	/// Job title -> current_positions at the time the first unit deployed.
 	var/list/deployed_positions = null
+	/// Station `/datum/job` types currently covered by deployed units.
+	var/list/deployed_job_types = list()
 	#if UNIT_TESTS_ENABLED
 	/// Test seam: let a fixture line be considered without building map areas.
 	var/allow_any_line_area = FALSE
 	#endif
+
+/datum/npc_dispatcher/Destroy()
+	claims = null
+	claim_deadline = null
+	map_cache = null
+	components = null
+	sealed_pockets = null
+	route_cache = null
+	bad_endpoints = null
+	deployed_positions = null
+	deployed_job_types = null
+	return ..()
 
 /// A walkable area from an exhaustive long-search miss: the turfs the search could reach.
 /datum/npc_dispatcher/proc/remember_component(var/list/reached)
@@ -251,7 +293,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 		min_y = min(min_y, T.y)
 		max_y = max(max_y, T.y)
 		zed = T.z
-	components += list(list(reached, npc_map_version, world.time, min_x, max_x, min_y, max_y, zed))
+	components.Add(list(list(reached, npc_map_version, world.time, min_x, max_x, min_y, max_y, zed)))
 	while(length(components) > NPC_REACH_CACHE_MAX)
 		components.Cut(1, 2)
 
@@ -288,7 +330,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 			if(!N || seen[N] || !npc_can_step(mover, cur, N, mover))
 				continue
 			seen[N] = TRUE
-			queue += N
+			queue.Add(N)
 	var/min_x = world.maxx
 	var/max_x = 0
 	var/min_y = world.maxy
@@ -299,7 +341,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 		max_x = max(max_x, T.x)
 		min_y = min(min_y, T.y)
 		max_y = max(max_y, T.y)
-	sealed_pockets += list(list(seen, npc_map_version, world.time, min_x, max_x, min_y, max_y, zed))
+	sealed_pockets.Add(list(list(seen, npc_map_version, world.time, min_x, max_x, min_y, max_y, zed)))
 	while(length(sealed_pockets) > NPC_POCKET_CACHE_MAX)
 		sealed_pockets.Cut(1, 2)
 
@@ -544,28 +586,38 @@ var/datum/subsystem/npc_units/SSnpc_units
 
 /// Records the staffing snapshot at deployment. A player who was already in the job when
 /// the unit deployed is not a "latejoin"; only a later increase is.
-/datum/npc_dispatcher/proc/note_deployment()
+/datum/npc_dispatcher/proc/note_deployment(var/datum/npc_borg_job/npc_job = null)
 	if(!job_master)
 		return
+	var/job_type = npc_job ? npc_job.station_job_type() : /datum/job/mining
+	if(!job_type)
+		return
+	if(!(job_type in deployed_job_types))
+		deployed_job_types.Add(job_type)
 	if(!deployed_positions)
 		deployed_positions = list()
 	for(var/datum/job/J in job_master.occupations)
-		if(!istype(J, /datum/job/mining))
+		if(!istype(J, job_type))
 			continue
 		if(!isnull(deployed_positions[J.title]))
 			continue
 		deployed_positions[J.title] = J.current_positions
 
-/// Player takeover notice: a real player joined the unit's job after it deployed.
+/// Player takeover notice: a real player joined a deployed unit's job after deployment.
 /datum/npc_dispatcher/proc/think()
 	prune()
 	if(world.time < next_latejoin_time)
 		return
 	next_latejoin_time = world.time + NPC_LATEJOIN_CHECK
-	if(latejoin_reported || !job_master || !deployed_positions)
+	if(latejoin_reported || !job_master || !deployed_positions || !length(deployed_job_types))
 		return
 	for(var/datum/job/J in job_master.occupations)
-		if(!istype(J, /datum/job/mining))
+		var/matched = FALSE
+		for(var/job_type in deployed_job_types)
+			if(istype(J, job_type))
+				matched = TRUE
+				break
+		if(!matched)
 			continue
 		var/baseline = deployed_positions[J.title]
 		if(isnull(baseline) || J.current_positions <= baseline)

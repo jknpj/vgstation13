@@ -1,15 +1,15 @@
 /*
 	NPC crew units: shared constants.
 
-	Every threshold below is a decision with a reason. Behaviour code must not carry
-	bare numbers (project rule: `_rules/npc-sem-numeros-magicos`).
+	Every threshold below is a named constant with a documented reason so behaviour code
+	never carries bare tuning numbers.
 */
 
 /// Structured failure code: the local search found no route (never parse last_error text).
 #define NPC_FAIL_NO_ROUTE "no route"
 /// Structured failure code: an action's player gate refused the call.
 #define NPC_FAIL_GATE "gate"
-/// Dig outcomes read through pi_dig_result(): the rock gave way, it did not, or none yet.
+/// Dig outcomes read through api_dig_result(): the rock gave way, it did not, or none yet.
 #define NPC_DIG_DONE "done"
 #define NPC_DIG_FAILED "failed"
 #define NPC_DIG_NONE "none"
@@ -24,11 +24,55 @@
 #define NPC_FAIL_UNSUPPORTED "unsupported"
 /// Structured failure code: a module the action needs cannot be held (module lock, too little charge, no slot).
 #define NPC_FAIL_NO_TOOL "no tool"
-#define NPC_FAIL_BLOCKED "blocked" /// A step is blocked by something that can move (a box, a mob); retry later, the goal is not a dead end.
-#define NPC_ABANDON_RECHECK_DS 50 /// How often an abandoned goal is re-checked with a fresh local search.
-#define NPC_OUTPOST_DOCK_RADIUS 10 /// How far from the line the outpost recharge dock may be placed.
+/// A step is blocked by something that can move (a box, a mob); retry later, the goal is not a dead end.
+#define NPC_FAIL_BLOCKED "blocked"
+/// How often an abandoned goal is re-checked with a fresh local search.
+#define NPC_ABANDON_RECHECK_DS 50
+/// How far from the line the outpost recharge dock may be placed.
+#define NPC_OUTPOST_DOCK_RADIUS 10
 /// Orthogonal components of a diagonal direction, for the Adjacent() corner rule.
 #define NPC_ORTHOGONALS_OF(d) list((d) & (NORTH|SOUTH), (d) & (EAST|WEST))
+/// Binary-heap comparator for `datum/npc_search`: lower f first, higher g breaks ties.
+#define NPC_SEARCH_BEFORE(A, B) (f[A] < f[B] || (f[A] == f[B] && g[A] > g[B]))
+
+/// Step classifications for pathfinding (`npc_step_class` and `datum/npc_search/can_pass`).
+#define NPC_STEP_BLOCKED 0
+#define NPC_STEP_WALK 1
+#define NPC_STEP_DIG 2
+
+/// Lane reachability outcomes (`npc_lane_reaches`).
+#define NPC_LANE_EXHAUSTED -1
+#define NPC_LANE_BLOCKED 0
+#define NPC_LANE_REACHABLE 1
+
+/// Machinery weld state used when preparing a recharge dock (`machinery.dm:140`: anchored and welded).
+#define NPC_DOCK_STATE_WELDED 2
+
+/// Conveyor switch positions and direction locks (`conveyor2.dm:424,426`).
+#define NPC_CONVEYOR_REVERSE -1
+#define NPC_CONVEYOR_OFF 0
+#define NPC_CONVEYOR_FORWARD 1
+
+/// Admin status popup window dimensions.
+#define NPC_STATUS_POPUP_WIDTH 520
+#define NPC_STATUS_POPUP_HEIGHT 320
+
+/// Minimum distance from a line input when stepping an empty box clear of it.
+#define NPC_STEP_AWAY_DIST 2
+/// Opposite walkable sides defining a one-wide passage (`npc_turf_one_wide_passage`).
+#define NPC_PASSAGE_OPPOSITE_SIDES 2
+
+/// Miner job state labels.
+#define MINER_STATE_RESOLVE "resolving"
+#define MINER_STATE_GEAR "gearing up"
+#define MINER_STATE_TO_OUTPOST "to outpost"
+#define MINER_STATE_GET_BOX "getting a box"
+#define MINER_STATE_MINE "mining"
+#define MINER_STATE_DUMP "dumping"
+#define MINER_STATE_HAUL "hauling"
+#define MINER_STATE_DELIVER "delivering"
+#define MINER_STATE_RECHARGE "recharging"
+#define MINER_STATE_STANDBY "standing by"
 
 /// Perception matches a player's viewport: 15x15 tiles.
 #define NPC_VIEW_RANGE 7
@@ -46,8 +90,6 @@
 #define NPC_PATHS_PER_THINK 1
 /// Nodes the local A* may expand before giving up (cost paid by us, not by the pool).
 #define NPC_PATH_NODE_LIMIT 250
-/// Step budget for one engine path search (the deploy route across the station).
-#define NPC_LONG_PATH_BUDGET 500
 /// Re-searches allowed when an engine route crosses an atom the body cannot cross.
 #define NPC_PATH_EXCLUDES 3
 /// Tiles an incremental walk moves per subsystem fire.
@@ -68,8 +110,8 @@
 #define NPC_THREAT_CLEAR_TICKS 100
 /// Longest walk command before the actor gives up and re-plans.
 #define NPC_WALK_TIMEOUT 120 SECONDS
-/// Consecutive thinks without a step before a walk fails (tg's pathing failures): 120 s at
-/// NPC_THINK_WAIT (10 ds per think), the same budget the wall-clock walk timeout allows.
+/// Consecutive thinks without a step before a walk fails: 120 s at NPC_THINK_WAIT
+/// (10 ds per think), matching the walk timeout budget.
 #define NPC_MAX_PATHING_FAILURES 120
 /// Reserved for deploy-scale checks; long routes are tried locally first now.
 #define NPC_LONG_PATH_DISTANCE 24
@@ -114,8 +156,8 @@
 #define NPC_DIG_SKIP_TIME 50
 /// Haul waits before an input held by another unit's box is treated as a bad line.
 #define NPC_LINE_BUSY_WAITS 30
-/// Route purposes (design-correction section 2.1). The caller declares the purpose; only WORK may
-/// dig. Walking is travel, digging is work: every other purpose is walk-only.
+/// Route purposes. The caller declares the purpose; only WORK may dig. Walking is travel,
+/// digging is work: every other purpose is walk-only.
 #define NPC_ROUTE_WALK "walk"
 #define NPC_ROUTE_HAUL "haul"
 #define NPC_ROUTE_RECHARGE "recharge"
@@ -128,19 +170,19 @@
 #define NPC_DIG_DETOUR_FACTOR 2
 /// ...plus this slack, so a short target is walked to within one screen.
 #define NPC_DIG_DETOUR_SLACK NPC_VIEW_RANGE
+/// How far from its parked ore box a miner may operate. One concept: the travel dig cap is tied to
+/// it, and the dump step re-parks the box when the work is farther than this.
+#define NPC_WORK_RADIUS_FROM_BOX 6
 /// Rock tiles one travel route may dig: as far as work may stray from the box (one concept, one number).
 #define NPC_DIG_ROUTE_CAP NPC_WORK_RADIUS_FROM_BOX
 /// Nodes the bounded dig search may expand: the padded box around start and goal, about 340.
 #define NPC_DIG_SEARCH_NODES ((2 * NPC_DIG_ROUTE_CAP + 1) * (2 * NPC_DIG_ROUTE_CAP + 1) * 2)
-/// Walk result channel (I3): callers that only ask "did it not arrive" keep working, and callers
+/// Walk result channel: callers that only ask "did it not arrive" keep working, and callers
 /// that may give a goal up read last_walk_result to tell a definitive failure from a queued or
 /// still-moving route.
 #define NPC_WALK_FAILED 0
 #define NPC_WALK_ARRIVED 1
 #define NPC_WALK_MOVING 2
-/// How far from its parked ore box a miner may operate. One concept: the travel dig cap is tied to
-/// it, and the dump step re-parks the box when the work is farther than this.
-#define NPC_WORK_RADIUS_FROM_BOX 6
 /// Thinks one re-park of the box (the tow to the open ground nearest the work) may take before the unit
 /// leaves the box where it is and goes back to work.
 #define NPC_REPARK_THINKS 40
@@ -244,7 +286,6 @@
 #define NPC_EXHAUSTED_RETRY_DS 50
 /// Heuristic weight for long searches: a slightly longer route for far fewer nodes.
 #define NPC_LONG_SEARCH_WEIGHT 1.2
-/// How far a unit may stand from a cached route and still join it with a local walk.
 /// Estimated deciseconds of walking per tile of straight-line distance home (path detours included).
 #define NPC_RETURN_DS_PER_TILE 20
 /// How long a measured walking route home is trusted before it is measured again (deciseconds).
@@ -262,6 +303,7 @@
 #define NPC_RESUME_RADIUS 5
 /// Search budget for the nearest open-ground tile to leave a towed box on.
 #define NPC_PARK_SEARCH_NODES 200
+/// How far a unit may stand from a cached route and still join it with a local walk.
 #define NPC_ROUTE_JOIN_RADIUS 12
 /// How long a vein the unit has seen stays in its memory (deciseconds), and how many it remembers.
 #define NPC_ORE_MEMORY_DS 3000
@@ -280,7 +322,7 @@
 /// Budget for the decision (non-walking) part of a think, in milliseconds.
 #define NPC_THINK_BUDGET_MS 200
 /// Structured trace line per think. Off in production; budget violations log regardless.
-#define NPC_TRACE_ENABLED 0
+#define NPC_TRACE_ENABLED FALSE
 #define NPC_TRACE_PREFIX "NPCTRACE"
 /// Charge station subtype used by units (additive; the base station is untouched).
 #define NPC_DOCK_TYPE /obj/machinery/recharge_station/npc_dock
@@ -296,36 +338,7 @@
 #define NPC_POCKET_FLOOD_NODES 200
 /// Sealed pockets remembered at once.
 #define NPC_POCKET_CACHE_MAX 12
-/// Bumped when the map changes everywhere at once (a rebuilt fixture in a test): every remembered walkable
-/// area older than it is stale. A dig retires only the areas it touches (dispatcher map_changed).
-var/global/npc_map_version = 0
-/// The slice limit the searches use (a variable so a unit test can open it, like CURRENT_TICKLIMIT).
-var/global/npc_search_slice_pct = NPC_SEARCH_SLICE_TICK_PCT
-
 /// How long a walk search that missed is not repeated for the same goal from the same tile (deciseconds).
 #define NPC_WALK_MISS_TTL 50
 /// Goals whose miss one actor remembers.
 #define NPC_WALK_MISS_MAX 8
-
-/// Every live unit, so spawn/despawn and the lowpop policy have one registry.
-var/global/list/npc_units = list()
-/// Every recharge dock in the world, so a unit can be moved to a surviving one.
-var/global/list/npc_docks = list()
-/// Most recently deployed unit, for the spawn proc's callers and the unit tests.
-var/global/mob/living/silicon/robot/npc_unit/npc_last_spawned = null
-
-/// Claim helpers kept for the miner code, backed by the shared dispatcher (one claim table
-/// for every atom: boxes, rock faces, docks, later patients and machines).
-/proc/npc_box_taken(var/atom/A, var/datum/claimant)
-	if(!SSnpc_units || !SSnpc_units.dispatcher)
-		return FALSE
-	return SSnpc_units.dispatcher.taken(A, claimant)
-
-/proc/npc_claim_box(var/atom/A, var/datum/claimant)
-	if(SSnpc_units && SSnpc_units.dispatcher)
-		SSnpc_units.dispatcher.claim(A, claimant)
-
-/proc/npc_release_box(var/atom/A, var/datum/claimant)
-	if(SSnpc_units && SSnpc_units.dispatcher)
-		SSnpc_units.dispatcher.release(A, claimant)
-

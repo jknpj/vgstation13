@@ -69,7 +69,7 @@
 			if(!input_turf || istype(input_turf, /turf/space) || !npc_input_haulable(input_turf))
 				continue
 			var/dist = from ? get_dist(from, input_turf) : 0
-			candidates += list(list(M, input_turf, dist))
+			candidates.Add(list(list(M, input_turf, dist)))
 
 	if(!length(candidates))
 		return null
@@ -86,7 +86,8 @@
 			candidates[best_i] = tmp
 
 	// Only the nearest few get the non-sleeping walking-route measurement.
-	var/atom/opener = claimant ? claimant:body : null
+	var/datum/npc_borg_brain/claimant_brain = istype(claimant, /datum/npc_borg_brain) ? claimant : null
+	var/atom/opener = claimant_brain ? claimant_brain.body : null
 	var/obj/machinery/mineral/unloading_machine/best = null
 	var/best_len = NPC_UNREACHABLE_DISTANCE
 	var/limit = min(length(candidates), NPC_ENDPOINT_CANDIDATES)
@@ -123,14 +124,16 @@
 		return A.x < B.x
 	return A.y < B.y
 
-/// Length of the walking route between two turfs, using a throwaway movable and the unit
-/// as the door opener. Non-sleeping (local A*), so it is safe inside the subsystem fire.
+/// Length of the walking route between two turfs, using the unit as mover when available
+/// (falling back to a throwaway movable only for unit-less tests). Non-sleeping (local A*),
+/// so it is safe inside the subsystem fire.
 /proc/npc_endpoint_path_length(var/turf/from, var/turf/goal, var/atom/opener = null)
 	if(!from || !goal)
 		return NPC_UNREACHABLE_DISTANCE
+	if(ismovable(opener))
+		var/list/p = npc_find_path(opener, goal, NPC_ENDPOINT_NODES, opener, FALSE, null, from)
+		return length(p) ? length(p) : NPC_UNREACHABLE_DISTANCE
 	var/obj/item/probe = new /obj/item(from)
-	// A local A* only: get_walkable_path_to() stoplags, and this runs inside the subsystem
-	// fire. The bounded local search is enough to rank line candidates.
 	var/list/p = npc_find_path(probe, goal, NPC_ENDPOINT_NODES, opener)
 	var/len = length(p) ? length(p) : NPC_UNREACHABLE_DISTANCE
 	qdel(probe)
@@ -161,8 +164,10 @@
 	for(var/atom/A in T)
 		if(!A.density || ismob(A) || istype(A, /obj/machinery/door))
 			continue
-		if(istype(A, /atom/movable) && !A:anchored)
-			continue
+		if(istype(A, /atom/movable))
+			var/atom/movable/AM = A
+			if(!AM.anchored)
+				continue
 		return FALSE
 	return TRUE
 
@@ -218,6 +223,7 @@
 	if(!around)
 		return null
 	var/obj/structure/ore_box/best = null
+	var/datum/npc_borg_brain/claimant_brain = istype(claimant, /datum/npc_borg_brain) ? claimant : null
 	for(var/obj/structure/ore_box/B in range(NPC_ORE_BOX_RADIUS, around))
 		if(B.z != z)
 			continue
@@ -225,7 +231,7 @@
 			continue
 		if(npc_box_taken(B, claimant))
 			continue
-		if(claimant && claimant:memory && claimant:memory:is_blacklisted(B))
+		if(claimant_brain && claimant_brain.memory && claimant_brain.memory.is_blacklisted(B))
 			continue
 		// A box nobody can stand beside can never be picked up: skip it for a reachable one.
 		var/turf/stand = npc_nearest_standable(get_turf(B), around)
@@ -233,7 +239,7 @@
 			continue
 		// A stand tile that was given up as unreachable is not re-picked either: otherwise the
 		// same dead end comes back with the next box beside it.
-		if(claimant && claimant:memory && claimant:memory:is_blacklisted(stand))
+		if(claimant_brain && claimant_brain.memory && claimant_brain.memory.is_blacklisted(stand))
 			continue
 		if(!best || get_dist(around, B) < get_dist(around, best))
 			best = B
@@ -309,7 +315,7 @@
 	for(var/dir in cardinal)
 		var/turf/N = get_step(T, dir)
 		if(N && !istype(N, /turf/unsimulated/mineral) && !istype(N, /turf/space) && npc_turf_free(N))
-			out += N
+			out.Add(N)
 	return out
 
 /// TRUE when a unit at `reach_from` can reach the free neighbour `N` of a turf `T` that is about
@@ -426,7 +432,7 @@
 	return best
 
 /// The nearest `limit` rock faces a drill may open around a turf, nearest first, in one pass over the range.
-/proc/npc_find_rock_faces_near(var/turf/around, var/radius, var/datum/npc_memory/memory = null, var/limit = 16)
+/proc/npc_find_rock_faces_near(var/turf/around, var/radius, var/datum/npc_memory/memory = null, var/limit = NPC_EXPLORE_FACE_LIST)
 	var/list/faces = list()
 	if(!around)
 		return faces
@@ -493,13 +499,13 @@
 	var/turf/here = get_turf(body)
 	var/turf/fallback
 	var/turf/straight = get_step(here, get_dir(from, here))
-	if(straight && npc_turf_free(straight) && get_dist(straight, from) >= 2)
+	if(straight && npc_turf_free(straight) && get_dist(straight, from) >= NPC_STEP_AWAY_DIST)
 		fallback = straight
 		if(npc_free_sides(straight, here) >= NPC_MIN_FREE_EXITS)
 			return straight
 	for(var/dir in cardinal)
 		var/turf/T = get_step(here, dir)
-		if(!T || !npc_turf_free(T) || get_dist(T, from) < 2)
+		if(!T || !npc_turf_free(T) || get_dist(T, from) < NPC_STEP_AWAY_DIST)
 			continue
 		if(!fallback)
 			fallback = T
@@ -507,7 +513,7 @@
 			return T
 	for(var/dir in list(NORTHEAST, NORTHWEST, SOUTHEAST, SOUTHWEST))
 		var/turf/T = get_step(here, dir)
-		if(!T || !npc_turf_free(T) || get_dist(T, from) < 2)
+		if(!T || !npc_turf_free(T) || get_dist(T, from) < NPC_STEP_AWAY_DIST)
 			continue
 		if(!(npc_corner_open(get_step(here, dir & (NORTH|SOUTH))) || npc_corner_open(get_step(here, dir & (EAST|WEST)))))
 			continue
@@ -519,7 +525,7 @@
 		if(istype(body, /mob/living/silicon/robot/npc_unit))
 			var/mob/living/silicon/robot/npc_unit/U = body
 			if(U.npc_brain)
-				U.npc_brain:actor_failed(U.npc_brain:actor, "no tile beside the line keeps two exits; stepping to ([fallback.x],[fallback.y]) anyway")
+				U.npc_brain.actor_failed(U.npc_brain.actor, "no tile beside the line keeps two exits; stepping to ([fallback.x],[fallback.y]) anyway")
 		return fallback
 	return null
 
@@ -534,8 +540,10 @@
 			continue
 		if(ismob(A))
 			continue
-		if(istype(A, /atom/movable) && !A:anchored)
-			continue
+		if(istype(A, /atom/movable))
+			var/atom/movable/AM = A
+			if(!AM.anchored)
+				continue
 		return TRUE
 	return FALSE
 
@@ -588,28 +596,23 @@
 	for(var/dir in cardinal)
 		var/turf/N = get_step(T, dir)
 		if(N && npc_turf_walkable(N))
-			sides += N
-	if(length(sides) != 2)
+			sides.Add(N)
+	if(length(sides) != NPC_PASSAGE_OPPOSITE_SIDES)
 		return FALSE
 	var/turf/A = sides[1]
 	var/turf/B = sides[2]
 	var/dx = abs(A.x - B.x)
 	var/dy = abs(A.y - B.y)
-	return (dx == 2 && dy == 0) || (dx == 0 && dy == 2)
+	return (dx == NPC_PASSAGE_OPPOSITE_SIDES && dy == 0) || (dx == 0 && dy == NPC_PASSAGE_OPPOSITE_SIDES)
 
-/// TRUE when `T` lies in this mover's processing-line approach (the input and its entry tiles).
+/// TRUE when `T` lies in this mover's delivery approach (the input and its entry tiles).
 /proc/npc_in_line_approach(var/atom/movable/mover, var/turf/T)
 	if(!mover || !T)
 		return FALSE
 	var/mob/living/silicon/robot/npc_unit/U = mover
-	if(!istype(U) || !U.npc_brain)
+	if(!istype(U) || !U.npc_brain || !U.npc_brain.job)
 		return FALSE
-	var/datum/npc_borg_brain/B = U.npc_brain
-	var/datum/npc_borg_job/miner/J = B.job
-	if(!istype(J))
-		return FALSE
-	var/list/approach = J.endpoint_turf ? J.line_approach_tiles() : J.line_approach_cache
-	return approach && (T in approach)
+	return U.npc_brain.job.in_delivery_approach(T)
 
 /// Cardinal neighbours of `T` (other than `exclude`) that have no dense turf and no dense atom
 /// other than `ignore_mob`. Used by `npc_box_pinches_other` so the releasing unit standing beside
@@ -634,7 +637,8 @@
 /proc/npc_box_pinches_other(var/atom/movable/mover, var/turf/box_turf)
 	if(!box_turf)
 		return FALSE
-	var/atom/movable/own = ismob(mover) ? mover:pulling : null
+	var/mob/mover_mob = ismob(mover) ? mover : null
+	var/atom/movable/own = mover_mob ? mover_mob.pulling : null
 	for(var/dir in cardinal)
 		var/turf/N = get_step(box_turf, dir)
 		if(!N)
@@ -671,17 +675,16 @@
 		return FALSE
 	return !npc_turf_one_wide_passage(box_turf)
 
-/// The line input this unit hauls to, or null.
+/// The delivery input this unit hauls to, or null.
 /proc/npc_line_input_of(var/atom/movable/mover)
 	var/mob/living/silicon/robot/npc_unit/U = mover
-	if(!istype(U) || !U.npc_brain)
+	if(!istype(U) || !U.npc_brain || !U.npc_brain.job)
 		return null
-	var/datum/npc_borg_brain/B = U.npc_brain
-	var/datum/npc_borg_job/miner/J = B.job
-	return istype(J) ? J.endpoint_turf : null
+	return U.npc_brain.job.delivery_input_turf()
 
-/// 1 when a walk over the unit's own crossing rules leads from `from` to `input` with `blocked` taken out,
-/// 0 when the search ran out of tiles first, -1 when it ran out of nodes (nothing is proved).
+/// NPC_LANE_REACHABLE when a walk over the unit's own crossing rules leads from `from` to `input`
+/// with `blocked` taken out, NPC_LANE_BLOCKED when the search ran out of tiles first,
+/// NPC_LANE_EXHAUSTED when it ran out of nodes (nothing is proved).
 /proc/npc_lane_reaches(var/atom/movable/mover, var/turf/from, var/turf/input, var/turf/blocked)
 	var/list/queue = list(from)
 	var/list/seen = list()
@@ -689,17 +692,17 @@
 	var/i = 1
 	while(i <= length(queue))
 		if(i > NPC_LANE_SEARCH_NODES)
-			return -1
+			return NPC_LANE_EXHAUSTED
 		var/turf/T = queue[i++]
 		if(T == input)
-			return 1
+			return NPC_LANE_REACHABLE
 		for(var/dir in cardinal)
 			var/turf/N = get_step(T, dir)
 			if(!N || seen[N] || N == blocked || !npc_can_step(mover, T, N, mover))
 				continue
 			seen[N] = TRUE
-			queue += N
-	return 0
+			queue.Add(N)
+	return NPC_LANE_BLOCKED
 
 /// The walkable tile beside the unit's dock, or null.
 /proc/npc_dock_stand_of(var/atom/movable/mover)
@@ -715,10 +718,10 @@
 	var/list/targets = list()
 	var/turf/input = npc_line_input_of(mover)
 	if(input)
-		targets += input
+		targets.Add(input)
 	var/turf/dock_stand = npc_dock_stand_of(mover)
 	if(dock_stand)
-		targets += dock_stand
+		targets.Add(dock_stand)
 	if(!length(targets))
 		return FALSE
 	var/list/sides = list(here)
@@ -727,18 +730,20 @@
 		if(!N)
 			continue
 		if(npc_turf_walkable(N))
-			sides |= N
+			if(!(N in sides))
+				sides.Add(N)
 		else if(locate(/obj/structure/ore_box) in N)
 			var/turf/past = get_step(N, dir)
 			if(past && npc_turf_walkable(past))
-				sides |= past
+				if(!(past in sides))
+					sides.Add(past)
 	for(var/turf/target in targets)
 		if(get_dist(box_turf, target) > NPC_LANE_CHECK_RADIUS || here.z != target.z)
 			continue
 		for(var/turf/side in sides)
 			if(!side || !npc_turf_walkable(side))
 				continue
-			if(npc_lane_reaches(mover, side, target, box_turf) == 0 && npc_lane_reaches(mover, side, target, null) == 1)
+			if(npc_lane_reaches(mover, side, target, box_turf) == NPC_LANE_BLOCKED && npc_lane_reaches(mover, side, target, null) == NPC_LANE_REACHABLE)
 				return TRUE
 	return FALSE
 
@@ -764,5 +769,5 @@
 			if(!N || seen[N] || !npc_can_step(mover, T, N, mover))
 				continue
 			seen[N] = TRUE
-			queue += N
+			queue.Add(N)
 	return null

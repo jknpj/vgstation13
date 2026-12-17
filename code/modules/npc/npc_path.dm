@@ -125,15 +125,15 @@
 		return FALSE
 	return !npc_rock_seals_outpost(T)
 
-/// The crossing class of one step: 0 blocked, 1 walk, 2 dig. Only the dig search uses class 2;
-/// every BFS helper, validator, repair, dock and line-approach check stays walk-only through
-/// npc_can_step. The mover must be able to drill for class 2.
+/// The crossing class of one step: NPC_STEP_BLOCKED, NPC_STEP_WALK, or NPC_STEP_DIG. Only the
+/// dig search uses NPC_STEP_DIG; every BFS helper, validator, repair, dock and line-approach
+/// check stays walk-only through npc_can_step. The mover must be able to drill for NPC_STEP_DIG.
 /proc/npc_step_class(var/atom/movable/mover, var/turf/from, var/turf/dest)
 	if(!dest)
-		return 0
+		return NPC_STEP_BLOCKED
 	if(npc_turf_diggable(mover, dest))
-		return 2
-	return npc_can_step(mover, from, dest, mover, FALSE) ? 1 : 0
+		return NPC_STEP_DIG
+	return npc_can_step(mover, from, dest, mover, FALSE) ? NPC_STEP_WALK : NPC_STEP_BLOCKED
 
 /// Can the mover walk from one turf to the adjacent one?
 /proc/npc_can_step(var/atom/movable/mover, var/turf/origin, var/turf/dest, var/mob/opener = null, var/mobs_block = FALSE, var/turf/exclude = null)
@@ -191,8 +191,10 @@
 	if(!istype(A, /obj/structure/ore_box) || A.anchored || !origin || !dest)
 		return FALSE
 	// Walking into your own towed box breaks the pull and jams it ahead of you.
-	if(mover && ismob(mover) && mover:pulling == A)
-		return FALSE
+	if(ismob(mover))
+		var/mob/M = mover
+		if(M.pulling == A)
+			return FALSE
 	var/sdir = get_dir(origin, dest)
 	if(sdir & (sdir - 1))
 		return FALSE
@@ -219,7 +221,7 @@
 	while(i <= length(path))
 		var/turf/T = path[i]
 		if(npc_can_step(mover, prev, T, opener))
-			out += T
+			out.Add(T)
 			prev = T
 			i++
 			continue

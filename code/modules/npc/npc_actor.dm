@@ -19,7 +19,7 @@
 	/// The chassis this actor drives.
 	var/mob/living/silicon/robot/npc_unit/body
 	/// The brain that owns this actor.
-	var/owner // /datum/npc_borg_brain (declared later; kept untyped to allow the cycle)
+	var/datum/npc_borg_brain/owner
 	/// Current path, from the next tile to the destination.
 	var/list/path = list()
 	/// Why the last command failed.
@@ -50,7 +50,7 @@
 	var/starved_goal = null
 	/// TRUE while the brain is inside its subsystem tick (plan-only movement).
 	var/in_tick = FALSE
-	/// REALTIMEOFDAY deadline for the incremental walk.
+	/// world.time deadline for the incremental walk.
 	var/walk_deadline = 0
 	/// Outcome of the last walk API call: NPC_WALK_FAILED, ARRIVED or MOVING. A queued engine
 	/// route or a retarget is MOVING, never a failure (design-correction I3).
@@ -65,10 +65,10 @@
 	var/route_purpose = NPC_ROUTE_WALK
 	/// Routes begun whose purpose may not dig but whose path held rock (must stay 0, I1).
 	var/route_violations = 0
-	/// Consecutive thinks without a successful step in the current walk (tg's pathing failures).
+	/// Consecutive thinks without a successful step in the current walk.
 	var/pathing_failures = 0
 	/// A walk target requested while another walk was active: it replaces the walk next think,
-	/// inside that think's path budget (tg's update_movement_target).
+	/// inside that think's path budget.
 	var/turf/retarget_target
 	var/retarget_mobs_block = TRUE
 	var/retarget_purpose = NPC_ROUTE_WALK
@@ -110,6 +110,8 @@
 	#if UNIT_TESTS_ENABLED
 	/// Test seam: treat every queued engine result as rejected by the body's crossing.
 	var/force_path_reject = FALSE
+	/// Test seam: run `api_dig` synchronously without `spawn(0)` or `sleep()` in unit tests.
+	var/sync_dig = FALSE
 	#endif
 
 /datum/npc_actor/New(var/mob/living/silicon/robot/npc_unit/new_body)
@@ -121,20 +123,32 @@
 	body = null
 	owner = null
 	path = null
+	path_exclude_turf = null
+	path_exclude_goal = null
+	starved_goal = null
+	plan_misses = null
+	retarget_target = null
+	retreat_goal = null
+	path_goal = null
+	walk_tow = null
+	failed_step = null
+	mover_block_turf = null
+	abandoned_goal = null
+	queue_giveup_goal = null
 	return ..()
 
 /datum/npc_actor/proc/fail(var/message, var/code = null)
 	last_error = message
 	last_error_code = code
 	if(owner)
-		owner:actor_failed(src, message)
+		owner.actor_failed(src, message)
 	return FALSE
 
 /datum/npc_actor/proc/usable()
 	if(!body || body.gcDestroyed)
 		return fail("body no longer exists")
 	// A halted brain owns nothing: no log, no movement, no item use.
-	if(owner && owner:halted)
+	if(owner && owner.halted)
 		last_error = "brain halted"
 		return FALSE
 	if(body.client)
@@ -241,7 +255,7 @@
 				return TRUE
 			if(depth[T] < NPC_DIG_ROUTE_CAP && npc_rock_diggable(N))
 				depth[N] = depth[T] + 1
-				queue += N
+				queue.Add(N)
 	return FALSE
 
 /// Walks until ADJACENT to the target (what a player does before acting on it).
@@ -268,7 +282,7 @@
 	// Long approaches are not local A* work: the 250-node cap cannot cross a station, and
 	// the engine path is queued by the subsystem. Short hops stay on the local A*.
 	if(get_dist(body, target) > NPC_LONG_PATH_DISTANCE)
-		var/key = owner ? owner:access_key : null
+		var/key = owner ? owner.access_key : null
 		return travel_to(target, key, purpose)
 	var/turf/goal = npc_nearest_standable(get_turf(target), body) || get_turf(target)
 	if(!path_allowed(goal))
@@ -281,10 +295,10 @@
 	if(!length(new_path))
 		// The engine queue is still an option: a local miss is a moving route, not a failure
 		// (design-correction I3). Only a final NO_ROUTE may give the target up.
-		if(owner && owner:access_key)
-			return travel_to(target, owner:access_key, purpose)
-		if(owner && owner:memory)
-			owner:memory:note_unreachable(target)
+		if(owner && owner.access_key)
+			return travel_to(target, owner.access_key, purpose)
+		if(owner && owner.memory)
+			owner.memory.note_unreachable(target)
 		return fail("no path to [target] at ([target.x],[target.y],[target.z])", NPC_FAIL_NO_ROUTE)
 	path = new_path
 	if(in_tick)
@@ -306,8 +320,8 @@
 		return TRUE
 	}
 	if(walking)
-		// A new target replaces the current walk (tg's update_movement_target): the new path is
-		// planned on the next think inside that think's budget, never refused for this one.
+		// A new target replaces the current walk: the new path is planned on the next think
+		// inside that think's budget, never refused for this one.
 		if(path_goal == T)
 		{
 			last_walk_result = NPC_WALK_MOVING
@@ -336,8 +350,8 @@
 		if(!length(new_path))
 			// Local A* failed: try the queued engine path before declaring it unreachable.
 			// A near-straight-line target can still be a long route around a hull.
-			if(allow_engine && owner && owner:access_key)
-				return travel_to(T, owner:access_key, purpose)
+			if(allow_engine && owner && owner.access_key)
+				return travel_to(T, owner.access_key, purpose)
 			if(!definitive)
 			{
 				// The engine queue is still an option: this is not a failure, only a wait.
@@ -346,8 +360,8 @@
 				last_error_code = null
 				return FALSE
 			}
-			if(owner && owner:memory)
-				owner:memory:note_unreachable(T)
+			if(owner && owner.memory)
+				owner.memory.note_unreachable(T)
 			return fail("no path to turf ([T.x],[T.y],[T.z])", NPC_FAIL_NO_ROUTE)
 	path = new_path
 	last_walk_result = NPC_WALK_MOVING
@@ -470,7 +484,7 @@
 /datum/npc_actor/proc/begin_path(var/list/new_path)
 	path = new_path
 	walking = TRUE
-	walk_deadline = REALTIMEOFDAY + NPC_WALK_TIMEOUT
+	walk_deadline = world.time + NPC_WALK_TIMEOUT
 	path_goal = length(new_path) ? new_path[length(new_path)] : null
 	walk_tow = body ? body.pulling : null
 	failed_step = null
@@ -520,8 +534,8 @@
 		last_error_code = NPC_FAIL_NO_ROUTE
 		if(SSnpc_units && SSnpc_units.dispatcher)
 			SSnpc_units.dispatcher.forget_route(goal)
-		if(owner && owner:memory)
-			owner:memory:note_unreachable(goal)
+		if(owner && owner.memory)
+			owner.memory.note_unreachable(goal)
 	stop_walk()
 
 /// Clears the abandonment of a goal once a fresh search proves it reachable again.
@@ -555,8 +569,8 @@
 	pathing_failures = 0
 
 /// Counts a think in which the current walk could not take a step. At the limit the walk fails, so
-/// the job re-plans instead of holding `walking` forever (tg's consecutive pathing attempts). The code
-/// names why, so a refused tool is not read as a dead end.
+/// the job re-plans instead of holding `walking` forever. The code names why, so a refused tool is
+/// not read as a dead end.
 /datum/npc_actor/proc/note_walk_failure(var/code = null)
 	if(!walking)
 		return FALSE
@@ -592,7 +606,7 @@
 	if(!usable())
 		stop_walk()
 		return FALSE
-	if(REALTIMEOFDAY > walk_deadline)
+	if(world.time > walk_deadline)
 		var/remaining = length(path)
 		stop_walk()
 		return fail("walk timed out: [remaining] tiles still to go")
@@ -735,7 +749,8 @@
 			break
 	// Something that can move (a loose ore box, a unit) is not a wall: wait and plan again later
 	// instead of marking the goal a dead end for every unit's next try.
-	if(in_way || (istype(blocker, /atom/movable) && !blocker:anchored))
+	var/atom/movable/blocker_movable = istype(blocker, /atom/movable) ? blocker : null
+	if(in_way || (blocker_movable && !blocker_movable.anchored))
 		step_repaths = 0
 		mover_block_time = world.time
 		mover_block_turf = blocked_turf
@@ -751,10 +766,10 @@
 		timeout = NPC_WALK_TIMEOUT
 	if(!walking)
 		begin_path(path)
-	var/deadline = REALTIMEOFDAY + timeout
+	var/deadline = world.time + timeout
 	var/walk_start = REALTIMEOFDAY
 	while(walking)
-		if(REALTIMEOFDAY > deadline)
+		if(world.time > deadline)
 			var/remaining = length(path)
 			stop_walk()
 			last_walk_ms += (REALTIMEOFDAY - walk_start) * NPC_TICK_TO_MS

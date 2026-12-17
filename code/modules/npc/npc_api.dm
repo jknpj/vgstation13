@@ -152,21 +152,39 @@
 	digging = TRUE
 	dig_cancel = FALSE
 	dig_result = NPC_DIG_NONE
+	#if UNIT_TESTS_ENABLED
+	if(sync_dig)
+		dig_run(rock, travel)
+		if(!gcDestroyed)
+			digging = FALSE
+		return TRUE
+	#endif
 	spawn(0)
 		dig_run(rock, travel)
-		digging = FALSE
+		if(!gcDestroyed)
+			digging = FALSE
 	return TRUE
 
 /// The dig coroutine. Always releases the face claim and reports one result.
 /datum/npc_actor/proc/dig_run(var/turf/unsimulated/mineral/rock, var/travel = FALSE)
+	if(gcDestroyed || !body || body.gcDestroyed || !rock)
+		return
+	var/datum/npc_borg_brain/dig_owner = owner
 	usr = body
 	// The dig is outside the brain's think budget.
 	paths_this_think = 0
 	body.face_atom(rock)
 	rock.Bumped(body)
+	#if UNIT_TESTS_ENABLED
+	if(!sync_dig)
+		sleep(NPC_OBSTACLE_SETTLE)
+	#else
 	sleep(NPC_OBSTACLE_SETTLE)
-	if(owner && SSnpc_units && SSnpc_units.dispatcher)
-		SSnpc_units.dispatcher.release(rock, owner)
+	#endif
+	if(dig_owner && SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.release(rock, dig_owner)
+	if(gcDestroyed || !body || body.gcDestroyed)
+		return
 	if(dig_cancel)
 		dig_cancel = FALSE
 		dig_result = NPC_DIG_NONE
@@ -179,8 +197,8 @@
 			SSnpc_units.dispatcher.map_changed(rock)
 		forget_plans()
 	log_game("[NPC_TRACE_PREFIX] dig: unit=[body.name] purpose=[travel ? route_purpose : NPC_ROUTE_WORK] at=([rock.x],[rock.y],[rock.z]) result=[dig_result]")
-	if(owner && owner:job)
-		owner:job:dig_ended(rock, dig_result == NPC_DIG_DONE, now, travel)
+	if(owner && owner.job)
+		owner.job.dig_ended(rock, dig_result == NPC_DIG_DONE, now, travel)
 
 /// Selects a module item and clicks a target with it, then selects the previous module
 /// again, like pressing the two module keys around a click. With the satchel on an adjacent

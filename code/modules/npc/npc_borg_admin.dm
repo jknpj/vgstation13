@@ -20,52 +20,34 @@
 		return "no spawn turf"
 	var/datum/npc_borg_job/probe = new job_type(null)
 	var/reason = skip_deploy_check ? null : probe.deploy_check(T)
+	var/req_module = probe.required_module()
 	qdel(probe)
 	if(reason)
 		return reason
 
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
-	U.pick_module(SUPPLY_MODULE)
-	if(!U.module)
-		qdel(U)
-		return "could not install the supply module"
+	if(req_module)
+		U.pick_module(req_module)
+		if(!U.module)
+			qdel(U)
+			return "could not install the required module"
 	U.updateicon()
 
 	U.npc_dock = npc_ensure_dock(T)
 	var/datum/npc_borg_brain/B = new(U, job_type)
 	U.npc_brain = B
-	npc_units += U
+	if(!(U in npc_units))
+		npc_units.Add(U)
 	npc_last_spawned = U
 	if(!B.start())
 		npc_units -= U
 		npc_last_spawned = null
 		qdel(U)
 		return "could not start the controller"
-	if(SSnpc_units && SSnpc_units.dispatcher && istype(B.job, /datum/npc_borg_job/miner))
-		// Prime the long route to the station dock once per map: the first spawn pays the
-		// engine search, every unit and trip after it joins the cached route locally.
-		// An engine search sleeps (stoplag) and the admin spawn can be driven by an eval,
-		// so the priming runs on the next tick instead of inside this call.
-		spawn(0)
-			var/datum/npc_borg_job/miner/J = B ? B.job : null
-			if(!J || J.gcDestroyed || !U || U.gcDestroyed)
-				return
-			if(!J.resolved)
-				J.resolve()
-			var/turf/goal = J.station_dock_turf
-			if(goal && !length(SSnpc_units.dispatcher.route_cache[goal]))
-				var/list/path = npc_search_path_blocking(U, goal, U)
-				if(islist(path) && length(path))
-					var/turf/blocked = npc_path_blocked_turf(U, path)
-					if(blocked)
-						var/list/fixed = npc_repair_path(U, path, U)
-						if(fixed)
-							path = fixed
-							blocked = null
-					if(!blocked)
-						SSnpc_units.dispatcher.remember_route(goal, path)
+	if(B.job)
+		B.job.on_deployed()
 	if(SSnpc_units && SSnpc_units.dispatcher)
-		SSnpc_units.dispatcher.note_deployment()
+		SSnpc_units.dispatcher.note_deployment(B.job)
 	return null
 
 /// Stops and removes a unit.
@@ -167,20 +149,20 @@
 	if(!length(npc_units))
 		to_chat(src, "<span class='notice'>No NPC units are live.</span>")
 		return
-	var/datum/browser/popup = new(src, "npc_units", "NPC Units", 520, 320)
+	var/datum/browser/popup = new(src, "npc_units", "NPC Units", NPC_STATUS_POPUP_WIDTH, NPC_STATUS_POPUP_HEIGHT)
 	var/list/dat = list("<table><tr><th>Unit</th><th>Job</th><th>Phase</th><th>Cell</th><th>Location</th></tr>")
 	for(var/mob/living/silicon/robot/npc_unit/U in npc_units)
 		var/datum/npc_borg_brain/B = U.npc_brain
-		dat += "<tr><td>[U.name]</td><td>[B && B.job ? B.job.trace_job() : "-"]</td><td>[B && B.job ? B.job.trace_phase() : "-"]</td><td>[round(U.get_cell_charge_fraction() * NPC_PERCENT)]%</td><td>([U.x],[U.y],[U.z])</td></tr>"
-	dat += "</table>"
+		dat.Add("<tr><td>[html_encode(U.name)]</td><td>[B && B.job ? B.job.trace_job() : "-"]</td><td>[B && B.job ? B.job.trace_phase() : "-"]</td><td>[round(U.get_cell_charge_fraction() * NPC_PERCENT)]%</td><td>([U.x],[U.y],[U.z])</td></tr>")
+	dat.Add("</table>")
 	if(SSnpc_units)
 		var/datum/npc_dispatcher/D = SSnpc_units.dispatcher
-		dat += "<br>Subsystem: [SSnpc_units.last_fire_ms]ms, path queue [SSnpc_units.path_queue.len], claims [D ? length(D.claims) : 0]"
+		dat.Add("<br>Subsystem: [SSnpc_units.last_fire_ms]ms, path queue [SSnpc_units.path_queue.len], claims [D ? length(D.claims) : 0]")
 		var/list/needs = D ? D.department_needs() : null
 		if(length(needs))
-			dat += "<br>Unfilled jobs:"
+			dat.Add("<br>Unfilled jobs:")
 			for(var/job_title in needs)
-				dat += " [job_title] x[needs[job_title]]"
+				dat.Add(" [job_title] x[needs[job_title]]")
 	popup.set_content(jointext(dat, ""))
 	popup.open()
 

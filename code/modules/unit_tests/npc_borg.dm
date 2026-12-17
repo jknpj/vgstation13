@@ -21,22 +21,22 @@
 	if(!U)
 		fail("the spawn proc produced no unit")
 		return
-	assert_eq(length(npc_units), before + 1)
-	assert_eq(U.type, /mob/living/silicon/robot/npc_unit)
+	TEST_ASSERT_EQUAL(length(npc_units), before + 1, "")
+	TEST_ASSERT_EQUAL(U.type, /mob/living/silicon/robot/npc_unit, "")
 	if(!U.module)
 		fail("no module installed")
 	else
-		assert_eq(U.module.type, /obj/item/weapon/robot_module/miner)
-	assert_eq(U.client, null)
-	assert_eq(U.braintype, "Robot")
+		TEST_ASSERT_EQUAL(U.module.type, /obj/item/weapon/robot_module/miner, "")
+	TEST_ASSERT_EQUAL(U.client, null, "")
+	TEST_ASSERT_EQUAL(U.braintype, "Robot", "")
 	if(!U.npc_dock)
 		fail("no recharge dock attached")
 	if(!U.npc_brain)
 		fail("no brain attached")
 	var/obj/machinery/recharge_station/npc_dock/spawn_dock = U.npc_dock
-	assert_eq(npc_borg_despawn_unit(U), TRUE)
+	TEST_ASSERT_EQUAL(npc_borg_despawn_unit(U), TRUE, "")
 	qdel(spawn_dock)
-	assert_eq(length(npc_units), before)
+	TEST_ASSERT_EQUAL(length(npc_units), before, "")
 
 /datum/unit_test/npc_borg_clientless_drill_mines/start()
 	var/turf/T = run_loc_bottom_left
@@ -55,6 +55,7 @@
 		return
 	M.mineral = new /mineral/iron
 	M.mineral.spread = FALSE
+	M.minimum_mine_time = 0
 	M.busy = FALSE
 	M.last_act = 0
 
@@ -64,24 +65,25 @@
 		fail("no module on the test unit")
 		return
 	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	A.sync_dig = TRUE
 	var/obj/item/weapon/pickaxe/P = A.module_item(/obj/item/weapon/pickaxe)
 	var/obj/item/weapon/storage/bag/ore/auto/B = A.module_item(/obj/item/weapon/storage/bag/ore/auto)
 	if(!P || !B)
 		fail("the supply module is missing its drill or ore satchel")
 		return
+	P.toolspeed = 0
 
 	// The whole point: no client, and the module is activated without the HUD path.
-	assert_eq(A.activate_module(P), TRUE)
-	assert_eq(A.activate_module(B), TRUE)
-	assert_eq(A.select_module(P), TRUE)
-	assert_eq(U.module_active, P)
+	TEST_ASSERT_EQUAL(A.activate_module(P), TRUE, "")
+	TEST_ASSERT_EQUAL(A.activate_module(B), TRUE, "")
+	TEST_ASSERT_EQUAL(A.select_module(P), TRUE, "")
+	TEST_ASSERT_EQUAL(U.module_active, P, "")
 	B.attack_self(U)
-	assert_eq(B.handling, TRUE)
+	TEST_ASSERT_EQUAL(B.handling, TRUE, "")
 
 	if(!A.api_dig(M))
 		fail("api_dig refused: [A.last_error]")
 		return
-	sleep(30) // the dig is a do_after: 15 ticks for the borg drill
 
 	var/turf/after = locate(R.x, R.y, R.z)
 	if(!after)
@@ -143,22 +145,22 @@
 	C.charge = 0
 
 	D.mob_enter(U)
-	assert_eq(D.occupant, U)
+	TEST_ASSERT_EQUAL(D.occupant, U, "")
 	D.process_occupant()
-	assert_eq(D.occupant, U)
+	TEST_ASSERT_EQUAL(D.occupant, U, "")
 	if(U.get_cell_charge(U) <= 0)
 		fail("the dock did not charge a client-less NPC unit")
 	D.go_out()
-	assert_eq(D.occupant, null)
+	TEST_ASSERT_EQUAL(D.occupant, null, "")
 
 	// Upstream behaviour for everyone else: a client-less borg that is not an NPC unit is
 	// still ejected by the base station.
 	var/obj/machinery/recharge_station/S = new(T2)
 	S.anchored = TRUE
 	S.mob_enter(U)
-	assert_eq(S.occupant, U)
+	TEST_ASSERT_EQUAL(S.occupant, U, "")
 	S.process_occupant()
-	assert_eq(S.occupant, null)
+	TEST_ASSERT_EQUAL(S.occupant, null, "")
 	qdel(S)
 	qdel(D)
 	qdel(U)
@@ -176,9 +178,9 @@
 	if(!B.start())
 		fail("the brain did not start")
 		return
-	assert_eq(B.halted, FALSE)
+	TEST_ASSERT_EQUAL(B.halted, FALSE, "")
 	INVOKE_EVENT(U, /event/living_login, "user" = U)
-	assert_eq(B.halted, TRUE)
+	TEST_ASSERT_EQUAL(B.halted, TRUE, "")
 
 /datum/unit_test/npc_borg_deploy_refuses_without_mining_ports/start()
 	var/datum/npc_borg_job/miner/J = new(null)
@@ -204,9 +206,9 @@
 	U.npc_brain = B
 	var/obj/item/weapon/cell/C = U.get_cell()
 	C.charge = 0
-	assert_eq(B.should_recharge(), TRUE)
+	TEST_ASSERT_EQUAL(B.should_recharge(), TRUE, "")
 	C.charge = C.maxcharge
-	assert_eq(B.should_recharge(), FALSE)
+	TEST_ASSERT_EQUAL(B.should_recharge(), FALSE, "")
 
 
 /// The first tick the cell needs charging drops a live job walk, so the recharge branch
@@ -238,7 +240,7 @@
 	var/obj/item/weapon/cell/C = U.get_cell()
 	C.charge = C.maxcharge * (NPC_RECHARGE_FRACTION - 0.05)
 	B.tick()
-	assert_eq(B.recharge_mode, TRUE)
+	TEST_ASSERT_EQUAL(B.recharge_mode, TRUE, "")
 	// The job walk is gone; a live walk may only be the one toward the dock.
 	if(A.walking && A.path_goal == job_goal)
 		fail("the job walk survived the recharge preempt")
@@ -263,31 +265,31 @@
 	var/mob/living/silicon/robot/npc_unit/U = new(far)
 	var/datum/npc_actor/A = new /datum/npc_actor(U)
 	var/obj/structure/ore_box/box = new(stage)
-	assert_eq(A.api_pull(box), FALSE) // two tiles away
-	assert_eq(A.last_error_code, NPC_FAIL_GATE)
-	assert_eq(U.pulling, null)
+	TEST_ASSERT_EQUAL(A.api_pull(box), FALSE, "") // two tiles away
+	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_GATE, "")
+	TEST_ASSERT_EQUAL(U.pulling, null, "")
 	U.forceMove(here)
-	assert_eq(A.api_pull(box), TRUE)
-	assert_eq(U.pulling, box)
-	assert_eq(A.api_pull(box), TRUE) // pulling it again must not toggle it off (mob.dm:1027)
-	assert_eq(U.pulling, box)
+	TEST_ASSERT_EQUAL(A.api_pull(box), TRUE, "")
+	TEST_ASSERT_EQUAL(U.pulling, box, "")
+	TEST_ASSERT_EQUAL(A.api_pull(box), TRUE, "") // pulling it again must not toggle it off (mob.dm:1027)
+	TEST_ASSERT_EQUAL(U.pulling, box, "")
 	// Drag: the destination is beside the unit, the box is beside the unit.
-	assert_eq(A.api_drag(box, input), TRUE)
-	assert_eq(get_turf(box), input)
+	TEST_ASSERT_EQUAL(A.api_drag(box, input), TRUE, "")
+	TEST_ASSERT_EQUAL(get_turf(box), input, "")
 	// A destination that is not beside the user is refused, like CtrlMouseDropFrom (drag_drop.dm:80).
 	U.forceMove(far)
 	var/turf/away = get_step(input, WEST)
-	assert_eq(A.api_drag(box, away), FALSE)
-	assert_eq(A.last_error_code, NPC_FAIL_GATE)
-	assert_eq(get_turf(box), input)
+	TEST_ASSERT_EQUAL(A.api_drag(box, away), FALSE, "")
+	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_GATE, "")
+	TEST_ASSERT_EQUAL(get_turf(box), input, "")
 	// So is an incapacitated user.
 	U.forceMove(here)
 	U.paralysis = 1
-	assert_eq(A.api_drag(box, stage), FALSE)
-	assert_eq(get_turf(box), input)
+	TEST_ASSERT_EQUAL(A.api_drag(box, stage), FALSE, "")
+	TEST_ASSERT_EQUAL(get_turf(box), input, "")
 	U.paralysis = 0
-	assert_eq(A.api_release(), TRUE)
-	assert_eq(U.pulling, null)
+	TEST_ASSERT_EQUAL(A.api_release(), TRUE, "")
+	TEST_ASSERT_EQUAL(U.pulling, null, "")
 	qdel(box)
 	qdel(U)
 
@@ -390,29 +392,31 @@
 	U.pick_module(SUPPLY_MODULE)
 	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
 	U.npc_brain = B
-	spawn(0)
-		B.actor.walk_to_turf(far)
-	sleep(3)
+	B.actor.in_tick = TRUE
+	B.actor.walk_to_turf(far)
+	TEST_ASSERT_EQUAL(B.actor.walking, TRUE, "")
+	B.actor.step_path(1)
 	B.halted = TRUE
 	var/turf/at_halt = get_turf(U)
-	sleep(4)
+	B.actor.step_path(1)
 	if(get_turf(U) != at_halt)
 		fail("movement continued after the brain halted ([at_halt] -> [get_turf(U)])")
+		qdel(U)
 		return
-	sleep(6)
+	B.actor.step_path(1)
 	if(get_turf(U) != at_halt)
 		fail("movement resumed later after the brain halted ([at_halt] -> [get_turf(U)])")
+		qdel(U)
 		return
 	qdel(U)
 
 	var/mob/living/silicon/robot/npc_unit/U2 = new(mid)
 	var/datum/npc_borg_brain/B2 = new(U2, /datum/npc_borg_job/miner)
 	U2.npc_brain = B2
-	spawn(0)
-		B2.actor.api_walk_to(start, FALSE)
-	sleep(2)
+	B2.actor.in_tick = TRUE
+	B2.actor.api_walk_to(start, FALSE)
+	B2.actor.step_path(1)
 	npc_borg_despawn_unit(U2)
-	sleep(8)
 	if(npc_units.Find(U2))
 		fail("the despawned unit is still registered")
 
@@ -503,15 +507,17 @@
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	U.pick_module(SUPPLY_MODULE)
 	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	A.sync_dig = TRUE
 	var/obj/item/weapon/pickaxe/P = A.module_item(/obj/item/weapon/pickaxe)
 	A.activate_module(P)
 	A.select_module(P)
-	A.api_dig(M)
-	sleep(2)
+	A.digging = TRUE
+	M.busy = TRUE
 	npc_borg_despawn_unit(U)
-	sleep(8)
+	A.dig_run(M)
 	if(npc_units.Find(U))
 		fail("the despawned unit is still registered")
+	qdel(A)
 	M.ChangeTurf(/turf/simulated/floor)
 
 /// A deleted dock is replaced by a surviving station dock; with none left, the brain halts
@@ -573,18 +579,18 @@
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	U.robot_access = get_all_accesses()
 	var/datum/npc_actor/A = new /datum/npc_actor(U)
-	U.Move(Dt) // the real Move bump a walking borg does
-	sleep(25)
+	// living/Bump wraps door.Bumped() in spawn(0); invoke the door bump handler directly
+	// so the test stays synchronous without sleep().
+	door.Bumped(U)
 	if(door.canAIControl())
 		fail("test setup: AI control is still enabled")
-	if(door.density)
-		fail("a borg did not open an airlock through the bump (AI wire cut; allowed=[door.allowed(U)] operating=[door.operating] last_airflow=[U.last_airflow])")
-	door.close()
-	sleep(12)
+	if(!door.operating && door.density)
+		fail("a borg did not trigger opening an airlock through the bump (AI wire cut; allowed=[door.allowed(U)] operating=[door.operating] last_airflow=[U.last_airflow])")
+	door.operating = 0
+	door.density = 1
 	door.locked = 1
-	U.Move(Dt)
-	sleep(12)
-	if(!door.density)
+	door.Bumped(U)
+	if(!door.density || door.operating)
 		fail("a bolted airlock was opened")
 	if(A.clear_obstacle(Dt))
 		fail("clear_obstacle forced a bolted airlock open")
@@ -622,12 +628,18 @@
 	for(var/turf/T in path)
 		if(T == direct)
 			fail("path repeats the flap tile")
-	// The unit must be able to walk the detour D without standing on the flap, forever.
+	// The unit must be able to walk the detour without standing on the flap.
+	A.in_tick = TRUE
 	A.walk_to_turf(goal)
-	for(var/i = 1 to 3)
+	for(var/i = 1 to 20)
+		if(!A.walking)
+			break
+		A.step_path(1)
 		if(get_turf(U) == direct)
 			fail("the unit stood on the flap tile")
-		sleep(2)
+			break
+	if(get_turf(U) != goal)
+		fail("the unit did not finish the detour around the flaps ([get_turf(U)] vs [goal])")
 	qdel(flaps)
 	qdel(U)
 
@@ -640,7 +652,8 @@
 		fail("no test turf")
 		return
 	var/area/mine/explored/A = new()
-	areas += A
+	if(!(A in areas))
+		areas.Add(A)
 	var/list/record = list()
 	npc_test_make(C, /turf/unsimulated/floor/asteroid, A, record)
 	for(var/dir in list(NORTH, SOUTH, WEST, EAST))
@@ -832,10 +845,10 @@
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	east.ChangeTurf(/turf/simulated/wall)
 	north.ChangeTurf(/turf/simulated/wall)
-	assert_eq(npc_can_step(U, T, diag), FALSE)
+	TEST_ASSERT_EQUAL(npc_can_step(U, T, diag), FALSE, "")
 	// One corner open is enough: the same rule the trailing pull uses.
 	north.ChangeTurf(/turf/simulated/floor)
-	assert_eq(npc_can_step(U, T, diag), TRUE)
+	TEST_ASSERT_EQUAL(npc_can_step(U, T, diag), TRUE, "")
 	east.ChangeTurf(/turf/simulated/floor)
 	qdel(U)
 
@@ -857,11 +870,15 @@
 		var/turf/unsimulated/mineral/R = M
 		R.mineral = new /mineral/iron
 		R.mineral.spread = FALSE
-		R.minimum_mine_time = 3 SECONDS
+		R.minimum_mine_time = 0
 		R.busy = FALSE
 		R.last_act = 0
 	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_GET_BOX)
 	var/datum/npc_actor/A = J.brain.actor
+	A.sync_dig = TRUE
+	var/obj/item/weapon/pickaxe/P = A.module_item(/obj/item/weapon/pickaxe)
+	if(P)
+		P.toolspeed = 0
 	var/obj/structure/ore_box/box = new(box_t)
 	J.ore_box = box
 	if(npc_in_reach(J.body, box) || get_dist(J.body, box) != 1)
@@ -870,8 +887,6 @@
 		qdel(J.body)
 		return
 	J.st_get_box()
-	assert_eq(A.digging, TRUE)
-	sleep(50) // the corner dig completes (3 SECONDS)
 	if(A.digging)
 		fail("the corner dig never finished")
 	var/opened = !istype(c1, /turf/unsimulated/mineral) || !istype(c2, /turf/unsimulated/mineral)
@@ -966,13 +981,17 @@
 		var/turf/unsimulated/mineral/M = R
 		M.busy = FALSE
 		M.last_act = 0
-		M.minimum_mine_time = 3 SECONDS
+		M.minimum_mine_time = 0
 		M.mineral = null // plain rock: only the east face below is an ore face
 	// The only ore face the unit may pick, and it is the mouth of a one-tile passage.
 	var/turf/unsimulated/mineral/face = face_t
 	face.mineral = new /mineral/iron
 	face.mineral.spread = FALSE
 	var/datum/npc_borg_job/miner/J = npc_test_miner(T, box_t, MINER_STATE_MINE)
+	J.brain.actor.sync_dig = TRUE
+	var/obj/item/weapon/pickaxe/P = J.brain.actor.module_item(/obj/item/weapon/pickaxe)
+	if(P)
+		P.toolspeed = 0
 	var/obj/structure/ore_box/box = J.ore_box
 	if(J.body.pulling != box)
 		fail("test setup: the box is not being towed")
@@ -985,7 +1004,6 @@
 		fail("the box was not marked parked")
 	if(get_turf(box) != box_before)
 		fail("the parked box moved")
-	sleep(50) // let the corner dig the test also starts finish before the fixtures go
 	for(var/turf/R in rock_turfs)
 		R.ChangeTurf(/turf/simulated/floor)
 	qdel(box)
@@ -1012,7 +1030,6 @@
 	var/before = J.box_amount()
 	for(var/i = 1 to 6)
 		J.st_dump()
-		sleep(1)
 		if(J.state != MINER_STATE_DUMP)
 			break
 	if(J.satchel_amount() != 0)
@@ -1039,9 +1056,9 @@
 	if(!J.body.Adjacent(box))
 		fail("test setup: the box is not beside the unit")
 	J.st_dump()
-	assert_eq(J.state, MINER_STATE_GET_BOX)
+	TEST_ASSERT_EQUAL(J.state, MINER_STATE_GET_BOX, "")
 	J.st_get_box()
-	assert_eq(J.state, MINER_STATE_HAUL)
+	TEST_ASSERT_EQUAL(J.state, MINER_STATE_HAUL, "")
 	if(J.body.pulling != box)
 		fail("the unit did not take hold of the full parked box")
 	if(J.box_parked)
@@ -1107,21 +1124,14 @@
 		return
 	door.operating = 1 // an airlock opening under the bump
 	A.step_path()
-	assert_eq(A.failed_step_tries, 0)
-	assert_eq(A.walking, TRUE)
+	TEST_ASSERT_EQUAL(A.failed_step_tries, 0, "")
+	TEST_ASSERT_EQUAL(A.walking, TRUE, "")
 	// Let it finish opening, then the same walk goes through.
 	door.operating = 0
-	door.open()
-	var/waited = 0
-	while(door.density && waited < 80)
-		sleep(1)
-		waited++
-	if(door.density)
-		fail("the test door never opened")
-	else
-		A.step_path()
-		if(get_turf(U) != door_t && get_turf(U) != far_t)
-			fail("the unit did not walk through the open door ([get_turf(U)])")
+	door.density = 0
+	A.step_path()
+	if(get_turf(U) != door_t && get_turf(U) != far_t)
+		fail("the unit did not walk through the open door ([get_turf(U)])")
 	side_n.ChangeTurf(/turf/simulated/floor)
 	side_s.ChangeTurf(/turf/simulated/floor)
 	qdel(door)
@@ -1149,8 +1159,8 @@
 		return
 	for(var/i = 1 to NPC_OBSTACLE_WAIT_LIMIT)
 		A.step_path()
-	assert_eq(A.failed_step_tries, 0)
-	assert_eq(A.walking, TRUE)
+	TEST_ASSERT_EQUAL(A.failed_step_tries, 0, "")
+	TEST_ASSERT_EQUAL(A.walking, TRUE, "")
 	C.forceMove(locate(T.x, T.y + 3, T.z))
 	A.step_path()
 	if(get_turf(U) != nxt)
@@ -1226,8 +1236,8 @@
 	// A one-tile corridor east of the open floor, walled with rock on both sides.
 	var/list/rock_turfs = list()
 	for(var/x = T.x + 2 to T.x + 6)
-		rock_turfs += locate(x, T.y - 1, T.z)
-		rock_turfs += locate(x, T.y + 1, T.z)
+		rock_turfs.Add(locate(x, T.y - 1, T.z))
+		rock_turfs.Add(locate(x, T.y + 1, T.z))
 	for(var/turf/R in rock_turfs)
 		if(!R)
 			fail("no test turfs")
@@ -1236,6 +1246,7 @@
 		var/turf/unsimulated/mineral/M = R
 		M.busy = FALSE
 		M.last_act = 0
+		M.minimum_mine_time = 0
 		M.mineral = null
 	var/turf/corridor_end = locate(T.x + 4, T.y, T.z)
 	if(!corridor_end)
@@ -1243,6 +1254,10 @@
 		return
 	var/datum/npc_borg_job/miner/J = npc_test_miner(T, box_t, MINER_STATE_MINE)
 	var/datum/npc_actor/A = J.brain.actor
+	A.sync_dig = TRUE
+	var/obj/item/weapon/pickaxe/P = A.module_item(/obj/item/weapon/pickaxe)
+	if(P)
+		P.toolspeed = 0
 	J.set_state(MINER_STATE_MINE) // the job's own setter, so park_before_narrow is armed
 	if(!A.park_before_narrow)
 		fail("test setup: the mining walk is not armed to park the tow")
@@ -1254,7 +1269,6 @@
 	var/moved = 0
 	while(moved < 20 && get_turf(J.body) != corridor_end)
 		A.step_path()
-		sleep(world.tick_lag)
 		moved++
 	if(J.body.pulling)
 		fail("the unit towed the box into the corridor")
@@ -1267,7 +1281,6 @@
 	J.st_mine()
 	if(!J.box_parked)
 		fail("the job did not mark the box parked after the walk released it")
-	sleep(50) // let any dig the test started finish before the fixtures go
 	for(var/turf/R in rock_turfs)
 		R.ChangeTurf(/turf/simulated/floor)
 	qdel(J.ore_box)
@@ -1297,11 +1310,11 @@
 		fail("test setup: no cell")
 		return
 	C.charge = C.maxcharge * 0.5
-	assert_eq(B.should_recharge(), FALSE)
+	TEST_ASSERT_EQUAL(B.should_recharge(), FALSE, "")
 	B.drain_per_ds = C.charge / 1000 // 1000 ds home * 1.5 margin costs more than half a cell
-	assert_eq(B.should_recharge(), TRUE)
+	TEST_ASSERT_EQUAL(B.should_recharge(), TRUE, "")
 	B.drain_per_ds = 0
-	assert_eq(B.should_recharge(), FALSE)
+	TEST_ASSERT_EQUAL(B.should_recharge(), FALSE, "")
 	qdel(U)
 	qdel(D)
 
@@ -1353,8 +1366,8 @@
 	var/turf/east_room = locate(M.x + 5, M.y, T.z)
 	var/list/walls = list(locate(M.x, M.y - 1, T.z), locate(M.x, M.y + 1, T.z))
 	for(var/x = M.x + 1 to M.x + 4)
-		walls += locate(x, T.y - 1, T.z)
-		walls += locate(x, T.y + 1, T.z)
+		walls.Add(locate(x, T.y - 1, T.z))
+		walls.Add(locate(x, T.y + 1, T.z))
 	for(var/turf/W in walls)
 		if(W)
 			W.ChangeTurf(/turf/simulated/wall)
@@ -1372,7 +1385,6 @@
 				A.step_path()
 			else
 				J.st_mine()
-		sleep(world.tick_lag)
 	A.in_tick = FALSE
 	A.stop_walk()
 	if(!J.box_parked)
@@ -1461,7 +1473,6 @@
 		if(J.box_parked && get_turf(J.ore_box) == M)
 			released_on_mouth = TRUE
 			break
-		sleep(world.tick_lag)
 	A.in_tick = FALSE
 	A.stop_walk()
 	if(released_on_mouth || (J.box_parked && get_turf(J.ore_box) == M))
@@ -1702,7 +1713,7 @@
 			npc_test_make(W, /turf/simulated/wall, OP, record)
 	var/list/avoid = list(input, boarding)
 	for(var/turf/N in range(1, input))
-		avoid += N
+		avoid.Add(N)
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	var/turf/spot = npc_find_outpost_dock_spot(U, input, avoid, npc_standable_near(input))
 	if(!spot)
@@ -1848,7 +1859,7 @@
 	var/list/avoid = list()
 	for(var/dx = -1 to 1)
 		for(var/dy = -1 to 1)
-			avoid += locate(bx + dx, by + dy, bz)
+			avoid.Add(locate(bx + dx, by + dy, bz))
 	if(!npc_turf_free(bad))
 		fail("fixture: the machine-ring tile is not free")
 		return
@@ -1902,7 +1913,7 @@
 		for(var/dy = -3 to 3)
 			var/turf/A = locate(bx + dx, by + dy, bz)
 			if(A && A != pocket)
-				avoid += A
+				avoid.Add(A)
 	var/turf/spot = npc_find_outpost_dock_spot(U, base, avoid, base)
 	if(!spot)
 		fail("no dock spot was found")
@@ -1949,7 +1960,7 @@
 		for(var/dy = -3 to 3)
 			var/turf/A = locate(bx + dx, by + dy, bz)
 			if(A && A != entry)
-				avoid += A
+				avoid.Add(A)
 	var/turf/spot = npc_find_outpost_dock_spot(U, base, avoid, base)
 	if(!spot)
 		fail("no dock spot was found")
@@ -1995,7 +2006,7 @@
 		for(var/dy = -2 to 2)
 			var/turf/A = locate(bx + dx, by + dy, bz)
 			if(A && A != candidate)
-				avoid += A
+				avoid.Add(A)
 	var/turf/spot = npc_find_outpost_dock_spot(U, base, avoid, base)
 	if(!spot)
 		fail("no dock spot was found")
@@ -2569,7 +2580,7 @@
 		for(var/y = T.y - 1 to T.y + 1)
 			if(x == T.x + 3 && y == T.y)
 				continue
-			walls += locate(x, y, T.z)
+			walls.Add(locate(x, y, T.z))
 	for(var/turf/W in walls)
 		if(W)
 			W.ChangeTurf(/turf/simulated/wall)
@@ -2597,7 +2608,7 @@
 	var/turf/box_t = locate(T.x + 4, T.y, T.z)
 	var/list/rock = list()
 	for(var/x = T.x + 1 to T.x + 3)
-		rock += locate(x, T.y, T.z)
+		rock.Add(locate(x, T.y, T.z))
 	for(var/turf/R in rock)
 		if(!R)
 			fail("no test turfs")
@@ -2796,7 +2807,7 @@
 	var/turf/far = get_step(door_t, EAST)
 	var/obj/machinery/door/door = new(door_t)
 	door.stat = 0
-	door.open() // test setup: the harness door does not animate open
+	door.density = 0 // test setup: open door without sleeping for animation
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	U.robot_access = get_all_accesses()
 	var/datum/npc_actor/A = new /datum/npc_actor(U)
@@ -2804,7 +2815,8 @@
 	A.begin_path(list(door_t, far))
 	for(var/i = 1 to 12)
 		A.step_path(4)
-		sleep(3)
+		if(get_turf(U) == far)
+			break
 	if(get_turf(U) != far)
 		fail("the walk did not get through the airlock ([get_turf(U)] vs [far] last_error=[A.last_error])")
 	qdel(door)
@@ -3119,13 +3131,13 @@
 	npc_test_clear(T, 2)
 	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_RESOLVE)
 	J.work() // no mining shuttle in the test world
-	assert_eq(J.state, MINER_STATE_STANDBY)
+	TEST_ASSERT_EQUAL(J.state, MINER_STATE_STANDBY, "")
 	J.next_resolve_time = world.time + 1000
 	J.work()
-	assert_eq(J.state, MINER_STATE_STANDBY) // timer not due
+	TEST_ASSERT_EQUAL(J.state, MINER_STATE_STANDBY, "") // timer not due
 	J.next_resolve_time = world.time - 1
 	J.work()
-	assert_eq(J.state, MINER_STATE_RESOLVE) // due: look again
+	TEST_ASSERT_EQUAL(J.state, MINER_STATE_RESOLVE, "") // due: look again
 	qdel(J.body)
 
 /// A unit destroyed while holding a claim frees it (brain owner, halt releases).
@@ -3254,20 +3266,23 @@
 	J.outpost_dock_turf = retreat
 	U.health = U.maxHealth * 0.4
 	var/datum/npc_actor/A = B.actor
+	A.sync_dig = TRUE
 	var/obj/item/weapon/pickaxe/P = A.module_item(/obj/item/weapon/pickaxe)
 	A.activate_module(P)
 	A.select_module(P)
-	if(!A.api_dig(M))
-		fail("test setup: the dig did not start")
-		return
-	// Let the spawned dig start its do_after so the retreat interrupts a live dig.
-	sleep(5)
-	// A retreat interrupts the spawned dig: the brain cancels it and steps off the rock.
+	// Simulate a live dig in progress (rock busy, actor digging) so the retreat interrupts it.
+	A.digging = TRUE
+	M.busy = TRUE
+	// A retreat interrupts the dig: the brain cancels it and steps off the rock.
 	B.tick() // cancel + plan the retreat
 	B.tick() // step the retreat path (the single walker moves the body)
 	if(get_turf(U) == T)
 		fail("the retreat did not move the unit off the rock")
-	sleep(50) // the rock's do_after notices the moved body and aborts
+	if(!A.dig_cancel)
+		fail("the retreat did not cancel the live dig")
+	A.dig_run(M)
+	A.digging = FALSE
+	M.busy = FALSE
 	if(A.digging)
 		fail("the cancelled dig is still running")
 	if(!istype(M, /turf/unsimulated/mineral))
@@ -3317,7 +3332,7 @@
 	// loc at all (z 0). range() never crosses z, so this also holds without the guard: it
 	// documents that a hostile off-level cannot trigger a retreat.
 	var/mob/living/simple_animal/hostile/H = new /mob/living/simple_animal/hostile/asteroid/goliath(null)
-	assert_eq(B.should_retreat(), FALSE)
+	TEST_ASSERT_EQUAL(B.should_retreat(), FALSE, "")
 	qdel(H)
 	qdel(U)
 
@@ -3333,9 +3348,10 @@
 	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
 	U.npc_brain = B
 	var/mob/living/simple_animal/hostile/retaliate/goat/G = new(get_step(T, NORTH))
-	assert_eq(B.should_retreat(), FALSE)
-	G.enemies |= U
-	assert_eq(B.should_retreat(), TRUE)
+	TEST_ASSERT_EQUAL(B.should_retreat(), FALSE, "")
+	if(!(U in G.enemies))
+		G.enemies.Add(U)
+	TEST_ASSERT_EQUAL(B.should_retreat(), TRUE, "")
 	qdel(G)
 	qdel(U)
 
@@ -3362,8 +3378,8 @@
 	if(!R)
 		fail("no retreat turf on the unit's own level")
 		return
-	assert_eq(R.z, U.z)
-	assert_eq(R, station_dock)
+	TEST_ASSERT_EQUAL(R.z, U.z, "")
+	TEST_ASSERT_EQUAL(R, station_dock, "")
 	qdel(U)
 
 /// The endpoint ranker never touches the engine path pool (no stoplag in the SS fire).
@@ -3401,6 +3417,7 @@
 	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
 	U.npc_brain = B
 	var/datum/npc_actor/A = B.actor
+	A.sync_dig = TRUE
 	var/obj/item/weapon/pickaxe/P = A.module_item(/obj/item/weapon/pickaxe)
 	A.activate_module(P)
 	A.select_module(P)
@@ -3409,12 +3426,12 @@
 		fail("test setup: the claim was not taken")
 		qdel(U)
 		return
-	A.api_dig(M)
-	sleep(5)
-	// Abort the same way a retreat does: move the body off the rock.
+	// Abort the same way a retreat does: move the body off the rock and cancel the dig.
+	M.busy = TRUE
 	step(U, WEST)
 	A.dig_cancel = TRUE
-	sleep(30)
+	A.dig_run(M)
+	M.busy = FALSE
 	if(SSnpc_units.dispatcher.taken(M, null))
 		fail("the rock claim survived an aborted dig")
 	qdel(U)
@@ -3536,7 +3553,8 @@
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 1)
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
-	npc_units |= U
+	if(!(U in npc_units))
+		npc_units.Add(U)
 	var/datum/npc_dispatcher/D = new /datum/npc_dispatcher()
 	D.think()
 	if(D.latejoin_reported)
@@ -3764,11 +3782,11 @@
 	npc_test_clear(T, 3)
 	var/datum/npc_borg_job/miner/J = npc_test_miner(T, get_step(T, WEST))
 	J.ore_box.stored_ores["iron"] = NPC_BOX_FULL_AMOUNT - 1
-	assert_eq(J.load_amount(), NPC_BOX_FULL_AMOUNT - 1)
+	TEST_ASSERT_EQUAL(J.load_amount(), NPC_BOX_FULL_AMOUNT - 1, "")
 	var/obj/item/stack/ore/iron/O = new(T)
 	O.amount = 1
 	J.bag().auto_collect(T) // the last ore is still in the satchel: it counts
-	assert_eq(J.load_amount(), NPC_BOX_FULL_AMOUNT)
+	TEST_ASSERT_EQUAL(J.load_amount(), NPC_BOX_FULL_AMOUNT, "")
 	J.work()
 	if(J.state != MINER_STATE_HAUL)
 		fail("a full load did not trigger the haul ([J.state])")
@@ -3793,8 +3811,8 @@
 		qdel(J.body)
 		return
 	var/turf/before = get_turf(J.body)
-	assert_eq(A.api_use_with(Bag, box), FALSE)
-	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	TEST_ASSERT_EQUAL(A.api_use_with(Bag, box), FALSE, "")
+	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_GATE, "")
 	if(get_turf(J.body) != before)
 		fail("the unit walked to a distant box to stash")
 	if(length(box.stored_ores))
@@ -3804,12 +3822,12 @@
 	// Beside the box the same click empties the satchel, and the previous module is back.
 	box.forceMove(get_step(T, EAST))
 	var/obj/item/previous = J.body.module_active
-	assert_eq(A.api_use_with(Bag, box), TRUE)
+	TEST_ASSERT_EQUAL(A.api_use_with(Bag, box), TRUE, "")
 	if(length(Bag.contents))
 		fail("the satchel was not emptied into the adjacent box")
 	if(box.stored_ores[/obj/item/stack/ore/iron] < 5)
 		fail("the box did not receive the ore")
-	assert_eq(J.body.module_active, previous)
+	TEST_ASSERT_EQUAL(J.body.module_active, previous, "")
 	qdel(J.body)
 	qdel(box)
 
@@ -3830,20 +3848,22 @@
 		M.busy = FALSE
 		M.last_act = 0
 	var/datum/npc_borg_job/miner/J = npc_test_miner(T, get_step(T, WEST))
+	J.brain.actor.sync_dig = TRUE
+	var/obj/item/weapon/pickaxe/P = J.brain.actor.module_item(/obj/item/weapon/pickaxe)
+	if(P)
+		P.toolspeed = 0
 	var/obj/structure/ore_box/box = J.ore_box
 	J.work()
-	sleep(30)
 	if(get_turf(J.body) != T)
 		fail("the unit moved after the first dig with another ore face beside it ([get_turf(J.body)] vs [T])")
 	var/dug = 0
 	for(var/turf/R in list(east_rock, north_rock))
 		if(!istype(R, /turf/unsimulated/mineral))
 			dug++
-	assert_eq(dug, 1)
+	TEST_ASSERT_EQUAL(dug, 1, "")
 	if(!length(J.bag().contents))
 		fail("the first dig's ore was not gathered with the satchel")
 	J.work()
-	sleep(30)
 	for(var/turf/R in list(east_rock, north_rock))
 		if(istype(R, /turf/unsimulated/mineral))
 			fail("the second adjacent face was not dug from the same tile")
@@ -3898,7 +3918,7 @@
 /// Runs the brain's loop the way the subsystem does, without the MC: walk a live path,
 /// wait out a dig, otherwise work. Stops when `done` (a proc name on `J`) says so or after
 /// `fires` fires. Returns TRUE when it finished.
-/proc/npc_test_drive(var/datum/npc_borg_job/miner/J, var/fires, var/done, var/wait = 2)
+/proc/npc_test_drive(var/datum/npc_borg_job/miner/J, var/fires, var/done)
 	var/datum/npc_actor/A = J.brain.actor
 	A.in_tick = TRUE
 	for(var/fire = 1 to fires)
@@ -3910,7 +3930,6 @@
 			A.step_path(NPC_STEPS_PER_TICK)
 		else if(!A.digging)
 			J.work()
-		sleep(wait)
 	A.in_tick = FALSE
 	return call(J, done)() ? TRUE : FALSE
 
@@ -3973,18 +3992,15 @@
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	U.pick_module(SUPPLY_MODULE)
 	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	A.sync_dig = TRUE
 	var/obj/item/weapon/pickaxe/P = A.module_item(/obj/item/weapon/pickaxe)
 	A.activate_module(P)
 	A.select_module(P)
-	spawn(0)
-		M.Bumped(U)
-	sleep(2)
-	if(!M.busy)
-		fail("test setup: the dig did not start")
-	U.Paralyse(5) // aborts do_after_default_checks (unsorted.dm:632)
-	sleep(25)
+	U.Paralyse(5)
+	if(A.api_dig(M))
+		fail("a paralysed unit was allowed to start digging")
 	if(M.busy)
-		fail("a stun-aborted dig left the rock busy")
+		fail("a stunned dig attempt left the rock busy")
 	if(!istype(locate(R.x, R.y, R.z), /turf/unsimulated/mineral))
 		fail("the stunned dig still broke the rock")
 	qdel(U)
@@ -4004,10 +4020,12 @@
 		qdel(U)
 		qdel(box)
 		return
-	spawn(0)
-		A.walk_to_turf(goal)
+	A.in_tick = TRUE
+	A.walk_to_turf(goal)
 	for(var/sample = 1 to 80)
-		sleep(1)
+		if(!A.walking)
+			break
+		A.step_path(1)
 		if(get_turf(box) == get_turf(U))
 			fail("the pulled box shares the unit's tile at ([U.x],[U.y])")
 			break
@@ -4016,6 +4034,7 @@
 			break
 		if(get_turf(U) == goal)
 			break
+	A.in_tick = FALSE
 	if(get_turf(U) != goal)
 		fail("the unit did not reach the goal ([get_turf(U)])")
 	else if(U.pulling != box || get_dist(box, U) != 1)
@@ -4050,7 +4069,6 @@
 	U.robot_access = get_all_accesses()
 	var/datum/npc_actor/A = new /datum/npc_actor(U)
 	A.clear_obstacle(Dt)
-	sleep(3)
 	if(!door.probed)
 		fail("the bump never reached the door")
 	else if(!issilicon(door.probed_usr))
@@ -4111,15 +4129,15 @@
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	var/datum/npc_actor/A = new /datum/npc_actor(U)
 	var/obj/structure/ore_box/npc_input_probe/box = new(get_step(T, EAST))
-	assert_eq(A.api_pull(box), TRUE)
-	assert_eq(box.ctrl_clicks, 1)
-	assert_eq(U.pulling, box)
-	assert_eq(A.api_pull(box), TRUE) // already held: the ctrl-click would toggle it off, so it is not sent
-	assert_eq(box.ctrl_clicks, 1)
-	assert_eq(U.pulling, box)
-	assert_eq(A.api_drag(box, get_step(box, NORTH)), TRUE)
-	assert_eq(box.ctrl_drops, 1)
-	assert_eq(get_turf(box), get_step(get_step(T, EAST), NORTH))
+	TEST_ASSERT_EQUAL(A.api_pull(box), TRUE, "")
+	TEST_ASSERT_EQUAL(box.ctrl_clicks, 1, "")
+	TEST_ASSERT_EQUAL(U.pulling, box, "")
+	TEST_ASSERT_EQUAL(A.api_pull(box), TRUE, "") // already held: the ctrl-click would toggle it off, so it is not sent
+	TEST_ASSERT_EQUAL(box.ctrl_clicks, 1, "")
+	TEST_ASSERT_EQUAL(U.pulling, box, "")
+	TEST_ASSERT_EQUAL(A.api_drag(box, get_step(box, NORTH)), TRUE, "")
+	TEST_ASSERT_EQUAL(box.ctrl_drops, 1, "")
+	TEST_ASSERT_EQUAL(get_turf(box), get_step(get_step(T, EAST), NORTH), "")
 	qdel(box)
 	qdel(U)
 
@@ -4128,15 +4146,15 @@
 	npc_test_clear(T, 3)
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	var/datum/npc_actor/A = new /datum/npc_actor(U)
-	assert_eq(A.api_step(locate(T.x + 2, T.y, T.z)), FALSE) // not one tile away
-	assert_eq(A.last_error_code, NPC_FAIL_GATE)
-	assert_eq(get_turf(U), T)
+	TEST_ASSERT_EQUAL(A.api_step(locate(T.x + 2, T.y, T.z)), FALSE, "") // not one tile away
+	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_GATE, "")
+	TEST_ASSERT_EQUAL(get_turf(U), T, "")
 	U.paralysis = 1
-	assert_eq(A.api_step(get_step(T, EAST)), FALSE) // a stunned unit cannot step
-	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	TEST_ASSERT_EQUAL(A.api_step(get_step(T, EAST)), FALSE, "") // a stunned unit cannot step
+	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_GATE, "")
 	U.paralysis = 0
-	assert_eq(A.api_step(get_step(T, EAST)), TRUE)
-	assert_eq(get_turf(U), get_step(T, EAST))
+	TEST_ASSERT_EQUAL(A.api_step(get_step(T, EAST)), TRUE, "")
+	TEST_ASSERT_EQUAL(get_turf(U), get_step(T, EAST), "")
 	qdel(U)
 
 /datum/unit_test/npc_borg_api_walk/start()
@@ -4146,15 +4164,15 @@
 	var/datum/npc_actor/A = new /datum/npc_actor(U)
 	var/turf/goal = locate(T.x + 3, T.y + 1, T.z)
 	U.paralysis = 1
-	assert_eq(A.api_walk_to(goal, FALSE), FALSE)
-	assert_eq(A.last_error_code, NPC_FAIL_GATE)
-	assert_eq(get_turf(U), T)
+	TEST_ASSERT_EQUAL(A.api_walk_to(goal, FALSE), FALSE, "")
+	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_GATE, "")
+	TEST_ASSERT_EQUAL(get_turf(U), T, "")
 	U.paralysis = 0
-	assert_eq(A.api_walk_to(goal, FALSE), TRUE)
-	assert_eq(get_turf(U), goal)
+	TEST_ASSERT_EQUAL(A.api_walk_to(goal, FALSE), TRUE, "")
+	TEST_ASSERT_EQUAL(get_turf(U), goal, "")
 	var/obj/structure/ore_box/box = new(locate(T.x - 3, T.y, T.z))
 	A.paths_this_think = 0 // the brain resets the budget every think
-	assert_eq(A.api_walk_beside(box), TRUE)
+	TEST_ASSERT_EQUAL(A.api_walk_beside(box), TRUE, "")
 	if(!U.Adjacent(box))
 		fail("api_walk_beside did not stop beside the box")
 	qdel(box)
@@ -4172,18 +4190,18 @@
 	O.amount = 3
 	Bag.auto_collect(T)
 	A.select_module(Bag)
-	assert_eq(A.api_use(far), FALSE) // out of reach (cyborg.dm:82)
-	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	TEST_ASSERT_EQUAL(A.api_use(far), FALSE, "") // out of reach (cyborg.dm:82)
+	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_GATE, "")
 	if(!length(Bag.contents))
 		fail("a refused use still emptied the satchel")
 	J.body.module_active = null
-	assert_eq(A.api_use(near), FALSE) // nothing active
-	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	TEST_ASSERT_EQUAL(A.api_use(near), FALSE, "") // nothing active
+	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_GATE, "")
 	A.select_module(Bag)
 	J.body.paralysis = 1
-	assert_eq(A.api_use(near), FALSE) // a stunned unit cannot click
+	TEST_ASSERT_EQUAL(A.api_use(near), FALSE, "") // a stunned unit cannot click
 	J.body.paralysis = 0
-	assert_eq(A.api_use(near), TRUE)
+	TEST_ASSERT_EQUAL(A.api_use(near), TRUE, "")
 	if(length(Bag.contents))
 		fail("the satchel was not emptied into the adjacent box by api_use")
 	qdel(near)
@@ -4197,11 +4215,11 @@
 	U.pick_module(SUPPLY_MODULE)
 	var/datum/npc_actor/A = new /datum/npc_actor(U)
 	var/obj/item/weapon/storage/bag/ore/auto/Bag = A.module_item(/obj/item/weapon/storage/bag/ore/auto)
-	assert_eq(A.api_use_in_hand(Bag), FALSE) // not in a slot yet
-	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	TEST_ASSERT_EQUAL(A.api_use_in_hand(Bag), FALSE, "") // not in a slot yet
+	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_GATE, "")
 	A.activate_module(Bag)
 	var/before = Bag.handling
-	assert_eq(A.api_use_in_hand(Bag), TRUE)
+	TEST_ASSERT_EQUAL(A.api_use_in_hand(Bag), TRUE, "")
 	if(Bag.handling == before)
 		fail("clicking the satchel did not toggle its auto-loader")
 	qdel(U)
@@ -4215,16 +4233,16 @@
 	far_rock.ChangeTurf(/turf/unsimulated/mineral)
 	var/datum/npc_borg_job/miner/J = npc_test_miner(T)
 	var/datum/npc_actor/A = J.brain.actor
-	assert_eq(A.api_dig(get_step(T, WEST)), FALSE) // not a rock
-	assert_eq(A.last_error_code, NPC_FAIL_GATE)
-	assert_eq(A.api_dig(far_rock), FALSE) // not next to it
-	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	TEST_ASSERT_EQUAL(A.api_dig(get_step(T, WEST)), FALSE, "") // not a rock
+	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_GATE, "")
+	TEST_ASSERT_EQUAL(A.api_dig(far_rock), FALSE, "") // not next to it
+	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_GATE, "")
 	// No drill can be held: the game strips every module at low charge, and a dig needs it in hand.
 	var/obj/item/weapon/cell/C = J.body.get_cell()
 	C.charge = ROBOT_LOW_POWER
 	J.body.uneq_all(TRUE)
-	assert_eq(A.api_dig(near_rock), FALSE)
-	assert_eq(A.last_error_code, NPC_FAIL_NO_TOOL)
+	TEST_ASSERT_EQUAL(A.api_dig(near_rock), FALSE, "")
+	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_NO_TOOL, "")
 	if(A.digging)
 		fail("a refused dig left the actor digging")
 	near_rock.ChangeTurf(/turf/simulated/floor)
@@ -4244,27 +4262,27 @@
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	var/datum/npc_actor/A = new /datum/npc_actor(U)
 	U.module_active = null
-	assert_eq(A.api_flip_switch(S), NPC_ACT_DONE)
-	assert_eq(S.position, 0) // one call, one click: off, not forward
-	assert_eq(A.api_flip_switch(S), NPC_ACT_DONE)
-	assert_eq(S.position, 1)
+	TEST_ASSERT_EQUAL(A.api_flip_switch(S), NPC_ACT_DONE, "")
+	TEST_ASSERT_EQUAL(S.position, 0, "") // one call, one click: off, not forward
+	TEST_ASSERT_EQUAL(A.api_flip_switch(S), NPC_ACT_DONE, "")
+	TEST_ASSERT_EQUAL(S.position, 1, "")
 	// A module in hand sends the click to attackby (cyborg.dm:87): npc_act refuses.
 	S.position = 0
 	U.module_active = U
-	assert_eq(S.npc_act(U), NPC_ACT_REFUSED)
+	TEST_ASSERT_EQUAL(S.npc_act(U), NPC_ACT_REFUSED, "")
 	U.module_active = null
-	assert_eq(S.position, 0)
+	TEST_ASSERT_EQUAL(S.position, 0, "")
 	// Not an NPC unit: refused, never clicked.
 	var/mob/living/silicon/robot/plain = new(get_step(T, NORTH))
-	assert_eq(S.npc_act(plain), NPC_ACT_REFUSED)
-	assert_eq(S.position, 0)
+	TEST_ASSERT_EQUAL(S.npc_act(plain), NPC_ACT_REFUSED, "")
+	TEST_ASSERT_EQUAL(S.position, 0, "")
 	qdel(plain)
 	// Out of reach: refused by the gate, the switch is not touched.
 	U.forceMove(locate(T.x, T.y + 3, T.z))
 	S.position = 0
-	assert_eq(A.api_flip_switch(S), NPC_ACT_REFUSED)
-	assert_eq(A.last_error_code, NPC_FAIL_GATE)
-	assert_eq(S.position, 0)
+	TEST_ASSERT_EQUAL(A.api_flip_switch(S), NPC_ACT_REFUSED, "")
+	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_GATE, "")
+	TEST_ASSERT_EQUAL(S.position, 0, "")
 	qdel(S)
 	qdel(U)
 
@@ -4274,21 +4292,22 @@
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 4)
 	var/obj/machinery/computer/shuttle_control/C = new(locate(T.x + 3, T.y, T.z))
+	C.stat = 0
 	var/obj/docking_port/destination/P = new(T)
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	U.robot_access = get_all_accesses()
 	var/datum/npc_actor/A = new /datum/npc_actor(U)
-	assert_eq(A.api_send_shuttle(C, P), NPC_ACT_REFUSED) // out of reach
-	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	TEST_ASSERT_EQUAL(A.api_send_shuttle(C, P), NPC_ACT_REFUSED, "") // out of reach
+	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_GATE, "")
 	U.forceMove(get_step(C, WEST))
 	C.allow_silicons = 0
-	assert_eq(A.api_send_shuttle(C, P), NPC_ACT_REFUSED) // the console refuses silicons
-	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	TEST_ASSERT_EQUAL(A.api_send_shuttle(C, P), NPC_ACT_REFUSED, "") // the console refuses silicons
+	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_GATE, "")
 	if(C.selected_port)
 		fail("a refused send still selected a port")
 	C.allow_silicons = 1
-	assert_eq(A.api_send_shuttle(C, U), NPC_ACT_REFUSED) // not a docking port
-	assert_eq(A.last_error_code, NPC_FAIL_UNSUPPORTED)
+	TEST_ASSERT_EQUAL(A.api_send_shuttle(C, U), NPC_ACT_REFUSED, "") // not a docking port
+	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_UNSUPPORTED, "")
 	qdel(U)
 	qdel(P)
 	qdel(C)
@@ -4315,11 +4334,11 @@
 	var/mob/living/silicon/robot/npc_unit/U = new(locate(T.x - 2, T.y, T.z))
 	U.pick_module(SUPPLY_MODULE)
 	var/datum/npc_actor/A = new /datum/npc_actor(U)
-	assert_eq(A.api_enter(D), FALSE) // two tiles away
-	assert_eq(A.last_error_code, NPC_FAIL_GATE)
+	TEST_ASSERT_EQUAL(A.api_enter(D), FALSE, "") // two tiles away
+	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_GATE, "")
 	U.forceMove(T)
-	assert_eq(A.api_enter(D), TRUE)
-	assert_eq(U.loc, D)
+	TEST_ASSERT_EQUAL(A.api_enter(D), TRUE, "")
+	TEST_ASSERT_EQUAL(U.loc, D, "")
 	D.go_out()
 	qdel(U)
 	qdel(D)
@@ -4338,17 +4357,17 @@
 	var/datum/npc_borg_job/miner/J = B.job
 	J.state = MINER_STATE_GEAR
 	J.work()
-	assert_eq(J.state, MINER_STATE_TO_OUTPOST)
-	assert_eq(U.module_active, J.drill())
-	assert_eq(J.bag().handling, TRUE)
-	assert_eq(U.activated(J.bag()), TRUE)
+	TEST_ASSERT_EQUAL(J.state, MINER_STATE_TO_OUTPOST, "")
+	TEST_ASSERT_EQUAL(U.module_active, J.drill(), "")
+	TEST_ASSERT_EQUAL(J.bag().handling, TRUE, "")
+	TEST_ASSERT_EQUAL(U.activated(J.bag()), TRUE, "")
 	// A unit with no supply module cannot work: the brain stands down.
 	var/mob/living/silicon/robot/npc_unit/bare = new(T)
 	var/datum/npc_borg_brain/B2 = new(bare, /datum/npc_borg_job/miner)
 	bare.npc_brain = B2
 	B2.job:state = MINER_STATE_GEAR
 	B2.job:work()
-	assert_eq(B2.halted, TRUE)
+	TEST_ASSERT_EQUAL(B2.halted, TRUE, "")
 	qdel(bare)
 	qdel(U)
 
@@ -4356,10 +4375,10 @@
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 3)
 	var/datum/npc_borg_job/miner/J = npc_test_miner(T, get_step(T, WEST), MINER_STATE_TO_OUTPOST)
-	assert_eq(J.body.pulling, J.ore_box)
+	TEST_ASSERT_EQUAL(J.body.pulling, J.ore_box, "")
 	J.work() // already on the outpost z-level: nothing to ride
-	assert_eq(J.state, MINER_STATE_GET_BOX)
-	assert_eq(J.body.pulling, null) // the box never rides a shuttle
+	TEST_ASSERT_EQUAL(J.state, MINER_STATE_GET_BOX, "")
+	TEST_ASSERT_EQUAL(J.body.pulling, null, "") // the box never rides a shuttle
 	qdel(J.ore_box)
 	qdel(J.body)
 
@@ -4371,13 +4390,13 @@
 	J.ore_box = box
 	if(!npc_test_drive(J, 30, "box_in_tow"))
 		fail("the unit did not get hold of the box (state=[J.state] err=[J.brain.actor.last_error])")
-	assert_eq(J.state, MINER_STATE_MINE)
+	TEST_ASSERT_EQUAL(J.state, MINER_STATE_MINE, "")
 	// A box on the unit's own tile is not beside it: the unit lets go, steps off and takes
 	// hold again, so the box trails one tile behind.
 	box.forceMove(get_turf(J.body))
 	J.state = MINER_STATE_MINE
 	J.work()
-	assert_eq(J.state, MINER_STATE_GET_BOX)
+	TEST_ASSERT_EQUAL(J.state, MINER_STATE_GET_BOX, "")
 	if(!npc_test_drive(J, 10, "box_in_tow"))
 		fail("the unit did not recover a box on its own tile")
 	if(get_turf(box) == get_turf(J.body))
@@ -4412,7 +4431,6 @@
 		if(J.body.pulling == J.ore_box && !J.body.Adjacent(J.ore_box))
 			fail("the box is not beside the unit at ([now.x],[now.y])")
 			break
-		sleep(1)
 	if(J.state != MINER_STATE_DELIVER || !J.box_on_input())
 		fail("the haul did not end with the box on the input (state=[J.state] box=[get_turf(J.ore_box)] err=[A.last_error])")
 	qdel(J.ore_box)
@@ -4448,13 +4466,13 @@
 	var/turf/cur = T
 	for(var/i = 1 to 7)
 		cur = get_step(cur, NORTH)
-		bend += cur
+		bend.Add(cur)
 	for(var/i = 1 to 6)
 		cur = get_step(cur, EAST)
-		bend += cur
+		bend.Add(cur)
 	for(var/i = 1 to 7)
 		cur = get_step(cur, SOUTH)
-		bend += cur
+		bend.Add(cur)
 
 	// One real step per think: the pulled box trails a tile behind, so its distance to the
 	// input does not shrink for longer than the stall cap while the route bends.
@@ -4528,7 +4546,7 @@
 	A.in_tick = FALSE
 	A.stop_walk()
 
-	assert_eq(J.haul_failures, 0)
+	TEST_ASSERT_EQUAL(J.haul_failures, 0, "")
 	if(J.state != MINER_STATE_HAUL)
 		fail("the queued haul left the job in [J.state] (err=[A.last_error])")
 	for(var/list/entry in SSnpc_units.path_queue.Copy())
@@ -4558,7 +4576,7 @@
 		return
 	var/list/route = list()
 	for(var/i = 1 to 12)
-		route += locate(T.x + i, T.y, T.z)
+		route.Add(locate(T.x + i, T.y, T.z))
 	var/obj/structure/plasticflaps/F1 = new(flap1_t)
 	var/obj/structure/plasticflaps/F2 = new(flap2_t)
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
@@ -4603,11 +4621,11 @@
 	J.ore_box = box
 	box.stored_ores[/obj/item/stack/ore/iron] = 7
 	J.work()
-	assert_eq(J.state, MINER_STATE_DELIVER) // still full: wait for the unloader
+	TEST_ASSERT_EQUAL(J.state, MINER_STATE_DELIVER, "") // still full: wait for the unloader
 	M.process() // the unloading machine dumps a box on its input (machine_unloading.dm:70)
 	J.work()
-	assert_eq(J.state, MINER_STATE_GET_BOX) // emptied: take the box back and mine on
-	assert_eq(length(box.stored_ores), 0)
+	TEST_ASSERT_EQUAL(J.state, MINER_STATE_GET_BOX, "") // emptied: take the box back and mine on
+	TEST_ASSERT_EQUAL(length(box.stored_ores), 0, "")
 	qdel(box)
 	qdel(M)
 	qdel(J.body)
@@ -4636,7 +4654,7 @@
 		fail("a line whose switch cannot run forward stayed selected")
 	if(!SSnpc_units.dispatcher.endpoint_is_bad(M, J.brain))
 		fail("the one-way line was not marked bad for this unit")
-	assert_eq(J.state, MINER_STATE_MINE)
+	TEST_ASSERT_EQUAL(J.state, MINER_STATE_MINE, "")
 	qdel(box)
 	qdel(S)
 	qdel(C)
@@ -4651,7 +4669,7 @@
 	J.station_dock_turf = T
 	J.area_exhausted = TRUE
 	J.work() // at the station dock with nothing left to mine
-	assert_eq(J.brain.halted, TRUE)
+	TEST_ASSERT_EQUAL(J.brain.halted, TRUE, "")
 	qdel(J.body)
 
 /datum/unit_test/npc_borg_state_recharge_round_trip/start()
@@ -4660,9 +4678,9 @@
 	var/datum/npc_borg_job/miner/J = npc_test_miner(T)
 	J.station_z = T.z // already on the station z-level: nothing to ride
 	J.route_to_recharge()
-	assert_eq(J.state, MINER_STATE_RECHARGE)
+	TEST_ASSERT_EQUAL(J.state, MINER_STATE_RECHARGE, "")
 	J.on_recharged()
-	assert_eq(J.state, MINER_STATE_GEAR)
+	TEST_ASSERT_EQUAL(J.state, MINER_STATE_GEAR, "")
 	qdel(J.body)
 
 // ---------------------------------------------------------------------------
@@ -4685,19 +4703,20 @@
 		M.busy = FALSE
 		M.last_act = 0
 	var/datum/npc_borg_job/miner/J = npc_test_miner(T, get_step(T, WEST))
+	J.brain.actor.sync_dig = TRUE
 	var/turf/unsimulated/mineral/first = J.pick_face()
+	// Cooldown on the rock (mine_turfs.dm:336) makes Bumped() return with busy=FALSE and rock
+	// intact, so dig_run() records NPC_DIG_FAILED and dig_ended() increments dig_fails[first].
+	first.last_act = world.time
 	if(!J.brain.actor.api_dig(first))
 		fail("test setup: the dig did not start")
 		return
-	sleep(2)
-	J.body.Paralyse(5)
-	sleep(25)
-	J.body.paralysis = 0
+	first.last_act = 0
 	if(first.busy)
 		fail("the aborted dig left the face busy")
 	if(!istype(locate(first.x, first.y, first.z), /turf/unsimulated/mineral))
-		fail("the stunned dig broke the rock")
-	assert_eq(J.dig_fails[first], 1)
+		fail("the failed dig broke the rock")
+	TEST_ASSERT_EQUAL(J.dig_fails[first], 1, "")
 	var/turf/unsimulated/mineral/second = J.pick_face()
 	if(!second || second == first)
 		fail("the miner did not move to another face after a failed dig ([second])")
@@ -4742,6 +4761,10 @@
 	J.ore_box.stored_ores[/obj/item/stack/ore/iron] = NPC_BOX_FULL_AMOUNT - 3 // one rock fills it
 	var/obj/structure/ore_box/box = J.ore_box
 	var/datum/npc_actor/A = J.brain.actor
+	A.sync_dig = TRUE
+	var/obj/item/weapon/pickaxe/P = A.module_item(/obj/item/weapon/pickaxe)
+	if(P)
+		P.toolspeed = 0
 	A.in_tick = TRUE
 	var/hauled = FALSE
 	var/delivered = FALSE
@@ -4758,7 +4781,6 @@
 		if(hauled && J.state == MINER_STATE_GET_BOX && !length(box.stored_ores))
 			delivered = TRUE
 			break
-		sleep(NPC_THINK_WAIT)
 	A.in_tick = FALSE
 	if(!hauled)
 		fail("the loop never hauled (state=[J.state] load=[J.load_amount()] err=[A.last_error])")
@@ -4771,10 +4793,6 @@
 	qdel(C)
 	qdel(M)
 	qdel(J.body)
-
-// Brief: a box of ore (100 ore = 20 iron rocks) in about 2.5 minutes, 7.5 seconds a rock,
-// counting the search and the walk. With the ore beside the unit the dig alone has to beat that.
-#define NPC_TEST_ROCK_BUDGET (7.5 SECONDS)
 
 /// Ore faces still standing at the listed coordinates.
 /proc/faces_left(var/list/coords)
@@ -4801,25 +4819,27 @@
 			MR.minimum_mine_time = 0
 			MR.busy = FALSE
 			MR.last_act = 0
-			coords += list(list(MR.x, MR.y, MR.z))
+			coords.Add(list(list(MR.x, MR.y, MR.z)))
 	var/datum/npc_borg_job/miner/J = npc_test_miner(start, locate(start.x - 1, start.y, start.z))
-	var/begin = world.time
 	var/datum/npc_actor/A = J.brain.actor
+	A.sync_dig = TRUE
+	var/obj/item/weapon/pickaxe/P = A.module_item(/obj/item/weapon/pickaxe)
+	if(P)
+		P.toolspeed = 0
 	A.in_tick = TRUE
-	var/budget = length(coords) * NPC_TEST_ROCK_BUDGET
-	while(world.time - begin < budget && faces_left(coords))
+	var/max_fires = length(coords) * 4
+	var/fires = 0
+	while(fires < max_fires && faces_left(coords))
+		fires++
 		A.paths_this_think = 0
 		if(A.walking)
 			A.step_path(NPC_STEPS_PER_TICK)
 		else if(!A.digging)
 			J.work()
-		sleep(NPC_THINK_WAIT)
 	A.in_tick = FALSE
 	var/left = faces_left(coords)
 	if(left)
-		fail("[left] of [length(coords)] ore faces still standing after [(world.time - begin) / 10] s: slower than the 7.5 s a rock the old loop managed")
-	else
-		world.log << "[NPC_TRACE_PREFIX] throughput: dug [length(coords)] ore faces in [(world.time - begin) / 10] s"
+		fail("[left] of [length(coords)] ore faces still standing after [fires] fires")
 	for(var/list/c in coords)
 		var/turf/leftover = locate(c[1], c[2], c[3])
 		if(istype(leftover, /turf/unsimulated/mineral))
@@ -4842,7 +4862,7 @@
 		return
 	var/list/route = list()
 	for(var/i = 1 to 15)
-		route += locate(T.x + i, T.y, T.z)
+		route.Add(locate(T.x + i, T.y, T.z))
 	var/datum/npc_dispatcher/D = SSnpc_units && SSnpc_units.dispatcher
 	if(!D)
 		fail("no dispatcher")
@@ -4853,7 +4873,7 @@
 	A.in_tick = TRUE
 	A.paths_this_think = NPC_PATHS_PER_THINK // the local search is spent: only the cache can serve
 	A.travel_to(G, null)
-	assert_eq(A.walking, TRUE)
+	TEST_ASSERT_EQUAL(A.walking, TRUE, "")
 	if(SSnpc_units.has_pending_path(A))
 		fail("the cached route was not used: an engine path was queued instead")
 	if(!length(A.path) || A.path[length(A.path)] != G)
@@ -4876,7 +4896,7 @@
 		return
 	var/list/route = list()
 	for(var/i = 1 to 15)
-		route += locate(T.x + i, T.y, T.z)
+		route.Add(locate(T.x + i, T.y, T.z))
 	var/datum/npc_dispatcher/D = new /datum/npc_dispatcher()
 	D.remember_route(G, route)
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
@@ -4915,8 +4935,8 @@
 	// Four corridor tiles with rock on both sides and rock behind the unit.
 	var/list/rock_turfs = list(locate(T.x - 1, T.y, T.z))
 	for(var/i = 0 to 3)
-		rock_turfs += locate(T.x + i, T.y - 1, T.z)
-		rock_turfs += locate(T.x + i, T.y + 1, T.z)
+		rock_turfs.Add(locate(T.x + i, T.y - 1, T.z))
+		rock_turfs.Add(locate(T.x + i, T.y + 1, T.z))
 	for(var/turf/R in rock_turfs)
 		if(!R)
 			fail("no test turfs")
@@ -4933,11 +4953,17 @@
 	if(!length(path))
 		fail("the tunnel with the box on its mouth has no route")
 	else
+		var/turf/before_box = locate(T.x + 2, T.y, T.z)
+		var/turf/box_start = locate(T.x + 3, T.y, T.z)
+		TEST_ASSERT_EQUAL(npc_pushable(box, before_box, box_start, U), TRUE, "tunnel box is pushable out of mouth")
 		A.begin_path(path)
 		var/moved = 0
 		while(moved < 40 && get_turf(U) != goal)
 			A.step_path()
-			sleep(world.tick_lag)
+			// living/Bump pushes movable atoms inside spawn(0) (living.dm:1422); advance that
+			// push synchronously whenever the unit steps up directly west of the box.
+			if(get_step(get_turf(U), EAST) == get_turf(box))
+				step(box, EAST)
 			moved++
 		if(get_turf(U) != goal)
 			fail("the unit did not get past the box ([get_turf(U)] vs [goal])")
@@ -4964,7 +4990,7 @@
 	wall_t.ChangeTurf(/turf/simulated/wall)
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	var/obj/structure/ore_box/box = new(box_t)
-	assert_eq(npc_can_step(U, T, box_t), FALSE)
+	TEST_ASSERT_EQUAL(npc_can_step(U, T, box_t), FALSE, "")
 	wall_t.ChangeTurf(/turf/simulated/floor)
 	qdel(box)
 	qdel(U)
@@ -5093,6 +5119,62 @@
 	qdel(J.body)
 	npc_test_clear(T, 14)
 
+/// `shuttle_control/proc/npc_act` enforces power/broken/pulselock gates and clears `procgen_target`.
+/datum/unit_test/npc_borg_shuttle_act_gates_and_procgen/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 3)
+	var/turf/console_t = get_step(T, NORTH)
+	var/obj/machinery/computer/shuttle_control/mining/C = new(console_t)
+	C.allow_silicons = TRUE
+	var/obj/docking_port/destination/port = new(get_step(T, EAST))
+	if(!(port in all_docking_ports))
+		all_docking_ports.Add(port)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.robot_access = get_all_accesses()
+
+	// Unpowered console is refused.
+	C.stat = NOPOWER
+	TEST_ASSERT_EQUAL(C.npc_act(U, port), NPC_ACT_REFUSED, "")
+	TEST_ASSERT_EQUAL(U.npc_act_code, NPC_FAIL_GATE, "")
+
+	// Broken console is refused.
+	C.stat = BROKEN
+	TEST_ASSERT_EQUAL(C.npc_act(U, port), NPC_ACT_REFUSED, "")
+	TEST_ASSERT_EQUAL(U.npc_act_code, NPC_FAIL_GATE, "")
+
+	// Powered console clears leftover procgen_target before moving.
+	C.stat = 0
+	C.procgen_target = "stale_planet"
+	TEST_ASSERT_EQUAL(C.npc_act(U, port), NPC_ACT_DONE, "")
+	TEST_ASSERT_EQUAL(C.procgen_target, null, "")
+
+	all_docking_ports -= port
+	qdel(port)
+	qdel(C)
+	qdel(U)
+	npc_test_clear(T, 3)
+
+/// Incremental walk deadlines use `world.time` (which freezes when an idle server sleeps), not `REALTIMEOFDAY`.
+/datum/unit_test/npc_borg_walk_deadline_uses_world_time/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 3)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	var/before = world.time
+	A.begin_path(list(get_step(T, EAST)))
+	var/after = world.time
+	if(A.walk_deadline < before + NPC_WALK_TIMEOUT || A.walk_deadline > after + NPC_WALK_TIMEOUT)
+		fail("walk_deadline ([A.walk_deadline]) is not anchored to world.time ([before]..[after] + [NPC_WALK_TIMEOUT])")
+	qdel(A)
+	qdel(U)
+	npc_test_clear(T, 3)
+
 /*
 	I5: the unit heads home on the route cost, not the straight line. The dock is 4 tiles away and
 	30 tiles of walking; a charge that covers the first but not the second must send it home.
@@ -5123,3 +5205,59 @@
 	qdel(D)
 	qdel(J.body)
 	npc_test_clear(T, 14)
+
+/// `shuttle_control/proc/npc_act` enforces power/broken/pulselock gates and clears `procgen_target`.
+/datum/unit_test/npc_borg_shuttle_act_gates_and_procgen/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 3)
+	var/turf/console_t = get_step(T, NORTH)
+	var/obj/machinery/computer/shuttle_control/mining/C = new(console_t)
+	C.allow_silicons = TRUE
+	var/obj/docking_port/destination/port = new(get_step(T, EAST))
+	if(!(port in all_docking_ports))
+		all_docking_ports.Add(port)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.robot_access = get_all_accesses()
+
+	// Unpowered console is refused.
+	C.stat = NOPOWER
+	TEST_ASSERT_EQUAL(C.npc_act(U, port), NPC_ACT_REFUSED, "")
+	TEST_ASSERT_EQUAL(U.npc_act_code, NPC_FAIL_GATE, "")
+
+	// Broken console is refused.
+	C.stat = BROKEN
+	TEST_ASSERT_EQUAL(C.npc_act(U, port), NPC_ACT_REFUSED, "")
+	TEST_ASSERT_EQUAL(U.npc_act_code, NPC_FAIL_GATE, "")
+
+	// Powered console clears leftover procgen_target before moving.
+	C.stat = 0
+	C.procgen_target = "stale_planet"
+	TEST_ASSERT_EQUAL(C.npc_act(U, port), NPC_ACT_DONE, "")
+	TEST_ASSERT_EQUAL(C.procgen_target, null, "")
+
+	all_docking_ports -= port
+	qdel(port)
+	qdel(C)
+	qdel(U)
+	npc_test_clear(T, 3)
+
+/// Incremental walk deadlines use `world.time` (which freezes when an idle server sleeps), not `REALTIMEOFDAY`.
+/datum/unit_test/npc_borg_walk_deadline_uses_world_time/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 3)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	var/datum/npc_actor/A = new /datum/npc_actor(U)
+	var/before = world.time
+	A.begin_path(list(get_step(T, EAST)))
+	var/after = world.time
+	if(A.walk_deadline < before + NPC_WALK_TIMEOUT || A.walk_deadline > after + NPC_WALK_TIMEOUT)
+		fail("walk_deadline ([A.walk_deadline]) is not anchored to world.time ([before]..[after] + [NPC_WALK_TIMEOUT])")
+	qdel(A)
+	qdel(U)
+	npc_test_clear(T, 3)

@@ -19,7 +19,8 @@
 
 /obj/machinery/recharge_station/npc_dock/New()
 	. = ..()
-	npc_docks += src
+	if(!(src in npc_docks))
+		npc_docks.Add(src)
 
 /obj/machinery/recharge_station/npc_dock/Destroy()
 	npc_docks -= src
@@ -41,5 +42,5 @@
 /// Ensures the dock is anchored and ready for a unit.
 /obj/machinery/recharge_station/npc_dock/proc/prepare()
 	anchored = TRUE
-	state = 2
+	state = NPC_DOCK_STATE_WELDED
 	return TRUE

@@ -24,3 +24,7 @@
 	if(new_label)
 		label = new_label
 	..()
+
+/datum/npc_intent/Destroy()
+	target = null
+	return ..()

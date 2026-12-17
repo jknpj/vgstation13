@@ -47,7 +47,7 @@
 		for(var/dy = -2 to 2)
 			var/turf/A = locate(bx + dx, by + dy, bz)
 			if(A && A != candidate)
-				avoid += A
+				avoid.Add(A)
 	var/turf/pad = npc_find_outpost_dock_spot(U2, base, avoid, base)
 	if(!pad)
 		fail("no dock pad was found")
@@ -644,8 +644,10 @@
 	var/datum/npc_actor/IA = idle.brain.actor
 	var/datum/npc_actor/HA = hauler.brain.actor
 	// A live unit is registered with the subsystem, which is where a unit looks for the other units.
-	SSnpc_units.units |= idle.brain
-	SSnpc_units.units |= hauler.brain
+	if(!(idle.brain in SSnpc_units.units))
+		SSnpc_units.units.Add(idle.brain)
+	if(!(hauler.brain in SSnpc_units.units))
+		SSnpc_units.units.Add(hauler.brain)
 	IA.in_tick = TRUE
 	HA.in_tick = TRUE
 	HA.api_walk_to(goal, FALSE, FALSE, NPC_ROUTE_HAUL)
@@ -1110,8 +1112,10 @@
 		fail("test setup: the input is a one-wide passage")
 	var/datum/npc_actor/IA = idle.brain.actor
 	var/datum/npc_actor/HA = hauler.brain.actor
-	SSnpc_units.units |= idle.brain
-	SSnpc_units.units |= hauler.brain
+	if(!(idle.brain in SSnpc_units.units))
+		SSnpc_units.units.Add(idle.brain)
+	if(!(hauler.brain in SSnpc_units.units))
+		SSnpc_units.units.Add(hauler.brain)
 	IA.in_tick = TRUE
 	HA.in_tick = TRUE
 	var/fires = 0
@@ -1215,7 +1219,7 @@
 		var/turf/unsimulated/mineral/M = R
 		M.busy = FALSE
 		M.mineral = null
-		faces += M
+		faces.Add(M)
 	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
 	var/datum/npc_borg_job/miner/other = npc_test_miner(locate(T.x, T.y + 4, T.z), null, MINER_STATE_MINE)
 	npc_claim_box(faces[1], other.brain)
@@ -1233,7 +1237,7 @@
 	npc_test_clear(T, 8)
 /*
 	Retreat 1: a mob that can do no harm is no reason to run. A goldgrub has no melee damage and no ranged
-	attack and wanders to ore; it sent two tg units back to the dock again and again. A goliath still does.
+	attack and wanders to ore; it sent two mining units back to the dock again and again. A goliath still does.
 */
 /datum/unit_test/npc_borg_harmless_mob_is_no_threat/start()
 	var/turf/T = npc_test_spot(0, 0)
@@ -1472,8 +1476,10 @@
 	get_step(door_t, WEST).ChangeTurf(/turf/simulated/wall)
 	var/datum/npc_borg_job/miner/hauler = npc_test_miner(door_t, box_t, MINER_STATE_HAUL)
 	var/datum/npc_borg_job/miner/walker = npc_test_miner(outside, null, MINER_STATE_MINE)
-	SSnpc_units.units |= hauler.brain
-	SSnpc_units.units |= walker.brain
+	if(!(hauler.brain in SSnpc_units.units))
+		SSnpc_units.units.Add(hauler.brain)
+	if(!(walker.brain in SSnpc_units.units))
+		SSnpc_units.units.Add(walker.brain)
 	// Simulate mutual head-on block at the doorway.
 	hauler.brain.actor.mover_block_turf = outside
 	hauler.brain.actor.mover_block_time = world.time

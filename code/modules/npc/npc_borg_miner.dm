@@ -21,17 +21,6 @@
 	processing line a box can reach, or no ore box to load.
 */
 
-#define MINER_STATE_RESOLVE "resolving"
-#define MINER_STATE_GEAR "gearing up"
-#define MINER_STATE_TO_OUTPOST "to outpost"
-#define MINER_STATE_GET_BOX "getting a box"
-#define MINER_STATE_MINE "mining"
-#define MINER_STATE_DUMP "dumping"
-#define MINER_STATE_HAUL "hauling"
-#define MINER_STATE_DELIVER "delivering"
-#define MINER_STATE_RECHARGE "recharging"
-#define MINER_STATE_STANDBY "standing by"
-
 /datum/npc_borg_job/miner
 	/// Station-side and outpost-side destination ports, and the z-level of each end.
 	var/obj/docking_port/destination/station_port = null
@@ -131,14 +120,29 @@
 	npc_release_box(ore_box, brain)
 	station_port = null
 	outpost_port = null
+	outpost_turf = null
+	station_dock_turf = null
+	outpost_dock_turf = null
 	endpoint = null
 	endpoint_turf = null
 	line_switch_cache = null
 	ore_box = null
 	consoles = null
+	warned = null
+	line_approach_input = null
+	line_approach_cache = null
+	dig_fails = null
+	dig_skip = null
 	aim = null
+	ore_seen = null
 	explore_face = null
+	explore_faces = null
+	haul_box_turf = null
+	resume_turf = null
+	work_turf = null
+	repark_spot = null
 	shuttle_board_turf = null
+	return_route_dock = null
 	return ..()
 
 /datum/npc_borg_job/miner/trace_job()
@@ -278,11 +282,11 @@
 		var/turf/reach_from = (endpoint_turf && npc_standable_near(endpoint_turf)) || outpost_turf
 		var/list/avoid = list()
 		if(outpost_dock_turf)
-			avoid += outpost_dock_turf
+			avoid.Add(outpost_dock_turf)
 		if(endpoint_turf)
-			avoid += endpoint_turf
+			avoid.Add(endpoint_turf)
 			for(var/turf/T in range(1, endpoint_turf))
-				avoid += T
+				avoid.Add(T)
 		var/turf/spot = reach_from ? npc_find_outpost_dock_spot(body, near, avoid, reach_from) : null
 		if(spot)
 			reuse = npc_build_dock(spot)
@@ -617,7 +621,7 @@
 
 /// Called by the dig coroutine the moment a dig ends. A finished dig is followed at once
 /// by the move that collects its ore, so no think is wasted between faces.
-/datum/npc_borg_job/miner/proc/dig_ended(var/turf/rock, var/ok, var/turf/now, var/travel = FALSE)
+/datum/npc_borg_job/miner/dig_ended(var/turf/rock, var/ok, var/turf/now, var/travel = FALSE)
 	if(stopped())
 		return
 	if(!ok)
@@ -682,7 +686,8 @@
 /// way a player knows of a vein: the ore overlay is drawn on the face, and rock hides what is behind it.
 /datum/npc_borg_job/miner/proc/scan_aim()
 	var/stale = isnull(aim_time) || world.time - aim_time > NPC_ROCK_CACHE_TICKS
-	if(stale || (aim && (!istype(aim, /turf/unsimulated/mineral) || aim.gcDestroyed || !aim:GetScanState())))
+	var/turf/unsimulated/mineral/aim_rock = istype(aim, /turf/unsimulated/mineral) ? aim : null
+	if(stale || (aim && (!aim_rock || aim_rock.gcDestroyed || !aim_rock.GetScanState())))
 		aim = null
 		aim_time = world.time // an empty result is cached too: no ore seen means no rescan every think
 		var/best = 0
@@ -728,7 +733,7 @@
 		if(M.GetScanState())
 			if(!istype(M, /turf/unsimulated/mineral/gibtonite))
 				note_ore_seen(M)
-				veins += M
+				veins.Add(M)
 		else
 			var/d = get_dist(body, M)
 			var/score = target ? (get_dist(M, target) * NPC_PLAIN_FACE_DIST_WEIGHT + d) : (d * NPC_PLAIN_FACE_DIST_WEIGHT - mineral_neighbours(M))
@@ -877,8 +882,8 @@
 			if(!npc_can_step(body, cur, N, body) && !((locate(/obj/structure/ore_box) in N) && npc_turf_static_walkable(N)))
 				continue
 			seen[N] = TRUE
-			queue += N
-			out += N
+			queue.Add(N)
+			out.Add(N)
 			if(length(out) > NPC_LINE_APPROACH_TILES)
 				break
 	line_approach_input = input
@@ -907,7 +912,7 @@
 				continue
 			seen[N] = TRUE
 			if(N in approach)
-				queue += N
+				queue.Add(N)
 				continue
 			if(!ore_box || npc_can_release_box(body, N, get_turf(ore_box)))
 				brain.actor.api_walk_to(N, TRUE, TRUE, NPC_ROUTE_LINE)
@@ -1202,9 +1207,9 @@
 	if(!S)
 		warn_once("noswitch", "found no conveyor switch for the processing line.")
 		return TRUE
-	if(S.position == 1)
+	if(S.position == NPC_CONVEYOR_FORWARD)
 		return TRUE
-	if(S.convdir == -1)
+	if(S.convdir == NPC_CONVEYOR_REVERSE)
 		mark_line_bad("the line's conveyor switch only runs backwards")
 		return FALSE
 	if(!npc_in_reach(body, S))
@@ -1214,7 +1219,7 @@
 	for(var/click = 1 to NPC_LINE_SWITCH_TRIES)
 		if(brain.actor.api_flip_switch(S) != NPC_ACT_DONE)
 			return FALSE // a stun or a lockdown: ask again next think
-		if(S.position == 1)
+		if(S.position == NPC_CONVEYOR_FORWARD)
 			return TRUE
 	mark_line_bad("the line's conveyor switch will not stay forward")
 	return FALSE
@@ -1315,7 +1320,7 @@
 	if(!consoles)
 		consoles = list()
 		for(var/obj/machinery/computer/shuttle_control/mining/C in machines)
-			consoles += C
+			consoles.Add(C)
 	var/aboard = crew_on_shuttle()
 	var/obj/machinery/computer/shuttle_control/mining/best = null
 	for(var/obj/machinery/computer/shuttle_control/mining/C in consoles)
@@ -1506,3 +1511,55 @@
 /datum/npc_borg_job/miner/on_recharged()
 	recharge_unblocks = 0
 	set_state(MINER_STATE_GEAR)
+
+/datum/npc_borg_job/miner/required_module()
+	return SUPPLY_MODULE
+
+/datum/npc_borg_job/miner/station_job_type()
+	return /datum/job/mining
+
+/datum/npc_borg_job/miner/home_zs()
+	var/list/zs = list()
+	var/hz = home_z()
+	if(hz)
+		zs.Add(hz)
+	if(station_z && !(station_z in zs))
+		zs.Add(station_z)
+	return zs
+
+/datum/npc_borg_job/miner/delivery_input_turf()
+	return endpoint_turf
+
+/datum/npc_borg_job/miner/in_delivery_approach(var/turf/T)
+	if(!T)
+		return FALSE
+	var/list/approach = endpoint_turf ? line_approach_tiles() : line_approach_cache
+	return approach && (T in approach)
+
+/datum/npc_borg_job/miner/on_deployed()
+	if(!SSnpc_units || !SSnpc_units.dispatcher)
+		return
+	// Prime the long route to the station dock once per map: the first spawn pays the
+	// engine search, every unit and trip after it joins the cached route locally.
+	// A blocking search sleeps (stoplag) and the admin spawn can be driven by an eval,
+	// so the priming runs on the next tick instead of inside this call.
+	var/mob/living/silicon/robot/npc_unit/U = body
+	spawn(0)
+		if(gcDestroyed || !U || U.gcDestroyed)
+			return
+		if(!resolved)
+			resolve()
+		var/turf/goal = station_dock_turf
+		if(goal && SSnpc_units && SSnpc_units.dispatcher && !length(SSnpc_units.dispatcher.route_cache[goal]))
+			var/list/path = npc_search_path_blocking(U, goal, U)
+			if(gcDestroyed || !U || U.gcDestroyed || !SSnpc_units || !SSnpc_units.dispatcher)
+				return
+			if(islist(path) && length(path))
+				var/turf/blocked = npc_path_blocked_turf(U, path)
+				if(blocked)
+					var/list/fixed = npc_repair_path(U, path, U)
+					if(fixed)
+						path = fixed
+						blocked = null
+				if(!blocked)
+					SSnpc_units.dispatcher.remember_route(goal, path)

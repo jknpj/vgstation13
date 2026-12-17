@@ -77,3 +77,35 @@
 /// The z-level of the job's home station, for dock replacement.
 /datum/npc_borg_job/proc/home_z()
 	return body ? body.z : 0
+
+/// Ordered z-levels to search when replacing a destroyed recharge dock.
+/datum/npc_borg_job/proc/home_zs()
+	var/list/zs = list()
+	var/hz = home_z()
+	if(hz)
+		zs.Add(hz)
+	return zs
+
+/// Robot module constant required when spawning a unit for this job.
+/datum/npc_borg_job/proc/required_module()
+	return null
+
+/// Crew `/datum/job` type this autonomous unit covers, for latejoin notices.
+/datum/npc_borg_job/proc/station_job_type()
+	return null
+
+/// Called once right after the unit is deployed and its brain starts.
+/datum/npc_borg_job/proc/on_deployed()
+	return
+
+/// Called by the actor when an asynchronous dig coroutine finishes.
+/datum/npc_borg_job/proc/dig_ended(var/turf/rock, var/ok, var/turf/now, var/travel = FALSE)
+	return
+
+/// Delivery input turf this job hauls to (for lane-cut and box-push guards), or null.
+/datum/npc_borg_job/proc/delivery_input_turf()
+	return null
+
+/// TRUE when `T` lies in this job's delivery approach area.
+/datum/npc_borg_job/proc/in_delivery_approach(var/turf/T)
+	return FALSE
