@@ -24,6 +24,15 @@
 	//List of ALL docking ports the shuttle can move to
 	var/list/docking_ports = list()
 
+	// Shuttle-to-shuttle docking, see code/datums/docking.dm
+	var/dockability = SHUTTLE_DOCKING_PROHIBITED
+	var/auto_accept_requests = FALSE
+	var/datum/shuttle_dock_request/pending_request = null // Request awaiting an answer, sent or received
+	var/datum/shuttle_dock_request/active_dock = null // Our accepted request to dock at another shuttle, while on the way or docked
+	var/list/visiting_requests = list() // Accepted requests of shuttles on their way to us or docked with us
+	var/list/dynamic_ports = list() // Dynamic docking ports aboard. Set up by initialize().
+	var/list/temporary_destinations = list() // Destination ports made for our docks. Each is deleted once we leave it.
+
 	//The shuttle's main area - it contains the linked_port
 	var/area/linked_area
 
@@ -75,6 +84,7 @@
 	var/list/req_access = list()
 
 	var/last_moved = 0
+	var/last_moved_before_flight = 0 //last_moved before the current flight was scheduled, put back if the flight is called off before the shuttle leaves (see cancel_flight())
 	var/cooldown = 100
 
 	var/obj/docking_port/destination/previous_port //Last port used before entering a transit area
@@ -109,8 +119,9 @@
 	// loaded dynamically by a gamemode/event). Holds a typepath, not an instance.
 	var/starting_area_path
 
-	// Set when this shuttle is loaded through a /datum/map_element/shuttle: the destination port
-	// the loader placed under the shuttle in its own parking vLevel. Also one of docking_ports.
+	// The destination port in the shuttle's own parking vLevel, if it has one: placed by the shuttle loader
+	// for shuttles loaded through a /datum/map_element/shuttle, or by shuttles that call generate_parking_area().
+	// Also one of docking_ports.
 	var/obj/docking_port/destination/parking_port
 
 /datum/shuttle/New(var/area/starting_area)
@@ -159,6 +170,12 @@
 /datum/shuttle/proc/post_setup()
 	return
 
+// The shuttle's main docking port: the first /obj/docking_port/shuttle in its areas that isn't a dynamic docking port
+/datum/shuttle/proc/find_primary_docking_port()
+	for(var/obj/docking_port/shuttle/S in shuttle_contents())
+		if(!istype(S, /obj/docking_port/shuttle/dynamic))
+			return S
+
 // Returns the combined contents of all linked areas
 /datum/shuttle/proc/shuttle_contents()
 	. = list()
@@ -191,12 +208,7 @@
 	//var/obj/docking_port/shuttle/shuttle_docking_port = locate() in linked_area.contents.Copy()
 
 	//I have no idea what was causing it, but after replacing it with the following five lines everything started working as intended
-	var/obj/docking_port/shuttle/shuttle_docking_port
-
-	for(var/obj/docking_port/shuttle/S in shuttle_contents())
-		shuttle_docking_port = S
-		break
-	//
+	var/obj/docking_port/shuttle/shuttle_docking_port = find_primary_docking_port()
 
 	if(shuttle_docking_port)
 		//In case this shuttle already has a shuttle docking port, unlink it
@@ -208,7 +220,10 @@
 		//The following few lines ensure that if there's a docking port at the shuttle's starting location, the shuttle is docked to it
 		var/turf/check_turf = shuttle_docking_port.get_docking_turf()
 		if(check_turf)
-			for(var/obj/docking_port/P in check_turf.contents)
+			// Only a free destination port. Another shuttle's ports, or a port someone else is docked to, don't count.
+			for(var/obj/docking_port/destination/P in check_turf.contents)
+				if(P.docked_with)
+					continue
 				shuttle_docking_port.dock(P)
 				src.current_port = shuttle_docking_port.docked_with
 				break
@@ -222,8 +237,23 @@
 		. = INIT_NO_PORT
 
 
+	dynamic_ports = list()
 	for(var/obj/docking_port/D in shuttle_contents())
 		docking_ports_aboard |= D
+		if(istype(D, /obj/docking_port/shuttle/dynamic))
+			var/obj/docking_port/shuttle/dynamic/dyn = D
+			dyn.linked_shuttle = src
+			dynamic_ports |= dyn
+
+	// A shuttle that allows docking but has no dynamic ports mapped gets one on its main docking port
+	if(dockability != SHUTTLE_DOCKING_PROHIBITED && linked_port && !dynamic_ports.len)
+		var/turf/port_turf = get_turf(linked_port)
+		if(port_turf)
+			var/obj/docking_port/shuttle/dynamic/dyn = new(port_turf)
+			dyn.dir = linked_port.dir
+			dyn.linked_shuttle = src
+			docking_ports_aboard |= dyn
+			dynamic_ports |= dyn
 
 	for(var/obj/structure/shuttle/engine/propulsion/P in shuttle_contents()) // Use any shuttle engine to set the shuttle's direction
 		if(istype(P))
@@ -251,8 +281,10 @@
 	return
 
 /datum/shuttle/Destroy()
+	end_all_docking("[name] no longer exists.")
 	shuttles -= src
 	all_shuttle_datums -= src
+	QDEL_NULL(overmap_ship)
 	..()
 
 /datum/shuttle/proc/get_transit_delay()
@@ -270,6 +302,10 @@
 //Shuttles like the emergency shuttle (which moves to pre-defined locations) and vox shuttle (which ends the round once moved to a pre-defined location)
 //should have this proc return 1, so they can't be deleted.
 /datum/shuttle/proc/is_special()
+	return 0
+
+//Special shuttles that not every map has at roundstart return 1, so a missing starting area isn't warned about
+/datum/shuttle/proc/may_be_absent()
 	return 0
 
 //Adds a docking port to list of travel destinations, accepts path or the port itself
@@ -331,6 +367,34 @@
 				return M
 	return 0
 
+//Whether the shuttle may be sent to D from broadcast (a console, if any): it isn't locked down, and D is one of its own
+//ports, the inserted disk's destination, or the console may pick any port. travel_to() and overmap course changes use it.
+/datum/shuttle/proc/can_select_destination(var/obj/docking_port/D, var/obj/machinery/computer/shuttle_control/broadcast = null, var/mob/user)
+	if(lockdown)
+		if(broadcast)
+			broadcast.announce( "This shuttle is locked down." )
+		else if(user)
+			to_chat(user, "The shuttle can't move (locked down)")
+		return FALSE
+
+	if(broadcast)
+		//Check if the selected docking port is valid (can be selected)
+		if(!broadcast.allow_selecting_all && !(D in docking_ports))
+			//Check disks too
+			if(!broadcast.disk)
+				if(user)
+					to_chat(user, "<span class='warning'>No disk detected.</span>")
+				return FALSE
+			if(!broadcast.disk.compatible(src))
+				if(user)
+					to_chat(user, "<span class='warning'>Current disk not compatible with current shuttle.</span>")
+				return FALSE
+			if(broadcast.disk.destination != D)
+				if(user)
+					to_chat(user, "<span class='warning'>Currently selected docking port not valid.</span>")
+				return FALSE
+	return TRUE
+
 //This is the proc you generally want to use when moving a shuttle. Runs all sorts of checks (cooldown, if already moving, etc)
 //If you want to bypass it, set destination_port to something and call pre_flight()
 //Alternatively, call move_to_dock(destination)
@@ -347,11 +411,7 @@
 			to_chat(user, "The shuttle is currently moving")
 		return 0 //shuttle already travelling
 
-	if(lockdown)
-		if(broadcast)
-			broadcast.announce( "This shuttle is locked down." )
-		else if(user)
-			to_chat(user, "The shuttle can't move (locked down)")
+	if(!can_select_destination(D, broadcast, user))
 		return 0
 
 	if(!can_move())
@@ -361,29 +421,17 @@
 			to_chat(user, "The shuttle can't move (on cooldown)")
 		return 0
 
-	if(D.docked_with)
+	// A ship parked in deep space can fly to another point and park on the same port there
+	var/reparking = overmap_ship && D == overmap_ship.parking_port && D.docked_with == linked_port && overmap_ship.planned_point
+	if(D.docked_with && !reparking)
 		if(broadcast)
 			broadcast.announce( "[capitalize(D.areaname)] is currently used by another shuttle. Please wait until the docking port is free, or select another destination." )
 		else if(user)
 			to_chat(user, "The shuttle can't move ([D.areaname] is used by another shuttle)")
 		return 0
 
-	if(broadcast)
-		//Check if the selected docking port is valid (can be selected)
-		if(!broadcast.allow_selecting_all && !(D in docking_ports))
-			//Check disks too
-			if(!broadcast.disk)
-				if(user)
-					to_chat(user, "<span class='warning'>No disk detected.</span>")
-				return 0
-			if(!broadcast.disk.compatible(src))
-				if(user)
-					to_chat(user, "<span class='warning'>Current disk not compatible with current shuttle.</span>")
-				return 0
-			if(broadcast.disk.destination != D)
-				if(user)
-					to_chat(user, "<span class='warning'>Currently selected docking port not valid.</span>")
-				return 0
+	if(overmap_ship && !overmap_ship.can_reach(D, user, broadcast))
+		return 0
 
 	if(D.require_admin_permission && !isAdminGhost(user))
 		if(broadcast)
@@ -424,8 +472,10 @@
 		eject_mobs()
 
 	destination_port = D
+	last_moved_before_flight = last_moved
 	last_moved = world.time
 	moving = 1
+	docking_departure_scheduled(D)
 
 	log_game("[usr ? key_name(usr) : "Something"] sent [name] ([type]) to [D.areaname]")
 
@@ -439,6 +489,8 @@
 	destination_port.start_warning_lights()
 
 	spawn(get_pre_flight_delay())
+		if(destination_port != D)
+			return // The flight was called off during the countdown (see cancel_flight())
 		if(eject)
 			eject_mobs(TRUE) //Make sure there aren't any stowaways
 		if(current_port)
@@ -462,6 +514,7 @@
 				moving = 0
 				destination_port = null
 				reset_visuals()
+				docking_flight_aborted(D)
 				return
 			for(var/atom/movable/AA in shuttle_contents())
 				INVOKE_EVENT(AA, /event/v_transition, "user" = AA, "to_v" = D.get_virtual_z(), "from_v" = linked_port.get_virtual_z())
@@ -475,6 +528,7 @@
 				to_v.mob_entered(LL)
 				from_v.mob_exited(LL)
 
+		docking_departure_committed(D)
 
 		if(transit_port && get_transit_delay())
 			if(broadcast)
@@ -504,6 +558,12 @@
 	var/datum/virtual_z/vz = destination_port.get_virtual_z()
 	if(vz.planet)
 		vz.spawn_lz_warnings(src)
+	// Trips across the overmap wait in hyperspace until SSovermap lands them; see code/modules/overmap
+	if(overmap_ship?.wants_transit(destination_port))
+		if(enter_overmap_transit())
+			return
+	else
+		overmap_ship?.begin_local_hop(destination_port)
 	if(transit_port && get_transit_delay() && destination_port != transit_port)
 		if(transit_check())
 			close_all_doors()
@@ -539,15 +599,23 @@
 
 /datum/shuttle/proc/complete_flight()
 	if(destination_port)
-		animate_landing()
 		var/obj/docking_port/destination/D = destination_port
 		var/landed = move_to_dock(D)
+		// Animate after the move: the destination's turfs are new, and animating before it would leave
+		// them behind while the objects on them slide, so wall mounts float off their walls.
+		if(landed)
+			animate_landing()
 		destination_port = null
 		if(!landed)
-			handle_failed_landing(D)
+			if(handle_failed_landing(D))
+				animate_landing()
+			// After handle_failed_landing(): ending a docking approach deletes its temporary port
+			docking_flight_aborted(D)
 
 	moving = 0
 	previous_port = null
+	// Short hops, like lifting off into a planet's orbit, would otherwise wait for SSovermap's next shuttle scan
+	overmap_ship?.refresh_anchor()
 
 //Called by complete_flight() when the shuttle couldn't move to its destination (usually because something, like another shuttle, is in the way)
 //Planetary landing zones get one retry at a freshly picked landing zone. Otherwise the shuttle stays where it is so the crew can pick another destination
@@ -675,17 +743,13 @@
 
 	moved_shuttles += src
 
-	//See all destination ports in current area
-	for(var/obj/docking_port/destination/dock in shuttle_contents())
-		//If somebody is docked to it (and it isn't us (that would be weird but better be sure))
-		if(dock.docked_with && !(dock.docked_with == linked_port))
-			//Get the docking port that's docked to it, and then its shuttle
-			var/obj/docking_port/shuttle/S = dock.docked_with
-			if(!S || !S.linked_shuttle)
-				continue
-
-			docked_shuttles |= S.linked_shuttle
-			docked_shuttles[S.linked_shuttle]=dock
+	//See all destination ports that move with us. A port that's merely sitting in our area, like the one under a
+	//shuttle docked alongside us or one we landed on, stays behind, and so does whatever is docked to it.
+	for(var/obj/docking_port/destination/dock in docking_ports_aboard)
+		//If somebody is docked to it (and it isn't us (that would be weird but better be sure)), get its shuttle
+		var/datum/shuttle/S = carried_shuttle_at(dock)
+		if(S)
+			docked_shuttles[S] = dock
 
 	//******Handle rotation*********
 	var/rotate = 0
@@ -705,7 +769,7 @@
 	//******Get the turf to move to**
 	var/turf/target_turf = D.get_docking_turf()
 
-	if(!ignore_innacuracy && innacuracy) //Handle innacuracy
+	if(!ignore_innacuracy && innacuracy && !(D in temporary_destinations)) //Handle innacuracy. Docking alongside another shuttle has to be exact.
 		var/list/turf_list = list()
 
 		for(var/turf/T in orange(innacuracy,D.get_docking_turf()))
@@ -764,7 +828,9 @@
 
 		log_game("[name] ([type]) moved to [D.areaname]")
 
+		var/obj/docking_port/old_port = current_port
 		current_port = D
+		docking_moved(old_port, D)
 
 		if(source_vz)
 			INVOKE_EVENT(src, /event/shuttle_departed, "vz" = source_vz, "shuttle" = src)
@@ -794,6 +860,8 @@
 //rotating it moves by the same offset (see the docked shuttles loop in move_to_dock()). Returns TRUE when that can't be
 //predicted (we'd rotate, or land off target): the move itself then decides.
 /datum/shuttle/proc/docked_shuttle_can_follow(datum/shuttle/S, obj/docking_port/destination/dock, obj/docking_port/P)
+	if(P in temporary_destinations) //Docking alongside another shuttle, which predicts rotations and keeps clear of the vlevel's edges
+		return carried_shuttle_fits_at_dock(S, dock, P)
 	var/turf/our_turf = get_turf(linked_port)
 	var/turf/their_turf = get_turf(S.linked_port)
 	if(!our_turf || !their_turf || their_turf != dock.get_docking_turf())
@@ -1054,6 +1122,7 @@
 	var/list/turfs_to_update = list()
 	var/list/corner_turfs = list()
 	var/list/old_turfs = list() // Turfs that need weather re-registered after shuttle leaves
+	var/list/multi_tile_atoms = list() // Atoms covering several turfs, each with the turf it's put down on once every turf has moved (see move_atom())
 
 	//Move turfs
 	for(var/datum/coords/C in new_turfs)
@@ -1172,6 +1241,9 @@
 					qdel(modern.floor_tile)
 				modern.floor_tile = ancient.floor_tile
 				ancient.floor_tile = null
+				modern.fireproof = ancient.fireproof
+				modern.update_surface()
+				modern.thermal_mass = ancient.thermal_mass // Keep what has already burnt away
 				modern.intact = ancient.intact
 				modern.broken = ancient.broken
 				modern.burnt = ancient.burnt
@@ -1190,6 +1262,10 @@
 						modern_pc.overlays += mutable_appearance(icon = 'icons/turf/floors.dmi', icon_state = "plating", layer = CATWALK_LAYER, plane = ABOVE_PLATING_PLANE)
 						if(!modern_pc.hatch_open && modern_pc.hatch_installed)
 							modern_pc.overlays += mutable_appearance(icon = 'icons/turf/catwalks.dmi', icon_state = "[modern_pc.icon_state]_olay", layer = PAINT_LAYER, plane = TURF_PLANE)
+				// The new turf starts with no overlays, so carry the dents and scorch marks over along with broken and burnt.
+				if(ancient.broken_overlay && (ancient.broken || ancient.burnt))
+					modern.broken_overlay = image(ancient.broken_overlay.icon, modern, ancient.broken_overlay.icon_state)
+					modern.overlays += modern.broken_overlay
 				// Re-resolve below-floor visibility now that floor_tile and intact reflect the ancient turf's actual state.
 				modern.levelupdate()
 			if(rotate)
@@ -1212,11 +1288,11 @@
 		for(var/mob/M in old_turf)	//mobs first
 			if(!M.can_shuttle_move(src))
 				continue
-			move_atom(M, new_turf, rotate)
+			move_atom(M, new_turf, rotate, multi_tile_atoms)
 		for(var/atom/movable/AM in old_turf)
 			if(!AM.can_shuttle_move(src))
 				continue
-			move_atom(AM, new_turf, rotate)
+			move_atom(AM, new_turf, rotate, multi_tile_atoms)
 
 
 		//Move landmarks - for moving the arrivals shuttle
@@ -1262,6 +1338,15 @@
 
 		old_turfs += old_turf
 
+	//Put down the atoms covering several turfs, now that none of the turfs landing here can crush them
+	for(var/atom/movable/AM in multi_tile_atoms)
+		if(QDELETED(AM))
+			continue
+		AM.forceMove(multi_tile_atoms[AM])
+		var/obj/machinery/camera/moved_camera = get_moved_camera(AM)
+		if(moved_camera)
+			cameranet.addCamera(moved_camera) //And joining the chunks at its new position.
+
 	// shuttle corner adjustments
 	for(var/turf/diag_turf in corner_turfs)
 		var/obj/structure/shuttle/diag_wall/wall = locate(/obj/structure/shuttle/diag_wall) in diag_turf
@@ -1300,11 +1385,13 @@
 	if(!dest_climate)
 		dest_climate = SSweather.get_climate(dest_v)
 
+	var/list/turf/covered_turfs = list()
 	for(var/turf/T in shuttle_contents())
 		for(var/obj/effect/edge_overlay/E in T)
 			qdel(E)
 		if(T in corner_turfs)
 			continue
+		covered_turfs += T
 		if(dest_v)
 			T.v = dest_v
 		if(source_climate)
@@ -1314,31 +1401,29 @@
 		for(var/obj/effect/weather_holder/WH in T.vis_contents)
 			T.vis_contents -= WH
 
+	// The shuttle's turfs are indoors now. Left on the destination's day/night list (from the level's
+	// own sampling, or from a shuttle that parked here before), the next time of day lights up the interior.
+	if(dest_v)
+		dest_v.daynight_turfs -= covered_turfs
+
 	// Re-register turfs left behind by the shuttle with the source climate and daynight
 	for(var/turf/old_turf in old_turfs)
 		if(source_climate)
 			source_climate.register_weather_turf(old_turf, TRUE)
-		var/area/old_area = old_turf.loc
-		if(isopensurface(old_area))
-			source_v?.daynight_turfs |= old_turf
-
-	if(source_v?.daynight_turfs.len)
-		SSDayNight.update_turf_lighting(old_turfs, source_v)
+	source_v?.add_daylight_turfs(old_turfs)
 
 	return 1
 
-/datum/shuttle/proc/move_atom(var/atom/movable/AM, var/new_turf, var/rotate)
+//Moves AM to new_turf along with its shuttle. An atom covering several turfs is only taken off the map and added to
+//multi_tile_atoms, with new_turf: move_area_to() puts it down once every turf has moved
+/datum/shuttle/proc/move_atom(var/atom/movable/AM, var/new_turf, var/rotate, var/list/multi_tile_atoms)
 	var/obj/machinery/camera/moved_camera = get_moved_camera(AM)
 	if(moved_camera)
 		cameranet.removeCamera(moved_camera) //The camera is leaving its old chunks.
 
-	if(AM.locs.len > 1) //If the moved object is on multiple tiles, move it after everything else (using spawn())
+	if(AM.locs.len > 1) //If the moved object is on multiple tiles, move it after everything else
 		AM.forceMove(null) //Without this, ALL neighbouring turfs attempt to move this object too, resulting in the object getting shifted to north/east
-
-		spawn()
-			AM.forceMove(new_turf)
-			if(moved_camera)
-				cameranet.addCamera(moved_camera) //And joining the chunks at its new position.
+		multi_tile_atoms[AM] = new_turf
 
 	else
 		AM.forceMove(new_turf)
@@ -1365,7 +1450,7 @@
 		switch(S.initialize())
 			if(INIT_NO_AREA)
 				shuttles -= S
-				if(S.is_special())
+				if(S.is_special() && !S.may_be_absent())
 					var/msg = S.starting_area_path ? "- \"[S.starting_area_path]\" was given as a starting area." : ""
 					warning("Invalid or missing starting area for [S.name] ([S.type]) [msg]")
 				else
@@ -1400,6 +1485,7 @@
 /datum/shuttle/custom
 	name = "custom shuttle"
 	can_link_to_computer = LINK_FREE
+	dockability = SHUTTLE_DOCKING_VISIBLE
 
 /datum/shuttle/proc/show_outline(var/mob/user, var/turf/centered_at)
 	if(!user)
@@ -1642,6 +1728,7 @@
 	var/max_y = 0
 	var/port_x = 0
 	var/port_y = 0
+	var/safe_turfs = 0 // How many turfs under the shuttle were safe to land on (see is_safe_landing_turf()) when the spot was picked
 
 /datum/landing_zone/New(var/datum/shuttle/shuttle, var/datum/planet_type/planet)
 	. = ..()
@@ -1679,6 +1766,7 @@
 	min_y = bottom_left.y
 	max_x = bottom_left.x + width - 1
 	max_y = bottom_left.y + height - 1
+	safe_turfs = landing_info["safe_turfs"]
 	var/turf/port_turf = landing_info["port_turf"]
 	port_x = port_turf.x
 	port_y = port_turf.y
@@ -1703,11 +1791,17 @@
 /datum/landing_zone/proc/update_turfs()
 	turf_list = block(locate(min_x, min_y, vz.z()), locate(max_x, max_y, vz.z()))
 
+//Picks a spot for the shuttle's bottom left corner, at least LANDING_ZONE_EDGE_BUFFER turfs from the vlevel's edges (fewer on a
+//planet too small for that). Every turf under the shuttle must be in an area shuttles may crush (not other shuttles, see
+//can_land_in()), outside other shuttles' landing zones. Within that the shuttle always lands, on the spot with the most of it safe
+//to land on (see is_safe_landing_turf()), then the least rock: open ground of any mix of types first, picked at random, then rock,
+//which comes back when the shuttle leaves. Only where there's no room for either does it land on walls, open sea, lava and ruins,
+//as few as it can.
+//Each spot is checked in constant time against running counts (see landing_zone_sums()): checking every turf of every spot
+//one by one takes millions of steps on a big planet, and trips BYOND's infinite loop check.
 /datum/landing_zone/proc/find_landing_location(var/datum/shuttle/shuttle, var/x_dim, var/y_dim)
 	if(!shuttle?.linked_port || !vz)
 		return null
-
-	var/list/search_turfs = vz.get_turfs()
 
 	var/list/offsets = shuttle.get_docking_port_offset()
 	if(!offsets || offsets.len < 2)
@@ -1715,75 +1809,130 @@
 	var/port_offset_x = offsets[1]
 	var/port_offset_y = offsets[2]
 
-	// Create matrix with relative coordinates
-	var/list/turf_matrix = list()
-	for(var/turf/T in search_turfs)
-		var/rel_x = T.x - vz.x_min + 1
-		var/rel_y = T.y - vz.y_min + 1
-		var/key = "[rel_x],[rel_y]"
-		turf_matrix[key] = T
-
-	// Define safe zone boundaries (accounting for edge buffer and shuttle size)
-	var/safe_x_min = LANDING_ZONE_EDGE_BUFFER + 1
-	var/safe_x_max = vz.size_x - LANDING_ZONE_EDGE_BUFFER - x_dim + 1
-	var/safe_y_min = LANDING_ZONE_EDGE_BUFFER + 1
-	var/safe_y_max = vz.size_y - LANDING_ZONE_EDGE_BUFFER - y_dim + 1
-
-	if(safe_x_max < safe_x_min || safe_y_max < safe_y_min)
-		return // Not enough space for safe landing
-
-	// Create randomized search list within safe boundaries
-	var/list/search_positions = list()
-	for(var/rel_x = safe_x_min; rel_x <= safe_x_max; rel_x++)
-		for(var/rel_y = safe_y_min; rel_y <= safe_y_max; rel_y++)
-			var/key = "[rel_x],[rel_y]"
-			if(!turf_matrix[key])
-				continue
-			var/turf/T = turf_matrix[key]
-			if(T && !iswall(T) && !istype(T, /turf/unsimulated/mineral) && istype(T.loc, /area/planet) && !istype(T, /turf/unsimulated/beach/water) && !istype(T,/turf/unsimulated/floor/planetary/lava))
-				search_positions += T
-
-	// Shuffle the search positions for randomization
-	if(!search_positions.len)
+	// Only this window, the vlevel minus its edge buffer, is searched. On a planet too small for the whole buffer it's thinner,
+	// but it keeps a turf for the destination port, which sits right outside the shuttle.
+	var/buffer_x = min(LANDING_ZONE_EDGE_BUFFER, round((vz.size_x - x_dim) / 2))
+	var/buffer_y = min(LANDING_ZONE_EDGE_BUFFER, round((vz.size_y - y_dim) / 2))
+	if(buffer_x < 1 || buffer_y < 1)
+		return null // The shuttle doesn't fit on the planet
+	var/wide = vz.size_x - 2 * buffer_x
+	var/high = vz.size_y - 2 * buffer_y
+	var/origin_x = vz.x_min + buffer_x // The window's bottom left turf
+	var/origin_y = vz.y_min + buffer_y
+	var/last_x = min(origin_x + wide - 1, world.maxx)
+	var/last_y = min(origin_y + high - 1, world.maxy)
+	if(last_x < origin_x || last_y < origin_y)
 		return null
-	search_positions = shuffle(search_positions)
 
-	// Search through randomized positions
-	for(var/turf/T in search_positions)
-		var/rel_x = T.x - vz.x_min + 1
-		var/rel_y = T.y - vz.y_min + 1
-		var/found = TRUE
-
-		// Don't pick a spot reserved by another shuttle's landing zone
-		if(overlaps_other_lz(shuttle, T.x, T.y, T.x + x_dim - 1, T.y + y_dim - 1))
+	// What each turf in the window is, row by row from the bottom left: TRUE for turfs a shuttle may land on at all,
+	// safe to land on, and open ground (safe and not rock), null otherwise
+	var/list/crushable_cells = new /list(wide * high)
+	var/list/safe_cells = new /list(wide * high)
+	var/list/open_cells = new /list(wide * high)
+	var/z = vz.z()
+	for(var/turf/T in block(locate(origin_x, origin_y, z), locate(last_x, last_y, z)))
+		if(!can_land_in(T.loc))
 			continue
+		var/cell = (T.y - origin_y) * wide + T.x - origin_x + 1
+		crushable_cells[cell] = TRUE
+		if(is_safe_landing_turf(T))
+			safe_cells[cell] = TRUE
+			if(!istype(T, /turf/unsimulated/mineral))
+				open_cells[cell] = TRUE
 
-		for(var/dx = 0; dx < x_dim && found; dx++)
-			for(var/dy = 0; dy < y_dim && found; dy++)
-				var/check_x = rel_x + dx
-				var/check_y = rel_y + dy
-				if(check_x < 1 || check_x > vz.size_x || check_y < 1 || check_y > vz.size_y) // Out of sector bounds
-					found = FALSE
-					continue
-				var/check_key = "[check_x],[check_y]"
-				if(!turf_matrix[check_key]) // Check if turf exists at this coordinate
-					found = FALSE
-					continue
-				var/turf/target = turf_matrix[check_key]
-				if(!target || !istype(target, T.type) || !istype(target.loc, /area/planet)) // Shuttles can't crush non-planet areas (e.g. other shuttles)
-					found = FALSE
+	// Other shuttles' landing zones are taken
+	for(var/datum/shuttle/S in vz.shuttle_landing_zones)
+		if(S == shuttle)
+			continue
+		var/datum/landing_zone/other = vz.shuttle_landing_zones[S]
+		if(!other || other == src || !other.docking_port?.loc)
+			continue
+		for(var/y = max(other.min_y, origin_y) to min(other.max_y, last_y))
+			for(var/x = max(other.min_x, origin_x) to min(other.max_x, last_x))
+				crushable_cells[(y - origin_y) * wide + x - origin_x + 1] = null
 
-		if(found)
-			// Calculate the destination docking port position
-			var/port_x = T.x + port_offset_x
-			var/port_y = T.y + port_offset_y
-			var/turf/port_base_turf = locate(port_x, port_y, vz.z())
-			var/turf/port_turf = get_step(port_base_turf, shuttle.linked_port.dir)
+	var/list/crushable_sums = landing_zone_sums(crushable_cells, wide, high)
+	var/list/safe_sums = landing_zone_sums(safe_cells, wide, high)
+	var/list/open_sums = landing_zone_sums(open_cells, wide, high)
+	var/footprint = x_dim * y_dim
+	var/row_len = wide + 1
+	var/best_safe = -1 // The most turfs safe to land on of any spot so far, and the most open ground of those spots
+	var/best_open = -1
+	var/list/best_spots = list() // Each as left + bottom * wide
+	for(var/bottom = 0 to high - y_dim)
+		var/top = bottom + y_dim
+		for(var/left = 0 to wide - x_dim)
+			// The spot covers the window's columns left + 1 to right and rows bottom + 1 to top
+			var/right = left + x_dim
+			var/top_right = top * row_len + right + 1
+			var/top_left = top * row_len + left + 1
+			var/bottom_right = bottom * row_len + right + 1
+			var/bottom_left = bottom * row_len + left + 1
+			if(crushable_sums[top_right] - crushable_sums[top_left] - crushable_sums[bottom_right] + crushable_sums[bottom_left] != footprint)
+				continue
+			var/safe = safe_sums[top_right] - safe_sums[top_left] - safe_sums[bottom_right] + safe_sums[bottom_left]
+			if(safe < best_safe)
+				continue
+			var/open = open_sums[top_right] - open_sums[top_left] - open_sums[bottom_right] + open_sums[bottom_left]
+			if(safe == best_safe && open < best_open)
+				continue
+			if(safe > best_safe || open > best_open)
+				best_safe = safe
+				best_open = open
+				best_spots.len = 0
+			best_spots += left + bottom * wide
+	if(!best_spots.len)
+		return null
 
-			// The destination port direction is opposite to the shuttle's port direction
-			var/port_dir = turn(shuttle.linked_port.dir, 180)
+	var/spot = pick(best_spots)
+	var/turf/T = locate(origin_x + spot % wide, origin_y + round(spot / wide), z)
+	var/unsafe = footprint - best_safe
+	if(unsafe)
+		log_debug("[shuttle.name] found nowhere safe to land on [vz.name], so it lands on [unsafe] turf\s of wall, open sea, lava or ruin at [T.x],[T.y],[z].", FALSE)
 
-			return list("bottom_left" = T, "port_turf" = port_turf, "port_dir" = port_dir)
+	// Calculate the destination docking port position
+	var/port_x = T.x + port_offset_x
+	var/port_y = T.y + port_offset_y
+	var/turf/port_base_turf = locate(port_x, port_y, z)
+	var/turf/port_turf = get_step(port_base_turf, shuttle.linked_port.dir)
+
+	// The destination port direction is opposite to the shuttle's port direction
+	var/port_dir = turn(shuttle.linked_port.dir, 180)
+
+	return list("bottom_left" = T, "port_turf" = port_turf, "port_dir" = port_dir, "safe_turfs" = best_safe)
+
+//Whether a shuttle may land in this area at all: not in one it can't crush, such as another shuttle's
+/datum/landing_zone/proc/can_land_in(var/area/A)
+	return A?.shuttle_can_crush
+
+//Whether T is planet surface that is safe to land on: anything but walls, open sea and lava, in any mix. Rock is safe, a shuttle
+//can sit in it and it comes back when the shuttle leaves. Walls aren't, even the planets' rock walls: they can't be mined through.
+/datum/landing_zone/proc/is_safe_landing_turf(var/turf/T)
+	if(!istype(T.loc, /area/planet))
+		return FALSE
+	if(istype(T, /turf/simulated/wall) || istype(T, /turf/unsimulated/wall) || istype(T, /turf/unsimulated/beach/water) || istype(T, /turf/unsimulated/floor/planetary/lava))
+		return FALSE
+	return TRUE
+
+//Running counts for find_landing_location(): sums[y * (wide + 1) + x + 1] is how many of the turfs in the window's first x columns
+//and first y rows are flagged in cells, so any rectangle's count takes four lookups.
+/datum/landing_zone/proc/landing_zone_sums(var/list/cells, var/wide, var/high)
+	var/row_len = wide + 1
+	var/list/sums = new /list(row_len * (high + 1))
+	for(var/i = 1 to row_len)
+		sums[i] = 0
+	var/cell = 0
+	for(var/y = 1 to high)
+		var/row = y * row_len
+		var/below = row - row_len
+		var/row_count = 0
+		sums[row + 1] = 0
+		for(var/x = 1 to wide)
+			cell++
+			if(cells[cell])
+				row_count++
+			sums[row + x + 1] = sums[below + x + 1] + row_count
+	return sums
 
 //Returns TRUE if the given rectangle (absolute coordinates) overlaps the landing zone of any other shuttle in this virtual z
 /datum/landing_zone/proc/overlaps_other_lz(var/datum/shuttle/shuttle, var/x1, var/y1, var/x2, var/y2)
@@ -1799,16 +1948,23 @@
 			return TRUE
 	return FALSE
 
-//Returns TRUE if the shuttle can still land here: the whole footprint is still planet surface, and no other shuttle's landing zone overlaps it
+//Returns TRUE if the shuttle can still land here: nothing it can't crush has come into the footprint (e.g. another shuttle), no less
+//of it is safe to land on than when the spot was picked (e.g. a room drawn with blueprints, which a new search avoids), and no other
+//shuttle's landing zone overlaps it
 /datum/landing_zone/proc/is_still_valid(var/datum/shuttle/shuttle)
 	if(!vz || !docking_port?.loc)
 		return FALSE
 	if(shuttle && (shuttle.current_port == docking_port || shuttle.destination_port == docking_port)) //We're sitting on it or already flying to it, complete_flight() handles that case
 		return TRUE
 	update_turfs()
+	var/safe = 0
 	for(var/turf/T in turf_list)
-		if(!istype(T.loc, /area/planet))
+		if(!can_land_in(T.loc))
 			return FALSE
+		if(is_safe_landing_turf(T))
+			safe++
+	if(safe < safe_turfs)
+		return FALSE
 	return !overlaps_other_lz(shuttle, min_x, min_y, max_x, max_y)
 
 /datum/landing_zone/proc/spawn_warnings()
@@ -1830,11 +1986,7 @@
 	var/datum/climate/C = SSweather.get_climate(vz)
 	for(var/turf/T in turf_list)
 		C?.register_weather_turf(T, TRUE)
-		var/area/A = T.loc
-		if(isopensurface(A))
-			vz.daynight_turfs |= T
-	if(turf_list.len && vz)
-		SSDayNight.update_turf_lighting(turf_list, vz)
+	vz?.add_daylight_turfs(turf_list)
 
 /datum/landing_zone/proc/is_corner_turf(var/turf/T)
 	if(!turf_list.len || !T)

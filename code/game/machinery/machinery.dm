@@ -158,6 +158,7 @@ Class Procs:
 	var/inMachineList = 1 // For debugging.
 	var/obj/item/weapon/card/id/scan = null	//ID inserted for identification, if applicable
 	var/id_tag = null // Identify the machine
+	var/ui_while_inoperable = FALSE // If TRUE, its tgui window stays open and usable while it's unpowered or broken, for machines whose screen shows those states
 
 /obj/machinery/cultify()
 	var/list/random_structure = list(
@@ -368,11 +369,14 @@ a {
 		qdel(src)
 
 /obj/machinery/proc/auto_use_power()
+	// Many machines (firedoors, vents, scrubbers...) draw 0W; skip the area lookups for them.
 	switch (use_power)
 		if (MACHINE_POWER_USE_IDLE)
-			use_power(idle_power_usage, power_channel)
+			if (idle_power_usage)
+				use_power(idle_power_usage, power_channel)
 		if (MACHINE_POWER_USE_ACTIVE)
-			use_power(active_power_usage, power_channel)
+			if (active_power_usage)
+				use_power(active_power_usage, power_channel)
 
 	return 1
 
@@ -768,6 +772,9 @@ a {
 /obj/machinery/can_emag()
 	return machine_flags & EMAGGABLE
 
+/obj/machinery/can_wirejack(var/mob/living/silicon/pai/P)
+	return (machine_flags & WIREJACK) ? TRUE : FALSE
+
 /obj/machinery/attackby(var/obj/item/O, var/mob/user)
 	. = ..()
 
@@ -820,21 +827,11 @@ a {
 
 	if(istype(O, /obj/item/device/paicard) && machine_flags & WIREJACK)
 		var/obj/item/device/paicard/P = O
-		if(!P.pai)
-			return 1
-		if(wirejack(P.pai))
-			to_chat(user, "<span class='notice'>Wirejack engaged on \the [src].</span>")
+		P.try_wirejack(src, user)
 		return 1
 
 	if(istype(O, /obj/item/weapon/storage/bag/gadgets/part_replacer))
 		return exchange_parts(user, O)
-
-/obj/machinery/proc/wirejack(var/mob/living/silicon/pai/P)
-	if(!(machine_flags & WIREJACK))
-		return 0
-	if(!P.hackloop(src))
-		return 0
-	return 1
 
 /obj/machinery/proc/can_overload(mob/user) //used for AI machine overload
 	return 1
@@ -1007,6 +1004,12 @@ a {
 
 /obj/machinery/proc/is_operational()
 	return !(stat & (NOPOWER|BROKEN|MAINT|FORCEDISABLE))
+
+// A machine that loses power or breaks closes its tgui windows, as attack_hand() won't open them then and Topic() refused the old UIs' input
+/obj/machinery/ui_status(mob/user, datum/ui_state/state)
+	if(!ui_while_inoperable && !is_operational())
+		return UI_CLOSE
+	return ..()
 
 
 /obj/machinery/proc/setOutputLocation(user)
