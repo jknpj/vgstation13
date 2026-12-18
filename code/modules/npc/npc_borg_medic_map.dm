@@ -279,6 +279,8 @@
 		return FALSE
 	if(H.health <= NPC_MED_CRIT_HEALTH || npc_med_total_damage(H) >= NPC_MED_TREAT_DAMAGE)
 		return TRUE
+	if(H.getCloneLoss() > NPC_MED_CRYO_CLONE_DONE)
+		return TRUE
 	if(H.germ_level >= INFECTION_LEVEL_ONE)
 		return TRUE
 	if(H.vessel && H.vessel.get_reagent_amount(BLOOD) < BLOOD_VOLUME_SAFE)
@@ -309,7 +311,7 @@
 		if(!stand || npc_med_is_forbidden_area(get_area(stand)))
 			continue
 		var/is_crit = (H.health <= NPC_MED_CRIT_HEALTH) ? TRUE : FALSE
-		var/dmg = npc_med_total_damage(H)
+		var/dmg = npc_med_total_damage(H) + H.getCloneLoss()
 		if(!best || (is_crit && !best_crit) || (is_crit == best_crit && dmg > best_dmg))
 			best = H
 			best_crit = is_crit
@@ -520,3 +522,124 @@ var/global/list/npc_med_reactions_by_result = null
 			if(!P.gcDestroyed && P.reagents && P.reagents.has_reagent(reagent_id))
 				count++
 	return count
+
+/*
+	Phase 3: Cryo cell and plasma catalyst discovery.
+*/
+
+/// TRUE when `C` is powered, plumbed, has enough gas moles, and is cold (`<= T0C`).
+/proc/npc_med_cryo_is_cold(var/obj/machinery/atmospherics/unary/cryo_cell/C)
+	if(!C || C.gcDestroyed || (C.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
+		return FALSE
+	if(!C.node1 || !C.air_contents)
+		return FALSE
+	if(C.air_contents.total_moles() < NPC_MED_CRYO_MIN_MOLES)
+		return FALSE
+	if(C.air_contents.temperature > T0C)
+		return FALSE
+	return TRUE
+
+/// Total cryomix (`CRYOXADONE` + `CLONEXADONE`) currently inside `C.beaker`.
+/proc/npc_med_cryo_mix_volume(var/obj/machinery/atmospherics/unary/cryo_cell/C)
+	if(!C || C.gcDestroyed || !C.beaker || C.beaker.gcDestroyed || !C.beaker.reagents)
+		return 0
+	return C.beaker.reagents.get_reagent_amount(CRYOXADONE) + C.beaker.reagents.get_reagent_amount(CLONEXADONE)
+
+/// TRUE when `C` is powered, plumbed, and its beaker is missing or below `NPC_MED_CRYO_LOW_VOLUME`.
+/proc/npc_med_cryo_needs_stock(var/obj/machinery/atmospherics/unary/cryo_cell/C)
+	if(!C || C.gcDestroyed || (C.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || !C.node1)
+		return FALSE
+	return (npc_med_cryo_mix_volume(C) < NPC_MED_CRYO_LOW_VOLUME) ? TRUE : FALSE
+
+/// Nearest powered, non-forbidden, reachable cryo cell in non-virology Medbay on `z`.
+/proc/npc_med_find_cryo_cell(var/z, var/turf/from_turf = null, var/datum/npc_borg_brain/B = null, var/mob/living/carbon/human/patient = null)
+	if(!z)
+		return null
+	var/obj/machinery/atmospherics/unary/cryo_cell/best = null
+	var/best_has_patient = FALSE
+	var/best_cold = FALSE
+	var/best_plumbed = FALSE
+	var/best_stocked = FALSE
+	for(var/obj/machinery/atmospherics/unary/cryo_cell/C in all_machines)
+		if(C.gcDestroyed || !isturf(C.loc) || C.z != z)
+			continue
+		if(C.stat & (NOPOWER|BROKEN|FORCEDISABLE))
+			continue
+		if(npc_med_is_forbidden_atom(C) || !npc_med_is_medbay_area(get_area(C)))
+			continue
+		if(C.occupant && C.occupant != patient)
+			continue
+		if(B && B.memory && B.memory.is_blacklisted(C))
+			continue
+		var/turf/stand = npc_med_standable_for(C, from_turf)
+		if(!stand || npc_med_is_forbidden_area(get_area(stand)))
+			continue
+		if(B && B.memory && B.memory.is_blacklisted(stand))
+			continue
+		var/has_patient = (patient && C.occupant == patient) ? TRUE : FALSE
+		var/is_cold = npc_med_cryo_is_cold(C)
+		var/is_plumbed = C.node1 ? TRUE : FALSE
+		var/is_stocked = (npc_med_cryo_mix_volume(C) >= NPC_MED_CRYO_LOW_VOLUME) ? TRUE : FALSE
+		var/better = FALSE
+		if(!best)
+			better = TRUE
+		else if(has_patient != best_has_patient)
+			better = has_patient
+		else if(is_cold != best_cold)
+			better = is_cold
+		else if(is_plumbed != best_plumbed)
+			better = is_plumbed
+		else if(is_stocked != best_stocked)
+			better = is_stocked
+		else if(from_turf)
+			var/cd = get_dist(from_turf, C)
+			var/bd = get_dist(from_turf, best)
+			if(cd < bd || (cd == bd && (C.y < best.y || (C.y == best.y && C.x < best.x))))
+				better = TRUE
+		if(better)
+			best = C
+			best_has_patient = has_patient
+			best_cold = is_cold
+			best_plumbed = is_plumbed
+			best_stocked = is_stocked
+	return best
+
+/// Nearest unclaimed, reachable plasma sheet stack in non-virology Medbay within `NPC_MED_BEAKER_SCAN_RADIUS`.
+/proc/npc_med_find_plasma_sheet(var/z, var/turf/near, var/datum/npc_borg_brain/B = null)
+	if(!z || !near)
+		return null
+	var/obj/item/stack/sheet/mineral/plasma/best = null
+	for(var/obj/item/stack/sheet/mineral/plasma/P in range(NPC_MED_BEAKER_SCAN_RADIUS, near))
+		if(P.gcDestroyed || P.z != z || !isturf(P.loc) || P.amount < 1)
+			continue
+		if(npc_med_is_forbidden_atom(P) || !npc_med_is_medbay_area(get_area(P)))
+			continue
+		if(npc_box_taken(P, B))
+			continue
+		if(B && B.memory && B.memory.is_blacklisted(P))
+			continue
+		if(!npc_med_standable_for(P, near))
+			continue
+		if(!best || get_dist(near, P) < get_dist(near, best))
+			best = P
+	return best
+
+/// Nearest unclaimed, reachable usable beaker holding at least `NPC_MED_CRYO_PLASMA_CATALYST` units of plasma.
+/proc/npc_med_find_plasma_beaker(var/z, var/turf/near, var/datum/npc_borg_brain/B = null)
+	if(!z || !near)
+		return null
+	var/obj/item/weapon/reagent_containers/glass/beaker/best = null
+	for(var/obj/item/weapon/reagent_containers/glass/beaker/BK in range(NPC_MED_BEAKER_SCAN_RADIUS, near))
+		if(BK.z != z || !isturf(BK.loc) || !npc_med_beaker_usable(BK))
+			continue
+		if(!BK.reagents || BK.reagents.get_reagent_amount(PLASMA) < NPC_MED_CRYO_PLASMA_CATALYST)
+			continue
+		if(npc_box_taken(BK, B))
+			continue
+		if(B && B.memory && B.memory.is_blacklisted(BK))
+			continue
+		if(!npc_med_standable_for(BK, near))
+			continue
+		if(!best || get_dist(near, BK) < get_dist(near, best))
+			best = BK
+	return best

@@ -636,3 +636,213 @@
 	qdel(CD)
 	npc_test_restore(rec, chem_area)
 	npc_test_clear(T, 5)
+
+/// Verifies Cryomix recipes (`DEXALIN`, `CRYOXADONE`, `CLONEXADONE`), plasma catalyst
+/// requirement (0 Dexalin without plasma), and real beaker reactions.
+/datum/unit_test/npc_med_cryomix_recipe/start()
+	var/obj/machinery/chem_dispenser/CD = new(null)
+	var/list/disp = CD.dispensable_reagents.Copy()
+	qdel(CD)
+
+	TEST_ASSERT_EQUAL(npc_med_plan_recipe(DEXALIN, disp, NPC_MED_CRYO_VOLUME, FALSE), null, "Dexalin requires plasma catalyst when allow_catalysts=FALSE")
+	var/list/dex = npc_med_plan_recipe(DEXALIN, disp, NPC_MED_CRYO_VOLUME, TRUE)
+	TEST_ASSERT_NOTNULL(dex, "Dexalin must resolve with allow_catalysts=TRUE")
+	TEST_ASSERT_EQUAL((PLASMA in dex["catalysts"]), TRUE, "")
+
+	var/list/cryo = npc_med_plan_recipe(CRYOXADONE, disp, NPC_MED_CRYO_VOLUME, TRUE)
+	TEST_ASSERT_NOTNULL(cryo, "Cryoxadone must resolve with allow_catalysts=TRUE")
+	TEST_ASSERT_EQUAL((PLASMA in cryo["catalysts"]), TRUE, "")
+
+	var/list/clonex = npc_med_plan_recipe(CLONEXADONE, disp, NPC_MED_CRYO_VOLUME, TRUE)
+	TEST_ASSERT_NOTNULL(clonex, "Clonexadone must resolve with allow_catalysts=TRUE")
+	TEST_ASSERT_EQUAL((PLASMA in clonex["catalysts"]), TRUE, "")
+
+	var/obj/item/weapon/reagent_containers/glass/beaker/B = new(null)
+	B.reagents.add_reagent(OXYGEN, 20)
+	TEST_ASSERT_EQUAL(B.reagents.get_reagent_amount(DEXALIN), 0, "oxygen without plasma catalyst must produce 0 Dexalin")
+
+	B.reagents.add_reagent(PLASMA, NPC_MED_CRYO_PLASMA_CATALYST)
+	TEST_ASSERT_EQUAL(B.reagents.get_reagent_amount(DEXALIN), 10, "20u oxygen + 5u plasma catalyst must yield 10u Dexalin")
+	TEST_ASSERT_EQUAL(B.reagents.get_reagent_amount(PLASMA), NPC_MED_CRYO_PLASMA_CATALYST, "plasma catalyst must not be consumed")
+
+	B.reagents.remove_reagent(PLASMA, NPC_MED_CRYO_PLASMA_CATALYST)
+	B.reagents.add_reagent(WATER, 10)
+	B.reagents.add_reagent(OXYGEN, 10)
+	TEST_ASSERT_EQUAL(B.reagents.get_reagent_amount(CRYOXADONE), 30, "10u Dexalin + 10u water + 10u oxygen must yield 30u Cryoxadone")
+
+	B.reagents.add_reagent(PLASMA, NPC_MED_CRYO_PLASMA_CATALYST)
+	B.reagents.add_reagent(SODIUM, 10)
+	TEST_ASSERT_EQUAL(B.reagents.get_reagent_amount(CLONEXADONE), 20, "Cryoxadone + sodium + plasma catalyst must yield Clonexadone")
+	qdel(B)
+
+/// Verifies `MED_STATE_CRYO_PREP` -> `GRIND` -> `DISPENSE` -> `MIX` -> `LOAD` grinds a plasma
+/// sheet, synthesizes pure `CRYOXADONE` (0 `PLASMA`), loads `cryo_cell`, and turns it on.
+/datum/unit_test/npc_med_cryo_stock_from_plasma_sheet/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/turf/med_turf = locate(T.x, T.y + 1, T.z)
+	var/turf/grinder_turf = locate(T.x - 1, T.y + 1, T.z)
+	var/turf/cryo_turf = locate(T.x + 1, T.y + 1, T.z)
+	var/area/med_area = new /area/medical/medbay()
+	med_area.requires_power = FALSE
+	var/list/rec = list()
+	npc_test_make(med_turf, /turf/simulated/floor, med_area, rec)
+	npc_test_make(grinder_turf, /turf/simulated/floor, med_area, rec)
+	npc_test_make(cryo_turf, /turf/simulated/floor, med_area, rec)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/obj/machinery/chem_dispenser/CD = new(locate(T.x + 1, T.y, T.z))
+	CD.stat = 0
+	CD.energy = 100
+	var/obj/machinery/chem_master/CM = new(locate(T.x - 1, T.y, T.z))
+	CM.stat = 0
+	var/obj/machinery/reagentgrinder/RG = new(grinder_turf)
+	RG.stat = 0
+	var/obj/item/stack/sheet/mineral/plasma/PS = new(med_turf)
+	var/obj/machinery/atmospherics/unary/cryo_cell/CRYO = new(cryo_turf)
+	CRYO.stat = 0
+	CRYO.node1 = CRYO // Mark plumbed for isolated unit fixture.
+	CRYO.air_contents = new()
+	CRYO.air_contents.temperature = 80
+	CRYO.air_contents.adjust_gas(GAS_OXYGEN, 20)
+
+	J.chem_dispenser = CD
+	J.chem_master = CM
+	J.reagent_grinder = RG
+	J.cryo_cell = CRYO
+	J.set_state(MED_STATE_CRYO_PREP)
+
+	for(var/step = 1 to 50)
+		if(RG.inuse)
+			RG.inuse = 0
+		J.work()
+		if(J.state == MED_STATE_TRIAGE)
+			break
+
+	TEST_ASSERT_NOTNULL(CRYO.beaker, "cryo cell must receive synthesized cryomix beaker")
+	TEST_ASSERT_EQUAL(CRYO.beaker.reagents.get_reagent_amount(CRYOXADONE) >= NPC_MED_CRYO_LOW_VOLUME, TRUE, "cryo beaker must hold >= 25u Cryoxadone")
+	TEST_ASSERT_EQUAL(CRYO.beaker.reagents.get_reagent_amount(PLASMA), 0, "cryo beaker must hold 0u toxic plasma")
+	TEST_ASSERT_EQUAL(CRYO.on, 1, "cold stocked cryo cell must be switched on")
+
+	qdel(CRYO)
+	qdel(PS)
+	qdel(RG)
+	qdel(CM)
+	qdel(CD)
+	qdel(J.body)
+	npc_test_restore(rec, med_area)
+	npc_test_clear(T, 5)
+
+/// Verifies `MED_STATE_CRYO_ON` refuses to start a warm cryo cell (`air_contents.temperature > T0C`).
+/datum/unit_test/npc_med_cryo_refuses_warm_cell/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/obj/machinery/atmospherics/unary/cryo_cell/CRYO = new(locate(T.x + 1, T.y, T.z))
+	CRYO.stat = 0
+	CRYO.node1 = CRYO
+	CRYO.air_contents = new()
+	CRYO.air_contents.temperature = T20C
+	CRYO.air_contents.adjust_gas(GAS_OXYGEN, 20)
+	CRYO.on = 0
+
+	var/mob/living/carbon/human/H = new(locate(T.x, T.y + 1, T.z))
+	H.adjustCloneLoss(20)
+	J.cryo_cell = CRYO
+	J.set_patient(H)
+	J.patient_scanned = TRUE
+	J.set_state(MED_STATE_CRYO_ON)
+	J.work()
+
+	TEST_ASSERT_EQUAL(CRYO.on, 0, "medic must never switch on a warm cryo cell")
+	TEST_ASSERT_EQUAL(J.cryo_refused_for_patient, TRUE, "warm cryo cell must be refused for patient")
+	TEST_ASSERT_EQUAL(J.state, MED_STATE_TRIAGE, "warm cryo cell must return to triage")
+
+	qdel(H)
+	qdel(CRYO)
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
+/// Verifies `MED_STATE_CRYO_ON` never ejects an unhealed patient and never loops eject while `ejecting == 1`.
+/datum/unit_test/npc_med_cryo_never_early_ejects/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/obj/machinery/atmospherics/unary/cryo_cell/CRYO = new(locate(T.x + 1, T.y, T.z))
+	CRYO.stat = 0
+	CRYO.node1 = CRYO
+	CRYO.air_contents = new()
+	CRYO.air_contents.temperature = 80
+	CRYO.air_contents.adjust_gas(GAS_OXYGEN, 20)
+	CRYO.on = 1
+
+	var/mob/living/carbon/human/H = new(CRYO)
+	CRYO.occupant = H
+	H.adjustCloneLoss(20)
+	J.cryo_cell = CRYO
+	J.set_patient(H)
+	J.patient_scanned = TRUE
+	J.set_state(MED_STATE_CRYO_ON)
+
+	J.work()
+	TEST_ASSERT_EQUAL(CRYO.occupant, H, "unhealed patient must remain in cryo cell")
+	TEST_ASSERT_EQUAL(CRYO.ejecting, 0, "unhealed patient must not trigger eject")
+	TEST_ASSERT_EQUAL(J.cryo_eject_tries, 0, "")
+
+	H.setCloneLoss(0)
+	CRYO.ejecting = 1
+	J.work()
+	J.work()
+	TEST_ASSERT_EQUAL(J.cryo_eject_tries, 0, "medic must never call ejectOccupant while ejecting is active")
+
+	CRYO.occupant = null
+	qdel(H)
+	qdel(CRYO)
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
+/// Verifies `MED_STATE_CRYO_ON` ejects a healed patient with a single `ejectOccupant` call.
+/datum/unit_test/npc_med_cryo_eject_when_healed/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/obj/machinery/atmospherics/unary/cryo_cell/CRYO = new(locate(T.x + 1, T.y, T.z))
+	CRYO.stat = 0
+	CRYO.node1 = CRYO
+	CRYO.air_contents = new()
+	CRYO.air_contents.temperature = 80
+	CRYO.air_contents.adjust_gas(GAS_OXYGEN, 20)
+	CRYO.on = 1
+
+	var/mob/living/carbon/human/H = new(CRYO)
+	CRYO.occupant = H
+	H.bodytemperature = T0C + 35
+	J.cryo_cell = CRYO
+	J.set_patient(H)
+	J.patient_scanned = TRUE
+	J.set_state(MED_STATE_CRYO_ON)
+	J.work()
+
+	TEST_ASSERT_EQUAL(CRYO.occupant, null, "healed warm patient must be ejected in one ejectOccupant call")
+	TEST_ASSERT_EQUAL(J.state, MED_STATE_TRIAGE, "ejecting healed patient must return to triage")
+
+	qdel(H)
+	qdel(CRYO)
+	qdel(J.body)
+	npc_test_clear(T, 5)

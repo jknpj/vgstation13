@@ -441,6 +441,12 @@
 #define MED_STATE_PILL_MAKE "creating pills"
 #define MED_STATE_PILL_GATHER "gathering pills"
 #define MED_STATE_PILL_DELIVER "delivering pills"
+#define MED_STATE_CRYO_PREP "preparing cryomix"
+#define MED_STATE_CRYO_GRIND "grinding plasma"
+#define MED_STATE_CRYO_DISPENSE "dispensing cryomix"
+#define MED_STATE_CRYO_MIX "separating cryomix"
+#define MED_STATE_CRYO_LOAD "loading cryo cell"
+#define MED_STATE_CRYO_ON "cryo care"
 #define MED_STATE_STANDBY "standing by"
 
 /// Re-resolution retry interval for missing medbay machines (deciseconds).
@@ -507,3 +513,29 @@
 #define NPC_MED_PILL_STOCK_RADIUS 12
 /// Backoff (deciseconds) before retrying pill production after a failed/unavailable batch.
 #define NPC_MED_PILL_BACKOFF_TIME 300
+/// Target cryomix units kept in the cryo cell beaker.
+#define NPC_MED_CRYO_VOLUME 50
+/// Cryomix volume below which the cryo cell beaker is restocked (`NPC_MED_CRYO_VOLUME / 2`).
+#define NPC_MED_CRYO_LOW_VOLUME 25
+/// Plasma catalyst units required for `DEXALIN` and `CLONEXADONE` reactions (`Chemistry-Recipes.dm:465,540`).
+#define NPC_MED_CRYO_PLASMA_CATALYST 5
+/// Minimum gas moles required for `cryo_cell/process_occupant()` (`cryo.dm:486`).
+#define NPC_MED_CRYO_MIN_MOLES 10
+/// Clone loss threshold considered healed in cryo.
+#define NPC_MED_CRYO_CLONE_DONE 0
+/// Total brute+fire+tox+oxy damage threshold considered healed in cryo.
+#define NPC_MED_CRYO_DAMAGE_DONE 5
+/// Offset above `T0C` matching `cryo.dm:289,565` temperature regulation cycle threshold.
+#define NPC_MED_CRYO_MIN_BODYTEMP 31
+/// Deciseconds without improvement in cryo before leaving occupant inside and reporting once.
+#define NPC_MED_CRYO_TIMEOUT 1800
+/// Maximum eject attempts before yielding.
+#define NPC_MED_EJECT_TRIES 3
+/// Backoff (deciseconds) before retrying cryomix stocking after an aborted batch.
+#define NPC_MED_CRYO_BACKOFF_TIME 300
+/// `CRYOXADONE` stoichiometry: 1 dexalin + 1 water + 1 oxygen -> 3 cryoxadone.
+#define NPC_MED_CRYO_REAGENT_DIVISOR 3
+/// `DEXALIN` stoichiometry: 2 oxygen -> 1 dexalin with plasma catalyst.
+#define NPC_MED_CRYO_DEXALIN_OXY_RATIO 2
+/// Maximum dexalin produced per cryomix batch (yields up to 90u cryoxadone in a 100u beaker).
+#define NPC_MED_CRYO_DEXALIN_MAX_STAGE 30

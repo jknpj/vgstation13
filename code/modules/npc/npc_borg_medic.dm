@@ -22,6 +22,8 @@
 	var/obj/machinery/chem_dispenser/chem_dispenser = null
 	var/obj/machinery/chem_master/chem_master = null
 	var/obj/structure/table/pill_table = null
+	var/obj/machinery/atmospherics/unary/cryo_cell/cryo_cell = null
+	var/obj/machinery/reagentgrinder/reagent_grinder = null
 
 	/// Claimed patient and active blood transfusion container.
 	var/mob/living/carbon/human/patient = null
@@ -36,6 +38,19 @@
 	var/energy_timeouts = 0
 	var/turf/pill_made_turf = null
 	var/pill_backoff_until = 0
+
+	/// Cryomix synthesis and cryo treatment state (Phase 3).
+	var/obj/item/weapon/reagent_containers/glass/beaker/cryo_beaker = null
+	var/obj/item/stack/sheet/mineral/plasma/cryo_plasma_sheet = null
+	var/cryo_stage = null
+	var/list/cryo_steps = null
+	var/cryo_step_idx = 0
+	var/cryo_backoff_until = 0
+	var/cryo_patient_start_time = 0
+	var/cryo_patient_last_dmg = -1
+	var/cryo_eject_tries = 0
+	var/cryo_eject_pending = FALSE
+	var/cryo_refused_for_patient = FALSE
 
 	/// State machine, retry/backoff timers, and per-patient diagnostic flags.
 	var/state = MED_STATE_RESOLVE
@@ -64,6 +79,7 @@
 	if(blood_container)
 		npc_release_box(blood_container, brain)
 	reset_pill_batch()
+	reset_cryo_batch()
 	if(body && !body.gcDestroyed)
 		body.forbidden_areas = null
 	home_turf = null
@@ -73,6 +89,8 @@
 	chem_dispenser = null
 	chem_master = null
 	pill_table = null
+	cryo_cell = null
+	reagent_grinder = null
 	patient = null
 	blood_container = null
 	warned = null
@@ -135,6 +153,11 @@
 	sleeper_crit_refused = FALSE
 	sleeper_waits = 0
 	pipeline_tries = 0
+	cryo_patient_start_time = 0
+	cryo_patient_last_dmg = -1
+	cryo_eject_tries = 0
+	cryo_eject_pending = FALSE
+	cryo_refused_for_patient = FALSE
 
 /datum/npc_borg_job/medic/proc/set_patient(var/mob/living/carbon/human/H)
 	if(H == patient)
@@ -162,7 +185,7 @@
 	var/turf/med_floor = npc_med_find_home_turf(T.z)
 	if(!med_floor)
 		return "no non-virology medbay floor on z[T.z]"
-	var/has_machine = npc_med_find_machine(/obj/machinery/sleeper, T.z) || npc_med_find_machine(/obj/machinery/bodyscanner, T.z) || npc_med_find_machine(/obj/machinery/chem_dispenser, T.z) || npc_med_find_machine(/obj/machinery/optable, T.z) || npc_med_find_machine(/obj/machinery/iv_drip, T.z, null, null, FALSE)
+	var/has_machine = npc_med_find_machine(/obj/machinery/sleeper, T.z) || npc_med_find_machine(/obj/machinery/bodyscanner, T.z) || npc_med_find_machine(/obj/machinery/chem_dispenser, T.z) || npc_med_find_machine(/obj/machinery/optable, T.z) || npc_med_find_machine(/obj/machinery/iv_drip, T.z, null, null, FALSE) || npc_med_find_cryo_cell(T.z)
 	if(!has_machine)
 		return "no usable medbay machinery on z[T.z]"
 	return null
@@ -182,6 +205,10 @@
 			chem_master = npc_med_find_machine(/obj/machinery/chem_master, z, get_turf(body), brain, FALSE)
 		if(!pill_table || pill_table.gcDestroyed)
 			pill_table = npc_med_find_pill_table(z, get_turf(chem_master) || home_turf, brain)
+		if(!cryo_cell || cryo_cell.gcDestroyed || (cryo_cell.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
+			cryo_cell = npc_med_find_cryo_cell(z, get_turf(body), brain, patient)
+		if(!reagent_grinder || reagent_grinder.gcDestroyed || (reagent_grinder.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
+			reagent_grinder = npc_med_find_machine(/obj/machinery/reagentgrinder, z, get_turf(body), brain, FALSE)
 		return TRUE
 	if(resolved && world.time < next_resolve_time)
 		return FALSE
@@ -194,6 +221,8 @@
 	chem_dispenser = npc_med_find_machine(/obj/machinery/chem_dispenser, z, get_turf(body), brain, FALSE)
 	chem_master = npc_med_find_machine(/obj/machinery/chem_master, z, get_turf(body), brain, FALSE)
 	pill_table = npc_med_find_pill_table(z, get_turf(chem_master) || home_turf, brain)
+	cryo_cell = npc_med_find_cryo_cell(z, get_turf(body), brain, patient)
+	reagent_grinder = npc_med_find_machine(/obj/machinery/reagentgrinder, z, get_turf(body), brain, FALSE)
 	if(!sleeper)
 		warn_once("no_sleeper", "found no powered non-virology sleeper on z[z]; falling back to manual/IV care.")
 	return home_turf ? TRUE : FALSE
@@ -207,11 +236,18 @@
 	if(patient && npc_med_is_forbidden_atom(patient))
 		release_patient()
 		set_state(MED_STATE_TRIAGE)
-	// Priority (§5): a critical patient preempts pill synthesis in the same think.
+	// Priority (§5): a critical patient preempts pill and cryomix synthesis in the same think.
 	if(state in list(MED_STATE_PILL_PREP, MED_STATE_PILL_DISPENSE, MED_STATE_PILL_MIX, MED_STATE_PILL_MAKE, MED_STATE_PILL_GATHER, MED_STATE_PILL_DELIVER))
 		var/mob/living/carbon/human/crit = npc_med_find_patient(body.z, brain, null)
 		if(crit && crit.health <= NPC_MED_CRIT_HEALTH)
 			reset_pill_batch()
+			set_patient(crit)
+			set_state(MED_STATE_TRIAGE)
+			return
+	if(state in list(MED_STATE_CRYO_PREP, MED_STATE_CRYO_GRIND, MED_STATE_CRYO_DISPENSE, MED_STATE_CRYO_MIX, MED_STATE_CRYO_LOAD))
+		var/mob/living/carbon/human/crit = npc_med_find_patient(body.z, brain, null)
+		if(crit && crit.health <= NPC_MED_CRIT_HEALTH)
+			reset_cryo_batch()
 			set_patient(crit)
 			set_state(MED_STATE_TRIAGE)
 			return
@@ -242,6 +278,18 @@
 			st_pill_gather()
 		if(MED_STATE_PILL_DELIVER)
 			st_pill_deliver()
+		if(MED_STATE_CRYO_PREP)
+			st_cryo_prep()
+		if(MED_STATE_CRYO_GRIND)
+			st_cryo_grind()
+		if(MED_STATE_CRYO_DISPENSE)
+			st_cryo_dispense()
+		if(MED_STATE_CRYO_MIX)
+			st_cryo_mix()
+		if(MED_STATE_CRYO_LOAD)
+			st_cryo_load()
+		if(MED_STATE_CRYO_ON)
+			st_cryo_on()
 		if(MED_STATE_STANDBY)
 			st_standby()
 
@@ -255,7 +303,7 @@
 	if(!patient || patient.gcDestroyed || patient.stat == DEAD || npc_med_is_forbidden_area(get_area(patient)))
 		release_patient()
 		return FALSE
-	var/inside_ours = (sleeper && patient.loc == sleeper) || (bodyscanner && patient.loc == bodyscanner)
+	var/inside_ours = (sleeper && patient.loc == sleeper) || (bodyscanner && patient.loc == bodyscanner) || (cryo_cell && patient.loc == cryo_cell)
 	if(!isturf(patient.loc) && !inside_ours)
 		release_patient()
 		return FALSE
@@ -279,6 +327,9 @@
 	if(patient && sleeper && patient.loc == sleeper)
 		set_state(MED_STATE_SLEEPER)
 		return
+	if(patient && cryo_cell && patient.loc == cryo_cell)
+		set_state(MED_STATE_CRYO_ON)
+		return
 	if(patient && bodyscanner && patient.loc == bodyscanner)
 		set_state(MED_STATE_SCAN)
 		return
@@ -286,6 +337,9 @@
 	var/mob/living/carbon/human/best = npc_med_find_patient(body.z, brain, patient)
 	if(!best)
 		release_patient()
+		if(world.time >= cryo_backoff_until && can_stock_cryo())
+			set_state(MED_STATE_CRYO_PREP)
+			return
 		if(world.time >= pill_backoff_until)
 			var/target_chem = next_pill_target()
 			if(target_chem)
@@ -302,10 +356,17 @@
 		if(state == MED_STATE_SCAN)
 			return
 
-	// Priority order: CRIT -> wound/infection manual care -> IV blood loss -> Sleeper -> Tricord fallback.
+	// Priority order: CRIT -> clone/cryo -> wound/infection manual care -> IV blood loss -> Sleeper -> Cryo fallback -> Tricord fallback.
 	if(patient.health <= NPC_MED_CRIT_HEALTH)
 		set_state(MED_STATE_STABILIZE)
 		return
+	if(patient.getCloneLoss() > NPC_MED_CRYO_CLONE_DONE && !cryo_refused_for_patient && cryo_cell && !cryo_cell.gcDestroyed)
+		if(!npc_med_cryo_is_cold(cryo_cell))
+			warn_once("cryo_warm_[ref(cryo_cell)]", "refused warm cryo cell [cryo_cell.name] (freezer/gas setup out of scope).")
+			cryo_refused_for_patient = TRUE
+		else if(npc_med_cryo_mix_volume(cryo_cell) > 0 && (!cryo_cell.occupant || cryo_cell.occupant == patient))
+			set_state(MED_STATE_CRYO_ON)
+			return
 	if(needs_manual_care(patient))
 		set_state(MED_STATE_MANUAL)
 		return
@@ -315,6 +376,9 @@
 			return
 	if(sleeper && !sleeper.gcDestroyed && !(sleeper.stat & (NOPOWER|BROKEN|FORCEDISABLE)) && (!sleeper.occupant || sleeper.occupant == patient) && (!sleeper_crit_refused || patient.health >= NPC_MED_CRIT_HEALTH) && npc_med_total_damage(patient) >= NPC_MED_SLEEPER_DONE_DAMAGE)
 		set_state(MED_STATE_SLEEPER)
+		return
+	if(!cryo_refused_for_patient && cryo_cell && !cryo_cell.gcDestroyed && npc_med_cryo_is_cold(cryo_cell) && npc_med_cryo_mix_volume(cryo_cell) > 0 && (!cryo_cell.occupant || cryo_cell.occupant == patient) && npc_med_total_damage(patient) >= NPC_MED_TREAT_DAMAGE)
+		set_state(MED_STATE_CRYO_ON)
 		return
 	if(npc_med_total_damage(patient) >= NPC_MED_TREAT_DAMAGE && (!patient.reagents || patient.reagents.get_reagent_amount(TRICORDRAZINE) < NPC_MED_HYPO_TRICORD_TARGET))
 		set_state(MED_STATE_MANUAL)
@@ -407,6 +471,10 @@
 	// Sleeper crit handoff (only Inaprovaline unless high-tier `works_in_crit`).
 	if(!sleeper_crit_refused && sleeper && !sleeper.gcDestroyed && !(sleeper.stat & (NOPOWER|BROKEN|FORCEDISABLE)) && (!sleeper.occupant || sleeper.occupant == patient))
 		set_state(MED_STATE_SLEEPER)
+		return
+
+	if(!cryo_refused_for_patient && cryo_cell && !cryo_cell.gcDestroyed && npc_med_cryo_is_cold(cryo_cell) && npc_med_cryo_mix_volume(cryo_cell) > 0 && (!cryo_cell.occupant || cryo_cell.occupant == patient))
+		set_state(MED_STATE_CRYO_ON)
 		return
 
 	if(!patient.reagents || patient.reagents.get_reagent_amount(TRICORDRAZINE) < NPC_MED_HYPO_TRICORD_TARGET)
@@ -700,6 +768,9 @@
 			set_patient(cand)
 			set_state(MED_STATE_TRIAGE)
 			return
+		if(world.time >= cryo_backoff_until && can_stock_cryo())
+			set_state(MED_STATE_CRYO_PREP)
+			return
 		if(world.time >= pill_backoff_until)
 			var/target_chem = next_pill_target()
 			if(target_chem)
@@ -971,6 +1042,537 @@
 		brain.actor.api_empty_bag_to(bag, pill_table)
 	reset_pill_batch()
 	set_state(MED_STATE_TRIAGE)
+
+/*
+	Phase 3: Cryomix synthesis (plasma grinder -> Dexalin -> ChemMaster strip -> Cryoxadone) and cryo care.
+*/
+
+/datum/npc_borg_job/medic/proc/reset_cryo_batch()
+	if(cryo_beaker)
+		npc_release_box(cryo_beaker, brain)
+	if(cryo_plasma_sheet)
+		npc_release_box(cryo_plasma_sheet, brain)
+	cryo_beaker = null
+	cryo_plasma_sheet = null
+	cryo_stage = null
+	cryo_steps = null
+	cryo_step_idx = 0
+	energy_wait_ticks = 0
+	energy_timeouts = 0
+
+/datum/npc_borg_job/medic/proc/abort_cryo_batch(var/reason)
+	warn_once("cryo_batch_[state]", "cryomix batch aborted ([reason]).")
+	reset_cryo_batch()
+	cryo_backoff_until = world.time + NPC_MED_CRYO_BACKOFF_TIME
+	set_state(MED_STATE_TRIAGE)
+
+/// Returns TRUE when `cryo_cell` needs restocking and chemistry + a plasma catalyst source are available.
+/datum/npc_borg_job/medic/proc/can_stock_cryo()
+	if(!npc_med_cryo_needs_stock(cryo_cell))
+		return FALSE
+	if(!chem_dispenser || chem_dispenser.gcDestroyed || (chem_dispenser.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
+		return FALSE
+	if(!chem_master || chem_master.gcDestroyed || (chem_master.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
+		return FALSE
+	if(!npc_med_plan_recipe(CRYOXADONE, chem_dispenser.dispensable_reagents, NPC_MED_CRYO_VOLUME, TRUE))
+		return FALSE
+	if(PLASMA in chem_dispenser.dispensable_reagents)
+		return TRUE
+	if(chem_master.reagents && chem_master.reagents.get_reagent_amount(PLASMA) >= NPC_MED_CRYO_PLASMA_CATALYST)
+		return TRUE
+	var/turf/anchor = get_turf(chem_dispenser) || home_turf
+	if(npc_med_find_plasma_beaker(body.z, anchor, brain))
+		return TRUE
+	if(reagent_grinder && !reagent_grinder.gcDestroyed && !(reagent_grinder.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
+		if(reagent_grinder.beaker && reagent_grinder.beaker.reagents && reagent_grinder.beaker.reagents.get_reagent_amount(PLASMA) >= NPC_MED_CRYO_PLASMA_CATALYST)
+			return TRUE
+		if(locate(/obj/item/stack/sheet/mineral/plasma) in reagent_grinder.holdingitems)
+			return TRUE
+		var/obj/item/weapon/gripper/chemistry/G = brain.actor.module_item(/obj/item/weapon/gripper/chemistry)
+		if(G && istype(G.wrapped, /obj/item/stack/sheet/mineral/plasma))
+			return TRUE
+		if(npc_med_find_plasma_sheet(body.z, get_turf(reagent_grinder) || anchor, brain))
+			return TRUE
+	return FALSE
+
+/// Helper: builds chunked dispense steps for `reagent_id` up to `total_units`.
+/datum/npc_borg_job/medic/proc/build_cryo_dispense_steps(var/list/requests)
+	var/list/steps = list()
+	for(var/reagent_id in requests)
+		var/rem = requests[reagent_id]
+		while(rem > 0)
+			var/chunk = min(rem, NPC_MED_DISPENSE_AMOUNT)
+			steps += list(list("id" = reagent_id, "amount" = chunk))
+			rem -= chunk
+	return steps
+
+/// Acquires a usable beaker, ensures plasma catalyst for Dexalin (or Cryoxadone stage), and loads `chem_dispenser`.
+/datum/npc_borg_job/medic/proc/st_cryo_prep()
+	if(!cryo_cell || cryo_cell.gcDestroyed || !chem_dispenser || chem_dispenser.gcDestroyed || (chem_dispenser.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || !chem_master || chem_master.gcDestroyed || (chem_master.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
+		abort_cryo_batch("cryo or chemistry machines unavailable")
+		return
+	var/obj/item/weapon/gripper/chemistry/G = brain.actor.module_item(/obj/item/weapon/gripper/chemistry)
+	if(!G)
+		abort_cryo_batch("missing chemistry gripper")
+		return
+
+	if(!cryo_beaker || cryo_beaker.gcDestroyed)
+		if(chem_dispenser.container && npc_med_beaker_usable(chem_dispenser.container))
+			cryo_beaker = chem_dispenser.container
+		else if(G.wrapped && npc_med_beaker_usable(G.wrapped))
+			cryo_beaker = G.wrapped
+		else if(chem_master.container && npc_med_beaker_usable(chem_master.container))
+			if(!npc_in_reach(body, chem_master))
+				if(!walk_to_interact(chem_master) && walk_has_no_route())
+					abort_cryo_batch("no route to ChemMaster for beaker")
+				return
+			brain.actor.api_npc_act(chem_master, list("eject" = "1"))
+			return
+		else
+			cryo_beaker = npc_med_find_plasma_beaker(body.z, get_turf(chem_dispenser) || home_turf, brain) || npc_med_find_beaker(body.z, get_turf(chem_dispenser) || home_turf, brain)
+		if(!cryo_beaker && reagent_grinder && !reagent_grinder.gcDestroyed && reagent_grinder.beaker && npc_med_beaker_usable(reagent_grinder.beaker))
+			if(!npc_in_reach(body, reagent_grinder))
+				if(!walk_to_interact(reagent_grinder) && walk_has_no_route())
+					abort_cryo_batch("no route to grinder for beaker")
+				return
+			brain.actor.api_ui(reagent_grinder, list("action" = "detach"))
+			return
+		if(!cryo_beaker)
+			abort_cryo_batch("no usable beaker found")
+			return
+		npc_claim_box(cryo_beaker, brain)
+
+	var/has_cryo = cryo_beaker.reagents ? cryo_beaker.reagents.get_reagent_amount(CRYOXADONE) : 0
+	var/has_dex = cryo_beaker.reagents ? cryo_beaker.reagents.get_reagent_amount(DEXALIN) : 0
+	var/has_plasma = cryo_beaker.reagents ? cryo_beaker.reagents.get_reagent_amount(PLASMA) : 0
+	var/total_vol = cryo_beaker.reagents ? cryo_beaker.reagents.total_volume : 0
+
+	if(has_cryo >= NPC_MED_CRYO_LOW_VOLUME && has_plasma <= 0)
+		set_state(MED_STATE_CRYO_LOAD)
+		return
+
+	if(cryo_stage == "cryoxadone" || (has_dex > 0 && has_plasma <= 0))
+		cryo_stage = "cryoxadone"
+	else if(has_plasma >= NPC_MED_CRYO_PLASMA_CATALYST)
+		// If grinder filled the beaker with too much plasma, trim excess in ChemMaster keeping 5u catalyst.
+		if(cryo_beaker.volume - total_vol < NPC_MED_CRYO_DEXALIN_OXY_RATIO * 2)
+			cryo_stage = "trim_plasma"
+			set_state(MED_STATE_CRYO_MIX)
+			return
+		cryo_stage = "dexalin"
+	else
+		// Need plasma catalyst first: check dispenser, ChemMaster buffer, or reagent grinder.
+		if(PLASMA in chem_dispenser.dispensable_reagents)
+			cryo_stage = "dexalin"
+		else if(chem_master.reagents && chem_master.reagents.get_reagent_amount(PLASMA) >= NPC_MED_CRYO_PLASMA_CATALYST)
+			cryo_stage = "pull_plasma"
+			set_state(MED_STATE_CRYO_MIX)
+			return
+		else if(reagent_grinder && !reagent_grinder.gcDestroyed && !(reagent_grinder.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
+			set_state(MED_STATE_CRYO_GRIND)
+			return
+		else
+			abort_cryo_batch("no plasma catalyst source available")
+			return
+
+	if(chem_dispenser.container != cryo_beaker)
+		if(!brain.actor.hold_module(G))
+			abort_cryo_batch("cannot hold chemistry gripper")
+			return
+		if(G.wrapped && G.wrapped != cryo_beaker)
+			brain.actor.api_gripper_drop()
+			return
+		if(G.wrapped != cryo_beaker)
+			if(!npc_in_reach(body, cryo_beaker))
+				if(!walk_to_interact(cryo_beaker) && walk_has_no_route())
+					abort_cryo_batch("no route to cryomix beaker")
+				return
+			if(!brain.actor.api_use_gripper(cryo_beaker))
+				abort_cryo_batch("failed to grip cryomix beaker")
+			return
+		if(!npc_in_reach(body, chem_dispenser))
+			if(!walk_to_interact(chem_dispenser) && walk_has_no_route())
+				abort_cryo_batch("no route to chem dispenser")
+			return
+		if(chem_dispenser.container)
+			brain.actor.api_ui(chem_dispenser, list("ejectBeaker" = "1"))
+			return
+		if(!brain.actor.api_use_gripper(chem_dispenser) || chem_dispenser.container != cryo_beaker)
+			abort_cryo_batch("failed to insert cryomix beaker into dispenser")
+			return
+
+	if(cryo_stage == "dexalin")
+		var/target_dex = min(NPC_MED_CRYO_DEXALIN_MAX_STAGE, round((cryo_beaker.volume - NPC_MED_CRYO_PLASMA_CATALYST) / NPC_MED_CRYO_REAGENT_DIVISOR))
+		if(target_dex < 1)
+			abort_cryo_batch("cryomix beaker too small")
+			return
+		var/list/reqs = list()
+		if(has_plasma < NPC_MED_CRYO_PLASMA_CATALYST)
+			reqs[PLASMA] = NPC_MED_CRYO_PLASMA_CATALYST - has_plasma
+		reqs[OXYGEN] = target_dex * NPC_MED_CRYO_DEXALIN_OXY_RATIO
+		cryo_steps = build_cryo_dispense_steps(reqs)
+	else
+		var/dex_have = round(has_dex)
+		var/free_half = round((cryo_beaker.volume - total_vol) / 2)
+		var/use_dex = min(dex_have, free_half)
+		if(use_dex < 1)
+			abort_cryo_batch("no dexalin or beaker space for cryoxadone")
+			return
+		cryo_steps = build_cryo_dispense_steps(list(WATER = use_dex, OXYGEN = use_dex))
+
+	cryo_step_idx = 1
+	energy_wait_ticks = 0
+	energy_timeouts = 0
+	set_state(MED_STATE_CRYO_DISPENSE)
+
+/// Grinds a plasma sheet in `reagent_grinder` to obtain `PLASMA` catalyst in `cryo_beaker`.
+/datum/npc_borg_job/medic/proc/st_cryo_grind()
+	if(!reagent_grinder || reagent_grinder.gcDestroyed || (reagent_grinder.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || !cryo_beaker)
+		abort_cryo_batch("reagent grinder unavailable")
+		return
+	var/obj/item/weapon/gripper/chemistry/G = brain.actor.module_item(/obj/item/weapon/gripper/chemistry)
+	if(!G)
+		abort_cryo_batch("missing chemistry gripper")
+		return
+
+	if(reagent_grinder.inuse)
+		return
+
+	if(cryo_beaker.reagents && cryo_beaker.reagents.get_reagent_amount(PLASMA) >= NPC_MED_CRYO_PLASMA_CATALYST)
+		if(reagent_grinder.beaker == cryo_beaker)
+			if(!npc_in_reach(body, reagent_grinder))
+				if(!walk_to_interact(reagent_grinder) && walk_has_no_route())
+					abort_cryo_batch("no route to detach grinder beaker")
+				return
+			brain.actor.api_ui(reagent_grinder, list("action" = "detach"))
+			return
+		set_state(MED_STATE_CRYO_PREP)
+		return
+
+	if(reagent_grinder.beaker != cryo_beaker)
+		if(!brain.actor.hold_module(G))
+			abort_cryo_batch("cannot hold chemistry gripper")
+			return
+		if(G.wrapped && G.wrapped != cryo_beaker)
+			brain.actor.api_gripper_drop()
+			return
+		if(G.wrapped != cryo_beaker)
+			if(!npc_in_reach(body, cryo_beaker))
+				if(!walk_to_interact(cryo_beaker) && walk_has_no_route())
+					abort_cryo_batch("no route to beaker for grinder")
+				return
+			if(!brain.actor.api_use_gripper(cryo_beaker))
+				abort_cryo_batch("failed to grip beaker for grinder")
+			return
+		if(!npc_in_reach(body, reagent_grinder))
+			if(!walk_to_interact(reagent_grinder) && walk_has_no_route())
+				abort_cryo_batch("no route to reagent grinder")
+			return
+		if(reagent_grinder.beaker)
+			brain.actor.api_ui(reagent_grinder, list("action" = "detach"))
+			return
+		if(!brain.actor.api_use_gripper(reagent_grinder) || reagent_grinder.beaker != cryo_beaker)
+			abort_cryo_batch("failed to insert beaker into grinder")
+			return
+
+	var/obj/item/stack/sheet/mineral/plasma/in_grinder = locate(/obj/item/stack/sheet/mineral/plasma) in reagent_grinder.holdingitems
+	if(!in_grinder)
+		if(!cryo_plasma_sheet || cryo_plasma_sheet.gcDestroyed)
+			if(istype(G.wrapped, /obj/item/stack/sheet/mineral/plasma))
+				cryo_plasma_sheet = G.wrapped
+			else
+				cryo_plasma_sheet = npc_med_find_plasma_sheet(body.z, get_turf(reagent_grinder) || home_turf, brain)
+		if(!cryo_plasma_sheet)
+			abort_cryo_batch("no plasma sheet found for grinder")
+			return
+		npc_claim_box(cryo_plasma_sheet, brain)
+		if(!brain.actor.hold_module(G))
+			abort_cryo_batch("cannot hold chemistry gripper")
+			return
+		if(G.wrapped && G.wrapped != cryo_plasma_sheet)
+			brain.actor.api_gripper_drop()
+			return
+		if(G.wrapped != cryo_plasma_sheet)
+			if(!npc_in_reach(body, cryo_plasma_sheet))
+				if(!walk_to_interact(cryo_plasma_sheet) && walk_has_no_route())
+					abort_cryo_batch("no route to plasma sheet")
+				return
+			if(!brain.actor.api_use_gripper(cryo_plasma_sheet))
+				abort_cryo_batch("failed to grip plasma sheet")
+			return
+		if(!npc_in_reach(body, reagent_grinder))
+			if(!walk_to_interact(reagent_grinder) && walk_has_no_route())
+				abort_cryo_batch("no route to reagent grinder")
+			return
+		// Note: `reagentgrinder/attackby` returns 0 even when the sheet is inserted (`reagentgrinder.dm:236`).
+		brain.actor.api_use_gripper(reagent_grinder)
+		in_grinder = locate(/obj/item/stack/sheet/mineral/plasma) in reagent_grinder.holdingitems
+		if(!in_grinder && G.wrapped)
+			abort_cryo_batch("failed to load plasma sheet into grinder")
+		return
+
+	if(!npc_in_reach(body, reagent_grinder))
+		if(!walk_to_interact(reagent_grinder) && walk_has_no_route())
+			abort_cryo_batch("no route to grind plasma")
+		return
+	brain.actor.api_ui(reagent_grinder, list("action" = "grind"))
+
+/// Dispenses one planned cryomix reagent chunk per think, waiting cleanly on dispenser energy.
+/datum/npc_borg_job/medic/proc/st_cryo_dispense()
+	if(!chem_dispenser || chem_dispenser.gcDestroyed || (chem_dispenser.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || !cryo_beaker || chem_dispenser.container != cryo_beaker)
+		abort_cryo_batch("dispenser or beaker lost during cryomix dispense")
+		return
+	if(cryo_step_idx > length(cryo_steps))
+		if(cryo_stage == "dexalin")
+			cryo_stage = "strip_plasma"
+			set_state(MED_STATE_CRYO_MIX)
+		else
+			set_state(MED_STATE_CRYO_LOAD)
+		return
+	if(!npc_in_reach(body, chem_dispenser))
+		if(!walk_to_interact(chem_dispenser) && walk_has_no_route())
+			abort_cryo_batch("no route back to chem dispenser")
+		return
+	var/list/step = cryo_steps[cryo_step_idx]
+	var/req_amt = step["amount"]
+	var/req_energy = req_amt / NPC_MED_DISPENSER_ENERGY_RATIO
+	if(chem_dispenser.energy < req_energy)
+		if(++energy_wait_ticks >= NPC_MED_ENERGY_WAIT)
+			energy_wait_ticks = 0
+			if(++energy_timeouts >= NPC_MED_ENERGY_TIMEOUTS)
+				brain.actor.api_ui(chem_dispenser, list("ejectBeaker" = "1"))
+				abort_cryo_batch("chem dispenser energy stalled")
+		return
+	energy_wait_ticks = 0
+	energy_timeouts = 0
+	if(chem_dispenser.amount != req_amt)
+		brain.actor.api_ui(chem_dispenser, list("amount" = "[req_amt]"))
+	if(brain.actor.api_ui(chem_dispenser, list("dispense" = step["id"])))
+		cryo_step_idx++
+
+/// Uses `chem_master` to trim/pull `PLASMA` catalyst or strip `PLASMA` out after `DEXALIN` synthesis.
+/datum/npc_borg_job/medic/proc/st_cryo_mix()
+	if(!chem_master || chem_master.gcDestroyed || (chem_master.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || !cryo_beaker)
+		abort_cryo_batch("ChemMaster or beaker unavailable")
+		return
+	var/obj/item/weapon/gripper/chemistry/G = brain.actor.module_item(/obj/item/weapon/gripper/chemistry)
+	if(!G)
+		abort_cryo_batch("missing chemistry gripper")
+		return
+
+	if(chem_dispenser && chem_dispenser.container == cryo_beaker)
+		if(!npc_in_reach(body, chem_dispenser))
+			if(!walk_to_interact(chem_dispenser) && walk_has_no_route())
+				abort_cryo_batch("no route to eject cryomix beaker")
+			return
+		brain.actor.api_ui(chem_dispenser, list("ejectBeaker" = "1"))
+		return
+
+	if(chem_master.container != cryo_beaker)
+		if(!brain.actor.hold_module(G))
+			abort_cryo_batch("cannot hold chemistry gripper")
+			return
+		if(G.wrapped && G.wrapped != cryo_beaker)
+			brain.actor.api_gripper_drop()
+			return
+		if(G.wrapped != cryo_beaker)
+			if(!npc_in_reach(body, cryo_beaker))
+				if(!walk_to_interact(cryo_beaker) && walk_has_no_route())
+					abort_cryo_batch("no route to cryomix beaker")
+				return
+			if(!brain.actor.api_use_gripper(cryo_beaker))
+				abort_cryo_batch("failed to grip cryomix beaker")
+			return
+		if(!npc_in_reach(body, chem_master))
+			if(!walk_to_interact(chem_master) && walk_has_no_route())
+				abort_cryo_batch("no route to ChemMaster")
+			return
+		if(chem_master.container)
+			brain.actor.api_npc_act(chem_master, list("eject" = "1"))
+			return
+		if(!brain.actor.api_use_gripper(chem_master) || chem_master.container != cryo_beaker)
+			abort_cryo_batch("failed to insert cryomix beaker into ChemMaster")
+			return
+
+	if(!npc_in_reach(body, chem_master))
+		if(!walk_to_interact(chem_master) && walk_has_no_route())
+			abort_cryo_batch("no route to ChemMaster")
+		return
+
+	if(cryo_stage == "trim_plasma")
+		var/excess = cryo_beaker.reagents.get_reagent_amount(PLASMA) - NPC_MED_CRYO_PLASMA_CATALYST
+		if(excess > 0)
+			brain.actor.api_ui(chem_master, list("add" = PLASMA, "amount" = "[excess]"))
+		brain.actor.api_npc_act(chem_master, list("eject" = "1"))
+		cryo_stage = "dexalin"
+		set_state(MED_STATE_CRYO_PREP)
+		return
+
+	if(cryo_stage == "pull_plasma")
+		if(!chem_master.mode)
+			brain.actor.api_ui(chem_master, list("toggle" = "1"))
+		brain.actor.api_ui(chem_master, list("remove" = PLASMA, "amount" = "[NPC_MED_CRYO_PLASMA_CATALYST]"))
+		brain.actor.api_npc_act(chem_master, list("eject" = "1"))
+		cryo_stage = "dexalin"
+		set_state(MED_STATE_CRYO_PREP)
+		return
+
+	// `strip_plasma`: move all PLASMA catalyst into ChemMaster buffer so Cryoxadone is pure.
+	if(cryo_beaker.reagents && cryo_beaker.reagents.has_reagent(PLASMA))
+		brain.actor.api_ui(chem_master, list("add" = PLASMA, "percent" = "100"))
+	brain.actor.api_npc_act(chem_master, list("eject" = "1"))
+	cryo_stage = "cryoxadone"
+	set_state(MED_STATE_CRYO_PREP)
+
+/// Loads the finished `cryo_beaker` into `cryo_cell` and turns it on when cold.
+/datum/npc_borg_job/medic/proc/st_cryo_load()
+	if(!cryo_cell || cryo_cell.gcDestroyed || (cryo_cell.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || !cryo_beaker)
+		abort_cryo_batch("cryo cell or beaker unavailable")
+		return
+	var/obj/item/weapon/gripper/chemistry/G = brain.actor.module_item(/obj/item/weapon/gripper/chemistry)
+	if(!G)
+		abort_cryo_batch("missing chemistry gripper")
+		return
+
+	if(chem_dispenser && chem_dispenser.container == cryo_beaker)
+		if(!npc_in_reach(body, chem_dispenser))
+			if(!walk_to_interact(chem_dispenser) && walk_has_no_route())
+				abort_cryo_batch("no route to eject cryomix beaker")
+			return
+		brain.actor.api_ui(chem_dispenser, list("ejectBeaker" = "1"))
+		return
+
+	if(cryo_cell.beaker != cryo_beaker)
+		if(!brain.actor.hold_module(G))
+			abort_cryo_batch("cannot hold chemistry gripper")
+			return
+		if(G.wrapped && G.wrapped != cryo_beaker)
+			brain.actor.api_gripper_drop()
+			return
+		if(G.wrapped != cryo_beaker)
+			if(!npc_in_reach(body, cryo_beaker))
+				if(!walk_to_interact(cryo_beaker) && walk_has_no_route())
+					abort_cryo_batch("no route to finished cryomix beaker")
+				return
+			if(!brain.actor.api_use_gripper(cryo_beaker))
+				abort_cryo_batch("failed to grip finished cryomix beaker")
+			return
+		if(!npc_in_reach(body, cryo_cell))
+			if(!walk_to_interact(cryo_cell) && walk_has_no_route())
+				abort_cryo_batch("no route to cryo cell")
+			return
+		// Always eject any existing beaker first (`cryo.dm:375-376` uses `put_in_hands`).
+		if(cryo_cell.beaker)
+			brain.actor.api_ui(cryo_cell, list("ejectBeaker" = "1"))
+			return
+		if(!brain.actor.api_use_gripper(cryo_cell) || cryo_cell.beaker != cryo_beaker)
+			abort_cryo_batch("failed to insert beaker into cryo cell")
+			return
+
+	if(!npc_in_reach(body, cryo_cell))
+		if(!walk_to_interact(cryo_cell) && walk_has_no_route())
+			abort_cryo_batch("no route to cryo cell")
+		return
+
+	if(!npc_med_cryo_is_cold(cryo_cell))
+		warn_once("cryo_warm_[ref(cryo_cell)]", "refused to start warm cryo cell [cryo_cell.name] (freezer/gas setup out of scope).")
+	else if(!cryo_cell.on)
+		brain.actor.api_ui(cryo_cell, list("switchOn" = "1"))
+
+	reset_cryo_batch()
+	set_state(MED_STATE_TRIAGE)
+
+/// Places a patient into a cold `cryo_cell`, monitors healing, and ejects once when healed.
+/datum/npc_borg_job/medic/proc/st_cryo_on()
+	if(cryo_eject_pending && (!cryo_cell || cryo_cell.gcDestroyed || cryo_cell.occupant != patient))
+		release_patient()
+		set_state(MED_STATE_TRIAGE)
+		return
+	if(!validate_patient() || !cryo_cell || cryo_cell.gcDestroyed || (cryo_cell.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
+		set_state(MED_STATE_TRIAGE)
+		return
+	if(cryo_cell.occupant && cryo_cell.occupant != patient)
+		set_state(MED_STATE_TRIAGE)
+		return
+
+	if(cryo_cell.occupant != patient)
+		if(!npc_med_cryo_is_cold(cryo_cell))
+			warn_once("cryo_warm_[ref(cryo_cell)]", "refused warm cryo cell [cryo_cell.name] (freezer/gas setup out of scope).")
+			cryo_refused_for_patient = TRUE
+			set_state(MED_STATE_TRIAGE)
+			return
+		if(!body.Adjacent(patient))
+			if(body.pulling == patient)
+				brain.actor.api_release()
+			if(!brain.actor.api_walk_beside(patient, NPC_ROUTE_WALK) && walk_has_no_route())
+				pipeline_fail("no route to patient for cryo")
+			return
+		if(!body.Adjacent(cryo_cell))
+			if(body.pulling != patient && !brain.actor.api_pull(patient))
+				pipeline_fail("could not pull patient to cryo cell")
+				return
+			if(!walk_to_interact(cryo_cell) && walk_has_no_route())
+				pipeline_fail("no route to cryo cell")
+			return
+		brain.actor.api_drag_into(cryo_cell, patient)
+		if(cryo_cell.occupant != patient)
+			warn_once("cryo_unplumbed_[ref(cryo_cell)]", "cryo cell [cryo_cell.name] refused patient (unplumbed or blocked).")
+			cryo_refused_for_patient = TRUE
+			set_state(MED_STATE_TRIAGE)
+			return
+		cryo_patient_start_time = world.time
+		cryo_patient_last_dmg = npc_med_total_damage(patient) + patient.getCloneLoss()
+		cryo_eject_tries = 0
+		cryo_eject_pending = FALSE
+		return
+
+	if(!npc_in_reach(body, cryo_cell))
+		if(!walk_to_interact(cryo_cell) && walk_has_no_route())
+			pipeline_fail("no route back to cryo cell")
+		return
+
+	// Never call ejectOccupant while `ejecting` is already active (`cryo.dm:561`).
+	if(cryo_cell.ejecting)
+		return
+
+	if(!cryo_cell.on)
+		if(!npc_med_cryo_is_cold(cryo_cell))
+			warn_once("cryo_warm_[ref(cryo_cell)]", "refused to start warm cryo cell [cryo_cell.name] (freezer/gas setup out of scope).")
+			cryo_refused_for_patient = TRUE
+			set_state(MED_STATE_TRIAGE)
+			return
+		brain.actor.api_ui(cryo_cell, list("switchOn" = "1"))
+		return
+
+	var/cur_dmg = npc_med_total_damage(patient) + patient.getCloneLoss()
+	if(cryo_patient_last_dmg < 0 || cur_dmg < cryo_patient_last_dmg)
+		cryo_patient_last_dmg = cur_dmg
+		cryo_patient_start_time = world.time
+
+	if(patient.getCloneLoss() <= NPC_MED_CRYO_CLONE_DONE && npc_med_total_damage(patient) <= NPC_MED_CRYO_DAMAGE_DONE)
+		if(cryo_eject_tries < NPC_MED_EJECT_TRIES)
+			cryo_eject_tries++
+			brain.actor.api_ui(cryo_cell, list("ejectOccupant" = "1"))
+			if(cryo_cell.occupant != patient)
+				release_patient()
+				set_state(MED_STATE_TRIAGE)
+				return
+			if(cryo_cell.ejecting)
+				cryo_eject_pending = TRUE
+		else
+			warn_once("cryo_eject_[ref(patient)]", "could not eject healed patient [patient.name] from cryo cell; leaving in place.")
+			if(brain && brain.memory)
+				brain.memory.note_unreachable(patient)
+			release_patient()
+			set_state(MED_STATE_TRIAGE)
+		return
+
+	if(cryo_patient_start_time && world.time >= cryo_patient_start_time + NPC_MED_CRYO_TIMEOUT)
+		warn_once("cryo_timeout_[ref(patient)]", "cryo care for [patient.name] stalled without improvement; leaving patient safely inside.")
+		if(brain && brain.memory)
+			brain.memory.note_unreachable(patient)
+		release_patient()
+		set_state(MED_STATE_TRIAGE)
 
 /*
 	Recharge and retreat routing.
