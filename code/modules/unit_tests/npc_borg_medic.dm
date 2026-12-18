@@ -846,3 +846,177 @@
 	qdel(CRYO)
 	qdel(J.body)
 	npc_test_clear(T, 5)
+
+/// Verifies surgery surface rule (§7.5 Decision): only `/obj/machinery/optable` and
+/// `/obj/structure/bed/roller/surgery` are accepted; plain floor, plain table, and plain roller are refused.
+/datum/unit_test/npc_med_surgery_requires_surface/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/obj/item/tool/scalpel/SC = J.brain.actor.module_item(/obj/item/tool/scalpel)
+	var/turf/pt = locate(T.x + 1, T.y, T.z)
+	var/mob/living/carbon/human/H = new(pt)
+	H.lying = 1
+	H.sleeping = 200
+
+	TEST_ASSERT_EQUAL(npc_med_on_surgery_surface(H), FALSE, "plain floor must not be a surgery surface")
+	TEST_ASSERT_EQUAL(J.brain.actor.api_surgery_step(SC, H, LIMB_CHEST), FALSE, "api_surgery_step must refuse plain floor")
+
+	var/obj/structure/table/TB = new(pt)
+	TEST_ASSERT_EQUAL(npc_med_on_surgery_surface(H), FALSE, "plain table (66%) must be refused")
+	TEST_ASSERT_EQUAL(J.brain.actor.api_surgery_step(SC, H, LIMB_CHEST), FALSE, "")
+	qdel(TB)
+
+	var/obj/structure/bed/roller/RB = new(pt)
+	TEST_ASSERT_EQUAL(npc_med_on_surgery_surface(H), FALSE, "plain roller (75%) must be refused")
+	qdel(RB)
+
+	var/obj/structure/bed/roller/surgery/SB = new(pt)
+	TEST_ASSERT_EQUAL(npc_med_on_surgery_surface(H), TRUE, "surgery roller must be accepted")
+	qdel(SB)
+
+	var/obj/machinery/optable/OT = new(pt)
+	TEST_ASSERT_EQUAL(npc_med_on_surgery_surface(H), TRUE, "optable must be accepted")
+
+	qdel(OT)
+	qdel(H)
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
+/// Verifies the data-driven surgery planner selects `internal/fix_organ` with advanced bruise
+/// pack on an incised chest, repairs the organ, and closes/cauterizes; also repairs a broken arm.
+/datum/unit_test/npc_med_surgery_step_from_data/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/turf/ot_turf = locate(T.x + 1, T.y, T.z)
+	var/obj/machinery/optable/OT = new(ot_turf)
+	var/mob/living/carbon/human/H = new(ot_turf)
+	H.lying = 1
+	H.resting = 1
+	H.sleeping = 200
+	OT.victim = H
+
+	var/datum/organ/external/chest = H.get_organ(LIMB_CHEST)
+	chest.open = NPC_MED_SURGERY_OPEN_ENCASED
+	var/datum/organ/internal/heart = H.internal_organs_by_name["heart"]
+	heart.damage = 20
+
+	var/list/plan = npc_med_plan_surgery_step(J.body, H, LIMB_CHEST, FALSE)
+	TEST_ASSERT_NOTNULL(plan, "planner must return a step for incised chest with damaged heart")
+	TEST_ASSERT_EQUAL(istype(plan["step"], /datum/surgery_step/internal/fix_organ), TRUE, "planner must pick internal/fix_organ from surgery_steps")
+	TEST_ASSERT_EQUAL(istype(plan["tool"], /obj/item/stack/medical/advanced/bruise_pack), TRUE, "planner must pick advanced bruise pack")
+
+	J.optable = OT
+	J.set_patient(H)
+	J.patient_scanned = TRUE
+	J.surgery_zone = LIMB_CHEST
+	J.set_state(MED_STATE_SURGERY_SETUP)
+	for(var/step = 1 to 20)
+		J.work()
+		if(J.state == MED_STATE_TRIAGE)
+			break
+
+	TEST_ASSERT_EQUAL(heart.damage, 0, "heart damage must be repaired to 0")
+	TEST_ASSERT_EQUAL(chest.open, 0, "chest incision must be closed and cauterized")
+
+	qdel(H)
+	qdel(OT)
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
+/// Verifies moving the patient off the optable mid-step aborts `do_mob` with no `end_step` effect.
+/datum/unit_test/npc_med_surgery_aborts_on_move/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	J.brain.actor.sync_dig = FALSE
+	var/turf/ot_turf = locate(T.x + 1, T.y, T.z)
+	var/obj/machinery/optable/OT = new(ot_turf)
+	var/mob/living/carbon/human/H = new(ot_turf)
+	H.lying = 1
+	H.resting = 1
+	H.sleeping = 200
+	OT.victim = H
+
+	var/datum/organ/external/chest = H.get_organ(LIMB_CHEST)
+	chest.fracture()
+
+	J.optable = OT
+	J.set_patient(H)
+	J.patient_scanned = TRUE
+	J.surgery_zone = LIMB_CHEST
+	J.set_state(MED_STATE_SURGERY_SETUP)
+	J.work()
+
+	TEST_ASSERT_EQUAL(J.brain.actor.busy, TRUE, "async surgery step must mark actor busy")
+	sleep(5)
+	H.forceMove(locate(T.x + 3, T.y, T.z))
+	for(var/w = 1 to 30)
+		if(!J.brain.actor.busy)
+			break
+		sleep(5)
+	TEST_ASSERT_EQUAL(J.brain.actor.busy, FALSE, "coroutine must finish after patient moves")
+	J.work()
+
+	TEST_ASSERT_EQUAL(chest.open, 0, "aborted cut_open must leave chest.open == 0")
+	TEST_ASSERT_EQUAL(J.surgery_fails >= 1, TRUE, "aborted step must increment surgery_fails")
+
+	qdel(H)
+	qdel(OT)
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
+/// Verifies `body.zone_sel.selecting` targets the injured limb (`LIMB_LEFT_LEG`) and leaves
+/// healthy limbs (`LIMB_CHEST`) untouched.
+/datum/unit_test/npc_med_surgery_zone/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/turf/ot_turf = locate(T.x + 1, T.y, T.z)
+	var/obj/machinery/optable/OT = new(ot_turf)
+	var/mob/living/carbon/human/H = new(ot_turf)
+	H.lying = 1
+	H.resting = 1
+	H.sleeping = 200
+	OT.victim = H
+
+	var/datum/organ/external/left_leg = H.get_organ(LIMB_LEFT_LEG)
+	var/datum/organ/external/chest = H.get_organ(LIMB_CHEST)
+	left_leg.fracture()
+
+	J.optable = OT
+	J.set_patient(H)
+	J.patient_scanned = TRUE
+	J.set_state(MED_STATE_SURGERY_SETUP)
+	for(var/step = 1 to 25)
+		J.work()
+		if(J.state == MED_STATE_TRIAGE)
+			break
+
+	TEST_ASSERT_EQUAL(J.body.zone_sel.selecting, LIMB_LEFT_LEG, "zone_sel must target broken left leg")
+	TEST_ASSERT_EQUAL(!!(left_leg.status & ORGAN_DESTROYED), FALSE, "must never amputate broken limb")
+	TEST_ASSERT_EQUAL(!!(left_leg.status & ORGAN_BROKEN), FALSE, "broken left leg must be repaired")
+	TEST_ASSERT_EQUAL(left_leg.open, 0, "left leg must be closed after repair")
+	TEST_ASSERT_EQUAL(chest.open, 0, "healthy chest must remain untouched")
+
+	qdel(H)
+	qdel(OT)
+	qdel(J.body)
+	npc_test_clear(T, 5)

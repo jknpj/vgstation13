@@ -576,3 +576,38 @@
 	usr = body
 	bag.MouseDropFrom(target)
 	return TRUE
+
+/// Runs one `do_surgery` / `do_mob` step on an anesthetized `patient` lying on an optable or
+/// surgery roller, with explicit `zone_sel` targeting and `I_HELP` intent.
+/datum/npc_actor/proc/api_surgery_step(var/obj/item/tool, var/mob/living/carbon/human/patient, var/zone_name)
+	clear_walk_error()
+	if(!api_can_act() || busy || !istype(tool) || !istype(patient) || !zone_name)
+		return FALSE
+	if(body.area_is_forbidden(get_turf(patient)))
+		return api_refuse("[patient] is in a forbidden area")
+	if(!patient.Adjacent(body, MAX_ITEM_DEPTH))
+		return api_refuse("[patient] is out of reach")
+	if(!npc_med_on_surgery_surface(patient))
+		return api_refuse("[patient] is not on an operating table or surgery roller")
+	if(!npc_med_patient_anesthetized(patient))
+		return api_refuse("[patient] is conscious and not anesthetized")
+	body.a_intent = I_HELP
+	if(!api_set_zone(zone_name))
+		return FALSE
+	if(!hold_module(tool))
+		return FALSE
+	busy = TRUE
+	busy_deadline = world.time + NPC_MED_SURGERY_STEP_WAIT
+	#if UNIT_TESTS_ENABLED
+	if(sync_dig)
+		api_use_with(tool, patient)
+		if(!gcDestroyed)
+			busy = FALSE
+		return TRUE
+	#endif
+	spawn(0)
+		if(!gcDestroyed && body && !body.gcDestroyed && tool && patient && !patient.gcDestroyed)
+			api_use_with(tool, patient)
+		if(!gcDestroyed)
+			busy = FALSE
+	return TRUE

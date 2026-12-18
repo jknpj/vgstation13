@@ -447,6 +447,8 @@
 #define MED_STATE_CRYO_MIX "separating cryomix"
 #define MED_STATE_CRYO_LOAD "loading cryo cell"
 #define MED_STATE_CRYO_ON "cryo care"
+#define MED_STATE_SURGERY_SETUP "preparing surgery"
+#define MED_STATE_SURGERY_STEP "operating"
 #define MED_STATE_STANDBY "standing by"
 
 /// Re-resolution retry interval for missing medbay machines (deciseconds).
@@ -539,3 +541,17 @@
 #define NPC_MED_CRYO_DEXALIN_OXY_RATIO 2
 /// Maximum dexalin produced per cryomix batch (yields up to 90u cryoxadone in a 100u beaker).
 #define NPC_MED_CRYO_DEXALIN_MAX_STAGE 30
+/// Maximum surgical steps per patient per pass.
+#define NPC_MED_SURGERY_MAX_STEPS 12
+/// Failed surgical steps before stopping, cauterizing, and reporting.
+#define NPC_MED_SURGERY_FAIL_LIMIT 2
+/// Deciseconds watchdog for a single `do_surgery` / `do_mob` coroutine (covers up to 11s steps).
+#define NPC_MED_SURGERY_STEP_WAIT 150
+/// `affected.open` level after cut + retract (required for bone, vein, and non-encased internal surgery).
+#define NPC_MED_SURGERY_OPEN_RETRACTED 2
+/// `affected.open` level after sawing/closing encased ribcage or skull.
+#define NPC_MED_SURGERY_OPEN_ENCASED_CUT 2.5
+/// `affected.open` level after retracting encased ribcage or skull (required for encased internal organs/implants).
+#define NPC_MED_SURGERY_OPEN_ENCASED 3
+/// `datum/organ/internal.robotic` threshold at/above which organic `fix_organ` refuses (`organs_internal.dm:76`).
+#define NPC_MED_SURGERY_ROBOTIC_ORG_THRESHOLD 2

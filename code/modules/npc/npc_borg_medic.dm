@@ -24,6 +24,7 @@
 	var/obj/structure/table/pill_table = null
 	var/obj/machinery/atmospherics/unary/cryo_cell/cryo_cell = null
 	var/obj/machinery/reagentgrinder/reagent_grinder = null
+	var/atom/optable = null
 
 	/// Claimed patient and active blood transfusion container.
 	var/mob/living/carbon/human/patient = null
@@ -51,6 +52,16 @@
 	var/cryo_eject_tries = 0
 	var/cryo_eject_pending = FALSE
 	var/cryo_refused_for_patient = FALSE
+
+	/// Surgery state (Phase 4).
+	var/surgery_zone = null
+	var/surgery_steps_done = 0
+	var/surgery_fails = 0
+	var/surgery_closing_only = FALSE
+	var/surgery_step_active = FALSE
+	var/surgery_step_is_clamp = FALSE
+	var/surgery_prev_sig = null
+	var/surgery_refused_for_patient = FALSE
 
 	/// State machine, retry/backoff timers, and per-patient diagnostic flags.
 	var/state = MED_STATE_RESOLVE
@@ -91,6 +102,7 @@
 	pill_table = null
 	cryo_cell = null
 	reagent_grinder = null
+	optable = null
 	patient = null
 	blood_container = null
 	warned = null
@@ -158,6 +170,14 @@
 	cryo_eject_tries = 0
 	cryo_eject_pending = FALSE
 	cryo_refused_for_patient = FALSE
+	surgery_zone = null
+	surgery_steps_done = 0
+	surgery_fails = 0
+	surgery_closing_only = FALSE
+	surgery_step_active = FALSE
+	surgery_step_is_clamp = FALSE
+	surgery_prev_sig = null
+	surgery_refused_for_patient = FALSE
 
 /datum/npc_borg_job/medic/proc/set_patient(var/mob/living/carbon/human/H)
 	if(H == patient)
@@ -209,6 +229,8 @@
 			cryo_cell = npc_med_find_cryo_cell(z, get_turf(body), brain, patient)
 		if(!reagent_grinder || reagent_grinder.gcDestroyed || (reagent_grinder.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
 			reagent_grinder = npc_med_find_machine(/obj/machinery/reagentgrinder, z, get_turf(body), brain, FALSE)
+		if(!optable || optable.gcDestroyed)
+			optable = npc_med_find_optable(z, get_turf(body), brain, patient)
 		return TRUE
 	if(resolved && world.time < next_resolve_time)
 		return FALSE
@@ -223,6 +245,7 @@
 	pill_table = npc_med_find_pill_table(z, get_turf(chem_master) || home_turf, brain)
 	cryo_cell = npc_med_find_cryo_cell(z, get_turf(body), brain, patient)
 	reagent_grinder = npc_med_find_machine(/obj/machinery/reagentgrinder, z, get_turf(body), brain, FALSE)
+	optable = npc_med_find_optable(z, get_turf(body), brain, patient)
 	if(!sleeper)
 		warn_once("no_sleeper", "found no powered non-virology sleeper on z[z]; falling back to manual/IV care.")
 	return home_turf ? TRUE : FALSE
@@ -290,6 +313,10 @@
 			st_cryo_load()
 		if(MED_STATE_CRYO_ON)
 			st_cryo_on()
+		if(MED_STATE_SURGERY_SETUP)
+			st_surgery_setup()
+		if(MED_STATE_SURGERY_STEP)
+			st_surgery_step()
 		if(MED_STATE_STANDBY)
 			st_standby()
 
@@ -333,6 +360,12 @@
 	if(patient && bodyscanner && patient.loc == bodyscanner)
 		set_state(MED_STATE_SCAN)
 		return
+	if(patient && npc_med_on_surgery_surface(patient) && npc_med_patient_anesthetized(patient))
+		var/datum/organ/external/open_limb = npc_med_find_surgery_limb(patient)
+		if(open_limb && open_limb.open > 0)
+			surgery_zone = open_limb.name
+			set_state(MED_STATE_SURGERY_SETUP)
+			return
 
 	var/mob/living/carbon/human/best = npc_med_find_patient(body.z, brain, patient)
 	if(!best)
@@ -356,7 +389,7 @@
 		if(state == MED_STATE_SCAN)
 			return
 
-	// Priority order: CRIT -> clone/cryo -> wound/infection manual care -> IV blood loss -> Sleeper -> Cryo fallback -> Tricord fallback.
+	// Priority order: CRIT -> clone/cryo -> surgery -> wound/infection manual care -> IV blood loss -> Sleeper -> Cryo fallback -> Tricord fallback.
 	if(patient.health <= NPC_MED_CRIT_HEALTH)
 		set_state(MED_STATE_STABILIZE)
 		return
@@ -366,6 +399,13 @@
 			cryo_refused_for_patient = TRUE
 		else if(npc_med_cryo_mix_volume(cryo_cell) > 0 && (!cryo_cell.occupant || cryo_cell.occupant == patient))
 			set_state(MED_STATE_CRYO_ON)
+			return
+	if(!surgery_refused_for_patient && npc_med_find_surgery_limb(patient))
+		if(!npc_med_patient_anesthetized(patient))
+			warn_once("surg_awake_[ref(patient)]", "[patient.name] needs surgical repair but is conscious; anaesthesia required.")
+			surgery_refused_for_patient = TRUE
+		else if(optable && !optable.gcDestroyed)
+			set_state(MED_STATE_SURGERY_SETUP)
 			return
 	if(needs_manual_care(patient))
 		set_state(MED_STATE_MANUAL)
@@ -476,6 +516,12 @@
 	if(!cryo_refused_for_patient && cryo_cell && !cryo_cell.gcDestroyed && npc_med_cryo_is_cold(cryo_cell) && npc_med_cryo_mix_volume(cryo_cell) > 0 && (!cryo_cell.occupant || cryo_cell.occupant == patient))
 		set_state(MED_STATE_CRYO_ON)
 		return
+
+	if(!surgery_refused_for_patient && npc_med_patient_anesthetized(patient) && optable && !optable.gcDestroyed)
+		var/datum/organ/external/SL = npc_med_find_surgery_limb(patient)
+		if(SL && (SL.open > 0 || npc_med_limb_has_internal_bleed(SL) || npc_med_limb_has_damaged_organ(SL)))
+			set_state(MED_STATE_SURGERY_SETUP)
+			return
 
 	if(!patient.reagents || patient.reagents.get_reagent_amount(TRICORDRAZINE) < NPC_MED_HYPO_TRICORD_TARGET)
 		if(use_hypospray(TRICORDRAZINE, patient))
@@ -1573,6 +1619,113 @@
 			brain.memory.note_unreachable(patient)
 		release_patient()
 		set_state(MED_STATE_TRIAGE)
+
+/*
+	Phase 4: Surgery pipeline (optable/surgery roller only, explicit zone_sel, data-driven steps).
+*/
+
+/// Moves `patient` onto `optable`, selects the next surgical step from `surgery_steps`, and
+/// launches `api_surgery_step` in its own coroutine.
+/datum/npc_borg_job/medic/proc/st_surgery_setup()
+	if(!validate_patient() || !optable || optable.gcDestroyed)
+		set_state(MED_STATE_TRIAGE)
+		return
+	if(!npc_med_patient_anesthetized(patient))
+		warn_once("surg_awake_[ref(patient)]", "[patient.name] is conscious; refusing surgery without anaesthesia.")
+		surgery_refused_for_patient = TRUE
+		set_state(MED_STATE_TRIAGE)
+		return
+
+	var/datum/organ/external/O = surgery_zone ? patient.get_organ(surgery_zone) : null
+	if(!O || (!npc_med_limb_needs_surgery(patient, O) && O.open <= 0))
+		O = npc_med_find_surgery_limb(patient)
+		surgery_zone = O ? O.name : null
+	if(!O || !surgery_zone)
+		set_state(MED_STATE_TRIAGE)
+		return
+
+	// Preempt if another critical patient arrives and the current limb is not incised.
+	if(O.open <= 0)
+		var/mob/living/carbon/human/crit = npc_med_find_patient(body.z, brain, null)
+		if(crit && crit != patient && crit.health <= NPC_MED_CRIT_HEALTH)
+			set_patient(crit)
+			set_state(MED_STATE_TRIAGE)
+			return
+
+	if(!npc_med_on_surgery_surface(patient))
+		if(!body.Adjacent(patient))
+			if(body.pulling == patient)
+				brain.actor.api_release()
+			if(!brain.actor.api_walk_beside(patient, NPC_ROUTE_WALK) && walk_has_no_route())
+				pipeline_fail("no route to patient for surgery")
+			return
+		if(!body.Adjacent(optable))
+			if(body.pulling != patient && !brain.actor.api_pull(patient))
+				pipeline_fail("could not pull patient to operating table")
+				return
+			if(!walk_to_interact(optable) && walk_has_no_route())
+				pipeline_fail("no route to operating table")
+			return
+		brain.actor.api_drag_into(optable, patient)
+		if(!npc_med_on_surgery_surface(patient))
+			pipeline_fail("could not place patient on operating table")
+		return
+
+	if(!npc_in_reach(body, patient))
+		if(!brain.actor.api_walk_beside(patient, NPC_ROUTE_WALK) && walk_has_no_route())
+			pipeline_fail("no route beside operating table")
+		return
+
+	if(surgery_steps_done >= NPC_MED_SURGERY_MAX_STEPS || surgery_fails >= NPC_MED_SURGERY_FAIL_LIMIT)
+		surgery_closing_only = TRUE
+		if(O.open <= 0)
+			warn_once("surg_cap_[ref(patient)]", "stopped surgery on [patient.name] after safety cap (steps=[surgery_steps_done], fails=[surgery_fails]).")
+			surgery_refused_for_patient = TRUE
+			set_state(MED_STATE_TRIAGE)
+			return
+
+	var/list/plan = npc_med_plan_surgery_step(body, patient, surgery_zone, surgery_closing_only)
+	if(!plan)
+		if(O.open > 0 && !surgery_closing_only)
+			surgery_closing_only = TRUE
+			plan = npc_med_plan_surgery_step(body, patient, surgery_zone, TRUE)
+		if(!plan)
+			surgery_refused_for_patient = TRUE
+			set_state(MED_STATE_TRIAGE)
+			return
+
+	surgery_prev_sig = npc_med_limb_surgery_sig(patient, surgery_zone)
+	surgery_step_is_clamp = istype(plan["step"], /datum/surgery_step/generic/clamp_bleeders) ? TRUE : FALSE
+	surgery_step_active = TRUE
+	if(!brain.actor.api_surgery_step(plan["tool"], patient, surgery_zone))
+		surgery_step_active = FALSE
+		surgery_fails++
+		if(surgery_fails >= NPC_MED_SURGERY_FAIL_LIMIT)
+			surgery_closing_only = TRUE
+		return
+	set_state(MED_STATE_SURGERY_STEP)
+
+/// Waits for the `do_surgery` coroutine without sleeping in the tick, then checks progress.
+/datum/npc_borg_job/medic/proc/st_surgery_step()
+	if(brain.actor.busy)
+		return
+	surgery_step_active = FALSE
+	if(!patient || patient.gcDestroyed)
+		release_patient()
+		set_state(MED_STATE_TRIAGE)
+		return
+	var/cur_sig = npc_med_limb_surgery_sig(patient, surgery_zone)
+	var/progressed = (cur_sig != surgery_prev_sig) ? TRUE : FALSE
+	if(!progressed && surgery_step_is_clamp && !npc_med_limb_is_bleeding(patient, surgery_zone))
+		progressed = TRUE
+	if(progressed)
+		surgery_steps_done++
+	else
+		surgery_fails++
+		if(surgery_fails >= NPC_MED_SURGERY_FAIL_LIMIT)
+			warn_once("surg_fail_[ref(patient)]", "surgery on [patient.name] hit failure limit ([surgery_fails]); switching to cauterize/close.")
+			surgery_closing_only = TRUE
+	set_state(MED_STATE_SURGERY_SETUP)
 
 /*
 	Recharge and retreat routing.

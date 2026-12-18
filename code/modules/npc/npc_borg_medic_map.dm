@@ -287,6 +287,8 @@
 		return TRUE
 	if(npc_med_find_bandagable_limb(H) || npc_med_find_salvable_limb(H) || npc_med_find_splintable_limb(H))
 		return TRUE
+	if(npc_med_find_surgery_limb(H) && (npc_med_patient_anesthetized(H) || npc_med_find_splintable_limb(H)))
+		return TRUE
 	return FALSE
 
 /// Highest-priority unclaimed alive patient in non-virology Medbay on `z` (CRIT first, then total damage).
@@ -643,3 +645,287 @@ var/global/list/npc_med_reactions_by_result = null
 		if(!best || get_dist(near, BK) < get_dist(near, best))
 			best = BK
 	return best
+
+/*
+	Phase 4: Surgery surface discovery and data-driven step planner.
+*/
+
+/// TRUE when `H` is lying on `/obj/machinery/optable` or `/obj/structure/bed/roller/surgery`
+/// (100% surface rule, never plain tables or plain rollers).
+/proc/npc_med_on_surgery_surface(var/mob/living/carbon/human/H)
+	if(!istype(H) || H.gcDestroyed || !H.lying || !isturf(H.loc))
+		return FALSE
+	if(locate(/obj/machinery/optable) in H.loc)
+		return TRUE
+	if(locate(/obj/structure/bed/roller/surgery) in H.loc)
+		return TRUE
+	return FALSE
+
+/// TRUE when `H` is unconscious, sleeping, or cannot feel pain (`surgery.dm:37-44`).
+/proc/npc_med_patient_anesthetized(var/mob/living/carbon/human/H)
+	if(!istype(H) || H.gcDestroyed)
+		return FALSE
+	return (H.stat != CONSCIOUS || H.sleeping > 0 || !H.feels_pain()) ? TRUE : FALSE
+
+/// Nearest reachable `/obj/machinery/optable` (preferring `/area/medical/surgery`, never morgue
+/// first) or `/obj/structure/bed/roller/surgery` fallback in non-virology Medbay on `z`.
+/proc/npc_med_find_optable(var/z, var/turf/from_turf = null, var/datum/npc_borg_brain/B = null, var/mob/living/carbon/human/patient = null)
+	if(!z)
+		return null
+	var/obj/machinery/optable/best = null
+	var/best_tier = 0
+	for(var/obj/machinery/optable/OT in all_machines)
+		if(OT.gcDestroyed || !isturf(OT.loc) || OT.z != z)
+			continue
+		if(OT.stat & (BROKEN|FORCEDISABLE))
+			continue
+		if(npc_med_is_forbidden_atom(OT) || !npc_med_is_medbay_area(get_area(OT)))
+			continue
+		if(B && B.memory && B.memory.is_blacklisted(OT))
+			continue
+		var/mob/living/carbon/human/occ = locate(/mob/living/carbon/human) in OT.loc
+		if(occ && occ != patient)
+			continue
+		var/turf/stand = npc_med_standable_for(OT, from_turf)
+		if(!stand || npc_med_is_forbidden_area(get_area(stand)))
+			continue
+		if(B && B.memory && B.memory.is_blacklisted(stand))
+			continue
+		var/area/A = get_area(OT)
+		var/tier = istype(A, /area/medical/surgery) ? 3 : (!istype(A, /area/medical/morgue) ? 2 : 1)
+		var/better = FALSE
+		if(!best || tier > best_tier)
+			better = TRUE
+		else if(tier == best_tier && from_turf)
+			var/cd = get_dist(from_turf, OT)
+			var/bd = get_dist(from_turf, best)
+			if(cd < bd || (cd == bd && (OT.y < best.y || (OT.y == best.y && OT.x < best.x))))
+				better = TRUE
+		if(better)
+			best = OT
+			best_tier = tier
+	if(best)
+		return best
+
+	var/obj/structure/bed/roller/surgery/best_bed = null
+	var/turf/anchor = from_turf || (B && B.body ? get_turf(B.body) : null)
+	for(var/obj/structure/bed/roller/surgery/SB in range(NPC_MED_IV_SCAN_RADIUS, anchor || locate(1, 1, z)))
+		if(SB.gcDestroyed || !isturf(SB.loc) || SB.z != z)
+			continue
+		if(npc_med_is_forbidden_atom(SB) || !npc_med_is_medbay_area(get_area(SB)))
+			continue
+		if(B && B.memory && B.memory.is_blacklisted(SB))
+			continue
+		var/mob/living/carbon/human/occ = locate(/mob/living/carbon/human) in SB.loc
+		if(occ && occ != patient)
+			continue
+		if(!npc_med_standable_for(SB, anchor))
+			continue
+		if(!best_bed || (anchor && get_dist(anchor, SB) < get_dist(anchor, best_bed)))
+			best_bed = SB
+	return best_bed
+
+/// TRUE when external limb `O` contains at least one damaged organic internal organ.
+/proc/npc_med_limb_has_damaged_organ(var/datum/organ/external/O)
+	if(!istype(O) || !length(O.internal_organs))
+		return FALSE
+	for(var/datum/organ/internal/I in O.internal_organs)
+		if(!I || I.robotic >= NPC_MED_SURGERY_ROBOTIC_ORG_THRESHOLD)
+			continue
+		if(I.damage > 0)
+			return TRUE
+		if(istype(I, /datum/organ/internal/brain))
+			var/datum/organ/internal/brain/BR = I
+			for(var/dmg_key in BR.specific_damages)
+				if(BR.specific_damages[dmg_key] > 0)
+					return TRUE
+	return FALSE
+
+/// TRUE when external limb `O` has an internal bleeding wound.
+/proc/npc_med_limb_has_internal_bleed(var/datum/organ/external/O)
+	if(!istype(O) || !length(O.wounds))
+		return FALSE
+	for(var/datum/wound/W in O.wounds)
+		if(W && W.internal)
+			return TRUE
+	return FALSE
+
+/// TRUE when external limb `O` holds an embedded/hidden foreign object (non-implant).
+/proc/npc_med_limb_has_embedded(var/datum/organ/external/O)
+	if(!istype(O))
+		return FALSE
+	if(O.hidden && !istype(O.hidden, /obj/item/weapon/implant))
+		return TRUE
+	for(var/obj/item/I in O.implants)
+		if(I && !istype(I, /obj/item/weapon/implant))
+			return TRUE
+	return FALSE
+
+/// TRUE when external limb `O` is surgically accessible (ignoring `O.open`) and needs surgery.
+/proc/npc_med_limb_needs_surgery(var/mob/living/carbon/human/H, var/datum/organ/external/O)
+	if(!istype(H) || !istype(O) || (O.status & (ORGAN_ROBOT | ORGAN_PEG | ORGAN_DESTROYED)))
+		return FALSE
+	if(O.name == LIMB_HEAD || O.display_name == LIMB_HEAD)
+		if(H.head && istype(H.head, /obj/item/clothing/head/helmet/space))
+			return FALSE
+	else if(H.wear_suit && istype(H.wear_suit, /obj/item/clothing/suit/space))
+		return FALSE
+	if(O.open > 0 || O.stage > 0 || (O.status & ORGAN_BROKEN))
+		return TRUE
+	if(npc_med_limb_has_damaged_organ(O) || npc_med_limb_has_internal_bleed(O) || npc_med_limb_has_embedded(O))
+		return TRUE
+	return FALSE
+
+/// Highest-priority operable external limb on `H` (open incisions first, then internal bleed,
+/// damaged internal organ, broken bone, embedded foreign object).
+/proc/npc_med_find_surgery_limb(var/mob/living/carbon/human/H)
+	if(!istype(H) || !length(H.organs))
+		return null
+	var/datum/organ/external/best = null
+	var/best_prio = 0
+	for(var/datum/organ/external/O in H.organs)
+		if(!npc_med_limb_needs_surgery(H, O))
+			continue
+		var/prio = 1
+		if(O.open > 0)
+			prio = 5
+		else if(npc_med_limb_has_internal_bleed(O))
+			prio = 4
+		else if(npc_med_limb_has_damaged_organ(O))
+			prio = 3
+		else if(O.status & ORGAN_BROKEN)
+			prio = 2
+		if(!best || prio > best_prio)
+			best = O
+			best_prio = prio
+	return best
+
+/// Compact deterministic state signature for `zone_name` to detect whether a surgical step changed state.
+/proc/npc_med_limb_surgery_sig(var/mob/living/carbon/human/H, var/zone_name)
+	if(!istype(H) || !zone_name)
+		return ""
+	var/datum/organ/external/O = H.get_organ(zone_name)
+	if(!O)
+		return ""
+	var/has_int_dmg = npc_med_limb_has_damaged_organ(O) ? 1 : 0
+	var/int_wounds = 0
+	for(var/datum/wound/W in O.wounds)
+		if(W && W.internal)
+			int_wounds++
+	var/emb = (O.hidden ? 1 : 0) + length(O.implants)
+	return "[O.open]|[O.stage]|[!!(O.status & ORGAN_BROKEN)]|[has_int_dmg]|[int_wounds]|[emb]|[O.cavity]"
+
+/// TRUE when `zone_name` on `H` has `ORGAN_BLEEDING` set.
+/proc/npc_med_limb_is_bleeding(var/mob/living/carbon/human/H, var/zone_name)
+	if(!istype(H) || !zone_name)
+		return FALSE
+	var/datum/organ/external/O = H.get_organ(zone_name)
+	return (O && (O.status & ORGAN_BLEEDING)) ? TRUE : FALSE
+
+/// Returns the first non-prompting `/datum/surgery_step` in `surgery_steps` that `do_surgery()`
+/// would select for `(tool, zone_name)` on `H`, or null if none / prompting.
+/proc/npc_med_first_safe_step(var/mob/living/silicon/robot/U, var/mob/living/carbon/human/H, var/zone_name, var/obj/item/tool)
+	if(!U || !H || !zone_name || !tool)
+		return null
+	for(var/datum/surgery_step/S in surgery_steps)
+		if(istype(S, /datum/surgery_step/internal/detatch_organ) || istype(S, /datum/surgery_step/internal/remove_organ) || istype(S, /datum/surgery_step/internal/attach_organ))
+			continue
+		if(!S.tool_quality(tool, U))
+			continue
+		if(S.can_use(U, H, zone_name, tool) > 0 && S.is_valid_mutantrace(H) && !(H in S.doing_surgery))
+			return S
+	return null
+
+/// Walks `surgery_steps` in priority order for `allowed_types` and picks the highest-quality
+/// available module tool on `U` that `do_surgery()` will dispatch to that exact step.
+/proc/_npc_med_pick_step_in_types(var/mob/living/silicon/robot/U, var/mob/living/carbon/human/H, var/zone_name, var/list/allowed_types)
+	if(!U || !U.module || !length(U.module.modules) || !H || !zone_name || !length(allowed_types))
+		return null
+	for(var/datum/surgery_step/S in surgery_steps)
+		if(!is_type_in_list(S, allowed_types))
+			continue
+		if(!S.is_valid_mutantrace(H) || (H in S.doing_surgery))
+			continue
+		var/obj/item/best_tool = null
+		var/best_qual = 0
+		for(var/obj/item/T in U.module.modules)
+			if(!istype(T) || T.gcDestroyed)
+				continue
+			if(istype(T, /obj/item/stack))
+				var/obj/item/stack/ST = T
+				if(ST.amount <= 0)
+					continue
+			var/qual = S.tool_quality(T, U)
+			if(qual <= best_qual)
+				continue
+			if(S.can_use(U, H, zone_name, T) <= 0)
+				continue
+			if(npc_med_first_safe_step(U, H, zone_name, T) != S)
+				continue
+			best_tool = T
+			best_qual = qual
+		if(best_tool)
+			return list("step" = S, "tool" = best_tool, "zone" = zone_name)
+	return null
+
+/// Data-driven surgical step planner (`design.md` §7.5): queries `surgery_steps` + `can_use()`
+/// + `tool_quality()` to choose the next safe restorative step for `zone_name`, or null.
+/proc/npc_med_plan_surgery_step(var/mob/living/silicon/robot/U, var/mob/living/carbon/human/H, var/zone_name, var/closing_only = FALSE)
+	if(!istype(U) || !istype(H) || !zone_name)
+		return null
+	var/datum/organ/external/O = H.get_organ(zone_name)
+	if(!O || (O.status & (ORGAN_ROBOT | ORGAN_PEG | ORGAN_DESTROYED)))
+		return null
+
+	var/has_organ_dmg = npc_med_limb_has_damaged_organ(O)
+	var/has_embedded = npc_med_limb_has_embedded(O)
+	var/has_bleed = npc_med_limb_has_internal_bleed(O)
+	var/need_deep = (!closing_only && (has_organ_dmg || has_embedded)) ? TRUE : FALSE
+	var/need_mid = (!closing_only && (need_deep || has_bleed || (O.status & ORGAN_BROKEN) || O.stage > 0 || O.cavity)) ? TRUE : FALSE
+	var/need_open = need_deep ? (O.encased ? NPC_MED_SURGERY_OPEN_ENCASED : NPC_MED_SURGERY_OPEN_RETRACTED) : (need_mid ? NPC_MED_SURGERY_OPEN_RETRACTED : 0)
+
+	if(need_mid)
+		var/list/repair_types = list(
+			/datum/surgery_step/internal/fix_organ,
+			/datum/surgery_step/fix_vein,
+			/datum/surgery_step/glue_bone,
+			/datum/surgery_step/set_bone,
+			/datum/surgery_step/mend_skull,
+			/datum/surgery_step/finish_bone,
+			/datum/surgery_step/bone_mender,
+		)
+		if(has_embedded)
+			repair_types += /datum/surgery_step/cavity/implant_removal
+		if(O.cavity)
+			repair_types += /datum/surgery_step/cavity/close_space
+		var/list/picked = _npc_med_pick_step_in_types(U, H, zone_name, repair_types)
+		if(picked)
+			return picked
+
+	if(need_mid && O.open > 0 && (O.status & ORGAN_BLEEDING))
+		var/list/clamp = _npc_med_pick_step_in_types(U, H, zone_name, list(/datum/surgery_step/generic/clamp_bleeders))
+		if(clamp)
+			return clamp
+
+	if(need_mid && O.open < need_open)
+		var/list/open_types = list(
+			/datum/surgery_step/generic/incision_manager,
+			/datum/surgery_step/generic/cut_with_laser,
+			/datum/surgery_step/generic/cut_open,
+			/datum/surgery_step/generic/retract_skin,
+			/datum/surgery_step/open_encased/saw,
+			/datum/surgery_step/open_encased/retract,
+		)
+		var/list/open_pick = _npc_med_pick_step_in_types(U, H, zone_name, open_types)
+		if(open_pick)
+			return open_pick
+
+	if((!need_mid || closing_only) && O.open > 0)
+		var/list/close_types = list(
+			/datum/surgery_step/open_encased/close,
+			/datum/surgery_step/open_encased/mend,
+			/datum/surgery_step/generic/cauterize,
+		)
+		return _npc_med_pick_step_in_types(U, H, zone_name, close_types)
+
+	return null
