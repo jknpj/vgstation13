@@ -41,8 +41,6 @@
 	return ..()
 
 /mob/living/silicon/robot/npc_unit/updatename(var/prefix as text)
-	if(!automaton_core)
-		return ..()
 	if(prefix)
 		modtype = prefix
 	braintype = "Automaton"

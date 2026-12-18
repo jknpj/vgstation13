@@ -123,16 +123,21 @@
 	log_admin("[key_name(caller)] deployed an NPC [label] unit on [where].")
 
 /client/proc/npc_borg_spawn()
-	set name = "Spawn NPC Miner Unit"
+	set name = "Spawn NPC Automaton"
 	set category = "Admin"
-	set desc = "Deploys an autonomous mining chassis on your turf. It refuses maps with no mining loop."
-	npc_borg_admin_deploy(src, /datum/npc_borg_job/miner, "miner")
-
-/client/proc/npc_borg_spawn_hauler()
-	set name = "Spawn NPC Hauler Unit"
-	set category = "Admin"
-	set desc = "Deploys an autonomous material hauler chassis on your turf. It refuses maps without a stacker/shuttle loop."
-	npc_borg_admin_deploy(src, /datum/npc_borg_job/hauler, "hauler")
+	set desc = "Deploys an autonomous unit on your turf, choosing a job or idle mode."
+	if(!check_rights(R_ADMIN))
+		return
+	var/list/choices = list("Idle (Unassigned)" = null)
+	for(var/job_path in subtypesof(/datum/npc_borg_job))
+		var/datum/npc_borg_job/probe = new job_path(null)
+		if(probe.job_name)
+			choices[probe.job_name] = job_path
+		qdel(probe)
+	var/pick = input(src, "Which job should the Automaton run?", "Spawn NPC Automaton") as null|anything in choices
+	if(!pick)
+		return
+	npc_borg_admin_deploy(src, choices[pick], lowertext(pick))
 
 /client/proc/npc_borg_despawn()
 	set name = "Despawn NPC Unit"

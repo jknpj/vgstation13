@@ -12,7 +12,7 @@
 	desc = "Used to monitor autonomous cyborg units, inspect their health and location, and assign jobs."
 	icon = 'icons/obj/computer.dmi'
 	icon_state = "robot"
-	req_one_access = list(access_robotics, access_rd)
+	req_one_access = list(access_robotics, access_rd, access_qm, access_heads)
 	circuit = /obj/item/weapon/circuitboard/npc_manager
 	light_color = LIGHT_COLOR_PINK
 
@@ -25,6 +25,9 @@
 
 /obj/machinery/computer/npc_manager/attack_hand(var/mob/user as mob)
 	if(..())
+		return
+	if(!allowed(user))
+		to_chat(user, "<span class='warning'>Access Denied.</span>")
 		return
 	tgui_interact(user)
 
@@ -229,6 +232,9 @@
 	if(.)
 		return
 	var/mob/user = ui ? ui.user : usr
+	if(!allowed(user))
+		to_chat(user, "<span class='warning'>Access Denied.</span>")
+		return TRUE
 	perform_action(user, action, params)
 	if(ui)
 		SStgui.try_update_ui(user, src, ui)
