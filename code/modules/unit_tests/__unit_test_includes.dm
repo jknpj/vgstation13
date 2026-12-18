@@ -40,6 +40,7 @@
 #include "nanoui_templates.dm"
 #include "npc_borg.dm"
 #include "npc_borg_hauler.dm"
+#include "npc_borg_medic.dm"
 #include "npc_borg_traps.dm"
 #include "outfit_datums.dm"
 #include "overmap.dm"

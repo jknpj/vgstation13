@@ -69,7 +69,9 @@
 		return FALSE
 	if(get_dist(body, T) != 1)
 		return api_refuse("[T] is not one tile away")
-	if(body.pulling && get_turf(body.pulling) == T)
+	if(body.area_is_forbidden(T))
+		return api_refuse("[T] is in a forbidden area")
+	if(body.pulling && !ismob(body.pulling) && get_turf(body.pulling) == T)
 		return api_refuse("cannot step onto its own towed [body.pulling]")
 	var/sdir = get_dir(body, T)
 	if((sdir & (sdir - 1)) && !npc_corner_open(get_step(body, sdir & (NORTH|SOUTH))) && !npc_corner_open(get_step(body, sdir & (EAST|WEST))))
@@ -377,3 +379,173 @@
 		if(body.loc != A)
 			A.Bumped(body)
 	return body.loc == A
+
+/*
+	Medical actions: zone selection, chemistry gripper, machine UIs, drags, IV drips, and sleeping treatments.
+*/
+
+/// Ensures `zone_sel` exists on a HUD-less unit and selects `zone_name` for surgical/medical tools.
+/datum/npc_actor/proc/api_set_zone(var/zone_name)
+	if(!usable() || !zone_name)
+		return FALSE
+	if(!body.zone_sel)
+		body.zone_sel = new /obj/abstract/screen/zone_sel(null)
+	body.zone_sel.selecting = zone_name
+	return TRUE
+
+/// Clicks `target` with the held gripper (`cyborg.dm:105-127` when wrapping an item; `api_use` to pick up when empty).
+/datum/npc_actor/proc/api_use_gripper(var/atom/target)
+	clear_walk_error()
+	if(!api_can_act() || !target)
+		return FALSE
+	var/turf/TT = get_turf(target)
+	if(body.area_is_forbidden(TT))
+		return api_refuse("[target] is in a forbidden area")
+	var/obj/item/weapon/gripper/G = body.get_active_hand()
+	if(!istype(G))
+		return api_refuse("no gripper active to use on [target]")
+	if(!target.Adjacent(body, MAX_ITEM_DEPTH))
+		return api_refuse("[target] is out of reach")
+	usr = body
+	body.face_atom(target)
+	if(G.wrapped && G.wrapped.loc == G)
+		body.GripperClickOn(target, "", G)
+		return TRUE
+	return api_use(target)
+
+/// Drops whatever the chemistry gripper currently holds onto `target` (or `body`'s turf).
+/datum/npc_actor/proc/api_gripper_drop(var/atom/target = null)
+	clear_walk_error()
+	if(!api_can_act())
+		return FALSE
+	var/obj/item/weapon/gripper/G = body.get_active_hand()
+	if(!istype(G))
+		G = module_item(/obj/item/weapon/gripper)
+	if(!istype(G) || !G.wrapped)
+		return TRUE
+	var/atom/drop_at = target ? target : get_turf(body)
+	if(body.area_is_forbidden(get_turf(drop_at)))
+		return api_refuse("[drop_at] is in a forbidden area")
+	usr = body
+	G.drop_item(null, drop_at, TRUE, TRUE)
+	return (!G.wrapped) ? TRUE : FALSE
+
+/// Issues a prompt-free NanoUI/HTML `Topic` action (`machinery.dm:565-592`) on an adjacent machine.
+/datum/npc_actor/proc/api_ui(var/obj/machinery/M, var/list/href_list)
+	clear_walk_error()
+	if(!api_can_act() || !istype(M) || !islist(href_list))
+		return FALSE
+	if(body.area_is_forbidden(get_turf(M)))
+		return api_refuse("[M] is in a forbidden area")
+	if(!body.Adjacent(M))
+		return api_refuse("[M] is out of reach")
+	if(M.stat & (NOPOWER|BROKEN|FORCEDISABLE))
+		return api_refuse("[M] is unpowered or broken")
+	usr = body
+	M.Topic(null, href_list)
+	body.unset_machine()
+	return TRUE
+
+/// Drags `M` into a medical machine via `MouseDropTo(M, body)` (runs `sleeper` in an async coroutine).
+/datum/npc_actor/proc/api_drag_into(var/atom/container, var/atom/movable/M)
+	clear_walk_error()
+	if(!api_can_act() || busy || !container || !M)
+		return FALSE
+	if(body.area_is_forbidden(get_turf(container)) || body.area_is_forbidden(get_turf(M)))
+		return api_refuse("cannot handle targets in a forbidden area")
+	if(!body.Adjacent(container) || !body.Adjacent(M))
+		return api_refuse("[container] or [M] is out of reach")
+	if(istype(container, /obj/machinery/sleeper))
+		busy = TRUE
+		busy_deadline = world.time + NPC_MED_BUSY_TIMEOUT
+		#if UNIT_TESTS_ENABLED
+		if(sync_dig)
+			usr = body
+			container.MouseDropTo(M, body)
+			if(!gcDestroyed)
+				busy = FALSE
+			return TRUE
+		#endif
+		spawn(0)
+			if(!gcDestroyed && body && !body.gcDestroyed && container && M)
+				usr = body
+				container.MouseDropTo(M, body)
+			if(!gcDestroyed)
+				busy = FALSE
+		return TRUE
+	usr = body
+	container.MouseDropTo(M, body)
+	return TRUE
+
+/// Ejects an occupant from a medical machine onto `dest` via `MouseDropFrom` (`adv_med.dm:109`).
+/datum/npc_actor/proc/api_drag_out(var/atom/container, var/turf/dest)
+	clear_walk_error()
+	if(!api_can_act() || !container || !isturf(dest))
+		return FALSE
+	if(body.area_is_forbidden(get_turf(container)) || body.area_is_forbidden(dest))
+		return api_refuse("cannot eject into a forbidden area")
+	if(!body.Adjacent(container) || !body.Adjacent(dest))
+		return api_refuse("[container] or [dest] is out of reach")
+	usr = body
+	container.MouseDropFrom(dest, get_turf(container), dest)
+	return TRUE
+
+/// Attaches `IV` (ensuring `IVDRIP_INJECTING`) to `patient`, or detaches when `patient` is null.
+/datum/npc_actor/proc/api_iv_attach(var/obj/machinery/iv_drip/IV, var/mob/living/carbon/human/patient = null)
+	clear_walk_error()
+	if(!api_can_act() || !istype(IV))
+		return FALSE
+	if(body.area_is_forbidden(get_turf(IV)))
+		return api_refuse("[IV] is in a forbidden area")
+	if(!body.Adjacent(IV))
+		return api_refuse("[IV] is out of reach")
+	if(!patient)
+		if(!IV.attached)
+			return TRUE
+		usr = body
+		IV.MouseDropFrom(null)
+		return (!IV.attached) ? TRUE : FALSE
+	if(body.area_is_forbidden(get_turf(patient)))
+		return api_refuse("[patient] is in a forbidden area")
+	if(get_dist(patient, IV) > 1)
+		return api_refuse("[patient] is too far from [IV]")
+	if(IV.mode != IVDRIP_INJECTING)
+		usr = body
+		IV.AltClick()
+		if(IV.mode != IVDRIP_INJECTING)
+			return api_refuse("[IV] stayed in blood-draw mode")
+	if(IV.attached == patient)
+		return TRUE
+	if(IV.attached && IV.attached != patient)
+		usr = body
+		IV.MouseDropFrom(null)
+	usr = body
+	IV.MouseDropFrom(patient)
+	return (IV.attached == patient) ? TRUE : FALSE
+
+/// Runs an item interaction that may sleep (`do_mob` for splints/surgery) outside the subsystem tick.
+/datum/npc_actor/proc/api_use_async(var/obj/item/I, var/atom/target)
+	clear_walk_error()
+	if(!api_can_act() || busy || !I || !target)
+		return FALSE
+	if(body.area_is_forbidden(get_turf(target)))
+		return api_refuse("[target] is in a forbidden area")
+	if(!target.Adjacent(body, MAX_ITEM_DEPTH))
+		return api_refuse("[target] is out of reach")
+	if(!hold_module(I))
+		return FALSE
+	busy = TRUE
+	busy_deadline = world.time + NPC_MED_BUSY_TIMEOUT
+	#if UNIT_TESTS_ENABLED
+	if(sync_dig)
+		api_use_with(I, target)
+		if(!gcDestroyed)
+			busy = FALSE
+		return TRUE
+	#endif
+	spawn(0)
+		if(!gcDestroyed && body && !body.gcDestroyed && I && target)
+			api_use_with(I, target)
+		if(!gcDestroyed)
+			busy = FALSE
+	return TRUE

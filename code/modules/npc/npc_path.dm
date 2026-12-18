@@ -147,6 +147,10 @@
 		return FALSE
 	if(dest.density)
 		return FALSE
+	if(istype(mover, /mob/living/silicon/robot/npc_unit))
+		var/mob/living/silicon/robot/npc_unit/U = mover
+		if(U.area_is_forbidden(dest))
+			return FALSE
 	// A diagonal step needs one of its two corner tiles open: the same corner rule that lets
 	// a pulled object follow (`/turf/Adjacent`, adjacent.dm:36-72; living.dm:691).
 	var/sdir = get_dir(origin, dest)

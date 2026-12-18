@@ -46,6 +46,9 @@
 	var/digging = FALSE
 	/// Outcome of the last finished dig, read once through `api_dig_result()`.
 	var/dig_result = NPC_DIG_NONE
+	/// TRUE while an async sleeper/splint/surgery coroutine owns the body, with watchdog deadline.
+	var/busy = FALSE
+	var/busy_deadline = 0
 	/// A path request refused for budget in an earlier think; it is served first next time.
 	var/starved_goal = null
 	/// TRUE while the brain is inside its subsystem tick (plan-only movement).
@@ -657,11 +660,25 @@
 			break // out of reach for the drill: step closer first
 		}
 		if(get_turf(body) == next_turf)
+			obstacle_wait = 0
+			failed_step = null
+			failed_step_tries = 0
+			note_walk_step()
 			path.Cut(1, 2)
 			continue
 		// Another mob in the way (often a second unit on the same route) is a wait, not a
 		// blocked tile: only after the named wait does it count as a failed step.
 		var/mob/living/in_way = locate(/mob/living) in next_turf
+		if(in_way && in_way != body && in_way.density)
+			if(in_way == body.pulling)
+				var/turf/side = find_tow_sidestep(in_way, next_turf)
+				if(side && api_drag(in_way, side) && get_turf(in_way) != next_turf)
+					obstacle_wait = 0
+					in_way = locate(/mob/living) in next_turf
+				else if(obstacle_wait == 0)
+					// Trapped in a 1-wide dead end behind our own towed mob: nudge forward
+					// via the chassis's native bump-push (`robot.dm:64`, `living.dm:1441`).
+					api_step(next_turf)
 		if(in_way && in_way != body && in_way.density)
 			obstacle_wait++
 			if(obstacle_wait > NPC_OBSTACLE_WAIT_LIMIT)
@@ -720,6 +737,31 @@
 		walking = FALSE
 		return TRUE
 	return FALSE
+
+/// Finds an adjacent free turf beside `towed` (preferring a cardinal step from `towed`) so
+/// `api_drag` can slide a towed mob off `blocked_turf` without breaking the pull.
+/datum/npc_actor/proc/find_tow_sidestep(var/atom/movable/towed, var/turf/blocked_turf)
+	if(!body || !towed)
+		return null
+	var/turf/here = get_turf(body)
+	var/turf/towed_turf = get_turf(towed)
+	if(!here || !towed_turf)
+		return null
+	for(var/dir in cardinal)
+		var/turf/S = get_step(towed_turf, dir)
+		if(!S || S == blocked_turf || S == here || S == towed_turf)
+			continue
+		if(!body.Adjacent(S) || body.area_is_forbidden(S) || !npc_turf_free(S))
+			continue
+		return S
+	for(var/dir in cardinal)
+		var/turf/S = get_step(here, dir)
+		if(!S || S == blocked_turf || S == towed_turf)
+			continue
+		if(!body.Adjacent(S) || !towed.Adjacent(S) || body.area_is_forbidden(S) || !npc_turf_free(S))
+			continue
+		return S
+	return null
 
 /// Handles a step that did not land: retry a named number of fires, then re-path with the
 /// tile excluded, then abandon the goal. No sleeping and no endless retry of one tile.
@@ -867,7 +909,8 @@
 
 /// The module key (design-correction section 3): put the module in a slot when it is not in one, then
 /// select it. Every dig site holds the drill this way, so a strip by low power, a tip or a lock that
-/// lifted is undone the way a player would: by pressing the key again. A refusal carries NPC_FAIL_NO_TOOL.
+/// lifted is undone the way a player would: by pressing the key again. Multi-tool jobs (like Medic)
+/// can swap out an unused non-wrapping slot when all 3 slots are occupied. A refusal carries NPC_FAIL_NO_TOOL.
 /datum/npc_actor/proc/hold_module(var/obj/item/I)
 	if(!body || !I)
 		return fail("no module to hold", NPC_FAIL_NO_TOOL)
@@ -875,9 +918,41 @@
 		return fail("modules are locked", NPC_FAIL_NO_TOOL)
 	if(body.get_cell_charge(body) <= ROBOT_LOW_POWER)
 		return fail("too little charge to hold [I]", NPC_FAIL_NO_TOOL)
+	if(!body.activated(I) && body.module_state_1 && body.module_state_2 && body.module_state_3)
+		var/obj/item/victim = null
+		for(var/obj/item/slot_item in list(body.module_state_1, body.module_state_2, body.module_state_3))
+			if(isgripper(slot_item))
+				var/obj/item/weapon/gripper/G = slot_item
+				if(G.wrapped)
+					continue
+			if(slot_item != body.module_active)
+				victim = slot_item
+				break
+			if(!victim)
+				victim = slot_item
+		if(victim)
+			deactivate_module(victim)
 	if(!body.activated(I) && !activate_module(I))
 		return fail("no free module slot for [I]", NPC_FAIL_NO_TOOL)
 	body.module_active = I
+	return TRUE
+
+/// Returns `I` from its active module slot to `body.module` without touching HUD screen objects.
+/datum/npc_actor/proc/deactivate_module(var/obj/item/I)
+	if(!body || !I)
+		return FALSE
+	if(!body.activated(I))
+		return TRUE
+	body.uneq_module(I)
+	if(body.module_state_1 == I)
+		body.module_state_1 = null
+	else if(body.module_state_2 == I)
+		body.module_state_2 = null
+	else if(body.module_state_3 == I)
+		body.module_state_3 = null
+	if(body.module_active == I)
+		body.module_active = null
+	body.updateicon()
 	return TRUE
 
 /// Puts a module item in a slot and makes it the active one.

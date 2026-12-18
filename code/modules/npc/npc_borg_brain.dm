@@ -359,6 +359,10 @@
 						recharge_mode = FALSE
 						clear_recharge_report()
 					}
+					if(actor.busy && world.time >= actor.busy_deadline)
+					{
+						actor.busy = FALSE
+					}
 					// A target requested over a live walk gets this think: the replaced walk is
 					// planned inside the think's own path budget.
 					if(actor.retarget_target)
@@ -385,9 +389,9 @@
 						actor.step_path(NPC_STEPS_PER_TICK)
 						actor.last_walk_ms = (REALTIMEOFDAY - w1) * NPC_TICK_TO_MS
 					}
-					else if(actor.digging)
+					else if(actor.digging || actor.busy)
 					{
-						// A spawned dig owns the body until it finishes.
+						// A spawned coroutine owns the body until it finishes.
 					}
 					else if(ticker && ticker.current_state != GAME_STATE_PLAYING)
 					{
@@ -436,10 +440,10 @@
 	if(!body || !isturf(body.loc))
 		return FALSE
 	var/turf/here = get_turf(body)
-	if(here != still_turf || actor.walking || actor.digging)
+	if(here != still_turf || actor.walking || actor.digging || actor.busy)
 		still_turf = here
 		still_thinks = 0
-		if(world.time < yield_until && !actor.walking && !actor.digging)
+		if(world.time < yield_until && !actor.walking && !actor.digging && !actor.busy)
 			return TRUE
 		return FALSE
 	still_thinks++

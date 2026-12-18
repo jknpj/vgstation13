@@ -28,7 +28,7 @@
 	else
 		TEST_ASSERT_EQUAL(U.module.type, /obj/item/weapon/robot_module/miner, "")
 	TEST_ASSERT_EQUAL(U.client, null, "")
-	TEST_ASSERT_EQUAL(U.braintype, "Robot", "")
+	TEST_ASSERT_EQUAL(U.braintype, "Automaton", "")
 	if(!U.npc_dock)
 		fail("no recharge dock attached")
 	if(!U.npc_brain)

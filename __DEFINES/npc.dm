@@ -426,3 +426,52 @@
 #define NPC_MULE_BEACON_PRIORITY_CARGO 2
 #define NPC_MULE_BEACON_PRIORITY_ENGINEERING 3
 #define NPC_MULE_BEACON_PRIORITY_OTHER 4
+
+/// Medic job state labels.
+#define MED_STATE_RESOLVE "resolving"
+#define MED_STATE_TRIAGE "triage"
+#define MED_STATE_STABILIZE "stabilizing"
+#define MED_STATE_SCAN "scanning"
+#define MED_STATE_SLEEPER "sleeper care"
+#define MED_STATE_IV "blood transfusion"
+#define MED_STATE_MANUAL "treating"
+#define MED_STATE_STANDBY "standing by"
+
+/// Re-resolution retry interval for missing medbay machines (deciseconds).
+#define NPC_MED_RESOLVE_RETRY 300
+/// Top medbay machine candidates ranked by walking route length.
+#define NPC_MED_ENDPOINT_CANDIDATES 3
+/// Local A* node budget for ranking medbay machines.
+#define NPC_MED_ENDPOINT_NODES 800
+/// How long a refusing medbay machine stays blacklisted (deciseconds).
+#define NPC_MED_MACHINE_BAD_TIME 6000
+/// Consecutive pipeline failures before dropping claim and entering standby.
+#define NPC_MED_MAX_PIPELINE_TRIES 3
+/// Deciseconds held in standby after repeated pipeline failures.
+#define NPC_MED_STANDBY_TIME 100
+/// Health at or below which a living patient counts as critical for triage.
+#define NPC_MED_CRIT_HEALTH 0
+/// Minimum damage sum triggering non-critical medical treatment.
+#define NPC_MED_TREAT_DAMAGE 5
+/// Reagent unit thresholds for hypospray administration.
+#define NPC_MED_HYPO_INAPROVALINE_TARGET 10
+#define NPC_MED_HYPO_TRICORD_TARGET 10
+#define NPC_MED_HYPO_SPACEACILLIN_TARGET 5
+/// Minimum hypospray shot volume required to use a mode without waiting.
+#define NPC_MED_HYPO_SHOT_MIN 5
+/// Maximum allowed unit concentration before avoiding another sleeper dose (below 20u overdose guard).
+#define NPC_MED_SLEEPER_CHEM_CAP 15
+/// Standard dose injected via sleeper UI actions (`amounts = list(5, 10, 20)`).
+#define NPC_MED_SLEEPER_DOSE 10
+/// Thinks to wait for sleeper occupant healing before re-evaluating/ejecting.
+#define NPC_MED_SLEEPER_WAIT_THINKS 15
+/// Maximum damage threshold below which sleeper treatment is considered finished.
+#define NPC_MED_SLEEPER_DONE_DAMAGE 5
+/// Scan radius for finding compatible virus-free blood containers for IV drips.
+#define NPC_MED_BLOOD_SCAN_RADIUS 16
+/// Scan radius for locating an available IV drip near a patient or medbay home.
+#define NPC_MED_IV_SCAN_RADIUS 20
+/// Universal donor blood type permitted by IV compatibility check.
+#define NPC_MED_UNIVERSAL_DONOR "O-"
+/// Watchdog timeout (deciseconds) for async `api_drag_into` / `api_use_async` coroutines.
+#define NPC_MED_BUSY_TIMEOUT 100
