@@ -549,3 +549,30 @@
 		if(!gcDestroyed)
 			busy = FALSE
 	return TRUE
+
+/// Invokes a client-gated ChemMaster Topic action through `npc_act` (`npc_act.dm`).
+/datum/npc_actor/proc/api_npc_act(var/obj/machinery/chem_master/CM, var/list/href_list)
+	clear_walk_error()
+	if(!api_can_act() || !istype(CM) || !islist(href_list))
+		return NPC_ACT_REFUSED
+	if(body.area_is_forbidden(get_turf(CM)))
+		last_error = "[CM] is in a forbidden area"
+		last_error_code = NPC_FAIL_GATE
+		return NPC_ACT_REFUSED
+	usr = body
+	return act_result(CM.npc_act(body, href_list))
+
+/// Empties a storage bag onto an adjacent table via `storage/MouseDropFrom` (`storage.dm:48-58`).
+/datum/npc_actor/proc/api_empty_bag_to(var/obj/item/weapon/storage/bag, var/obj/structure/table/target)
+	clear_walk_error()
+	if(!api_can_act() || !istype(bag) || !istype(target))
+		return FALSE
+	if(body.area_is_forbidden(get_turf(target)))
+		return api_refuse("[target] is in a forbidden area")
+	if(!body.Adjacent(target))
+		return api_refuse("[target] is out of reach")
+	if(!hold_module(bag))
+		return FALSE
+	usr = body
+	bag.MouseDropFrom(target)
+	return TRUE

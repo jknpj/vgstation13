@@ -407,7 +407,10 @@ var/global/list/pillIcon2Name = list("oblong purple-pink", "oblong green-white",
 
 			var/count = 1
 			if(href_list["createpill_multiple"])
-				count = isgoodnumber(input("Select the number of pills to make.", "Amount:", last_pill_amt) as num)
+				if(usr.client)
+					count = isgoodnumber(input("Select the number of pills to make.", "Amount:", last_pill_amt) as num)
+				else
+					count = isgoodnumber(last_pill_amt) // client-less NPC unit: use the prompt's own default
 			count = min(max_pill_count, count)
 			last_pill_amt = count
 			if(!count)
@@ -417,7 +420,8 @@ var/global/list/pillIcon2Name = list("oblong purple-pink", "oblong green-white",
 			if(amount_per_pill > max_pill_size)
 				amount_per_pill = max_pill_size
 
-			var/name = stripped_input(usr,"Name:","Name your pill!","[reagents.get_master_reagent_name()] ([amount_per_pill] units)")
+			var/default_name = "[reagents.get_master_reagent_name()] ([amount_per_pill] units)"
+			var/name = usr.client ? stripped_input(usr,"Name:","Name your pill!", default_name) : strip_html_simple(default_name)
 			if(!name)
 				to_chat(usr, "<span class='warning'>[bicon(src)] Invalid name!</span>")
 				return

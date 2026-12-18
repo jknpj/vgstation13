@@ -435,6 +435,12 @@
 #define MED_STATE_SLEEPER "sleeper care"
 #define MED_STATE_IV "blood transfusion"
 #define MED_STATE_MANUAL "treating"
+#define MED_STATE_PILL_PREP "preparing pills"
+#define MED_STATE_PILL_DISPENSE "dispensing pills"
+#define MED_STATE_PILL_MIX "mixing pills"
+#define MED_STATE_PILL_MAKE "creating pills"
+#define MED_STATE_PILL_GATHER "gathering pills"
+#define MED_STATE_PILL_DELIVER "delivering pills"
 #define MED_STATE_STANDBY "standing by"
 
 /// Re-resolution retry interval for missing medbay machines (deciseconds).
@@ -475,3 +481,29 @@
 #define NPC_MED_UNIVERSAL_DONOR "O-"
 /// Watchdog timeout (deciseconds) for async `api_drag_into` / `api_use_async` coroutines.
 #define NPC_MED_BUSY_TIMEOUT 100
+/// Maximum reagent units dispensed in a single dispenser step (`chem_dispenser.dm:18`).
+#define NPC_MED_DISPENSE_AMOUNT 30
+/// Units dispensed per point of dispenser energy (`chem_dispenser.dm:307-308`).
+#define NPC_MED_DISPENSER_ENERGY_RATIO 10
+/// Thinks between dispenser recharge checks when waiting for energy.
+#define NPC_MED_ENERGY_WAIT 5
+/// Consecutive energy-wait intervals before dropping a stalled pill batch.
+#define NPC_MED_ENERGY_TIMEOUTS 6
+/// Recursion depth cap for walking `/datum/chemical_reaction` trees.
+#define NPC_MED_RECIPE_DEPTH 6
+/// Maximum integer base multiplier searched by the recipe planner.
+#define NPC_MED_RECIPE_MAX_SCALE 30
+/// Floating-point tolerance for exact integer ratio scaling in the recipe planner.
+#define NPC_MED_RECIPE_EPSILON 0.001
+/// Minimum pills kept stocked per target medicine before starting another batch.
+#define NPC_MED_PILL_TARGET 5
+/// Target volume (units) synthesized per pill batch (clamped to the beaker's capacity).
+#define NPC_MED_PILL_BATCH_VOLUME 50
+/// Maximum beaker `w_class` accepted by chem dispensers and ChemMasters (`W_CLASS_SMALL`).
+#define NPC_MED_PILL_CONTAINER_W W_CLASS_SMALL
+/// Scan radius around chemistry machines / home for free beakers.
+#define NPC_MED_BEAKER_SCAN_RADIUS 16
+/// Scan radius around delivery table / ChemMaster for counting existing pill stock.
+#define NPC_MED_PILL_STOCK_RADIUS 12
+/// Backoff (deciseconds) before retrying pill production after a failed/unavailable batch.
+#define NPC_MED_PILL_BACKOFF_TIME 300

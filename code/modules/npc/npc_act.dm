@@ -4,7 +4,7 @@
 	directly by the API (npc_api.dm), never from here. Add a type only when its client gate is
 	proven and cited, and never add behaviour: gates, then the exact proc the player path ends in.
 	Not verbs, no other Topics; only `api_flip_switch`, `api_send_shuttle`, `api_toggle_smelter`,
-	`api_release_stacker`, and `api_dispatch_mulebot` call them.
+	`api_release_stacker`, `api_dispatch_mulebot`, and `api_npc_act` call them.
 */
 
 /// Bridges the robot empty-hand click, which reaches `attack_hand` only with a client
@@ -163,3 +163,34 @@
 	U.npc_act_reason = "unsupported mulebot action: [action]"
 	U.npc_act_code = NPC_FAIL_UNSUPPORTED
 	return NPC_ACT_REFUSED
+
+/// Bridges ChemMaster browser Topic actions (`chem_master.dm:192-463`), allowing a client-less
+/// NPC unit to eject containers or trigger `createpill_multiple` with the client-less defaults.
+/obj/machinery/chem_master/proc/npc_act(var/mob/living/silicon/robot/npc_unit/U, var/list/href_list)
+	if(!istype(U)) // only NPC units, never a player's mob
+		return NPC_ACT_REFUSED
+	var/reason = U.npc_act_gate(src)
+	var/code = NPC_FAIL_GATE
+	if(!reason && (stat & (NOPOWER|BROKEN|FORCEDISABLE))) // machinery.dm:571
+		reason = "[src] is unpowered or broken"
+	if(!reason && is_pulselocked(U)) // machinery.dm:597
+		reason = "[src] is locked against silicons"
+	if(!reason && (!islist(href_list) || !length(href_list)))
+		reason = "no action given for [src]"
+		code = NPC_FAIL_UNSUPPORTED
+	if(!reason && (href_list["createpill"] || href_list["createpill_multiple"]))
+		if(!container)
+			reason = "[src] has no container loaded"
+		else if(!reagents || reagents.total_volume <= 0)
+			reason = "[src] buffer is empty"
+			code = NPC_FAIL_UNSUPPORTED
+	if(reason)
+		U.npc_act_reason = reason
+		U.npc_act_code = code
+		return NPC_ACT_REFUSED
+	var/mob/old_usr = usr
+	usr = U
+	Topic(null, href_list)
+	U.unset_machine()
+	usr = old_usr
+	return NPC_ACT_DONE

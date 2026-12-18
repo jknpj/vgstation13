@@ -14,15 +14,28 @@
 	job_desc = "Triages and treats injured crew in Medbay with medical kits, hypospray, sleepers, and IV drips (strictly excluding Virology)."
 	required_module_name = MEDICAL_MODULE
 
-	/// Resolved medbay anchor turf and treatment machines on the unit's home z-level.
+	/// Resolved medbay anchor turf and treatment/chemistry machines on the unit's home z-level.
 	var/turf/home_turf = null
 	var/obj/machinery/sleeper/sleeper = null
 	var/obj/machinery/bodyscanner/bodyscanner = null
 	var/obj/machinery/iv_drip/iv_drip = null
+	var/obj/machinery/chem_dispenser/chem_dispenser = null
+	var/obj/machinery/chem_master/chem_master = null
+	var/obj/structure/table/pill_table = null
 
 	/// Claimed patient and active blood transfusion container.
 	var/mob/living/carbon/human/patient = null
 	var/obj/item/weapon/reagent_containers/blood_container = null
+
+	/// Pill synthesis batch state (Phase 2).
+	var/obj/item/weapon/reagent_containers/glass/beaker/pill_beaker = null
+	var/pill_target = null
+	var/list/pill_steps = null
+	var/pill_step_idx = 0
+	var/energy_wait_ticks = 0
+	var/energy_timeouts = 0
+	var/turf/pill_made_turf = null
+	var/pill_backoff_until = 0
 
 	/// State machine, retry/backoff timers, and per-patient diagnostic flags.
 	var/state = MED_STATE_RESOLVE
@@ -50,12 +63,16 @@
 		npc_release_box(iv_drip, brain)
 	if(blood_container)
 		npc_release_box(blood_container, brain)
+	reset_pill_batch()
 	if(body && !body.gcDestroyed)
 		body.forbidden_areas = null
 	home_turf = null
 	sleeper = null
 	bodyscanner = null
 	iv_drip = null
+	chem_dispenser = null
+	chem_master = null
+	pill_table = null
 	patient = null
 	blood_container = null
 	warned = null
@@ -90,6 +107,14 @@
 
 /datum/npc_borg_job/medic/proc/walk_has_no_route()
 	return brain && brain.actor && brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE
+
+/datum/npc_borg_job/medic/proc/walk_to_interact(var/atom/target)
+	if(!target || !brain || !brain.actor)
+		return FALSE
+	var/turf/stand = npc_med_standable_for(target, body)
+	if(stand)
+		return brain.actor.api_walk_to(stand, TRUE, TRUE, NPC_ROUTE_WALK)
+	return brain.actor.api_walk_beside(target, NPC_ROUTE_WALK)
 
 /datum/npc_borg_job/medic/proc/release_patient()
 	if(body && !body.gcDestroyed && patient && body.pulling == patient && brain && brain.actor)
@@ -151,6 +176,12 @@
 			sleeper = npc_med_find_machine(/obj/machinery/sleeper, z, get_turf(body), brain, TRUE)
 		if(!bodyscanner || bodyscanner.gcDestroyed || (bodyscanner.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
 			bodyscanner = npc_med_find_machine(/obj/machinery/bodyscanner, z, get_turf(body), brain, FALSE)
+		if(!chem_dispenser || chem_dispenser.gcDestroyed || (chem_dispenser.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
+			chem_dispenser = npc_med_find_machine(/obj/machinery/chem_dispenser, z, get_turf(body), brain, FALSE)
+		if(!chem_master || chem_master.gcDestroyed || (chem_master.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
+			chem_master = npc_med_find_machine(/obj/machinery/chem_master, z, get_turf(body), brain, FALSE)
+		if(!pill_table || pill_table.gcDestroyed)
+			pill_table = npc_med_find_pill_table(z, get_turf(chem_master) || home_turf, brain)
 		return TRUE
 	if(resolved && world.time < next_resolve_time)
 		return FALSE
@@ -160,6 +191,9 @@
 	home_turf = npc_med_find_home_turf(z)
 	sleeper = npc_med_find_machine(/obj/machinery/sleeper, z, get_turf(body), brain, TRUE)
 	bodyscanner = npc_med_find_machine(/obj/machinery/bodyscanner, z, get_turf(body), brain, FALSE)
+	chem_dispenser = npc_med_find_machine(/obj/machinery/chem_dispenser, z, get_turf(body), brain, FALSE)
+	chem_master = npc_med_find_machine(/obj/machinery/chem_master, z, get_turf(body), brain, FALSE)
+	pill_table = npc_med_find_pill_table(z, get_turf(chem_master) || home_turf, brain)
 	if(!sleeper)
 		warn_once("no_sleeper", "found no powered non-virology sleeper on z[z]; falling back to manual/IV care.")
 	return home_turf ? TRUE : FALSE
@@ -173,6 +207,14 @@
 	if(patient && npc_med_is_forbidden_atom(patient))
 		release_patient()
 		set_state(MED_STATE_TRIAGE)
+	// Priority (§5): a critical patient preempts pill synthesis in the same think.
+	if(state in list(MED_STATE_PILL_PREP, MED_STATE_PILL_DISPENSE, MED_STATE_PILL_MIX, MED_STATE_PILL_MAKE, MED_STATE_PILL_GATHER, MED_STATE_PILL_DELIVER))
+		var/mob/living/carbon/human/crit = npc_med_find_patient(body.z, brain, null)
+		if(crit && crit.health <= NPC_MED_CRIT_HEALTH)
+			reset_pill_batch()
+			set_patient(crit)
+			set_state(MED_STATE_TRIAGE)
+			return
 	switch(state)
 		if(MED_STATE_RESOLVE)
 			st_resolve()
@@ -188,6 +230,18 @@
 			st_iv()
 		if(MED_STATE_MANUAL)
 			st_manual()
+		if(MED_STATE_PILL_PREP)
+			st_pill_prep()
+		if(MED_STATE_PILL_DISPENSE)
+			st_pill_dispense()
+		if(MED_STATE_PILL_MIX)
+			st_pill_mix()
+		if(MED_STATE_PILL_MAKE)
+			st_pill_make()
+		if(MED_STATE_PILL_GATHER)
+			st_pill_gather()
+		if(MED_STATE_PILL_DELIVER)
+			st_pill_deliver()
 		if(MED_STATE_STANDBY)
 			st_standby()
 
@@ -232,6 +286,12 @@
 	var/mob/living/carbon/human/best = npc_med_find_patient(body.z, brain, patient)
 	if(!best)
 		release_patient()
+		if(world.time >= pill_backoff_until)
+			var/target_chem = next_pill_target()
+			if(target_chem)
+				pill_target = target_chem
+				set_state(MED_STATE_PILL_PREP)
+				return
 		set_state(MED_STATE_STANDBY)
 		return
 	if(!patient || (best != patient && best.health <= NPC_MED_CRIT_HEALTH && patient.health > NPC_MED_CRIT_HEALTH))
@@ -640,11 +700,277 @@
 			set_patient(cand)
 			set_state(MED_STATE_TRIAGE)
 			return
+		if(world.time >= pill_backoff_until)
+			var/target_chem = next_pill_target()
+			if(target_chem)
+				pill_target = target_chem
+				set_state(MED_STATE_PILL_PREP)
+				return
 	if(world.time >= next_resolve_time)
 		set_state(MED_STATE_RESOLVE)
 		return
 	if(home_turf && get_dist(body, home_turf) > NPC_RESUME_RADIUS && !npc_med_is_forbidden_area(get_area(home_turf)))
 		brain.actor.api_walk_to(home_turf, TRUE, TRUE, NPC_ROUTE_WALK)
+
+/*
+	Phase 2: Pill synthesis pipeline (Chem dispenser -> ChemMaster -> Pill Collector -> Table).
+*/
+
+/datum/npc_borg_job/medic/proc/reset_pill_batch()
+	if(pill_beaker)
+		npc_release_box(pill_beaker, brain)
+	pill_beaker = null
+	pill_target = null
+	pill_steps = null
+	pill_step_idx = 0
+	energy_wait_ticks = 0
+	energy_timeouts = 0
+	pill_made_turf = null
+
+/datum/npc_borg_job/medic/proc/abort_pill_batch(var/reason)
+	warn_once("pill_[pill_target ? pill_target : state]", "pill batch aborted ([reason]).")
+	reset_pill_batch()
+	pill_backoff_until = world.time + NPC_MED_PILL_BACKOFF_TIME
+	set_state(MED_STATE_TRIAGE)
+
+/// Returns the first target medicine below `NPC_MED_PILL_TARGET` whose recipe can be dispensed.
+/datum/npc_borg_job/medic/proc/next_pill_target()
+	if(!chem_dispenser || chem_dispenser.gcDestroyed || (chem_dispenser.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
+		return null
+	if(!chem_master || chem_master.gcDestroyed || (chem_master.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
+		return null
+	var/obj/item/weapon/storage/bag/chem/bag = brain.actor.module_item(/obj/item/weapon/storage/bag/chem)
+	var/turf/anchor = get_turf(pill_table) || get_turf(chem_master) || home_turf
+	for(var/chem_id in npc_med_pill_targets())
+		if(!npc_med_plan_recipe(chem_id, chem_dispenser.dispensable_reagents, NPC_MED_PILL_BATCH_VOLUME, FALSE))
+			continue
+		if(npc_med_count_pills(chem_id, body.z, anchor, bag, chem_master) < NPC_MED_PILL_TARGET)
+			return chem_id
+	return null
+
+/// Acquires an empty usable beaker, plans the recipe, and loads it into `chem_dispenser`.
+/datum/npc_borg_job/medic/proc/st_pill_prep()
+	if(!chem_dispenser || chem_dispenser.gcDestroyed || (chem_dispenser.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || !chem_master || chem_master.gcDestroyed || (chem_master.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
+		abort_pill_batch("chemistry machines unavailable")
+		return
+	if(!pill_target)
+		pill_target = next_pill_target()
+	if(!pill_target)
+		reset_pill_batch()
+		set_state(MED_STATE_TRIAGE)
+		return
+	var/obj/item/weapon/gripper/chemistry/G = brain.actor.module_item(/obj/item/weapon/gripper/chemistry)
+	if(!G)
+		abort_pill_batch("missing chemistry gripper")
+		return
+
+	if(chem_dispenser.container && npc_med_beaker_usable(chem_dispenser.container))
+		pill_beaker = chem_dispenser.container
+		npc_claim_box(pill_beaker, brain)
+	if(!pill_beaker && G.wrapped && npc_med_beaker_usable(G.wrapped))
+		pill_beaker = G.wrapped
+		npc_claim_box(pill_beaker, brain)
+	if(!pill_beaker && chem_master.container && npc_med_beaker_usable(chem_master.container))
+		if(!npc_in_reach(body, chem_master))
+			if(!walk_to_interact(chem_master) && walk_has_no_route())
+				abort_pill_batch("no route to ChemMaster for beaker")
+			return
+		brain.actor.api_npc_act(chem_master, list("eject" = "1"))
+		return
+	if(!pill_beaker || pill_beaker.gcDestroyed)
+		pill_beaker = npc_med_find_beaker(body.z, get_turf(chem_dispenser) || home_turf, brain)
+		if(!pill_beaker)
+			abort_pill_batch("no usable beaker found")
+			return
+		npc_claim_box(pill_beaker, brain)
+
+	if(chem_dispenser.container != pill_beaker)
+		if(!brain.actor.hold_module(G))
+			abort_pill_batch("cannot hold chemistry gripper")
+			return
+		if(G.wrapped && G.wrapped != pill_beaker)
+			brain.actor.api_gripper_drop()
+			return
+		if(G.wrapped != pill_beaker)
+			if(!npc_in_reach(body, pill_beaker))
+				if(!walk_to_interact(pill_beaker) && walk_has_no_route())
+					abort_pill_batch("no route to beaker")
+				return
+			if(!brain.actor.api_use_gripper(pill_beaker))
+				abort_pill_batch("failed to grip beaker")
+			return
+		if(!npc_in_reach(body, chem_dispenser))
+			if(!walk_to_interact(chem_dispenser) && walk_has_no_route())
+				abort_pill_batch("no route to chem dispenser")
+			return
+		if(chem_dispenser.container)
+			brain.actor.api_ui(chem_dispenser, list("ejectBeaker" = "1"))
+			return
+		if(!brain.actor.api_use_gripper(chem_dispenser) || chem_dispenser.container != pill_beaker)
+			abort_pill_batch("failed to insert beaker into chem dispenser")
+			return
+
+	var/list/plan = npc_med_plan_recipe(pill_target, chem_dispenser.dispensable_reagents, pill_beaker.volume, FALSE)
+	if(!plan || !length(plan["steps"]))
+		abort_pill_batch("no dispensable recipe for [pill_target]")
+		return
+	pill_steps = plan["steps"]
+	pill_step_idx = 1
+	energy_wait_ticks = 0
+	energy_timeouts = 0
+	set_state(MED_STATE_PILL_DISPENSE)
+
+/// Dispenses one planned reagent step per think, waiting cleanly on dispenser energy.
+/datum/npc_borg_job/medic/proc/st_pill_dispense()
+	if(!chem_dispenser || chem_dispenser.gcDestroyed || (chem_dispenser.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || !pill_beaker || chem_dispenser.container != pill_beaker)
+		abort_pill_batch("dispenser or beaker lost during dispense")
+		return
+	if(pill_step_idx > length(pill_steps))
+		set_state(MED_STATE_PILL_MIX)
+		return
+	if(!npc_in_reach(body, chem_dispenser))
+		if(!walk_to_interact(chem_dispenser) && walk_has_no_route())
+			abort_pill_batch("no route back to chem dispenser")
+		return
+	var/list/step = pill_steps[pill_step_idx]
+	var/req_amt = step["amount"]
+	var/req_energy = req_amt / NPC_MED_DISPENSER_ENERGY_RATIO
+	if(chem_dispenser.energy < req_energy)
+		if(++energy_wait_ticks >= NPC_MED_ENERGY_WAIT)
+			energy_wait_ticks = 0
+			if(++energy_timeouts >= NPC_MED_ENERGY_TIMEOUTS)
+				brain.actor.api_ui(chem_dispenser, list("ejectBeaker" = "1"))
+				abort_pill_batch("chem dispenser energy stalled")
+		return
+	energy_wait_ticks = 0
+	energy_timeouts = 0
+	if(chem_dispenser.amount != req_amt)
+		brain.actor.api_ui(chem_dispenser, list("amount" = "[req_amt]"))
+	if(brain.actor.api_ui(chem_dispenser, list("dispense" = step["id"])))
+		pill_step_idx++
+
+/// Ejects the reacted beaker, carries it to `chem_master`, clears any foreign buffer chems, and transfers all.
+/datum/npc_borg_job/medic/proc/st_pill_mix()
+	if(!chem_master || chem_master.gcDestroyed || (chem_master.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || !pill_beaker)
+		abort_pill_batch("ChemMaster or beaker unavailable")
+		return
+	var/obj/item/weapon/gripper/chemistry/G = brain.actor.module_item(/obj/item/weapon/gripper/chemistry)
+	if(!G)
+		abort_pill_batch("missing chemistry gripper")
+		return
+
+	if(chem_dispenser && chem_dispenser.container == pill_beaker)
+		if(!npc_in_reach(body, chem_dispenser))
+			if(!walk_to_interact(chem_dispenser) && walk_has_no_route())
+				abort_pill_batch("no route to eject beaker")
+			return
+		brain.actor.api_ui(chem_dispenser, list("ejectBeaker" = "1"))
+		return
+
+	if(chem_master.container != pill_beaker)
+		if(!brain.actor.hold_module(G))
+			abort_pill_batch("cannot hold chemistry gripper")
+			return
+		if(G.wrapped && G.wrapped != pill_beaker)
+			brain.actor.api_gripper_drop()
+			return
+		if(G.wrapped != pill_beaker)
+			if(!npc_in_reach(body, pill_beaker))
+				if(!walk_to_interact(pill_beaker) && walk_has_no_route())
+					abort_pill_batch("no route to reacted beaker")
+				return
+			if(!brain.actor.api_use_gripper(pill_beaker))
+				abort_pill_batch("failed to grip reacted beaker")
+			return
+		if(!npc_in_reach(body, chem_master))
+			if(!walk_to_interact(chem_master) && walk_has_no_route())
+				abort_pill_batch("no route to ChemMaster")
+			return
+		if(chem_master.container)
+			brain.actor.api_npc_act(chem_master, list("eject" = "1"))
+			return
+		if(!brain.actor.api_use_gripper(chem_master) || chem_master.container != pill_beaker)
+			abort_pill_batch("failed to insert beaker into ChemMaster")
+			return
+
+	if(!npc_in_reach(body, chem_master))
+		if(!walk_to_interact(chem_master) && walk_has_no_route())
+			abort_pill_batch("no route to ChemMaster")
+		return
+
+	// Discard any unwanted reagents already sitting in the ChemMaster buffer before transferring.
+	if(chem_master.reagents && chem_master.reagents.total_volume > 0)
+		var/list/unwanted = list()
+		for(var/datum/reagent/RG in chem_master.reagents.reagent_list)
+			if(RG.id != pill_target)
+				unwanted += RG.id
+		if(length(unwanted))
+			if(chem_master.mode)
+				brain.actor.api_ui(chem_master, list("toggle" = "1"))
+			for(var/bad_id in unwanted)
+				brain.actor.api_ui(chem_master, list("remove" = bad_id, "percent" = "100"))
+			if(!chem_master.mode)
+				brain.actor.api_ui(chem_master, list("toggle" = "1"))
+
+	if(pill_beaker.reagents && pill_beaker.reagents.total_volume > 0)
+		brain.actor.api_ui(chem_master, list("addall" = "1", "percent" = "100"))
+
+	if(!chem_master.reagents || !chem_master.reagents.has_reagent(pill_target))
+		abort_pill_batch("ChemMaster buffer missing [pill_target]")
+		return
+	set_state(MED_STATE_PILL_MAKE)
+
+/// Runs the gated `createpill_multiple` bridge (`chem_master/npc_act`) with client-less defaults.
+/datum/npc_borg_job/medic/proc/st_pill_make()
+	if(!chem_master || chem_master.gcDestroyed || (chem_master.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
+		abort_pill_batch("ChemMaster lost before creating pills")
+		return
+	if(!npc_in_reach(body, chem_master))
+		if(!walk_to_interact(chem_master) && walk_has_no_route())
+			abort_pill_batch("no route to ChemMaster")
+		return
+	if(brain.actor.api_npc_act(chem_master, list("createpill_multiple" = "1")) != NPC_ACT_DONE)
+		pipeline_fail("ChemMaster refused createpill_multiple")
+		abort_pill_batch(brain.actor.last_error)
+		return
+	pipeline_tries = 0
+	pill_made_turf = get_turf(chem_master)
+	set_state(MED_STATE_PILL_GATHER)
+
+/// Ejects the empty beaker and gathers loose pills from the ChemMaster tile with the pill collector.
+/datum/npc_borg_job/medic/proc/st_pill_gather()
+	if(pill_beaker && chem_master && !chem_master.gcDestroyed && chem_master.container == pill_beaker)
+		if(!npc_in_reach(body, chem_master))
+			if(!walk_to_interact(chem_master) && walk_has_no_route())
+				abort_pill_batch("no route to eject beaker")
+			return
+		brain.actor.api_npc_act(chem_master, list("eject" = "1"))
+		return
+	var/turf/T = pill_made_turf || get_turf(chem_master)
+	var/obj/item/weapon/storage/bag/chem/bag = brain.actor.module_item(/obj/item/weapon/storage/bag/chem)
+	if(T && bag)
+		var/obj/item/weapon/reagent_containers/pill/loose = locate(/obj/item/weapon/reagent_containers/pill) in T
+		if(loose)
+			if(!npc_in_reach(body, T))
+				if(!walk_to_interact(T) && walk_has_no_route())
+					abort_pill_batch("no route to gather pills")
+				return
+			if(brain.actor.hold_module(bag))
+				brain.actor.api_use_with(bag, T)
+	set_state(MED_STATE_PILL_DELIVER)
+
+/// Empties gathered pills onto the designated Medbay table, or leaves them on the ChemMaster tile.
+/datum/npc_borg_job/medic/proc/st_pill_deliver()
+	var/obj/item/weapon/storage/bag/chem/bag = brain.actor.module_item(/obj/item/weapon/storage/bag/chem)
+	if(bag && length(bag.contents) && pill_table && !pill_table.gcDestroyed)
+		if(!npc_in_reach(body, pill_table))
+			if(!walk_to_interact(pill_table) && walk_has_no_route())
+				reset_pill_batch()
+				set_state(MED_STATE_TRIAGE)
+			return
+		brain.actor.api_empty_bag_to(bag, pill_table)
+	reset_pill_batch()
+	set_state(MED_STATE_TRIAGE)
 
 /*
 	Recharge and retreat routing.

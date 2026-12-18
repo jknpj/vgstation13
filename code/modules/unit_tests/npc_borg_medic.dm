@@ -435,3 +435,204 @@
 	qdel(H2)
 	qdel(J2.body)
 	npc_test_clear(T, 5)
+
+/// Verifies recursive recipe resolution for Bicaridine, Kelotane, Cryoxadone (with/without
+/// catalysts), and refusal of Virology / non-dispensable recipes (`VACCINE`, `VIRUSFOOD`).
+/datum/unit_test/npc_med_pill_inputs_from_recipes/start()
+	var/obj/machinery/chem_dispenser/CD = new(null)
+	var/list/disp = CD.dispensable_reagents.Copy()
+	qdel(CD)
+
+	var/list/bic = npc_med_plan_recipe(BICARIDINE, disp, NPC_MED_PILL_BATCH_VOLUME, FALSE)
+	TEST_ASSERT_NOTNULL(bic, "Bicaridine must resolve from base dispenser reagents")
+	TEST_ASSERT_EQUAL((OXYGEN in bic["inputs"]) && (CARBON in bic["inputs"]) && (SUGAR in bic["inputs"]), TRUE, "Bicaridine inputs must include O, C, sugar")
+
+	var/list/kel = npc_med_plan_recipe(KELOTANE, disp, NPC_MED_PILL_BATCH_VOLUME, FALSE)
+	TEST_ASSERT_NOTNULL(kel, "Kelotane must resolve from base dispenser reagents")
+	TEST_ASSERT_EQUAL((SILICON in kel["inputs"]) && (CARBON in kel["inputs"]), TRUE, "")
+
+	TEST_ASSERT_EQUAL(npc_med_plan_recipe(CRYOXADONE, disp, NPC_MED_PILL_BATCH_VOLUME, FALSE), null, "Cryoxadone requires plasma catalyst when allow_catalysts=FALSE")
+	var/list/cryo = npc_med_plan_recipe(CRYOXADONE, disp, NPC_MED_PILL_BATCH_VOLUME, TRUE)
+	TEST_ASSERT_NOTNULL(cryo, "Cryoxadone must resolve when allow_catalysts=TRUE")
+	TEST_ASSERT_EQUAL((PLASMA in cryo["catalysts"]), TRUE, "")
+
+	TEST_ASSERT_EQUAL(npc_med_plan_recipe(VACCINE, disp, NPC_MED_PILL_BATCH_VOLUME, TRUE), null, "VACCINE must never resolve")
+	TEST_ASSERT_EQUAL(npc_med_plan_recipe(VIRUSFOOD, disp, NPC_MED_PILL_BATCH_VOLUME, TRUE), null, "VIRUSFOOD needs non-dispensable milk")
+
+/// Verifies `MED_STATE_PILL_PREP` -> `DISPENSE` -> `MIX` loads the beaker into `chem_master`
+/// and fills its buffer with reacted `BICARIDINE` without creating any pills yet.
+/datum/unit_test/npc_med_pill_buffer_ready/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/obj/machinery/chem_dispenser/CD = new(locate(T.x + 1, T.y, T.z))
+	CD.stat = 0
+	CD.energy = 100
+	var/obj/machinery/chem_master/CM = new(locate(T.x - 1, T.y, T.z))
+	CM.stat = 0
+	var/obj/item/weapon/reagent_containers/glass/beaker/B = new(locate(T.x, T.y + 1, T.z))
+
+	J.chem_dispenser = CD
+	J.chem_master = CM
+	J.pill_target = BICARIDINE
+	J.set_state(MED_STATE_PILL_PREP)
+
+	for(var/step = 1 to 20)
+		J.work()
+		if(J.state == MED_STATE_PILL_MAKE)
+			break
+
+	TEST_ASSERT_EQUAL(J.state, MED_STATE_PILL_MAKE, "pill mix must advance to MED_STATE_PILL_MAKE")
+	TEST_ASSERT_EQUAL(CM.container, B, "ChemMaster must hold the reacted beaker")
+	TEST_ASSERT_EQUAL(CM.reagents.get_reagent_amount(BICARIDINE) >= 40, TRUE, "ChemMaster buffer must hold reacted Bicaridine")
+	TEST_ASSERT_EQUAL(locate(/obj/item/weapon/reagent_containers/pill) in get_turf(CM), null, "no pills should exist before MED_STATE_PILL_MAKE")
+
+	qdel(CM)
+	qdel(CD)
+	qdel(B)
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
+/// Verifies `MED_STATE_PILL_MAKE` creates `min(max_pill_count, last_pill_amt)` pills with
+/// client-less defaults (`[master reagent] (5 units) pill`).
+/datum/unit_test/npc_med_pill_defaults_clientless/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_PILL_MAKE)
+	var/obj/machinery/chem_master/CM = new(locate(T.x + 1, T.y, T.z))
+	CM.stat = 0
+	var/obj/item/weapon/reagent_containers/glass/beaker/B = new(CM)
+	CM.container = B
+	B.forceMove(CM)
+	CM.reagents.add_reagent(BICARIDINE, 50)
+	J.chem_master = CM
+	J.pill_target = BICARIDINE
+
+	J.work()
+	TEST_ASSERT_EQUAL(J.state, MED_STATE_PILL_GATHER, "MED_STATE_PILL_MAKE must advance to gather")
+
+	var/list/pills = list()
+	for(var/obj/item/weapon/reagent_containers/pill/P in get_turf(CM))
+		pills += P
+	TEST_ASSERT_EQUAL(length(pills), min(CM.max_pill_count, CM.last_pill_amt), "must create default pill count")
+	var/obj/item/weapon/reagent_containers/pill/first = pills[1]
+	TEST_ASSERT_EQUAL(first.reagents.get_reagent_amount(BICARIDINE), 5, "")
+	TEST_ASSERT_EQUAL(first.name, "Bicaridine (5 units) pill", "client-less pill name must match prompt default")
+
+	qdel(CM)
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
+/// Verifies `chem_master/npc_act` enforces `npc_act_gate` and executes `eject` / `createpill_multiple`.
+/datum/unit_test/npc_med_npc_act_bridge/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/obj/machinery/chem_master/CM = new(locate(T.x + 1, T.y, T.z))
+	CM.stat = 0
+	var/mob/living/carbon/human/H = new(T)
+	TEST_ASSERT_EQUAL(CM.npc_act(H, list("eject" = "1")), NPC_ACT_REFUSED, "non-npc_unit must be refused")
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T)
+	TEST_ASSERT_EQUAL(J.brain.actor.api_npc_act(CM, list("createpill_multiple" = "1")), NPC_ACT_REFUSED, "empty buffer must be refused")
+
+	var/obj/item/weapon/reagent_containers/glass/beaker/B = new(CM)
+	CM.container = B
+	B.forceMove(CM)
+	CM.reagents.add_reagent(KELOTANE, 50)
+	TEST_ASSERT_EQUAL(J.brain.actor.api_npc_act(CM, list("createpill_multiple" = "1")), NPC_ACT_DONE, "")
+	TEST_ASSERT_EQUAL(!!(locate(/obj/item/weapon/reagent_containers/pill) in get_turf(CM)), TRUE, "createpill_multiple must spawn pills")
+	TEST_ASSERT_EQUAL(J.brain.actor.api_npc_act(CM, list("eject" = "1")), NPC_ACT_DONE, "")
+	TEST_ASSERT_EQUAL(CM.container, null, "")
+	TEST_ASSERT_EQUAL(get_turf(B), get_turf(CM), "eject must drop beaker onto ChemMaster turf")
+
+	qdel(H)
+	qdel(CM)
+	qdel(B)
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
+/// Verifies `MED_STATE_PILL_GATHER` -> `MED_STATE_PILL_DELIVER` sweeps pills into `bag/chem`
+/// and empties them onto `pill_table`.
+/datum/unit_test/npc_med_pill_collect_and_deliver/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_PILL_GATHER)
+	var/obj/machinery/chem_master/CM = new(locate(T.x + 1, T.y, T.z))
+	CM.stat = 0
+	var/obj/structure/table/TB = new(locate(T.x - 1, T.y, T.z))
+	for(var/i = 1 to 5)
+		var/obj/item/weapon/reagent_containers/pill/P = new(get_turf(CM))
+		P.reagents.add_reagent(BICARIDINE, 5)
+
+	J.chem_master = CM
+	J.pill_made_turf = get_turf(CM)
+	J.pill_table = TB
+
+	J.work()
+	TEST_ASSERT_EQUAL(J.state, MED_STATE_PILL_DELIVER, "")
+	var/obj/item/weapon/storage/bag/chem/bag = J.brain.actor.module_item(/obj/item/weapon/storage/bag/chem)
+	TEST_ASSERT_EQUAL(length(bag.contents), 5, "pill collector must gather all 5 pills")
+
+	J.work()
+	TEST_ASSERT_EQUAL(J.state, MED_STATE_TRIAGE, "")
+	TEST_ASSERT_EQUAL(length(bag.contents), 0, "bag must be empty after table delivery")
+	var/delivered = 0
+	for(var/obj/item/weapon/reagent_containers/pill/P in get_turf(TB))
+		delivered++
+	TEST_ASSERT_EQUAL(delivered, 5, "all 5 pills must land on the delivery table")
+
+	qdel(TB)
+	qdel(CM)
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
+/// Verifies `npc_med_find_machine` discovers non-processing machines via `all_machines`
+/// (`PROCESS_KILL`ed `chem_master`) and skips non-medical subtypes (`condimaster`, `booze_dispenser`).
+/datum/unit_test/npc_med_discovers_nonprocessing_chemmaster/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/area/chem_area = new /area/medical/chemistry()
+	var/list/rec = list()
+	for(var/dx = -1 to 2)
+		npc_test_make(locate(T.x + dx, T.y, T.z), /turf/simulated/floor, chem_area, rec)
+
+	var/obj/machinery/chem_master/condimaster/CONDI = new(locate(T.x - 1, T.y, T.z))
+	CONDI.stat = 0
+	var/obj/machinery/chem_master/CM = new(locate(T.x, T.y, T.z))
+	CM.stat = 0
+	machines -= CM // Simulate PROCESS_KILL after first machinery tick.
+
+	var/obj/machinery/chem_dispenser/booze_dispenser/BOOZE = new(locate(T.x + 1, T.y, T.z))
+	BOOZE.stat = 0
+	var/obj/machinery/chem_dispenser/mapping/CD = new(locate(T.x + 2, T.y, T.z))
+	CD.stat = 0
+
+	TEST_ASSERT_EQUAL(npc_med_find_machine(/obj/machinery/chem_master, T.z), CM, "must find chem_master in all_machines and skip condimaster")
+	TEST_ASSERT_EQUAL(npc_med_find_machine(/obj/machinery/chem_dispenser, T.z), CD, "must find medical chem_dispenser and skip booze_dispenser")
+
+	qdel(CONDI)
+	qdel(CM)
+	qdel(BOOZE)
+	qdel(CD)
+	npc_test_restore(rec, chem_area)
+	npc_test_clear(T, 5)

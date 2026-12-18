@@ -92,23 +92,55 @@
 					fallback = T
 	return fallback
 
+/// Nearest walkable, non-forbidden `Adjacent()` tile to interact with `target` (preferring same area).
+/proc/npc_med_standable_for(var/atom/target, var/atom/from = null)
+	if(!target)
+		return null
+	var/turf/T = get_turf(target)
+	if(!T)
+		return null
+	if(!target.density && npc_turf_walkable(T) && !npc_med_is_forbidden_area(get_area(T)))
+		return T
+	var/area/target_area = get_area(T)
+	var/turf/best = null
+	var/best_same_area = FALSE
+	for(var/dir in cardinal)
+		var/turf/N = get_step(T, dir)
+		if(!N || !npc_turf_walkable(N) || npc_med_is_forbidden_area(get_area(N)))
+			continue
+		if(!N.Adjacent(target))
+			continue
+		var/same_area = (get_area(N) == target_area) ? TRUE : FALSE
+		if(!best || (same_area && !best_same_area) || (same_area == best_same_area && from && get_dist(from, N) < get_dist(from, best)))
+			best = N
+			best_same_area = same_area
+	return best
+
 /// Nearest powered, non-forbidden, reachable machine of `machine_type` inside non-virology Medbay on `z`.
 /proc/npc_med_find_machine(var/machine_type, var/z, var/turf/from_turf = null, var/datum/npc_borg_brain/B = null, var/skip_mancrowave = TRUE)
 	if(!machine_type || !z)
 		return null
 	var/list/candidates = list()
-	for(var/obj/machinery/M in machines)
+	for(var/obj/machinery/M in all_machines)
 		if(!istype(M, machine_type) || M.gcDestroyed || !isturf(M.loc) || M.z != z)
 			continue
 		if(skip_mancrowave && istype(M, /obj/machinery/sleeper/mancrowave))
 			continue
+		if(istype(M, /obj/machinery/chem_master))
+			var/obj/machinery/chem_master/CM = M
+			if(CM.condi || CM.windowtype != "chem_master")
+				continue
+		if(istype(M, /obj/machinery/chem_dispenser))
+			var/obj/machinery/chem_dispenser/CD = M
+			if(!islist(CD.dispensable_reagents) || !(OXYGEN in CD.dispensable_reagents))
+				continue
 		if(M.stat & (NOPOWER|BROKEN|FORCEDISABLE))
 			continue
 		if(npc_med_is_forbidden_atom(M) || !npc_med_is_medbay_area(get_area(M)))
 			continue
 		if(B && B.memory && B.memory.is_blacklisted(M))
 			continue
-		var/turf/stand = npc_standable_near(get_turf(M))
+		var/turf/stand = npc_med_standable_for(M, from_turf)
 		if(!stand || npc_med_is_forbidden_area(get_area(stand)))
 			continue
 		if(B && B.memory && B.memory.is_blacklisted(stand))
@@ -137,7 +169,7 @@
 	var/limit = min(length(ranked), NPC_MED_ENDPOINT_CANDIDATES)
 	for(var/i = 1 to limit)
 		var/obj/machinery/M = ranked[i]
-		var/turf/stand = npc_standable_near(get_turf(M))
+		var/turf/stand = npc_med_standable_for(M, from_turf)
 		var/list/path = stand ? npc_find_path(B.body, stand, NPC_MED_ENDPOINT_NODES, B.body) : null
 		if(length(path) && length(path) < best_len)
 			best_len = length(path)
@@ -150,7 +182,7 @@
 		return null
 	var/obj/machinery/iv_drip/best = null
 	var/turf/anchor = near || (B && B.body ? get_turf(B.body) : null)
-	for(var/obj/machinery/iv_drip/IV in machines)
+	for(var/obj/machinery/iv_drip/IV in all_machines)
 		if(IV.gcDestroyed || !isturf(IV.loc) || IV.z != z)
 			continue
 		if(npc_med_is_forbidden_atom(IV) || !npc_med_is_medbay_area(get_area(IV)))
@@ -161,7 +193,7 @@
 			continue
 		if(B && B.memory && B.memory.is_blacklisted(IV))
 			continue
-		if(!npc_standable_near(get_turf(IV)))
+		if(!npc_med_standable_for(IV, anchor))
 			continue
 		if(!best || (anchor && get_dist(anchor, IV) < get_dist(anchor, best)))
 			best = IV
@@ -283,3 +315,208 @@
 			best_crit = is_crit
 			best_dmg = dmg
 	return best
+
+/*
+	Phase 2: Recipe walker, beaker/table discovery, and pill stock counting.
+*/
+
+/// Standard pill medicines stocked by the Medic Automaton (`design.md` §7.4).
+/proc/npc_med_pill_targets()
+	return list(BICARIDINE, KELOTANE, ANTI_TOXIN, TRICORDRAZINE)
+
+var/global/list/npc_med_reactions_by_result = null
+
+/// Lazily indexes `/datum/chemical_reaction` by `result`, excluding heated, container-locked,
+/// cold-only, or virology-related reactions.
+/proc/npc_med_get_reactions_for(var/reagent_id)
+	if(!reagent_id || reagent_id == VACCINE)
+		return null
+	if(!npc_med_reactions_by_result)
+		if(!chemical_reactions_list)
+			var/datum/reagents/init_holder = new(1)
+			qdel(init_holder)
+		npc_med_reactions_by_result = list()
+		for(var/key in chemical_reactions_list)
+			for(var/datum/chemical_reaction/D in chemical_reactions_list[key])
+				if(!D.result || D.result_amount <= 0 || D.required_temp || D.required_container || D.is_cold_recipe || D.result == VACCINE)
+					continue
+				if(!npc_med_reactions_by_result[D.result])
+					npc_med_reactions_by_result[D.result] = list()
+				if(!(D in npc_med_reactions_by_result[D.result]))
+					npc_med_reactions_by_result[D.result] += D
+	return npc_med_reactions_by_result[reagent_id]
+
+/// Recursively resolves `units` of `reagent_id` into `dispensable` inputs and `catalysts_out`.
+/proc/_npc_med_resolve_steps(var/reagent_id, var/units, var/list/dispensable, var/depth, var/list/visited, var/list/steps_out, var/list/catalysts_out, var/allow_catalysts = FALSE)
+	if(!reagent_id || reagent_id == VACCINE || depth > NPC_MED_RECIPE_DEPTH || (reagent_id in visited))
+		return FALSE
+	if(reagent_id in dispensable)
+		steps_out += list(list("id" = reagent_id, "amount" = units))
+		return TRUE
+	var/list/candidates = npc_med_get_reactions_for(reagent_id)
+	if(!length(candidates))
+		return FALSE
+	var/list/next_visited = visited + list(reagent_id)
+	for(var/datum/chemical_reaction/R in candidates)
+		var/cat_ok = TRUE
+		var/list/local_cats = list()
+		if(length(R.required_catalysts))
+			for(var/cat in R.required_catalysts)
+				if(cat == VACCINE)
+					cat_ok = FALSE
+					break
+				if(!allow_catalysts && !(cat in dispensable))
+					cat_ok = FALSE
+					break
+				local_cats[cat] = max(local_cats[cat] || 0, R.required_catalysts[cat])
+		if(!cat_ok)
+			continue
+		var/list/branch_steps = list()
+		var/list/branch_cats = local_cats.Copy()
+		var/all_ok = TRUE
+		for(var/req in R.required_reagents)
+			var/req_units = units * R.required_reagents[req] / R.result_amount
+			if(islist(req))
+				var/list/opts = req
+				var/picked = FALSE
+				for(var/opt in opts)
+					if(opt != VACCINE && (opt in dispensable))
+						branch_steps += list(list("id" = opt, "amount" = req_units))
+						picked = TRUE
+						break
+				if(!picked)
+					for(var/opt in opts)
+						if(_npc_med_resolve_steps(opt, req_units, dispensable, depth + 1, next_visited, branch_steps, branch_cats, allow_catalysts))
+							picked = TRUE
+							break
+				if(!picked)
+					all_ok = FALSE
+					break
+			else
+				if(!_npc_med_resolve_steps(req, req_units, dispensable, depth + 1, next_visited, branch_steps, branch_cats, allow_catalysts))
+					all_ok = FALSE
+					break
+		if(all_ok)
+			steps_out += branch_steps
+			for(var/c in branch_cats)
+				catalysts_out[c] = max(catalysts_out[c] || 0, branch_cats[c])
+			return TRUE
+	return FALSE
+
+/// Plans a clean integer-scaled dispenser sequence for `target_id` up to `max_volume`, or null.
+/proc/npc_med_plan_recipe(var/target_id, var/list/dispensable, var/max_volume = NPC_MED_PILL_BATCH_VOLUME, var/allow_catalysts = FALSE)
+	if(!target_id || !islist(dispensable) || !length(dispensable))
+		return null
+	var/list/raw_steps = list()
+	var/list/catalysts = list()
+	if(!_npc_med_resolve_steps(target_id, 1, dispensable, 0, list(), raw_steps, catalysts, allow_catalysts))
+		return null
+	if(!length(raw_steps))
+		return null
+	var/list/merged = list()
+	var/unit_sum = 0
+	for(var/list/S in raw_steps)
+		var/id = S["id"]
+		var/amt = S["amount"]
+		merged[id] = (merged[id] || 0) + amt
+		unit_sum += amt
+	if(unit_sum <= 0)
+		return null
+	var/base_yield = 0
+	for(var/scale = 1 to NPC_MED_RECIPE_MAX_SCALE)
+		var/exact = TRUE
+		for(var/id in merged)
+			var/val = merged[id] * scale
+			if(abs(val - round(val)) > NPC_MED_RECIPE_EPSILON)
+				exact = FALSE
+				break
+		if(exact)
+			base_yield = scale
+			break
+	if(!base_yield)
+		return null
+	var/cap = min(max_volume > 0 ? max_volume : NPC_MED_PILL_BATCH_VOLUME, NPC_MED_PILL_BATCH_VOLUME)
+	var/mult = max(1, round(cap / (unit_sum * base_yield)))
+	var/list/steps = list()
+	var/list/inputs = list()
+	for(var/id in merged)
+		inputs += id
+		var/total = round(merged[id] * base_yield * mult)
+		while(total > 0)
+			var/chunk = min(total, NPC_MED_DISPENSE_AMOUNT)
+			steps += list(list("id" = id, "amount" = chunk))
+			total -= chunk
+	return list("target" = target_id, "steps" = steps, "inputs" = inputs, "catalysts" = catalysts, "yield" = base_yield * mult)
+
+/// TRUE when `B` is a non-vial, open, small-or-smaller glass beaker outside Virology.
+/proc/npc_med_beaker_usable(var/obj/item/weapon/reagent_containers/glass/beaker/B)
+	if(!istype(B) || B.gcDestroyed || B.w_class > NPC_MED_PILL_CONTAINER_W || !B.is_open_container())
+		return FALSE
+	if(npc_med_is_forbidden_atom(B))
+		return FALSE
+	return TRUE
+
+/// Nearest reachable, unclaimed usable beaker on `z` (preferring empty, then largest volume).
+/proc/npc_med_find_beaker(var/z, var/turf/near, var/datum/npc_borg_brain/B = null)
+	if(!z || !near)
+		return null
+	var/obj/item/weapon/reagent_containers/glass/beaker/best = null
+	var/best_empty = FALSE
+	var/best_vol = -1
+	for(var/obj/item/weapon/reagent_containers/glass/beaker/BK in range(NPC_MED_BEAKER_SCAN_RADIUS, near))
+		if(BK.z != z || !isturf(BK.loc) || !npc_med_beaker_usable(BK))
+			continue
+		if(npc_box_taken(BK, B))
+			continue
+		if(B && B.memory && B.memory.is_blacklisted(BK))
+			continue
+		if(!npc_med_standable_for(BK, near))
+			continue
+		var/is_empty = (!BK.reagents || BK.reagents.total_volume <= 0) ? TRUE : FALSE
+		if(!best || (is_empty && !best_empty) || (is_empty == best_empty && (BK.volume > best_vol || (BK.volume == best_vol && get_dist(near, BK) < get_dist(near, best)))))
+			best = BK
+			best_empty = is_empty
+			best_vol = BK.volume
+	return best
+
+/// Nearest reachable `/obj/structure/table` in non-virology Medbay on `z`.
+/proc/npc_med_find_pill_table(var/z, var/turf/near = null, var/datum/npc_borg_brain/B = null)
+	if(!z)
+		return null
+	var/obj/structure/table/best = null
+	var/turf/anchor = near || (B && B.body ? get_turf(B.body) : null)
+	for(var/obj/structure/table/TB in range(NPC_MED_BEAKER_SCAN_RADIUS, anchor || locate(1, 1, z)))
+		if(TB.gcDestroyed || !isturf(TB.loc) || TB.z != z)
+			continue
+		if(npc_med_is_forbidden_atom(TB) || !npc_med_is_medbay_area(get_area(TB)))
+			continue
+		if(!npc_med_standable_for(TB, anchor))
+			continue
+		if(!best || (anchor && get_dist(anchor, TB) < get_dist(anchor, best)))
+			best = TB
+	return best
+
+/// Counts pills containing `reagent_id` near `anchor`, in `bag`, and in `CM?.loaded_pill_bottle`.
+/proc/npc_med_count_pills(var/reagent_id, var/z, var/turf/anchor, var/obj/item/weapon/storage/bag/chem/bag = null, var/obj/machinery/chem_master/CM = null)
+	if(!reagent_id)
+		return 0
+	var/count = 0
+	if(z && anchor)
+		for(var/obj/item/weapon/reagent_containers/pill/P in range(NPC_MED_PILL_STOCK_RADIUS, anchor))
+			if(!P.gcDestroyed && P.z == z && P.reagents && P.reagents.has_reagent(reagent_id))
+				count++
+		for(var/obj/item/weapon/storage/pill_bottle/PB in range(NPC_MED_PILL_STOCK_RADIUS, anchor))
+			if(PB.gcDestroyed || PB.z != z)
+				continue
+			for(var/obj/item/weapon/reagent_containers/pill/P in PB.contents)
+				if(!P.gcDestroyed && P.reagents && P.reagents.has_reagent(reagent_id))
+					count++
+	if(CM && !CM.gcDestroyed && CM.loaded_pill_bottle)
+		for(var/obj/item/weapon/reagent_containers/pill/P in CM.loaded_pill_bottle.contents)
+			if(!P.gcDestroyed && P.reagents && P.reagents.has_reagent(reagent_id))
+				count++
+	if(bag && !bag.gcDestroyed)
+		for(var/obj/item/weapon/reagent_containers/pill/P in bag.contents)
+			if(!P.gcDestroyed && P.reagents && P.reagents.has_reagent(reagent_id))
+				count++
+	return count
