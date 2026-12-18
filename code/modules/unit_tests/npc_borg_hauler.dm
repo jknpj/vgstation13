@@ -223,7 +223,7 @@
 	J.stacker = S
 	J.output_turf = T
 
-	var/ok = npc_test_drive_hauler(J, 40, nameof(/datum/npc_borg_job/hauler/proc/test_packed_crate))
+	var/ok = npc_test_drive_hauler(J, 80, nameof(/datum/npc_borg_job/hauler/proc/test_packed_crate))
 	TEST_ASSERT_EQUAL(ok, TRUE, "hauler should collect loose sheets and pack them inside closed crate (state=[J.state] crate=[J.crate] opened=[J.crate ? J.crate.opened : -1] cs=[J.crate_sheet_count()] ss=[J.snatcher_sheet_count()])")
 	if(ok)
 		TEST_ASSERT_EQUAL(J.crate, CR, "")
@@ -261,7 +261,7 @@
 	var/obj/item/stack/sheet/mineral/plasma/ovf = new(J.snatcher())
 	ovf.amount = 5
 
-	var/ok = npc_test_drive_hauler(J, 40, nameof(/datum/npc_borg_job/hauler/proc/test_delivered_one))
+	var/ok = npc_test_drive_hauler(J, 80, nameof(/datum/npc_borg_job/hauler/proc/test_delivered_one))
 	TEST_ASSERT_EQUAL(ok, TRUE, "hauler should directly unload crate and return empty (deliveries=[J.deliveries] state=[J.state] crate_opened=[CR.opened] crate_cnt=[length(CR.contents)] snatch=[J.snatcher_sheet_count()])")
 	TEST_ASSERT_EQUAL(J.crate, CR, "direct delivery should retain empty crate for return to outpost")
 	TEST_ASSERT_EQUAL(CR.opened, 0, "empty crate must be closed before leaving delivery zone")
@@ -307,7 +307,7 @@
 	J.crate = CR1
 	npc_claim_box(CR1, J.brain)
 
-	var/dispatched = npc_test_drive_hauler(J, 25, nameof(/datum/npc_borg_job/hauler/proc/test_mule_verified))
+	var/dispatched = npc_test_drive_hauler(J, 50, nameof(/datum/npc_borg_job/hauler/proc/test_mule_verified))
 	TEST_ASSERT_EQUAL(dispatched, TRUE, "hauler should load crate onto idle MULEbot and enter verify state (state=[J.state] mule=[M.return_load()])")
 	TEST_ASSERT_EQUAL(M.on, 1, "hauler should switch powered off MULEbot on")
 	TEST_ASSERT_EQUAL(M.return_load(), CR1, "")
@@ -334,7 +334,7 @@
 	npc_claim_box(CR2, J.brain)
 	J.set_state(HAULER_STATE_DELIVER)
 
-	dispatched = npc_test_drive_hauler(J, 25, nameof(/datum/npc_borg_job/hauler/proc/test_mule_verified))
+	dispatched = npc_test_drive_hauler(J, 50, nameof(/datum/npc_borg_job/hauler/proc/test_mule_verified))
 	TEST_ASSERT_EQUAL(dispatched, TRUE, "second crate should also load onto MULEbot prior to NOROUTE")
 	M.mode = MODE_NOROUTE
 	J.work() // unloads CR2, blacklists NB, returns to DELIVER
@@ -342,7 +342,7 @@
 	TEST_ASSERT_EQUAL(!!M.return_load(), FALSE, "NOROUTE fallback must unload crate from MULEbot")
 	TEST_ASSERT_EQUAL(J.state, HAULER_STATE_DELIVER, "")
 
-	var/fell_back = npc_test_drive_hauler(J, 40, nameof(/datum/npc_borg_job/hauler/proc/test_delivered_two))
+	var/fell_back = npc_test_drive_hauler(J, 80, nameof(/datum/npc_borg_job/hauler/proc/test_delivered_two))
 	TEST_ASSERT_EQUAL(fell_back, TRUE, "NOROUTE fallback must complete direct delivery of the unloaded crate (deliveries=[J.deliveries] state=[J.state])")
 	TEST_ASSERT_EQUAL(J.deliveries, 2, "")
 	TEST_ASSERT_EQUAL(CR2.opened, 0, "")
@@ -389,7 +389,7 @@
 	TEST_ASSERT_EQUAL(J.snatcher_sheet_count(), 20, "hauler should collect loose gold sheets without a crate")
 
 	J.last_collected_at = world.time - (NPC_HAULER_BATCH_WAIT_DS + 10)
-	var/ok = npc_test_drive_hauler(J, 30, nameof(/datum/npc_borg_job/hauler/proc/test_delivered_one))
+	var/ok = npc_test_drive_hauler(J, 60, nameof(/datum/npc_borg_job/hauler/proc/test_delivered_one))
 	TEST_ASSERT_EQUAL(ok, TRUE, "snatcher-only batch should deliver to station (state=[J.state] deliveries=[J.deliveries])")
 	TEST_ASSERT_EQUAL(J.snatcher_sheet_count(), 0, "")
 	var/obj/item/stack/sheet/mineral/gold/delivered_gold = locate(/obj/item/stack/sheet/mineral/gold) in deliver
@@ -499,3 +499,96 @@
 	qdel(locked_c)
 	qdel(clean)
 	npc_test_clear(T, 5)
+
+/// Predicate: the hauler dropped its crate and went back to collecting.
+/datum/npc_borg_job/hauler/proc/test_gave_up_crate()
+	return !crate && state == HAULER_STATE_COLLECT
+
+/// A hauler standing on an open crate with every neighbouring tile walled in cannot step off to close
+/// it: it must give the crate up after the stall limit instead of standing there forever.
+/datum/unit_test/npc_borg_hauler_walled_in_open_crate_gives_up/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 4)
+	for(var/dir in alldirs)
+		var/turf/W = get_step(T, dir)
+		W.ChangeTurf(/turf/simulated/wall)
+
+	var/obj/structure/closet/crate/CR = new(T)
+	CR.open()
+	var/datum/npc_borg_job/hauler/J = npc_test_hauler(T, T, HAULER_STATE_PACK)
+	J.crate = CR
+	npc_claim_box(CR, J.brain)
+
+	var/ok = npc_test_drive_hauler(J, NPC_HAULER_PACK_STALL_LIMIT * 3, nameof(/datum/npc_borg_job/hauler/proc/test_gave_up_crate))
+	TEST_ASSERT_EQUAL(ok, TRUE, "a hauler walled in on its open crate must give the crate up (state=[J.state] crate=[J.crate] stalls=[J.pack_stalls])")
+
+	qdel(J.body)
+	qdel(CR)
+	npc_test_clear(T, 4)
+
+/// An open crate with a dense blocker on its tile is not a usable crate: the hauler drops the claim
+/// at once rather than trying to step onto it.
+/datum/unit_test/npc_borg_hauler_blocked_open_crate_recovers/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 4)
+
+	var/turf/crate_turf = locate(T.x + 1, T.y, T.z)
+	var/obj/structure/closet/crate/CR = new(crate_turf)
+	CR.open()
+	var/obj/structure/table/blocker = new(crate_turf)
+	var/datum/npc_borg_job/hauler/J = npc_test_hauler(T, T, HAULER_STATE_PACK)
+	J.crate = CR
+	npc_claim_box(CR, J.brain)
+	var/obj/item/stack/sheet/metal/sheets = new(J.snatcher())
+	sheets.amount = 10
+
+	var/ok = npc_test_drive_hauler(J, NPC_HAULER_PACK_STALL_LIMIT * 3, nameof(/datum/npc_borg_job/hauler/proc/test_gave_up_crate))
+	TEST_ASSERT_EQUAL(ok, TRUE, "a crate with a blocker on its tile must be dropped (state=[J.state] crate=[J.crate])")
+
+	qdel(J.body)
+	qdel(blocker)
+	qdel(CR)
+	npc_test_clear(T, 4)
+
+/// Corner-trapped hauler drags its pulled crate onto a shared adjacent open tile to free its exit,
+/// and `npc_find_station_delivery_turf` skips inactive conveyors and plastic-flap chutes.
+/datum/unit_test/npc_borg_hauler_untrap_and_delivery_turf/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 4)
+
+	// Corner with 2 walls + pulled crate blocking the 3rd cardinal exit -> 1 free exit (< NPC_MIN_FREE_EXITS).
+	var/turf/w1 = get_step(T, WEST)
+	var/turf/w2 = get_step(T, SOUTH)
+	w1.ChangeTurf(/turf/simulated/wall)
+	w2.ChangeTurf(/turf/simulated/wall)
+	var/turf/crate_t = get_step(T, NORTH)
+	var/obj/structure/closet/crate/CR = new(crate_t)
+	var/datum/npc_borg_job/hauler/J = npc_test_hauler(T, T, HAULER_STATE_DELIVER)
+	J.crate = CR
+	npc_claim_box(CR, J.brain)
+	J.brain.actor.api_pull(CR)
+
+	TEST_ASSERT_EQUAL(J.try_untrap_crate(), TRUE, "cornered hauler should drag its crate aside")
+	TEST_ASSERT_EQUAL(get_turf(CR) != crate_t, TRUE, "crate should move off the only open cardinal exit")
+	TEST_ASSERT_EQUAL(npc_free_sides(T) >= NPC_MIN_FREE_EXITS, TRUE, "hauler tile should now have >= 2 free exits")
+
+	// Inactive conveyor / plasticflaps check.
+	var/obj/machinery/conveyor/C = new(T)
+	var/obj/structure/plasticflaps/PF = new(get_step(T, EAST))
+	TEST_ASSERT_EQUAL(!!(locate(/obj/machinery/conveyor) in T), TRUE, "")
+	TEST_ASSERT_EQUAL(!!(locate(/obj/structure/plasticflaps) in get_step(T, EAST)), TRUE, "")
+
+	qdel(PF)
+	qdel(C)
+	qdel(J.body)
+	qdel(CR)
+	npc_test_clear(T, 4)

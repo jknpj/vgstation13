@@ -75,7 +75,7 @@
 	if((sdir & (sdir - 1)) && !npc_corner_open(get_step(body, sdir & (NORTH|SOUTH))) && !npc_corner_open(get_step(body, sdir & (EAST|WEST))))
 		return api_refuse("a diagonal step past two blocked corners")
 	usr = body
-	body.glide_size = WORLD_ICON_SIZE / step_ticks
+	body.set_glide_size(DELAY2GLIDESIZE(NPC_WALK_DS_PER_TILE))
 	return body.Move(T) && get_turf(body) == T
 
 /// Walks onto a turf or up to a machine, at any distance (local A*, then the queued
@@ -372,6 +372,7 @@
 	var/turf/spot = get_turf(A)
 	if(spot)
 		usr = body
+		body.set_glide_size(DELAY2GLIDESIZE(NPC_WALK_DS_PER_TILE))
 		body.Move(spot)
 		if(body.loc != A)
 			A.Bumped(body)

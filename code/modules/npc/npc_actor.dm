@@ -269,6 +269,7 @@
 		var/turf/N = get_step(here, dir)
 		if(!N || npc_turf_has_door(N) || !npc_turf_walkable(N))
 			continue
+		body.set_glide_size(DELAY2GLIDESIZE(NPC_WALK_DS_PER_TILE))
 		if(body.Move(N) && get_turf(body) == N)
 			return TRUE
 	return FALSE

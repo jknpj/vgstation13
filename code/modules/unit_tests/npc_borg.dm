@@ -747,7 +747,7 @@
 	if(SSnpc_units.units.Find(B))
 		fail("the subsystem kept a deleted brain")
 
-/// A walk progresses across several fires, two tiles per fire, without sleeping.
+/// A walk progresses across several fires, one tile per fire, without sleeping, and glides.
 /datum/unit_test/npc_borg_incremental_walk/start()
 	var/turf/start_t = npc_test_spot(0, 0)
 	npc_test_clear(start_t, 8)
@@ -765,11 +765,12 @@
 		fail("the walk did not start")
 	var/turf/at = get_turf(U)
 	A.step_path(NPC_STEPS_PER_TICK)
-	A.step_path(NPC_STEPS_PER_TICK)
-	if(get_turf(U) == at)
-		fail("the incremental walk did not advance")
-	A.step_path(NPC_STEPS_PER_TICK)
-	A.step_path(NPC_STEPS_PER_TICK)
+	if(get_dist(at, get_turf(U)) != NPC_STEPS_PER_TICK)
+		fail("one fire did not move exactly [NPC_STEPS_PER_TICK] tile")
+	if(U.glide_size <= 0 || U.glide_size > WORLD_ICON_SIZE / 2)
+		fail("the step did not set a gliding step size: [U.glide_size]")
+	for(var/i = 1 to 5)
+		A.step_path(NPC_STEPS_PER_TICK)
 	if(get_turf(U) != far)
 		fail("the incremental walk did not finish")
 	qdel(U)

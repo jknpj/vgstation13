@@ -284,7 +284,8 @@
 	var/turf/base = get_turf(D)
 	if(!base)
 		return null
-	var/turf/best
+	var/turf/best_open = null
+	var/turf/best = null
 	for(var/turf/T in range(NPC_PORT_SEARCH_RADIUS, base))
 		if(T.z != base.z || T == base)
 			continue
@@ -293,6 +294,8 @@
 		if(istype(get_area(T), /area/mine/explored) || istype(get_area(T), /area/mine/unexplored))
 			continue
 		if(istype(T, /turf/space))
+			continue
+		if(locate(/obj/machinery/conveyor) in T)
 			continue
 		if(skip_mobs)
 			var/busy = FALSE
@@ -304,8 +307,13 @@
 				continue
 		if(!npc_turf_walkable(T) || npc_turf_has_door(T))
 			continue
-		if(!best || get_dist(base, T) < get_dist(base, best))
+		if(npc_free_sides(T) >= NPC_MIN_FREE_EXITS)
+			if(!best_open || get_dist(base, T) < get_dist(base, best_open))
+				best_open = T
+		else if(!best || get_dist(base, T) < get_dist(base, best))
 			best = T
+	if(best_open && (!best || get_dist(base, best_open) <= get_dist(base, best) + NPC_PORT_OPEN_DETOUR))
+		return best_open
 	if(best)
 		return best
 	var/turf/fallback = npc_standable_near(base)
@@ -909,6 +917,8 @@
 			for(var/turf/T in A.contents)
 				if(T.z != z || npc_turf_has_door(T) || npc_turf_moves_objects(T) || !npc_turf_free(T))
 					continue
+				if((locate(/obj/machinery/conveyor) in T) || (locate(/obj/structure/plasticflaps) in T) || npc_blocking_atom(T, null))
+					continue
 				if(npc_open_ground(T))
 					if(!best_open || (near && get_dist(near, T) < get_dist(near, best_open)))
 						best_open = T
@@ -941,6 +951,14 @@
 		return FALSE
 	if(C.anchored || C.welded || C.broken || C.locked || C.rigged || C.locked_to)
 		return FALSE
+	// An open crate sharing its tile with a dense blocker could never be stepped onto (mobs move away).
+	if(C.opened)
+		var/turf/open_turf = get_turf(C)
+		if(!open_turf || open_turf.density)
+			return FALSE
+		for(var/atom/A in open_turf)
+			if(A != C && !ismob(A) && A.density)
+				return FALSE
 	if(istype(C, /obj/structure/closet/crate/secure) || istype(C, /obj/structure/closet/crate/freezer) || istype(C, /obj/structure/closet/crate/chest) || istype(C, /obj/structure/closet/crate/radiation) || istype(C, /obj/structure/closet/crate/large) || istype(C, /obj/structure/closet/crate/bin) || istype(C, /obj/structure/closet/crate/trashcart))
 		return FALSE
 	return npc_crate_has_only_sheets(C)

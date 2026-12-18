@@ -71,6 +71,8 @@
 	var/pull_failures = 0
 	var/list/warned = list()
 	var/recharge_unblocks = 0
+	/// Thinks spent stuck entering or leaving an open crate tile.
+	var/pack_stalls = 0
 
 	/// Cached home-route measurement for brain recharge preemption.
 	var/return_route_len = 0
@@ -116,6 +118,7 @@
 
 /datum/npc_borg_job/hauler/proc/set_state(var/new_state)
 	state = new_state
+	pack_stalls = 0
 	if(new_state == HAULER_STATE_COLLECT)
 		last_collected_at = world.time
 	if(new_state != HAULER_STATE_DELIVER && new_state != HAULER_STATE_MULE_VERIFY)
@@ -301,6 +304,42 @@
 		npc_release_box(crate, brain)
 	crate = null
 	pull_failures = 0
+	pack_stalls = 0
+
+/// TRUE when the last walk call failed for good (no route), not merely still moving.
+/datum/npc_borg_job/hauler/proc/walk_has_no_route()
+	return brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE
+
+/// Drops the crate claim and goes back to collecting.
+/datum/npc_borg_job/hauler/proc/abandon_crate_and_collect()
+	give_up_crate()
+	set_state(HAULER_STATE_COLLECT)
+
+/// If towing `crate` has sealed our own exit (e.g. a dead-end corner), drag the crate onto a
+/// shared adjacent free tile so the next think can route out without blacklisting the destination.
+/datum/npc_borg_job/hauler/proc/try_untrap_crate()
+	if(!body || !crate || crate.gcDestroyed || body.pulling != crate)
+		return FALSE
+	var/turf/here = get_turf(body)
+	var/turf/ct = get_turf(crate)
+	if(!here || !ct || npc_free_sides(here) >= NPC_MIN_FREE_EXITS)
+		return FALSE
+	var/turf/diag_swap = null
+	var/turf/card_swap = null
+	for(var/dir in alldirs)
+		var/turf/N = get_step(here, dir)
+		if(!N || N == here || N == ct || !npc_turf_free(N))
+			continue
+		if(get_dist(ct, N) <= 1 && body.Adjacent(N))
+			if(!(dir in cardinal))
+				diag_swap = N
+				break
+			else if(!card_swap)
+				card_swap = N
+	var/turf/swap = diag_swap || card_swap
+	if(swap && brain.actor.api_drag(crate, swap))
+		return TRUE
+	return FALSE
 
 /datum/npc_borg_job/hauler/proc/give_up_crate()
 	if(!crate)
@@ -445,11 +484,15 @@
 		var/turf/safe_spot = npc_nearest_open_ground(body, CT, null) || outpost_turf
 		if(safe_spot && body.pulling != crate)
 			if(!npc_in_reach(body, crate))
-				brain.actor.api_walk_beside(crate, NPC_ROUTE_WORK)
+				if(!brain.actor.api_walk_beside(crate, NPC_ROUTE_WORK) && walk_has_no_route())
+					abandon_crate_and_collect()
 				return
-			brain.actor.api_pull(crate)
+			if(!brain.actor.api_pull(crate) && ++pull_failures >= NPC_PULL_FAIL_LIMIT)
+				abandon_crate_and_collect()
+				return
 		if(safe_spot && !npc_in_reach(body, safe_spot))
-			brain.actor.api_walk_to(safe_spot, TRUE, TRUE, NPC_ROUTE_WORK)
+			if(!brain.actor.api_walk_to(safe_spot, TRUE, TRUE, NPC_ROUTE_WORK) && walk_has_no_route())
+				abandon_crate_and_collect()
 			return
 		brain.actor.api_release()
 
@@ -459,19 +502,36 @@
 			if(body.pulling == crate)
 				brain.actor.api_release()
 			if(!npc_in_reach(body, crate))
-				brain.actor.api_walk_beside(crate, NPC_ROUTE_WORK)
+				if(!brain.actor.api_walk_beside(crate, NPC_ROUTE_WORK) && walk_has_no_route())
+					abandon_crate_and_collect()
 				return
 			brain.actor.api_click_empty(crate)
 			if(!crate.opened)
 				warn_once("crate_no_open", "could not open crate at ([CT.x],[CT.y]); giving it up.")
-				give_up_crate()
-				set_state(HAULER_STATE_COLLECT)
+				abandon_crate_and_collect()
 				return
-		if(get_turf(body) != CT)
-			brain.actor.api_walk_to(CT, FALSE, TRUE, NPC_ROUTE_WORK)
+			// Opening and stepping onto the tile are separate thinks.
+			pack_stalls = 0
 			return
+		if(get_turf(body) != CT)
+			if(get_dist(body, CT) == 1 && npc_can_step(body, get_turf(body), CT, body))
+				if(brain.actor.api_step(CT))
+					pack_stalls = 0
+					return
+			else if(brain.actor.api_walk_to(CT, FALSE, TRUE, NPC_ROUTE_WORK) || (!walk_has_no_route() && pack_stalls < NPC_HAULER_PACK_STALL_LIMIT))
+				pack_stalls++
+				return
+			if(walk_has_no_route() || ++pack_stalls >= NPC_HAULER_PACK_STALL_LIMIT)
+				warn_once("crate_no_enter", "could not step onto the open crate at ([CT.x],[CT.y]); giving it up.")
+				if(crate.opened && npc_in_reach(body, crate))
+					brain.actor.api_click_empty(crate)
+				abandon_crate_and_collect()
+			return
+		var/before = snatcher_sheet_count()
 		brain.actor.api_use_in_hand(snatcher())
-		last_collected_at = world.time
+		if(snatcher_sheet_count() < before)
+			last_collected_at = world.time
+			pack_stalls = 0
 
 	// Step 2: step off the crate tile and close it so dumped sheets are packed inside.
 	if(crate.opened)
@@ -480,19 +540,23 @@
 			if(side)
 				brain.actor.api_step(side)
 			if(get_turf(body) == CT)
+				if(++pack_stalls >= NPC_HAULER_PACK_STALL_LIMIT)
+					warn_once("crate_no_exit", "could not step off the open crate at ([CT.x],[CT.y]); giving it up.")
+					abandon_crate_and_collect()
 				return
 		if(!npc_in_reach(body, crate))
-			brain.actor.api_walk_beside(crate, NPC_ROUTE_WORK)
+			if(!brain.actor.api_walk_beside(crate, NPC_ROUTE_WORK) && walk_has_no_route())
+				abandon_crate_and_collect()
 			return
 		if(body.pulling == crate)
 			brain.actor.api_release()
 		brain.actor.api_click_empty(crate)
 		if(crate.opened)
 			warn_once("crate_no_close", "could not close crate at ([CT.x],[CT.y]); giving it up.")
-			give_up_crate()
-			set_state(HAULER_STATE_COLLECT)
+			abandon_crate_and_collect()
 			return
 
+	pack_stalls = 0
 	set_state(HAULER_STATE_COLLECT)
 
 /datum/npc_borg_job/hauler/proc/st_to_station()
@@ -557,7 +621,9 @@
 		pull_failures = 0
 
 	if(get_dist(body, target_mule) > 1)
-		if(!brain.actor.api_walk_beside(target_mule, NPC_ROUTE_HAUL) && brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
+		if(!brain.actor.api_walk_beside(target_mule, NPC_ROUTE_HAUL) && walk_has_no_route())
+			if(try_untrap_crate())
+				return TRUE
 			brain.memory.note_unreachable(target_mule)
 			release_target_mule()
 			return FALSE
@@ -665,7 +731,8 @@
 	if(!crate.opened && (get_dist(crate, target_spot) > NPC_HAULER_DELIVER_DIST || npc_turf_moves_objects(CT)))
 		if(body.pulling != crate)
 			if(!npc_in_reach(body, crate))
-				brain.actor.api_walk_beside(crate, NPC_ROUTE_HAUL)
+				if(!brain.actor.api_walk_beside(crate, NPC_ROUTE_HAUL) && walk_has_no_route())
+					give_up_crate()
 				return
 			if(!brain.actor.api_pull(crate))
 				if(++pull_failures >= NPC_PULL_FAIL_LIMIT)
@@ -676,7 +743,14 @@
 			var/turf/clear_tile = npc_nearest_open_ground(body, target_spot, CT) || target_spot
 			brain.actor.api_walk_to(clear_tile, TRUE, TRUE, NPC_ROUTE_HAUL)
 			return
-		brain.actor.api_walk_to(target_spot, TRUE, TRUE, NPC_ROUTE_HAUL)
+		if(!brain.actor.api_walk_to(target_spot, TRUE, TRUE, NPC_ROUTE_HAUL) && walk_has_no_route())
+			if(try_untrap_crate())
+				return
+			if(target_spot != station_dock_turf && station_dock_turf)
+				delivery_turf = station_dock_turf
+				return
+			delivery_turf = CT
+			return
 		return
 
 	var/dropped_count = crate_sheet_count() + snatcher_sheet_count()
@@ -686,7 +760,8 @@
 		if(body.pulling == crate)
 			brain.actor.api_release()
 		if(!npc_in_reach(body, crate))
-			brain.actor.api_walk_beside(crate, NPC_ROUTE_HAUL)
+			if(!brain.actor.api_walk_beside(crate, NPC_ROUTE_HAUL) && walk_has_no_route())
+				give_up_crate()
 			return
 		brain.actor.api_click_empty(crate)
 		if(!crate.opened)
@@ -698,7 +773,9 @@
 	if(snatcher_sheet_count() > 0)
 		var/turf/dump_at = crate.opened ? CT : target_spot
 		if(get_turf(body) != dump_at)
-			brain.actor.api_walk_to(dump_at, TRUE, TRUE, NPC_ROUTE_HAUL)
+			if(!brain.actor.api_walk_to(dump_at, TRUE, TRUE, NPC_ROUTE_HAUL) && walk_has_no_route())
+				// Cannot reach the pile: drop the overflow where the unit stands.
+				brain.actor.api_use_in_hand(snatcher())
 			return
 		brain.actor.api_use_in_hand(snatcher())
 
@@ -708,7 +785,8 @@
 	if(crate.opened && npc_turf_has_sheets(CT))
 		if(body.pulling != crate)
 			if(!npc_in_reach(body, crate))
-				brain.actor.api_walk_beside(crate, NPC_ROUTE_HAUL)
+				if(!brain.actor.api_walk_beside(crate, NPC_ROUTE_HAUL) && walk_has_no_route())
+					finish_unload_blocked(CT, dropped_count)
 				return
 			brain.actor.api_pull(crate)
 		var/turf/clean = find_sheet_free_drag_turf(crate)
@@ -732,9 +810,12 @@
 			if(side)
 				brain.actor.api_step(side)
 			if(get_turf(body) == CT)
+				if(++pack_stalls >= NPC_HAULER_PACK_STALL_LIMIT)
+					finish_unload_blocked(CT, dropped_count)
 				return
 		if(!npc_in_reach(body, crate))
-			brain.actor.api_walk_beside(crate, NPC_ROUTE_HAUL)
+			if(!brain.actor.api_walk_beside(crate, NPC_ROUTE_HAUL) && walk_has_no_route())
+				finish_unload_blocked(CT, dropped_count)
 			return
 		if(body.pulling == crate)
 			brain.actor.api_release()
@@ -751,6 +832,14 @@
 		brain.actor.api_pull(crate)
 	deliveries++
 	log_game("[NPC_TRACE_PREFIX] delivery: unit=[body.name] mode=crate_direct at=([CT.x],[CT.y],[CT.z]) sheets=[dropped_count]")
+	set_state(HAULER_STATE_TO_OUTPOST)
+
+/// The sheets are already delivered but the unit cannot get clear of the crate to close it: log it,
+/// leave the crate where it is and go back for more.
+/datum/npc_borg_job/hauler/proc/finish_unload_blocked(var/turf/CT, var/dropped_count)
+	deliveries++
+	log_game("[NPC_TRACE_PREFIX] delivery: unit=[body.name] mode=crate_exit_blocked at=([CT.x],[CT.y],[CT.z]) sheets=[dropped_count]")
+	release_crate_claim()
 	set_state(HAULER_STATE_TO_OUTPOST)
 
 /datum/npc_borg_job/hauler/proc/st_standby()
@@ -826,9 +915,14 @@
 
 /datum/npc_borg_job/hauler/proc/find_step_aside_turf(var/turf/pivot)
 	var/turf/fallback = null
-	for(var/dir in cardinal)
+	// Cardinal sides first, then the diagonals: a crate in a corner may only open diagonally.
+	var/list/sides = cardinal.Copy()
+	for(var/dir in alldirs)
+		if(!(dir in cardinal))
+			sides.Add(dir)
+	for(var/dir in sides)
 		var/turf/N = get_step(pivot, dir)
-		if(!N || !npc_turf_free(N))
+		if(!N || !npc_turf_free(N) || !npc_can_step(body, pivot, N, body))
 			continue
 		if(!npc_turf_moves_objects(N))
 			return N
@@ -980,7 +1074,8 @@
 				brain.actor.api_pull(cargo)
 			var/turf/disembark = npc_turf_near_port(goal_port, TRUE) || goal_dock
 			if(disembark)
-				brain.actor.api_walk_to(disembark, FALSE, FALSE, NPC_ROUTE_SHUTTLE)
+				if(!brain.actor.api_walk_to(disembark, FALSE, FALSE, NPC_ROUTE_SHUTTLE) && walk_has_no_route())
+					try_untrap_crate()
 			return !crew_on_shuttle() && (!cargo || !crate_on_shuttle(cargo)) && body.z == goal_z
 		// Pull cargo fully into the shuttle before dispatching so it rides across z-levels.
 		if(cargo && !crate_on_shuttle(cargo))

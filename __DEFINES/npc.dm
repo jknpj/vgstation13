@@ -76,14 +76,14 @@
 
 /// Perception matches a player's viewport: 15x15 tiles.
 #define NPC_VIEW_RANGE 7
-/// Tiles per step while walking. Two ticks glides like a person; one looks like sliding.
-#define NPC_STEP_TICKS 2
+/// Deciseconds one step takes while walking (`walk_path`): one tile per fire, so the glide is continuous.
+#define NPC_STEP_TICKS NPC_WALK_DS_PER_TILE
 /// Ticks to wait after bumping or clicking an obstacle.
 #define NPC_OBSTACLE_SETTLE 2
 /// Return sentinel: an obstacle is clearing, so the walk waits one fire instead of sleeping.
 #define NPC_OBSTACLE_WAIT -1
 /// Deciseconds between brain fires (the subsystem `wait`).
-#define NPC_THINK_WAIT 10
+#define NPC_THINK_WAIT 4
 /// Deciseconds an unconscious (but alive) chassis may stay suspended before halting.
 #define NPC_UNCONSCIOUS_LIMIT 300
 /// Path searches a single unit may request per think.
@@ -92,8 +92,9 @@
 #define NPC_PATH_NODE_LIMIT 250
 /// Re-searches allowed when an engine route crosses an atom the body cannot cross.
 #define NPC_PATH_EXCLUDES 3
-/// Tiles an incremental walk moves per subsystem fire.
-#define NPC_STEPS_PER_TICK 2
+/// Tiles an incremental walk moves per subsystem fire: one, so the client glides tile to tile
+/// instead of skipping the middle one.
+#define NPC_STEPS_PER_TICK 1
 /// Engine path searches the NPC subsystem serves per fire.
 #define NPC_PATHS_PER_FIRE 1
 /// Ticks between job-controller latejoin scans in the dispatcher.
@@ -110,8 +111,8 @@
 #define NPC_THREAT_CLEAR_TICKS 100
 /// Longest walk command before the actor gives up and re-plans.
 #define NPC_WALK_TIMEOUT 120 SECONDS
-/// Consecutive thinks without a step before a walk fails: 120 s at NPC_THINK_WAIT
-/// (10 ds per think), matching the walk timeout budget.
+/// Consecutive thinks without a step before a walk fails: about 48 s at NPC_THINK_WAIT
+/// (4 ds per think).
 #define NPC_MAX_PATHING_FAILURES 120
 /// Reserved for deploy-scale checks; long routes are tried locally first now.
 #define NPC_LONG_PATH_DISTANCE 24
@@ -217,6 +218,8 @@
 #define NPC_DOCK_WIDE_RADIUS 2
 /// Radius around a docking port where a walkable dock-side turf is looked for.
 #define NPC_PORT_SEARCH_RADIUS 8
+/// Extra tile distance allowed when preferring a multi-exit port tile over a dead-end corner.
+#define NPC_PORT_OPEN_DETOUR 1
 /// Percent conversion for admin readouts.
 #define NPC_PERCENT 100
 /// Deciseconds between cheap claim-prune passes.
@@ -401,7 +404,9 @@
 /// Minimum distance from MULEbot to destination navbeacon so it is not dispatched to its own tile.
 #define NPC_MULE_MIN_DIST 2
 /// Thinks to confirm a MULEbot accepted a navbeacon order before falling back.
-#define NPC_MULE_VERIFY_THINKS 5
+#define NPC_MULE_VERIFY_THINKS 10
+/// Thinks the hauler may stall entering or leaving an open crate tile before it gives the crate up.
+#define NPC_HAULER_PACK_STALL_LIMIT 10
 /// Sheet count threshold triggering immediate hauler departure once output is clear.
 #define NPC_HAULER_DISPATCH_SHEETS 50
 /// Buffered sheet threshold to release partial stacks from `stacking_machine` when output is clear.
