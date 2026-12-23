@@ -3,8 +3,9 @@
 
 	Shows live NPC units (health, damaged components, cell charge, location, current job,
 	and phase) and lets authorized operators assign or clear jobs, pause or resume units, and
-	recall them to their docks. Authorized means robotics, the RD, the QM or any head of staff
-	(`req_one_access` below): the units work for several departments. Kept inside
+	recall them to their docks. Authorized means robotics, the RD, the QM or the Captain
+	(`req_one_access` below): the departments the units are built by and work for, and the
+	station's command. The other heads of staff have no say over them. Kept inside
 	code/modules/npc/ without modifying base robotics or station maps.
 
 	Access is checked three times: to open the window (`attack_hand`), on every action
@@ -33,7 +34,7 @@ var/global/list/npc_console_icon_cache = list()
 	desc = "Used to monitor autonomous cyborg units, inspect their health and location, and assign jobs."
 	icon = 'icons/obj/computer.dmi'
 	icon_state = "robot"
-	req_one_access = list(access_robotics, access_rd, access_qm, access_heads)
+	req_one_access = list(access_robotics, access_rd, access_qm, access_captain)
 	circuit = /obj/item/weapon/circuitboard/npc_manager
 	light_color = LIGHT_COLOR_PINK
 

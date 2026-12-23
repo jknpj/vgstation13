@@ -779,3 +779,51 @@
 	qdel(J.body)
 	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
+
+/// Helper: a human beside `T` holding an ID card with exactly `access`.
+/proc/npc_test_console_user(var/turf/T, var/list/access)
+	var/mob/living/carbon/human/H = new(T)
+	var/obj/item/weapon/card/id/id_card = new(H)
+	id_card.access = access
+	H.put_in_active_hand(id_card)
+	return H
+
+/// The control console answers to robotics, the RD, the QM and the Captain. A head of staff of
+/// another department, command access and all, is refused: at the door and on every action.
+/datum/unit_test/npc_console_access_roles/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/obj/machinery/computer/npc_manager/C = new(T)
+	C.stat = 0
+	var/spawn_err = npc_borg_spawn_unit(locate(T.x + 1, T.y, T.z), NPC_JOB_IDLE, TRUE)
+	if(spawn_err)
+		fail("idle npc spawn failed: [spawn_err]")
+		qdel(C)
+		npc_test_clear(T, 5)
+		return
+	var/mob/living/silicon/robot/npc_unit/U = npc_last_spawned
+	var/obj/machinery/recharge_station/npc_dock/dock = U.npc_dock
+	var/mob/living/carbon/human/captain = npc_test_console_user(locate(T.x - 1, T.y, T.z), list(access_heads, access_captain))
+	var/mob/living/carbon/human/security_head = npc_test_console_user(locate(T.x, T.y + 1, T.z), list(access_heads, access_hos))
+
+	TEST_ASSERT_EQUAL(C.allowed(security_head), FALSE, "a head of staff of another department must not have console access")
+	var/list/head_data = C.ui_data(security_head)
+	TEST_ASSERT_EQUAL(head_data["can_control"], FALSE, "a head of staff without access must be shown a read-only console")
+	TEST_ASSERT_EQUAL(C.perform_action(security_head, "pause", list("ref" = ref(U))), FALSE, "a head of staff without access must be refused the action")
+	TEST_ASSERT_EQUAL(U.npc_brain.paused, FALSE, "a refused action must not pause the unit")
+
+	TEST_ASSERT_EQUAL(C.allowed(captain), TRUE, "the Captain must have console access")
+	TEST_ASSERT_EQUAL(C.perform_action(captain, "pause", list("ref" = ref(U))), TRUE, "the Captain must be able to pause a unit")
+	TEST_ASSERT_EQUAL(U.npc_brain.paused, TRUE, "the Captain's action must pause the unit")
+
+	qdel(security_head)
+	qdel(captain)
+	npc_borg_despawn_unit(U)
+	if(dock)
+		qdel(dock)
+	qdel(C)
+	npc_test_clear(T, 5)

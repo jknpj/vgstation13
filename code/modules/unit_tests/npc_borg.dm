@@ -5421,7 +5421,7 @@
 
 	var/mob/living/carbon/human/outsider = new(T)
 	var/list/data = C.ui_data(outsider)
-	TEST_ASSERT_EQUAL(data["can_control"], FALSE, "outsider without Robotics/RD access must have read-only telemetry")
+	TEST_ASSERT_EQUAL(data["can_control"], FALSE, "outsider without console access must have read-only telemetry")
 	var/list/units_list = data["units"]
 	var/list/unit_entry = null
 	for(var/list/entry in units_list)
