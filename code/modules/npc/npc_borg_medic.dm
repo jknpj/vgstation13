@@ -112,6 +112,8 @@
 	/// Beakers this unit put into service itself (adopted while verified empty). Only these may be
 	/// taken back out of a machine with something in them; anything else is somebody's chemistry.
 	var/list/own_beakers = list()
+	/// patient -> world.time until which the unit has nothing more to give them (see `defer_patient`).
+	var/list/deferred = list()
 
 	/// Cached home-route measurement for brain recharge preemption.
 	var/return_route_len = 0
@@ -146,6 +148,7 @@
 	clone_scanner = null
 	clone_pod = null
 	clone_growing = null
+	deferred = null
 	target_morgue = null
 	patient = null
 	post_clone_patient = null
@@ -280,7 +283,7 @@
 	if(world.time < next_patient_scan)
 		return null
 	next_patient_scan = world.time + NPC_MED_SCAN_INTERVAL
-	var/mob/living/carbon/human/crit = npc_med_find_patient(body.z, brain, null)
+	var/mob/living/carbon/human/crit = npc_med_find_patient(body.z, brain, null, deferred)
 	return (crit && crit.health <= NPC_MED_CRIT_HEALTH) ? crit : null
 
 /// TRUE when the cryo cell should be restocked now. A "no" stands for `NPC_MED_CHORE_RECHECK`:
@@ -603,7 +606,7 @@
 	var/fresh_look = (world.time >= next_patient_scan) ? TRUE : FALSE
 	if(fresh_look)
 		next_patient_scan = world.time + NPC_MED_SCAN_INTERVAL
-	var/mob/living/carbon/human/best = fresh_look ? npc_med_find_patient(body.z, brain, patient) : patient
+	var/mob/living/carbon/human/best = fresh_look ? npc_med_find_patient(body.z, brain, patient, deferred) : patient
 	if(best && best.health <= NPC_MED_CRIT_HEALTH)
 		if(!patient || best != patient)
 			set_patient(best)
@@ -703,8 +706,22 @@
 	if(npc_med_total_damage(patient) >= NPC_MED_TREAT_DAMAGE && (!patient.reagents || patient.reagents.get_reagent_amount(TRICORDRAZINE) < NPC_MED_HYPO_TRICORD_TARGET))
 		set_state(MED_STATE_MANUAL)
 		return
+	defer_patient(patient)
 	release_patient()
 	set_state(MED_STATE_STANDBY)
+
+/// Triage found nothing it can do for `H` right now, though `H` still counts as needing care (awake
+/// with a fracture, medicine already at its dose, no blood to give). `H` is passed over by the
+/// unit's looks for `NPC_MED_CHORE_RECHECK`, so the next patient down and the chores get their turn.
+/// A critical patient is never passed over (`npc_med_find_patient`), which is why this is not the
+/// memory blacklist.
+/datum/npc_borg_job/medic/proc/defer_patient(var/mob/living/carbon/human/H)
+	if(!H)
+		return
+	for(var/mob/living/carbon/human/old in deferred)
+		if(old.gcDestroyed || world.time >= deferred[old])
+			deferred -= old
+	deferred[H] = world.time + NPC_MED_CHORE_RECHECK
 
 /// Reads `get_occupant_data` (`adv_med.dm:361`) and logs once if the patient carries a virus.
 /datum/npc_borg_job/medic/proc/diagnose_patient()
@@ -1107,7 +1124,7 @@
 /datum/npc_borg_job/medic/proc/st_standby()
 	if(world.time >= standby_until && world.time >= next_patient_scan)
 		next_patient_scan = world.time + NPC_MED_SCAN_INTERVAL
-		var/mob/living/carbon/human/cand = npc_med_find_patient(body.z, brain, null)
+		var/mob/living/carbon/human/cand = npc_med_find_patient(body.z, brain, null, deferred)
 		if(cand)
 			set_patient(cand)
 			set_state(MED_STATE_TRIAGE)
@@ -2020,7 +2037,7 @@
 
 	// Preempt if another critical patient arrives and the current limb is not incised.
 	if(O.open <= 0)
-		var/mob/living/carbon/human/crit = npc_med_find_patient(body.z, brain, null)
+		var/mob/living/carbon/human/crit = npc_med_find_patient(body.z, brain, null, deferred)
 		if(crit && crit != patient && crit.health <= NPC_MED_CRIT_HEALTH)
 			set_patient(crit)
 			set_state(MED_STATE_TRIAGE)

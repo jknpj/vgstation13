@@ -1522,3 +1522,56 @@
 	qdel(dead)
 	qdel(J.body)
 	npc_test_clear(T, 5)
+
+/// A patient who still counts as needing care, but for whom the unit has nothing left to do, does
+/// not hold up the chores or the next patient. Gone critical, they are seen to at once.
+/datum/unit_test/npc_med_unhelpable_patient_is_deferred/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	// Poisoned, medicine already at its dose, no machine to use: nothing more to give.
+	var/mob/living/carbon/human/stuck = new(locate(T.x - 1, T.y, T.z))
+	stuck.adjustToxLoss(NPC_MED_TREAT_DAMAGE * 4)
+	stuck.updatehealth()
+	stuck.reagents.add_reagent(TRICORDRAZINE, NPC_MED_HYPO_TRICORD_TARGET)
+	TEST_ASSERT_EQUAL(npc_med_find_patient(T.z, J.brain, null), stuck, "fixture: the patient counts as needing care")
+
+	var/thinks = 6
+	for(var/fire = 1 to thinks)
+		J.next_patient_scan = 0 // each think is a fresh look
+		J.work()
+	TEST_ASSERT_EQUAL(J.patient, null, "fixture: there is nothing to do for the patient")
+	TEST_ASSERT_EQUAL(J.cryo_backoff_until + J.pill_backoff_until > 0, TRUE, "the chores must get their turn while such a patient lies in Medbay")
+
+	var/mob/living/carbon/human/other = new(locate(T.x + 1, T.y, T.z))
+	other.adjustToxLoss(NPC_MED_TREAT_DAMAGE * 2)
+	other.updatehealth()
+	var/took_other = FALSE
+	for(var/fire = 1 to thinks)
+		J.next_patient_scan = 0
+		J.work()
+		if(J.patient == other)
+			took_other = TRUE
+			break
+	TEST_ASSERT_EQUAL(took_other, TRUE, "a less damaged patient who can be helped must not wait behind one who cannot")
+
+	J.release_patient()
+	J.set_state(MED_STATE_STANDBY)
+	stuck.adjustOxyLoss(stuck.maxHealth)
+	stuck.updatehealth()
+	TEST_ASSERT_EQUAL(stuck.health <= NPC_MED_CRIT_HEALTH, TRUE, "fixture: the first patient is now critical")
+	J.next_patient_scan = 0
+	J.work()
+	TEST_ASSERT_EQUAL(J.patient, stuck, "a passed-over patient who goes critical is taken at once")
+
+	qdel(stuck)
+	qdel(other)
+	qdel(J.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, 5)

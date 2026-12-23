@@ -360,7 +360,7 @@ var/global/npc_med_machine_index_time = 0
 	return istype(H.loc, /obj/machinery) ? TRUE : FALSE
 
 /// Highest-priority unclaimed alive patient in non-virology Medbay on `z` (CRIT first, then total damage).
-/proc/npc_med_find_patient(var/z, var/datum/npc_borg_brain/B = null, var/mob/living/carbon/human/current = null)
+/proc/npc_med_find_patient(var/z, var/datum/npc_borg_brain/B = null, var/mob/living/carbon/human/current = null, var/list/deferred = null)
 	if(!z)
 		return null
 	var/mob/living/carbon/human/best = null
@@ -384,6 +384,9 @@ var/global/npc_med_machine_index_time = 0
 		if(!stand || npc_med_is_forbidden_area(get_area(stand)))
 			continue
 		var/is_crit = (H.health <= NPC_MED_CRIT_HEALTH) ? TRUE : FALSE
+		// Somebody the unit could do nothing more for a moment ago waits their turn, unless critical.
+		if(!is_crit && deferred && world.time < deferred[H])
+			continue
 		var/dmg = npc_med_total_damage(H) + H.getCloneLoss()
 		if(!best || (is_crit && !best_crit) || (is_crit == best_crit && dmg > best_dmg))
 			best = H
