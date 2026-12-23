@@ -84,6 +84,11 @@
 	var/resolved = FALSE
 	var/next_resolve_time = 0
 	var/standby_until = 0
+	/// Earliest time the next look for patients, corpses and clone pods runs while the unit is
+	/// idle or busy with a chore. Those looks walk mob lists; they do not need to run every think.
+	var/next_patient_scan = 0
+	/// Earliest time a transfusion that found no drip or no blood is looked into again.
+	var/iv_backoff_until = 0
 	var/pipeline_tries = 0
 	var/sleeper_waits = 0
 	var/patient_scanned = FALSE
@@ -253,6 +258,35 @@
 	surgery_prev_sig = null
 	surgery_refused_for_patient = FALSE
 	surgery_retry_time = 0
+	iv_backoff_until = 0
+
+/// A critical patient to drop a chore for, looked for at most once per `NPC_MED_SCAN_INTERVAL`.
+/datum/npc_borg_job/medic/proc/find_preempting_crit()
+	if(world.time < next_patient_scan)
+		return null
+	next_patient_scan = world.time + NPC_MED_SCAN_INTERVAL
+	var/mob/living/carbon/human/crit = npc_med_find_patient(body.z, brain, null)
+	return (crit && crit.health <= NPC_MED_CRIT_HEALTH) ? crit : null
+
+/// TRUE when the cryo cell should be restocked now. A "no" stands for `NPC_MED_CHORE_RECHECK`:
+/// the check plans a recipe and can scan the room twice for a plasma source.
+/datum/npc_borg_job/medic/proc/cryo_stock_due()
+	if(world.time < cryo_backoff_until)
+		return FALSE
+	if(can_stock_cryo())
+		return TRUE
+	cryo_backoff_until = world.time + NPC_MED_CHORE_RECHECK
+	return FALSE
+
+/// The next medicine to make pills of, or null. A "nothing to make" stands for
+/// `NPC_MED_CHORE_RECHECK`: the check plans every recipe and counts the pill stock of the room.
+/datum/npc_borg_job/medic/proc/pill_batch_due()
+	if(world.time < pill_backoff_until)
+		return null
+	var/target_chem = next_pill_target()
+	if(!target_chem)
+		pill_backoff_until = world.time + NPC_MED_CHORE_RECHECK
+	return target_chem
 
 /datum/npc_borg_job/medic/proc/set_patient(var/mob/living/carbon/human/H)
 	if(H == patient)
@@ -314,6 +348,8 @@
 			cloning_console = npc_med_find_cloning_console(z, get_turf(body), brain)
 		if(cloning_console && (!clone_scanner || clone_scanner.gcDestroyed))
 			clone_scanner = npc_med_find_clone_scanner(cloning_console, corpse)
+		// Without this an idle unit past its first retry interval re-entered RESOLVE every cycle.
+		next_resolve_time = world.time + NPC_MED_RESOLVE_RETRY
 		return TRUE
 	if(resolved && world.time < next_resolve_time)
 		return FALSE
@@ -346,22 +382,22 @@
 		set_state(MED_STATE_TRIAGE)
 	// Priority (§5): a critical patient preempts pill and cryomix synthesis in the same think.
 	if(state in list(MED_STATE_PILL_PREP, MED_STATE_PILL_DISPENSE, MED_STATE_PILL_MIX, MED_STATE_PILL_MAKE, MED_STATE_PILL_GATHER, MED_STATE_PILL_DELIVER))
-		var/mob/living/carbon/human/crit = npc_med_find_patient(body.z, brain, null)
-		if(crit && crit.health <= NPC_MED_CRIT_HEALTH)
+		var/mob/living/carbon/human/crit = find_preempting_crit()
+		if(crit)
 			reset_pill_batch()
 			set_patient(crit)
 			set_state(MED_STATE_TRIAGE)
 			return
 	if(state in list(MED_STATE_CRYO_PREP, MED_STATE_CRYO_GRIND, MED_STATE_CRYO_DISPENSE, MED_STATE_CRYO_MIX, MED_STATE_CRYO_LOAD))
-		var/mob/living/carbon/human/crit = npc_med_find_patient(body.z, brain, null)
-		if(crit && crit.health <= NPC_MED_CRIT_HEALTH)
+		var/mob/living/carbon/human/crit = find_preempting_crit()
+		if(crit)
 			reset_cryo_batch()
 			set_patient(crit)
 			set_state(MED_STATE_TRIAGE)
 			return
 	if(state == MED_STATE_MORGUE)
-		var/mob/living/carbon/human/crit = npc_med_find_patient(body.z, brain, null)
-		if(crit && crit.health <= NPC_MED_CRIT_HEALTH)
+		var/mob/living/carbon/human/crit = find_preempting_crit()
+		if(crit)
 			release_corpse()
 			set_patient(crit)
 			set_state(MED_STATE_TRIAGE)
@@ -501,15 +537,14 @@
 
 	if(!best)
 		release_patient()
-		if(world.time >= cryo_backoff_until && can_stock_cryo())
+		if(cryo_stock_due())
 			set_state(MED_STATE_CRYO_PREP)
 			return
-		if(world.time >= pill_backoff_until)
-			var/target_chem = next_pill_target()
-			if(target_chem)
-				pill_target = target_chem
-				set_state(MED_STATE_PILL_PREP)
-				return
+		var/target_chem = pill_batch_due()
+		if(target_chem)
+			pill_target = target_chem
+			set_state(MED_STATE_PILL_PREP)
+			return
 		var/mob/living/carbon/human/dead_body = npc_med_find_corpse(body.z, brain, corpse, clone_scanner)
 		if(dead_body)
 			set_corpse(dead_body)
@@ -838,9 +873,13 @@
 /datum/npc_borg_job/medic/proc/can_start_iv()
 	if(!patient || patient_infected)
 		return FALSE
+	// A look that found no drip or no blood scans the room; it stands for a while.
+	if(world.time < iv_backoff_until)
+		return FALSE
 	if(!iv_drip || iv_drip.gcDestroyed || npc_med_is_forbidden_atom(iv_drip) || (iv_drip.attached && iv_drip.attached != patient))
 		iv_drip = npc_med_find_iv_drip(body.z, get_turf(patient) || home_turf, brain, patient)
 	if(!iv_drip)
+		iv_backoff_until = world.time + NPC_MED_CHORE_RECHECK
 		return FALSE
 	if(iv_drip.beaker)
 		return npc_med_container_compatible_blood(iv_drip.beaker, patient)
@@ -852,7 +891,10 @@
 	var/obj/item/weapon/gripper/chemistry/G = brain.actor.module_item(/obj/item/weapon/gripper/chemistry)
 	if(!blood_container && G && G.wrapped && npc_med_container_compatible_blood(G.wrapped, patient))
 		blood_container = G.wrapped
-	return (iv_drip && blood_container) ? TRUE : FALSE
+	if(!blood_container)
+		iv_backoff_until = world.time + NPC_MED_CHORE_RECHECK
+		return FALSE
+	return TRUE
 
 /// Loads a compatible virus-free blood container, ensures `IVDRIP_INJECTING`, and transfuses `patient`.
 /datum/npc_borg_job/medic/proc/st_iv()
@@ -944,7 +986,8 @@
 		set_state(MED_STATE_TRIAGE)
 
 /datum/npc_borg_job/medic/proc/st_standby()
-	if(world.time >= standby_until)
+	if(world.time >= standby_until && world.time >= next_patient_scan)
+		next_patient_scan = world.time + NPC_MED_SCAN_INTERVAL
 		var/mob/living/carbon/human/cand = npc_med_find_patient(body.z, brain, null)
 		if(cand)
 			set_patient(cand)
@@ -956,15 +999,14 @@
 		if(npc_med_find_corpse(body.z, brain, corpse, clone_scanner))
 			set_state(MED_STATE_TRIAGE)
 			return
-		if(world.time >= cryo_backoff_until && can_stock_cryo())
+		if(cryo_stock_due())
 			set_state(MED_STATE_CRYO_PREP)
 			return
-		if(world.time >= pill_backoff_until)
-			var/target_chem = next_pill_target()
-			if(target_chem)
-				pill_target = target_chem
-				set_state(MED_STATE_PILL_PREP)
-				return
+		var/target_chem = pill_batch_due()
+		if(target_chem)
+			pill_target = target_chem
+			set_state(MED_STATE_PILL_PREP)
+			return
 	if(world.time >= next_resolve_time)
 		set_state(MED_STATE_RESOLVE)
 		return
@@ -1002,10 +1044,15 @@
 		return null
 	var/obj/item/weapon/storage/bag/chem/bag = brain.actor.module_item(/obj/item/weapon/storage/bag/chem)
 	var/turf/anchor = get_turf(pill_table) || get_turf(chem_master) || home_turf
-	for(var/chem_id in npc_med_pill_targets())
+	var/list/targets = npc_med_pill_targets()
+	// One pass over the room counts the stock of every target.
+	var/list/stock = null
+	for(var/chem_id in targets)
 		if(!npc_med_plan_recipe(chem_id, chem_dispenser.dispensable_reagents, NPC_MED_PILL_BATCH_VOLUME, FALSE))
 			continue
-		if(npc_med_count_pills(chem_id, body.z, anchor, bag, chem_master) < NPC_MED_PILL_TARGET)
+		if(!stock)
+			stock = npc_med_count_pills_by_reagent(targets, body.z, anchor, bag, chem_master)
+		if(stock[chem_id] < NPC_MED_PILL_TARGET)
 			return chem_id
 	return null
 

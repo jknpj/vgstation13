@@ -305,3 +305,136 @@
 	qdel(D)
 	qdel(J.body)
 	npc_test_clear(T, 5)
+/// An idle medic that finds no pill to make and no cryomix to stock does not ask again on the next
+/// think: each "nothing to do" answer stands for a backoff, because the checks scan the room.
+/datum/unit_test/npc_med_idle_chore_checks_back_off/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_STANDBY)
+	var/list/chem = npc_test_med_chemistry(T, J)
+	var/obj/machinery/chem_dispenser/CD = chem[1]
+	CD.dispensable_reagents = list() // no recipe can be made: nothing to do
+	J.standby_until = 0
+	J.pill_backoff_until = 0
+	J.cryo_backoff_until = 0
+
+	J.work()
+
+	TEST_ASSERT_EQUAL(J.state, MED_STATE_STANDBY, "fixture: an idle medic with nothing to do stays on standby")
+	TEST_ASSERT_EQUAL(J.pill_backoff_until > world.time, TRUE, "a pill stock check that found nothing to make must back off")
+	TEST_ASSERT_EQUAL(J.cryo_backoff_until > world.time, TRUE, "a cryomix stock check that found nothing to do must back off")
+
+	qdel(chem[2])
+	qdel(CD)
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
+/// Re-checking an already resolved medbay pushes the next resolve out, so an idle medic does not
+/// re-enter RESOLVE every standby cycle once the first interval has passed.
+/datum/unit_test/npc_med_resolve_refreshes_retry_time/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_STANDBY)
+	J.next_resolve_time = 0
+
+	TEST_ASSERT_EQUAL(J.resolve(), TRUE, "fixture: a resolved medic stays resolved")
+	TEST_ASSERT_EQUAL(J.next_resolve_time > world.time, TRUE, "a resolve of an already resolved medbay must schedule the next one")
+
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
+/// Choosing between several machines by walking distance is charged to the unit's per-think path
+/// budget, and a unit that has spent the budget takes the nearest candidate without a search.
+/datum/unit_test/npc_med_find_machine_respects_path_budget/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/area/med_area = new /area/medical/medbay()
+	var/list/rec = list()
+	for(var/dx = -3 to 3)
+		for(var/dy = -1 to 1)
+			npc_test_make(locate(T.x + dx, T.y + dy, T.z), /turf/simulated/floor, med_area, rec)
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_STANDBY)
+	var/obj/machinery/sleeper/near = new(locate(T.x + 2, T.y, T.z))
+	near.stat = 0
+	var/obj/machinery/sleeper/far = new(locate(T.x - 3, T.y, T.z))
+	far.stat = 0
+	var/datum/npc_actor/A = J.brain.actor
+
+	A.paths_this_think = 0
+	npc_med_find_machine(/obj/machinery/sleeper, T.z, T, J.brain, TRUE)
+	TEST_ASSERT_EQUAL(A.paths_this_think, NPC_PATHS_PER_THINK, "path searches made to choose a machine must be charged to the per-think budget and stop at it")
+
+	TEST_ASSERT_EQUAL(npc_med_find_machine(/obj/machinery/sleeper, T.z, T, J.brain, TRUE), near, "out of budget, the nearest candidate is taken")
+	TEST_ASSERT_EQUAL(A.paths_this_think, NPC_PATHS_PER_THINK, "no search may run once the budget is spent")
+
+	qdel(near)
+	qdel(far)
+	qdel(J.body)
+	npc_test_restore(rec, med_area)
+	npc_test_clear(T, 5)
+
+/// A machine built after the medics' shared machine index was made is found at once.
+/datum/unit_test/npc_med_machine_index_sees_new_machine/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/area/med_area = new /area/medical/medbay()
+	var/list/rec = list()
+	for(var/dx = -1 to 1)
+		npc_test_make(locate(T.x + dx, T.y, T.z), /turf/simulated/floor, med_area, rec)
+
+	TEST_ASSERT_EQUAL(npc_med_find_machine(/obj/machinery/bodyscanner, T.z), null, "fixture: no body scanner yet")
+	var/obj/machinery/bodyscanner/first = new(locate(T.x + 1, T.y, T.z))
+	first.stat = 0
+	TEST_ASSERT_EQUAL(npc_med_find_machine(/obj/machinery/bodyscanner, T.z), first, "a machine built after the index was made must be found")
+	qdel(first)
+	var/obj/machinery/bodyscanner/second = new(locate(T.x - 1, T.y, T.z))
+	second.stat = 0
+	TEST_ASSERT_EQUAL(npc_med_find_machine(/obj/machinery/bodyscanner, T.z), second, "a machine replacing a destroyed one must be found")
+
+	qdel(second)
+	npc_test_restore(rec, med_area)
+	npc_test_clear(T, 5)
+
+/// A hauler with no crate at the outpost does not scan the whole block for one on every think.
+/datum/unit_test/npc_hauler_crate_scan_backs_off/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, NPC_HAULER_CRATE_RADIUS)
+
+	var/datum/npc_borg_job/hauler/J = npc_test_hauler(T, null, HAULER_STATE_COLLECT)
+	var/obj/machinery/mineral/stacking_machine/S = new(locate(T.x - 1, T.y, T.z))
+	J.stacker = S
+	J.work()
+	TEST_ASSERT_EQUAL(J.crate, null, "fixture: there is no crate to find")
+	TEST_ASSERT_EQUAL(J.crate_scan_retry_at > world.time, TRUE, "a crate scan that found nothing must back off")
+
+	// A crate that turns up is picked up once the backoff has run out, not before.
+	var/obj/structure/closet/crate/C = new(locate(T.x + 1, T.y, T.z))
+	J.work()
+	TEST_ASSERT_EQUAL(J.crate, null, "no new scan may run inside the backoff")
+	J.crate_scan_retry_at = world.time
+	J.work()
+	TEST_ASSERT_EQUAL(J.crate, C, "the crate is found on the first scan after the backoff")
+
+	qdel(C)
+	qdel(S)
+	qdel(J.body)
+	npc_test_clear(T, NPC_HAULER_CRATE_RADIUS)

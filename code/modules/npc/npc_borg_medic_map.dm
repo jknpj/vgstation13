@@ -116,12 +116,50 @@
 			best_same_area = same_area
 	return best
 
+/// The machine types a medic ever looks for.
+/proc/npc_med_machine_types()
+	return list(
+		/obj/machinery/sleeper,
+		/obj/machinery/bodyscanner,
+		/obj/machinery/chem_dispenser,
+		/obj/machinery/chem_master,
+		/obj/machinery/reagentgrinder,
+		/obj/machinery/iv_drip,
+		/obj/machinery/atmospherics/unary/cryo_cell,
+		/obj/machinery/optable,
+		/obj/machinery/computer/cloning
+	)
+
+var/global/list/npc_med_machine_index = null
+var/global/npc_med_machine_index_stamp = null
+var/global/npc_med_machine_index_time = 0
+
+/// Every machine in the world of a type a medic uses. `all_machines` holds every pipe on the
+/// station: walking it once per machine type, per unit, per resolve is what made a resolve cost
+/// hundreds of milliseconds. Built once for all medics and rebuilt when `all_machines` changes
+/// (machines are appended on creation, `machinery.dm:174`, so its length and newest entry tell)
+/// or after `NPC_MED_MACHINE_CACHE_TIME`. Entries can be stale; the finders still check each one.
+/proc/npc_med_machines()
+	var/count = length(all_machines)
+	var/stamp = count ? "[count]/\ref[all_machines[count]]" : "0"
+	if(npc_med_machine_index && stamp == npc_med_machine_index_stamp && world.time < npc_med_machine_index_time + NPC_MED_MACHINE_CACHE_TIME)
+		return npc_med_machine_index
+	var/list/wanted = npc_med_machine_types()
+	var/list/found = list()
+	for(var/obj/machinery/M in all_machines)
+		if(is_type_in_list(M, wanted))
+			found += M
+	npc_med_machine_index = found
+	npc_med_machine_index_stamp = stamp
+	npc_med_machine_index_time = world.time
+	return found
+
 /// Nearest powered, non-forbidden, reachable machine of `machine_type` inside non-virology Medbay on `z`.
 /proc/npc_med_find_machine(var/machine_type, var/z, var/turf/from_turf = null, var/datum/npc_borg_brain/B = null, var/skip_mancrowave = TRUE)
 	if(!machine_type || !z)
 		return null
 	var/list/candidates = list()
-	for(var/obj/machinery/M in all_machines)
+	for(var/obj/machinery/M in npc_med_machines())
 		if(!istype(M, machine_type) || M.gcDestroyed || !isturf(M.loc) || M.z != z)
 			continue
 		if(skip_mancrowave && istype(M, /obj/machinery/sleeper/mancrowave))
@@ -164,10 +202,16 @@
 				break
 		if(!inserted)
 			ranked.Add(C)
+	// Walking distance refines the straight-line order only inside the unit's per-think path
+	// budget: a resolve asks for several machine types, and a search per candidate per type in
+	// one think is what the budget exists to prevent. Out of budget, the nearest candidate stands.
 	var/obj/machinery/best = null
 	var/best_len = NPC_UNREACHABLE_DISTANCE
 	var/limit = min(length(ranked), NPC_MED_ENDPOINT_CANDIDATES)
 	for(var/i = 1 to limit)
+		if(length(ranked) < 2 || !B.actor || B.actor.paths_this_think >= NPC_PATHS_PER_THINK)
+			break
+		B.actor.paths_this_think++
 		var/obj/machinery/M = ranked[i]
 		var/turf/stand = npc_med_standable_for(M, from_turf)
 		var/list/path = stand ? npc_find_path(B.body, stand, NPC_MED_ENDPOINT_NODES, B.body) : null
@@ -182,7 +226,7 @@
 		return null
 	var/obj/machinery/iv_drip/best = null
 	var/turf/anchor = near || (B && B.body ? get_turf(B.body) : null)
-	for(var/obj/machinery/iv_drip/IV in all_machines)
+	for(var/obj/machinery/iv_drip/IV in npc_med_machines())
 		if(IV.gcDestroyed || !isturf(IV.loc) || IV.z != z)
 			continue
 		if(npc_med_is_forbidden_atom(IV) || !npc_med_is_medbay_area(get_area(IV)))
@@ -516,30 +560,46 @@ var/global/list/npc_med_reactions_by_result = null
 			best = TB
 	return best
 
+/// Adds one to `counts[id]` for every id in `counts` that pill `P` contains.
+/proc/_npc_med_tally_pill(var/obj/item/weapon/reagent_containers/pill/P, var/list/counts)
+	if(!P || P.gcDestroyed || !P.reagents)
+		return
+	for(var/id in counts)
+		if(P.reagents.has_reagent(id))
+			counts[id]++
+
+/// Counts, for every reagent in `reagent_ids` at once, the pills containing it near `anchor`, in
+/// `bag`, and in `CM?.loaded_pill_bottle`. One pass over the area for all reagents: the stock check
+/// used to scan the same block twice per reagent.
+/proc/npc_med_count_pills_by_reagent(var/list/reagent_ids, var/z, var/turf/anchor, var/obj/item/weapon/storage/bag/chem/bag = null, var/obj/machinery/chem_master/CM = null)
+	var/list/counts = list()
+	for(var/id in reagent_ids)
+		counts[id] = 0
+	if(!length(counts))
+		return counts
+	if(z && anchor)
+		for(var/obj/item/weapon/W in range(NPC_MED_PILL_STOCK_RADIUS, anchor))
+			if(W.gcDestroyed || W.z != z)
+				continue
+			if(istype(W, /obj/item/weapon/reagent_containers/pill))
+				_npc_med_tally_pill(W, counts)
+			else if(istype(W, /obj/item/weapon/storage/pill_bottle))
+				for(var/obj/item/weapon/reagent_containers/pill/P in W.contents)
+					_npc_med_tally_pill(P, counts)
+	if(CM && !CM.gcDestroyed && CM.loaded_pill_bottle)
+		for(var/obj/item/weapon/reagent_containers/pill/P in CM.loaded_pill_bottle.contents)
+			_npc_med_tally_pill(P, counts)
+	if(bag && !bag.gcDestroyed)
+		for(var/obj/item/weapon/reagent_containers/pill/P in bag.contents)
+			_npc_med_tally_pill(P, counts)
+	return counts
+
 /// Counts pills containing `reagent_id` near `anchor`, in `bag`, and in `CM?.loaded_pill_bottle`.
 /proc/npc_med_count_pills(var/reagent_id, var/z, var/turf/anchor, var/obj/item/weapon/storage/bag/chem/bag = null, var/obj/machinery/chem_master/CM = null)
 	if(!reagent_id)
 		return 0
-	var/count = 0
-	if(z && anchor)
-		for(var/obj/item/weapon/reagent_containers/pill/P in range(NPC_MED_PILL_STOCK_RADIUS, anchor))
-			if(!P.gcDestroyed && P.z == z && P.reagents && P.reagents.has_reagent(reagent_id))
-				count++
-		for(var/obj/item/weapon/storage/pill_bottle/PB in range(NPC_MED_PILL_STOCK_RADIUS, anchor))
-			if(PB.gcDestroyed || PB.z != z)
-				continue
-			for(var/obj/item/weapon/reagent_containers/pill/P in PB.contents)
-				if(!P.gcDestroyed && P.reagents && P.reagents.has_reagent(reagent_id))
-					count++
-	if(CM && !CM.gcDestroyed && CM.loaded_pill_bottle)
-		for(var/obj/item/weapon/reagent_containers/pill/P in CM.loaded_pill_bottle.contents)
-			if(!P.gcDestroyed && P.reagents && P.reagents.has_reagent(reagent_id))
-				count++
-	if(bag && !bag.gcDestroyed)
-		for(var/obj/item/weapon/reagent_containers/pill/P in bag.contents)
-			if(!P.gcDestroyed && P.reagents && P.reagents.has_reagent(reagent_id))
-				count++
-	return count
+	var/list/counts = npc_med_count_pills_by_reagent(list(reagent_id), z, anchor, bag, CM)
+	return counts[reagent_id]
 
 /*
 	Phase 3: Cryo cell and plasma catalyst discovery.
@@ -578,7 +638,7 @@ var/global/list/npc_med_reactions_by_result = null
 	var/best_cold = FALSE
 	var/best_plumbed = FALSE
 	var/best_stocked = FALSE
-	for(var/obj/machinery/atmospherics/unary/cryo_cell/C in all_machines)
+	for(var/obj/machinery/atmospherics/unary/cryo_cell/C in npc_med_machines())
 		if(C.gcDestroyed || !isturf(C.loc) || C.z != z)
 			continue
 		if(C.stat & (NOPOWER|BROKEN|FORCEDISABLE))
@@ -693,7 +753,7 @@ var/global/list/npc_med_reactions_by_result = null
 		return null
 	var/obj/machinery/optable/best = null
 	var/best_tier = 0
-	for(var/obj/machinery/optable/OT in all_machines)
+	for(var/obj/machinery/optable/OT in npc_med_machines())
 		if(OT.gcDestroyed || !isturf(OT.loc) || OT.z != z)
 			continue
 		if(OT.stat & (BROKEN|FORCEDISABLE))
@@ -969,7 +1029,7 @@ var/global/list/npc_med_reactions_by_result = null
 		return null
 	var/obj/machinery/computer/cloning/best = null
 	var/best_linked = FALSE
-	for(var/obj/machinery/computer/cloning/C in all_machines)
+	for(var/obj/machinery/computer/cloning/C in npc_med_machines())
 		if(C.gcDestroyed || !isturf(C.loc) || C.z != z)
 			continue
 		if(C.stat & (NOPOWER|BROKEN|FORCEDISABLE))

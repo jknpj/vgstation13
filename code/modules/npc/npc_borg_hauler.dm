@@ -68,6 +68,8 @@
 	var/next_resolve_time = 0
 	var/last_collected_at = 0
 	var/stacker_release_retry_at = 0
+	/// Earliest time the outpost is scanned for a crate again after a scan found none.
+	var/crate_scan_retry_at = 0
 	var/pull_failures = 0
 	var/list/warned = list()
 	var/recharge_unblocks = 0
@@ -403,11 +405,13 @@
 		return
 
 	validate_crate()
-	if(!crate)
+	if(!crate && world.time >= crate_scan_retry_at)
 		var/turf/crate_anchor = output_turf || outpost_turf
 		crate = npc_find_crate_near(crate_anchor, outpost_z, NPC_HAULER_CRATE_RADIUS, brain, FALSE, FALSE)
 		if(crate)
 			npc_claim_box(crate, brain)
+		else
+			crate_scan_retry_at = world.time + NPC_HAULER_CRATE_RESCAN
 	if(crate && crate.opened)
 		set_state(HAULER_STATE_PACK)
 		return

@@ -399,6 +399,8 @@
 #define NPC_HAULER_SHEET_RADIUS 4
 /// Scan radius for unclaimed usable crates at outpost or station.
 #define NPC_HAULER_CRATE_RADIUS 20
+/// Deciseconds a "no crate here" answer stands before the 41x41 block is scanned again.
+#define NPC_HAULER_CRATE_RESCAN 50
 /// Scan radius on station z-level for idle MULEbots.
 #define NPC_HAULER_MULE_RADIUS 40
 /// Minimum distance from MULEbot to destination navbeacon so it is not dispatched to its own tile.
@@ -458,6 +460,15 @@
 
 /// Re-resolution retry interval for missing medbay machines (deciseconds).
 #define NPC_MED_RESOLVE_RETRY 300
+/// Longest the shared index of medic machine types is trusted without a rebuild (deciseconds).
+/// It is rebuilt at once when a machine is created or destroyed; this only bounds a missed change.
+#define NPC_MED_MACHINE_CACHE_TIME 600
+/// Deciseconds between looks for patients, corpses and clone pods by a unit that is idle or busy
+/// with a chore: a critical patient waits at most this much longer than one think.
+#define NPC_MED_SCAN_INTERVAL 20
+/// Deciseconds a "nothing to do" answer from a chore check (pill stock, cryomix stock, transfusion
+/// supplies) stands before the room is scanned again.
+#define NPC_MED_CHORE_RECHECK 150
 /// Top medbay machine candidates ranked by walking route length.
 #define NPC_MED_ENDPOINT_CANDIDATES 3
 /// Local A* node budget for ranking medbay machines.
