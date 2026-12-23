@@ -174,6 +174,11 @@
 	var/mob/living/carbon/human/H = new(locate(T.x + 1, T.y, T.z))
 	H.adjustBruteLoss(120)
 	H.updatehealth()
+	// Brute is spread over random limbs and what a limb cannot hold is lost: about one patient in a
+	// hundred is left above zero. Suffocation tops the damage up so the fixture is always critical.
+	if(H.health >= NPC_MED_CRIT_HEALTH)
+		H.adjustOxyLoss(H.health - NPC_MED_CRIT_HEALTH + NPC_MED_TREAT_DAMAGE)
+		H.updatehealth()
 	if(H.health >= NPC_MED_CRIT_HEALTH)
 		fail("test patient should start in critical condition")
 
