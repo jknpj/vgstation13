@@ -116,19 +116,6 @@
 			best_same_area = same_area
 	return best
 
-/// The machine types a medic ever looks for.
-/proc/npc_med_machine_types()
-	return list(
-		/obj/machinery/sleeper,
-		/obj/machinery/bodyscanner,
-		/obj/machinery/chem_dispenser,
-		/obj/machinery/chem_master,
-		/obj/machinery/reagentgrinder,
-		/obj/machinery/iv_drip,
-		/obj/machinery/atmospherics/unary/cryo_cell,
-		/obj/machinery/optable,
-		/obj/machinery/computer/cloning
-	)
 
 var/global/list/npc_med_machine_index = null
 var/global/npc_med_machine_index_stamp = null
@@ -139,16 +126,32 @@ var/global/npc_med_machine_index_time = 0
 /// hundreds of milliseconds. Built once for all medics and rebuilt when `all_machines` changes
 /// (machines are appended on creation, `machinery.dm:174`, so its length and newest entry tell)
 /// or after `NPC_MED_MACHINE_CACHE_TIME`. Entries can be stale; the finders still check each one.
+/// One typed loop per machine type a medic looks for: the engine filters a typed loop itself,
+/// where a type test per machine in DM code took over a hundred milliseconds on a full station.
 /proc/npc_med_machines()
 	var/count = length(all_machines)
 	var/stamp = count ? "[count]/\ref[all_machines[count]]" : "0"
 	if(npc_med_machine_index && stamp == npc_med_machine_index_stamp && world.time < npc_med_machine_index_time + NPC_MED_MACHINE_CACHE_TIME)
 		return npc_med_machine_index
-	var/list/wanted = npc_med_machine_types()
 	var/list/found = list()
-	for(var/obj/machinery/M in all_machines)
-		if(is_type_in_list(M, wanted))
-			found += M
+	for(var/obj/machinery/sleeper/M in all_machines)
+		found += M
+	for(var/obj/machinery/bodyscanner/M in all_machines)
+		found += M
+	for(var/obj/machinery/chem_dispenser/M in all_machines)
+		found += M
+	for(var/obj/machinery/chem_master/M in all_machines)
+		found += M
+	for(var/obj/machinery/reagentgrinder/M in all_machines)
+		found += M
+	for(var/obj/machinery/iv_drip/M in all_machines)
+		found += M
+	for(var/obj/machinery/atmospherics/unary/cryo_cell/M in all_machines)
+		found += M
+	for(var/obj/machinery/optable/M in all_machines)
+		found += M
+	for(var/obj/machinery/computer/cloning/M in all_machines)
+		found += M
 	npc_med_machine_index = found
 	npc_med_machine_index_stamp = stamp
 	npc_med_machine_index_time = world.time
