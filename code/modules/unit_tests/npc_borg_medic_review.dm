@@ -1123,3 +1123,130 @@
 	qdel(J.body)
 	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
+
+/// Helper: a closed morgue north-west of `T` whose tray slides out onto the tile north of `T`, set
+/// as `J`'s morgue. A unit on `T` reaches both the morgue and the tray.
+/proc/npc_test_med_morgue(var/turf/T, var/datum/npc_borg_job/medic/J)
+	var/obj/structure/morgue/MG = new(locate(T.x - 1, T.y + 1, T.z))
+	MG.dir = EAST
+	J.target_morgue = MG
+	return MG
+
+/// A corpse that will not go onto the tray (anchored here) is tried a few times and then given up:
+/// the claim is dropped, the corpse is left alone for a while and the empty tray is pushed back in.
+/datum/unit_test/npc_med_corpse_tray_drag_gives_up/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/obj/structure/morgue/MG = npc_test_med_morgue(T, J)
+	var/mob/living/carbon/human/dead = new(locate(T.x + 1, T.y + 1, T.z))
+	dead.death()
+	dead.anchored = TRUE
+	J.set_corpse(dead)
+	J.target_morgue = MG
+	J.set_state(MED_STATE_MORGUE)
+
+	var/thinks = NPC_MED_CORPSE_STEP_TRIES * 4
+	for(var/fire = 1 to thinks)
+		J.work()
+		if(!J.corpse)
+			break
+
+	TEST_ASSERT_EQUAL(J.corpse, null, "a corpse that will not go onto the tray must be given up")
+	TEST_ASSERT_EQUAL(J.state, MED_STATE_STANDBY, "the unit stands by after giving the corpse up")
+	TEST_ASSERT_EQUAL(J.brain.memory.is_blacklisted(dead) ? TRUE : FALSE, TRUE, "the corpse must be left alone for a while")
+	TEST_ASSERT_EQUAL(isturf(dead.loc), TRUE, "the corpse stays where it was")
+	TEST_ASSERT_EQUAL(MG.connected, null, "the empty tray must be pushed back in")
+
+	qdel(dead)
+	if(MG.connected)
+		qdel(MG.connected)
+	qdel(MG)
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
+/// A corpse the tray will not take in when it closes (anchored here) is not opened and shut on for
+/// good: after a few closes the unit gives it up.
+/datum/unit_test/npc_med_corpse_tray_close_gives_up/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/obj/structure/morgue/MG = npc_test_med_morgue(T, J)
+	MG.open_up()
+	TEST_ASSERT_EQUAL(!!MG.connected, TRUE, "fixture: the tray is out")
+	var/mob/living/carbon/human/dead = new(locate(T.x + 1, T.y + 1, T.z))
+	dead.death()
+	dead.forceMove(MG.connected.loc)
+	dead.anchored = TRUE
+	J.set_corpse(dead)
+	J.target_morgue = MG
+	J.set_state(MED_STATE_MORGUE)
+
+	var/closes = 0
+	var/thinks = NPC_MED_CORPSE_STEP_TRIES * 6
+	for(var/fire = 1 to thinks)
+		var/was_open = MG.connected ? TRUE : FALSE
+		J.work()
+		if(was_open && !MG.connected)
+			closes++
+		if(!J.corpse)
+			break
+
+	TEST_ASSERT_EQUAL(J.corpse, null, "a corpse the tray will not take in must be given up")
+	TEST_ASSERT_EQUAL(closes <= NPC_MED_CORPSE_STEP_TRIES, TRUE, "the tray must not be shut more than [NPC_MED_CORPSE_STEP_TRIES] times (was [closes])")
+	TEST_ASSERT_EQUAL(isturf(dead.loc), TRUE, "the corpse stays where it was")
+
+	qdel(dead)
+	if(MG.connected)
+		qdel(MG.connected)
+	qdel(MG)
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
+/// The tray is not shut on a corpse while somebody else is lying on it: closing takes in everything
+/// loose on the tile.
+/datum/unit_test/npc_med_tray_not_shut_on_bystander/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/obj/structure/morgue/MG = npc_test_med_morgue(T, J)
+	var/turf/tray_turf = locate(T.x, T.y + 1, T.z)
+	MG.open_up()
+	TEST_ASSERT_EQUAL(!!MG.connected, TRUE, "fixture: the tray is out")
+	var/mob/living/carbon/human/dead = new(locate(T.x + 1, T.y + 1, T.z))
+	dead.death()
+	dead.forceMove(tray_turf)
+	var/mob/living/carbon/human/bystander = new(locate(T.x + 1, T.y + 1, T.z))
+	bystander.forceMove(tray_turf)
+	J.set_corpse(dead)
+	J.target_morgue = MG
+	J.set_state(MED_STATE_MORGUE)
+
+	var/thinks = NPC_MED_CORPSE_STEP_TRIES * 4
+	for(var/fire = 1 to thinks)
+		J.work()
+		if(!J.corpse)
+			break
+
+	TEST_ASSERT_EQUAL(bystander.loc, tray_turf, "a living person on the tray must not be shut into the morgue")
+	TEST_ASSERT_EQUAL(J.corpse, null, "the unit gives the corpse up rather than wait at the tray for good")
+
+	qdel(bystander)
+	qdel(dead)
+	if(MG.connected)
+		qdel(MG.connected)
+	qdel(MG)
+	qdel(J.body)
+	npc_test_clear(T, 5)

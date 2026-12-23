@@ -591,6 +591,10 @@
 #define NPC_MED_CLONE_RETRY 100
 /// Deciseconds watching an active clone pod before yielding and reporting once.
 #define NPC_MED_CLONE_TIMEOUT 1800
+/// Attempts one corpse-handling action (a drag into the scanner or onto the tray, a tray click)
+/// gets before the corpse is given up. These actions take effect at once, so the first attempt
+/// either works or never will; the spare ones cover a think lost to the unit's action delay.
+#define NPC_MED_CORPSE_STEP_TRIES 5
 /// Biomass required per clone cycle (`CLONE_BIOMASS` in `cloning.dm:6`).
 #define NPC_MED_CLONE_BIOMASS 150
 /// Search radius for freshly ejected clones near `pod.output_turf()` / scanner.

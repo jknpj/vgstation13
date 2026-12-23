@@ -76,6 +76,9 @@
 	var/clone_next_scan_time = 0
 	var/clone_scan_waiting = FALSE
 	var/clone_wait_start = 0
+	/// The corpse-handling action being attempted (text, see `corpse_step_spent`), and how often.
+	var/corpse_step = null
+	var/corpse_step_tries = 0
 	/// Earliest time the unit goes back to stand by a pod it stopped waiting on.
 	var/clone_rejoin_time = 0
 	var/clone_target_ckey = null
@@ -412,6 +415,7 @@
 	if(state == MED_STATE_MORGUE)
 		var/mob/living/carbon/human/crit = find_preempting_crit()
 		if(crit)
+			leave_tray()
 			release_corpse()
 			set_patient(crit)
 			set_state(MED_STATE_TRIAGE)
@@ -2027,6 +2031,8 @@
 		npc_release_box(corpse, brain)
 	corpse = null
 	target_morgue = null
+	corpse_step = null
+	corpse_step_tries = 0
 	clone_scan_tries = 0
 	clone_next_scan_time = 0
 	clone_scan_waiting = FALSE
@@ -2041,6 +2047,36 @@
 	if(corpse)
 		pipeline_tries = 0
 		npc_claim_box(corpse, brain)
+
+/// Counts one attempt at `step`, a corpse-handling action whose effect only shows on the next
+/// think (a drag into the scanner or onto the tray, a tray click). Returns TRUE when the action has
+/// had `NPC_MED_CORPSE_STEP_TRIES` attempts without getting anywhere: the corpse is then given up
+/// and the unit stands by. The game refuses these actions silently, for an anchored or buckled
+/// corpse for one, so without the count the unit would repeat them for good.
+/datum/npc_borg_job/medic/proc/corpse_step_spent(var/step)
+	if(corpse_step != step)
+		corpse_step = step
+		corpse_step_tries = 0
+	corpse_step_tries++
+	if(corpse_step_tries <= NPC_MED_CORPSE_STEP_TRIES)
+		return FALSE
+	warn_once("corpse_step_[ref(corpse)]", "could not [step] in [NPC_MED_CORPSE_STEP_TRIES] attempts; leaving [corpse.name] where it is.")
+	leave_tray()
+	give_up_corpse()
+	standby_until = world.time + NPC_MED_STANDBY_TIME
+	set_state(MED_STATE_STANDBY)
+	return TRUE
+
+/// Pushes back in the morgue tray the unit pulled out, when it is within reach and nobody is on
+/// it: an open tray is dense and would block the way until some later corpse reused it. One click,
+/// no walking; a tray with anybody on it is left open.
+/datum/npc_borg_job/medic/proc/leave_tray()
+	if(!target_morgue || target_morgue.gcDestroyed || !target_morgue.connected)
+		return
+	var/obj/structure/m_tray/tray = target_morgue.connected
+	if(!npc_in_reach(body, tray) || (locate(/mob/living) in tray.loc))
+		return
+	brain.actor.api_click_empty(tray)
 
 /// Lets go of a corpse the unit cannot deal with and leaves it alone for `NPC_BLACKLIST_TIME`, so
 /// that the same failure is not walked into again at once and another unit or the crew may take it.
@@ -2090,6 +2126,8 @@
 				return
 			if(!walk_to_interact(clone_scanner) && walk_has_no_route())
 				pipeline_fail("no route to DNA scanner")
+			return
+		if(corpse_step_spent("put the corpse into the DNA scanner"))
 			return
 		brain.actor.api_drag_into(clone_scanner, corpse)
 		return
@@ -2293,11 +2331,15 @@
 				if(!walk_to_interact(cloning_console) && walk_has_no_route())
 					pipeline_fail("no route to unlock DNA scanner")
 				return
+			if(corpse_step_spent("unlock the DNA scanner"))
+				return
 			brain.actor.api_ui(cloning_console, list("lock" = "\ref[clone_scanner]"))
 			return
 		if(!npc_in_reach(body, clone_scanner))
 			if(!walk_to_interact(clone_scanner) && walk_has_no_route())
 				pipeline_fail("no route to eject corpse from DNA scanner")
+			return
+		if(corpse_step_spent("take the corpse out of the DNA scanner"))
 			return
 		var/turf/eject_turf = npc_med_standable_for(clone_scanner, body) || get_turf(body)
 		if(eject_turf && !npc_med_is_forbidden_area(get_area(eject_turf)))
@@ -2349,6 +2391,8 @@
 			if(!walk_to_interact(target_morgue.connected) && walk_has_no_route())
 				pipeline_fail("no route to morgue tray")
 			return
+		if(corpse_step_spent("put the corpse on the morgue tray"))
+			return
 		brain.actor.api_drag_into(target_morgue.connected, corpse)
 		return
 
@@ -2357,6 +2401,13 @@
 			pipeline_fail("no route to close morgue tray")
 		return
 
+	// Closing takes in everything loose on the tray's tile (`morgue.dm:144-150`), and leaves out a
+	// corpse that is anchored. Both are counted, so the tray is not opened and shut for good.
+	if(corpse_step_spent("close the morgue tray on the corpse"))
+		return
+	for(var/mob/living/other in target_morgue.connected.loc)
+		if(other != corpse)
+			return // somebody is lying on the tray: they are not to be shut in with the corpse
 	brain.actor.api_click_empty(target_morgue.connected)
 	if(corpse.loc == target_morgue)
 		release_corpse()
