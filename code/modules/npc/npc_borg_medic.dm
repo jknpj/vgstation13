@@ -76,6 +76,8 @@
 	var/clone_next_scan_time = 0
 	var/clone_scan_waiting = FALSE
 	var/clone_wait_start = 0
+	/// The clone seen growing in `clone_pod`: the mob the pod will put out.
+	var/mob/living/carbon/human/clone_growing = null
 	/// The corpse-handling action being attempted (text, see `corpse_step_spent`), and how often.
 	var/corpse_step = null
 	var/corpse_step_tries = 0
@@ -137,6 +139,7 @@
 	cloning_console = null
 	clone_scanner = null
 	clone_pod = null
+	clone_growing = null
 	target_morgue = null
 	patient = null
 	post_clone_patient = null
@@ -2157,10 +2160,8 @@
 	if(world.time < clone_next_scan_time)
 		return
 
-	if(!clone_scanner.locked)
-		brain.actor.api_ui(cloning_console, list("lock" = "\ref[clone_scanner]"))
-		return
-
+	// The scan does not need the scanner locked (`computer/cloning.dm:255-267`), and a locked
+	// scanner would keep the corpse shut in for the whole of the clone's growth.
 	if(brain.actor.api_ui(cloning_console, list("scan" = "\ref[clone_scanner]")))
 		clone_scan_waiting = TRUE
 
@@ -2177,7 +2178,7 @@
 		set_state(MED_STATE_TRIAGE)
 		return
 	if(!cloning_console || cloning_console.gcDestroyed || (cloning_console.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
-		set_state(MED_STATE_TRIAGE)
+		set_state(MED_STATE_MORGUE)
 		return
 	if(!npc_in_reach(body, cloning_console))
 		if(!walk_to_interact(cloning_console) && walk_has_no_route())
@@ -2193,10 +2194,7 @@
 	if(!ready_pod)
 		if(npc_med_find_clone_pod(cloning_console, FALSE, TRUE))
 			warn_once("clone_biomass_[ref(cloning_console)]", "cloning pod has insufficient biomass (< [NPC_MED_CLONE_BIOMASS]); human restock required.")
-		if(corpse)
-			set_state(MED_STATE_MORGUE)
-		else
-			set_state(MED_STATE_TRIAGE)
+		set_state(MED_STATE_MORGUE)
 		return
 
 	// The pod would refuse this record (`growclone`): asking anyway only wears the console out.
@@ -2222,16 +2220,14 @@
 		return
 
 	warn_once("clone_start_[ref(R)]", "cloning console refused to start clone for [clone_target_name ? clone_target_name : "record"].")
-	if(corpse)
-		set_state(MED_STATE_MORGUE)
-	else
-		set_state(MED_STATE_TRIAGE)
+	set_state(MED_STATE_MORGUE)
 
 /// Ends a wait at the clone pod: the pod and the wait's start time are forgotten, so that a later
 /// wait starts its own clock. With `leave_pod_alone` the unit does not come back to the pod for
 /// another `NPC_MED_CLONE_TIMEOUT`: it has other patients and chores, and the pod finishes alone.
 /datum/npc_borg_job/medic/proc/end_clone_wait(var/leave_pod_alone = FALSE)
 	clone_pod = null
+	clone_growing = null
 	clone_wait_start = 0
 	if(leave_pod_alone)
 		clone_rejoin_time = world.time + NPC_MED_CLONE_TIMEOUT
@@ -2257,23 +2253,20 @@
 
 	if(length(clone_pod.occupants) > 0 || clone_pod.working)
 		if(length(clone_pod.occupants))
-			var/mob/living/O = clone_pod.occupants[1]
-			if(O && !clone_target_name)
-				clone_target_name = O.real_name
+			var/mob/living/carbon/human/O = clone_pod.occupants[1]
+			if(istype(O))
+				clone_growing = O
 		if(world.time >= clone_wait_start + NPC_MED_CLONE_TIMEOUT)
 			warn_once("clone_timeout_[ref(clone_pod)]", "clone pod wait timed out; pod will finish on its own.")
 			end_clone_wait(TRUE)
 			set_state(MED_STATE_TRIAGE)
 		return
 
-	// Pod auto-ejected: locate the newly cloned human near `output_turf()`.
-	var/mob/living/carbon/human/found_clone = null
-	for(var/mob/living/carbon/human/H in range(NPC_MED_CLONE_SCAN_RADIUS, watch_turf))
-		if(!H || H.gcDestroyed || H.z != body.z || npc_med_is_forbidden_atom(H))
-			continue
-		if(H.times_cloned > 0 || (clone_target_name && H.real_name == clone_target_name) || (clone_target_ckey && H.ckey == clone_target_ckey))
-			found_clone = H
-			break
+	// Pod auto-ejected: the clone is the very mob the unit watched grow in it, wherever it has got
+	// to. Nobody else is taken for it, whatever their name or however often they were cloned.
+	var/mob/living/carbon/human/found_clone = clone_growing
+	if(found_clone && (found_clone.gcDestroyed || !isturf(found_clone.loc) || found_clone.z != body.z || npc_med_is_forbidden_atom(found_clone)))
+		found_clone = null
 	if(found_clone)
 		post_clone_patient = found_clone
 		end_clone_wait()

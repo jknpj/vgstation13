@@ -1250,3 +1250,79 @@
 	qdel(MG)
 	qdel(J.body)
 	npc_test_clear(T, 5)
+
+/// The clone the unit tends after a pod empties is the mob it watched grow there. Somebody else
+/// standing by the pod who was cloned earlier in the round is not taken for it.
+/datum/unit_test/npc_med_post_clone_is_the_pods_clone/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/list/cloning = npc_test_med_cloning(T, J)
+	var/obj/machinery/cloning/clonepod/POD = cloning[2]
+	var/mob/living/carbon/human/clone = npc_test_med_growing_clone(POD, J)
+	var/mob/living/carbon/human/veteran = new(locate(T.x, T.y + 1, T.z))
+	veteran.times_cloned = 1
+	J.work()
+	TEST_ASSERT_EQUAL(J.state, MED_STATE_CLONE_WAIT, "fixture: the unit waits at the pod")
+
+	// The pod empties, but its clone does not come out alive and whole: it is gone.
+	POD.occupants.Cut()
+	POD.working = FALSE
+	POD.locked = FALSE
+	qdel(clone)
+	J.work()
+
+	TEST_ASSERT_EQUAL(J.post_clone_patient, null, "somebody cloned earlier must not be taken for the pod's clone")
+	TEST_ASSERT_EQUAL(J.state == MED_STATE_POST_CLONE, FALSE, "with the pod's clone gone there is no post-clone care to give")
+
+	qdel(veteran)
+	qdel(POD)
+	qdel(cloning[1])
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
+/// The unit scans a corpse without locking the DNA scanner: the scan does not need the lock, and
+/// a locked scanner keeps the corpse shut in.
+/datum/unit_test/npc_med_clone_scan_leaves_scanner_unlocked/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/obj/machinery/computer/cloning/CC = new(locate(T.x + 1, T.y, T.z))
+	CC.stat = 0
+	var/obj/machinery/dna_scannernew/SC = new(locate(T.x + 2, T.y, T.z))
+	SC.stat = 0
+	CC.updatemodules()
+	var/mob/living/carbon/human/dead = new(locate(T.x + 1, T.y + 1, T.z))
+	dead.death()
+	dead.mind = new /datum/mind()
+	J.cloning_console = CC
+	J.clone_scanner = SC
+	J.set_corpse(dead)
+	J.set_state(MED_STATE_CLONE_SCAN)
+
+	var/thinks = 40
+	for(var/fire = 1 to thinks)
+		J.work()
+		if(CC.loading || J.clone_scan_waiting)
+			break
+
+	TEST_ASSERT_EQUAL(SC.occupant, dead, "fixture: the corpse is in the scanner")
+	TEST_ASSERT_EQUAL(J.clone_scan_waiting, TRUE, "fixture: the scan was asked for")
+	TEST_ASSERT_EQUAL(SC.locked ? TRUE : FALSE, FALSE, "the scanner must not be locked for a scan")
+
+	CC.loading = 0
+	SC.occupant = null
+	dead.mind = null
+	qdel(dead)
+	qdel(SC)
+	qdel(CC)
+	qdel(J.body)
+	npc_test_clear(T, 5)

@@ -595,10 +595,10 @@
 /// gets before the corpse is given up. These actions take effect at once, so the first attempt
 /// either works or never will; the spare ones cover a think lost to the unit's action delay.
 #define NPC_MED_CORPSE_STEP_TRIES 5
-/// Biomass required per clone cycle (`CLONE_BIOMASS` in `cloning.dm:6`).
-#define NPC_MED_CLONE_BIOMASS 150
-/// Search radius for freshly ejected clones near `pod.output_turf()` / scanner.
-#define NPC_MED_CLONE_SCAN_RADIUS 20
+/// Biomass required per clone cycle: the game's own figure (`code/modules/medical/cloning.dm:6`),
+/// which is compiled before any file that uses this name. If the game drops or renames it the
+/// build fails here instead of the unit working from a stale copy.
+#define NPC_MED_CLONE_BIOMASS CLONE_BIOMASS
 /// Read-only corpse cloning eligibility classifications (`computer/cloning.dm:415-462`).
 #define NPC_MED_CORPSE_INELIGIBLE "ineligible"
 #define NPC_MED_CORPSE_NO_CLIENT "no_client"
