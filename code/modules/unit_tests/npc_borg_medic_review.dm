@@ -469,3 +469,51 @@
 	qdel(CD)
 	qdel(J.body)
 	npc_test_clear(T, 5)
+/// Helper: a powered sleeper north of `T` stocked with the usual chemicals, set as `J`'s sleeper.
+/proc/npc_test_med_sleeper(var/turf/T, var/datum/npc_borg_job/medic/J)
+	var/obj/machinery/sleeper/SL = new(locate(T.x, T.y + 1, T.z))
+	SL.stat = 0
+	SL.available_options = list(INAPROVALINE = "Inaprovaline", BICARIDINE = "Bicaridine", KELOTANE = "Kelotane", ANTI_TOXIN = "Anti-Toxin")
+	SL.crit_injectables = list(INAPROVALINE)
+	J.sleeper = SL
+	return SL
+
+/// Somebody hurt but up and about is never pulled or put into a machine; once they lie down the
+/// sleeper is an option again.
+/datum/unit_test/npc_med_conscious_patient_not_hauled/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/obj/machinery/sleeper/SL = npc_test_med_sleeper(T, J)
+	var/mob/living/carbon/human/H = new(locate(T.x + 1, T.y, T.z))
+	// Toxin damage: nothing to bandage, so the choice is between the sleeper and care on the spot.
+	H.adjustToxLoss(NPC_MED_TREAT_DAMAGE + NPC_MED_SLEEPER_DONE_DAMAGE)
+	H.updatehealth()
+	TEST_ASSERT_EQUAL(H.stat == CONSCIOUS && !H.lying, TRUE, "fixture: the patient is conscious and standing")
+	J.set_patient(H)
+	J.patient_scanned = TRUE
+
+	var/hauled = FALSE
+	for(var/fire = 1 to 20)
+		J.work()
+		if(J.body.pulling == H || H.loc == SL || J.state == MED_STATE_SLEEPER)
+			hauled = TRUE
+			break
+	TEST_ASSERT_EQUAL(hauled, FALSE, "a conscious, standing patient must never be pulled or put into a machine")
+
+	H.lying = TRUE
+	H.resting = TRUE
+	J.set_patient(H)
+	J.patient_scanned = TRUE
+	J.set_state(MED_STATE_TRIAGE)
+	J.work()
+	TEST_ASSERT_EQUAL(J.state, MED_STATE_SLEEPER, "a patient lying down may be taken to the sleeper")
+
+	qdel(SL)
+	qdel(H)
+	qdel(J.body)
+	npc_test_clear(T, 5)

@@ -568,7 +568,7 @@
 		if(!npc_med_cryo_is_cold(cryo_cell))
 			warn_once("cryo_warm_[ref(cryo_cell)]", "refused warm cryo cell [cryo_cell.name] (freezer/gas setup out of scope).")
 			cryo_refused_for_patient = TRUE
-		else if(npc_med_cryo_mix_volume(cryo_cell) > 0 && (!cryo_cell.occupant || cryo_cell.occupant == patient))
+		else if(npc_med_cryo_mix_volume(cryo_cell) > 0 && (!cryo_cell.occupant || cryo_cell.occupant == patient) && npc_med_patient_can_be_moved(patient))
 			set_state(MED_STATE_CRYO_ON)
 			return
 	if(!surgery_refused_for_patient && npc_med_find_surgery_limb(patient))
@@ -585,12 +585,15 @@
 		if(can_start_iv())
 			set_state(MED_STATE_IV)
 			return
-	if(sleeper && !sleeper.gcDestroyed && !(sleeper.stat & (NOPOWER|BROKEN|FORCEDISABLE)) && (!sleeper.occupant || sleeper.occupant == patient) && (!sleeper_crit_refused || patient.health >= NPC_MED_CRIT_HEALTH) && npc_med_total_damage(patient) >= NPC_MED_SLEEPER_DONE_DAMAGE)
+	if(sleeper && !sleeper.gcDestroyed && !(sleeper.stat & (NOPOWER|BROKEN|FORCEDISABLE)) && (!sleeper.occupant || sleeper.occupant == patient) && (!sleeper_crit_refused || patient.health >= NPC_MED_CRIT_HEALTH) && npc_med_total_damage(patient) >= NPC_MED_SLEEPER_DONE_DAMAGE && npc_med_patient_can_be_moved(patient))
 		set_state(MED_STATE_SLEEPER)
 		return
-	if(!cryo_refused_for_patient && cryo_cell && !cryo_cell.gcDestroyed && npc_med_cryo_is_cold(cryo_cell) && npc_med_cryo_mix_volume(cryo_cell) > 0 && (!cryo_cell.occupant || cryo_cell.occupant == patient) && npc_med_total_damage(patient) >= NPC_MED_TREAT_DAMAGE)
+	if(!cryo_refused_for_patient && cryo_cell && !cryo_cell.gcDestroyed && npc_med_cryo_is_cold(cryo_cell) && npc_med_cryo_mix_volume(cryo_cell) > 0 && (!cryo_cell.occupant || cryo_cell.occupant == patient) && npc_med_total_damage(patient) >= NPC_MED_TREAT_DAMAGE && npc_med_patient_can_be_moved(patient))
 		set_state(MED_STATE_CRYO_ON)
 		return
+	// Somebody up and about is treated where they stand, never hauled into a machine.
+	if(!npc_med_patient_can_be_moved(patient) && npc_med_total_damage(patient) >= NPC_MED_TREAT_DAMAGE)
+		warn_once("awake_[ref(patient)]", "[patient.name] is up and about; treating on the spot (machine care needs the patient lying down).")
 	if(npc_med_total_damage(patient) >= NPC_MED_TREAT_DAMAGE && (!patient.reagents || patient.reagents.get_reagent_amount(TRICORDRAZINE) < NPC_MED_HYPO_TRICORD_TARGET))
 		set_state(MED_STATE_MANUAL)
 		return
@@ -680,11 +683,11 @@
 		return
 
 	// Sleeper crit handoff (only Inaprovaline unless high-tier `works_in_crit`).
-	if(!sleeper_crit_refused && sleeper && !sleeper.gcDestroyed && !(sleeper.stat & (NOPOWER|BROKEN|FORCEDISABLE)) && (!sleeper.occupant || sleeper.occupant == patient))
+	if(!sleeper_crit_refused && sleeper && !sleeper.gcDestroyed && !(sleeper.stat & (NOPOWER|BROKEN|FORCEDISABLE)) && (!sleeper.occupant || sleeper.occupant == patient) && npc_med_patient_can_be_moved(patient))
 		set_state(MED_STATE_SLEEPER)
 		return
 
-	if(!cryo_refused_for_patient && cryo_cell && !cryo_cell.gcDestroyed && npc_med_cryo_is_cold(cryo_cell) && npc_med_cryo_mix_volume(cryo_cell) > 0 && (!cryo_cell.occupant || cryo_cell.occupant == patient))
+	if(!cryo_refused_for_patient && cryo_cell && !cryo_cell.gcDestroyed && npc_med_cryo_is_cold(cryo_cell) && npc_med_cryo_mix_volume(cryo_cell) > 0 && (!cryo_cell.occupant || cryo_cell.occupant == patient) && npc_med_patient_can_be_moved(patient))
 		set_state(MED_STATE_CRYO_ON)
 		return
 
@@ -816,6 +819,13 @@
 		return
 
 	if(sleeper.occupant != patient)
+		// A patient who got up on the way is let go of, not put in.
+		if(!npc_med_patient_can_be_moved(patient))
+			if(body.pulling == patient)
+				brain.actor.api_release()
+			sleeper_waits = 0
+			set_state(MED_STATE_TRIAGE)
+			return
 		// Move beside patient, take hold, bring beside sleeper, then drag in via async coroutine.
 		if(!body.Adjacent(patient))
 			if(body.pulling == patient)
@@ -1756,6 +1766,12 @@
 		if(!npc_med_cryo_is_cold(cryo_cell))
 			warn_once("cryo_warm_[ref(cryo_cell)]", "refused warm cryo cell [cryo_cell.name] (freezer/gas setup out of scope).")
 			cryo_refused_for_patient = TRUE
+			set_state(MED_STATE_TRIAGE)
+			return
+		// A patient who got up on the way is let go of, not put in.
+		if(!npc_med_patient_can_be_moved(patient))
+			if(body.pulling == patient)
+				brain.actor.api_release()
 			set_state(MED_STATE_TRIAGE)
 			return
 		if(!body.Adjacent(patient))

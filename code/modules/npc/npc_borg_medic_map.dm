@@ -337,6 +337,16 @@ var/global/npc_med_machine_index_time = 0
 		return TRUE
 	return FALSE
 
+/// TRUE when `H` may be taken to and put into a machine (sleeper, cryo cell): unconscious, in
+/// critical condition, lying down, or already inside one. Somebody up and about in Medbay, a doctor with a scratch included,
+/// is treated where they stand and never grabbed.
+/proc/npc_med_patient_can_be_moved(var/mob/living/carbon/human/H)
+	if(!istype(H))
+		return FALSE
+	if(H.stat != CONSCIOUS || H.lying || H.health <= NPC_MED_CRIT_HEALTH)
+		return TRUE
+	return istype(H.loc, /obj/machinery) ? TRUE : FALSE
+
 /// Highest-priority unclaimed alive patient in non-virology Medbay on `z` (CRIT first, then total damage).
 /proc/npc_med_find_patient(var/z, var/datum/npc_borg_brain/B = null, var/mob/living/carbon/human/current = null)
 	if(!z)
