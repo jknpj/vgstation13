@@ -443,7 +443,7 @@ var/global/list/npc_ui_action_table = null
 			/obj/machinery/chem_dispenser = list("ejectBeaker" = null, "amount" = null, "dispense" = null),
 			/obj/machinery/reagentgrinder = list("action" = list("detach", "grind")),
 			/obj/machinery/atmospherics/unary/cryo_cell = list("ejectBeaker" = null, "switchOn" = null, "ejectOccupant" = null),
-			/obj/machinery/computer/cloning = list("lock" = null, "scan" = null, "view_rec" = null, "clone" = null)
+			/obj/machinery/computer/cloning = list("lock" = null, "scan" = null, "clone" = null)
 		)
 	return npc_ui_action_table
 

@@ -1053,6 +1053,20 @@ var/global/list/npc_med_reactions_by_result = null
 		return NPC_MED_CORPSE_NO_CLIENT
 	return NPC_MED_CORPSE_READY
 
+/// Read-only mirror of the first refusals of `growclone` (`cloning.dm:196-204`), for the record of
+/// a corpse the unit is handling: the record's mind exists, it is that corpse's mind, and it is not
+/// in a living body. The pod still decides; this only keeps the unit from asking for a clone the
+/// game is certain to refuse.
+/proc/npc_med_record_clonable(var/datum/dna2/record/R, var/mob/living/carbon/human/corpse)
+	if(!istype(R) || !R.ckey || !istype(corpse) || corpse.gcDestroyed || corpse.stat != DEAD)
+		return FALSE
+	var/datum/mind/clonemind = locate(R.mind)
+	if(!istype(clonemind) || clonemind != corpse.mind)
+		return FALSE
+	if(clonemind.current && clonemind.current.stat != DEAD)
+		return FALSE
+	return TRUE
+
 /// Nearest powered, reachable `/obj/machinery/computer/cloning` in non-virology Medbay on `z`.
 /proc/npc_med_find_cloning_console(var/z, var/turf/from_turf = null, var/datum/npc_borg_brain/B = null)
 	if(!z)

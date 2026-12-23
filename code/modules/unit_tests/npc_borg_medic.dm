@@ -1128,6 +1128,7 @@
 	H.death()
 	J.cloning_console = CC
 	J.set_corpse(H)
+	J.clone_target_ckey = R.ckey
 	J.work()
 
 	TEST_ASSERT_EQUAL(length(POD.occupants), 0, "pod with 0 biomass must remain empty")

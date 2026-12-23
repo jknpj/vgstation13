@@ -524,10 +524,8 @@
 				clone_wait_start = clone_wait_start || world.time
 				set_state(MED_STATE_CLONE_WAIT)
 				return
-			if(length(cloning_console.records) && npc_med_find_clone_pod(cloning_console, TRUE, TRUE))
-				release_patient()
-				set_state(MED_STATE_CLONE_START)
-				return
+			// Records already in the console are not a reason to act: a clone is only ever started
+			// for a corpse this unit brought to the scanner (see `st_clone_start`).
 			if(clone_scanner && !clone_scanner.gcDestroyed)
 				var/mob/living/carbon/human/cand_corpse = npc_med_find_corpse(body.z, brain, corpse, clone_scanner)
 				if(cand_corpse && npc_med_corpse_clonable_state(cand_corpse) != NPC_MED_CORPSE_INELIGIBLE)
@@ -2105,8 +2103,18 @@
 	if(brain.actor.api_ui(cloning_console, list("scan" = "\ref[clone_scanner]")))
 		clone_scan_waiting = TRUE
 
-/// Starts a clone cycle from a stored record; reports once and never feeds biomass if empty.
+/// Starts a clone cycle for the corpse this unit is handling, from that corpse's own record;
+/// reports once and never feeds biomass if empty.
+///
+/// Decision: the unit clones only corpses it brought to the scanner itself. A record somebody else
+/// stored is theirs to use. A pre-scan of a living crew member is such a record: the game refuses
+/// to clone it (`cloning.dm:202-204`), and cloning that person the moment they die somewhere would
+/// be acting on a record nobody asked the unit to use. So there is no "first record in the list".
 /datum/npc_borg_job/medic/proc/st_clone_start()
+	if(!corpse || corpse.gcDestroyed || corpse.stat != DEAD)
+		release_corpse()
+		set_state(MED_STATE_TRIAGE)
+		return
 	if(!cloning_console || cloning_console.gcDestroyed || (cloning_console.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
 		set_state(MED_STATE_TRIAGE)
 		return
@@ -2116,13 +2124,8 @@
 		return
 
 	var/datum/dna2/record/R = clone_target_ckey ? cloning_console.find_record(clone_target_ckey) : null
-	if(!R && length(cloning_console.records))
-		R = cloning_console.records[1]
 	if(!R)
-		if(corpse)
-			set_state(MED_STATE_MORGUE)
-		else
-			set_state(MED_STATE_TRIAGE)
+		set_state(MED_STATE_MORGUE)
 		return
 
 	var/obj/machinery/cloning/clonepod/ready_pod = npc_med_find_clone_pod(cloning_console, TRUE, TRUE)
@@ -2135,10 +2138,14 @@
 			set_state(MED_STATE_TRIAGE)
 		return
 
-	if(cloning_console.active_record != R)
-		brain.actor.api_ui(cloning_console, list("view_rec" = "\ref[R]"))
+	// The pod would refuse this record (`growclone`): asking anyway only wears the console out.
+	if(!npc_med_record_clonable(R, corpse))
+		warn_once("clone_record_[ref(corpse)]", "the stored record of [corpse.name] cannot be cloned (its mind is not this body's, or is in a living body); moving the corpse to the morgue.")
+		set_state(MED_STATE_MORGUE)
 		return
 
+	// The "clone" link carries the record itself (`computer/cloning.dm:348-349`): the record is not
+	// opened first, which would change the screen under anybody using the console.
 	clone_target_name = R.dna ? R.dna.real_name : clone_target_name
 	brain.actor.api_ui(cloning_console, list("clone" = "\ref[R]"))
 

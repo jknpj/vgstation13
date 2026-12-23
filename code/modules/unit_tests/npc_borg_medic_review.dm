@@ -827,3 +827,126 @@
 		qdel(dock)
 	qdel(C)
 	npc_test_clear(T, 5)
+
+/// Helper: a cloning console and a stocked pod east of `T`, linked, set as `J`'s console.
+/proc/npc_test_med_cloning(var/turf/T, var/datum/npc_borg_job/medic/J)
+	var/obj/machinery/computer/cloning/CC = new(locate(T.x + 1, T.y, T.z))
+	CC.stat = 0
+	var/obj/machinery/cloning/clonepod/POD = new(locate(T.x + 2, T.y, T.z))
+	POD.stat = 0
+	CC.updatemodules()
+	J.cloning_console = CC
+	return list(CC, POD)
+
+/// Helper: a stored cloning record for `H`, the way a scan of `H` leaves one in `CC`.
+/proc/npc_test_med_clone_record(var/obj/machinery/computer/cloning/CC, var/mob/living/carbon/human/H, var/record_ckey)
+	if(!H.mind)
+		H.mind = new /datum/mind()
+	H.mind.current = H
+	var/datum/dna2/record/R = new()
+	R.ckey = record_ckey
+	R.mind = "\ref[H.mind]"
+	R.dna = new()
+	R.dna.real_name = H.real_name
+	CC.records += R
+	return R
+
+/// A record of a living crew member in the cloning console (a round-start pre-scan) is none of the
+/// medic's business: it does not try to clone it, does not touch the console screen, and goes on
+/// treating its patient.
+/datum/unit_test/npc_med_prescan_record_is_left_alone/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/list/cloning = npc_test_med_cloning(T, J)
+	var/obj/machinery/computer/cloning/CC = cloning[1]
+	var/obj/machinery/cloning/clonepod/POD = cloning[2]
+	var/obj/machinery/sleeper/SL = npc_test_med_sleeper(T, J)
+	var/mob/living/carbon/human/crew = new(locate(T.x - NPC_TEST_MED_WARD_RADIUS, T.y - NPC_TEST_MED_WARD_RADIUS, T.z))
+	var/datum/dna2/record/R = npc_test_med_clone_record(CC, crew, "prescanned")
+	var/menu_before = CC.menu
+	var/mob/living/carbon/human/hurt = new(locate(T.x - 1, T.y, T.z))
+	hurt.adjustToxLoss(NPC_MED_TREAT_DAMAGE + NPC_MED_SLEEPER_DONE_DAMAGE)
+	hurt.updatehealth()
+	hurt.lying = TRUE
+	hurt.resting = TRUE
+
+	var/tried_to_clone = FALSE
+	var/took_patient = FALSE
+	var/thinks = 12
+	for(var/fire = 1 to thinks)
+		J.work()
+		if(J.state == MED_STATE_CLONE_START)
+			tried_to_clone = TRUE
+		if(J.patient == hurt && J.state == MED_STATE_SLEEPER)
+			took_patient = TRUE
+
+	TEST_ASSERT_EQUAL(tried_to_clone, FALSE, "a record the unit did not make must never send it to start a clone")
+	TEST_ASSERT_EQUAL(took_patient, TRUE, "the non-critical patient must be treated while a pre-scan sits in the console")
+	TEST_ASSERT_EQUAL(CC.active_record, null, "the console's open record must be left alone")
+	TEST_ASSERT_EQUAL(CC.menu, menu_before, "the console's screen must be left alone")
+	TEST_ASSERT_EQUAL((R in CC.records), TRUE, "the pre-scan record must stay in the console")
+	TEST_ASSERT_EQUAL(length(POD.occupants), 0, "nobody may be cloned")
+
+	if(SL.occupant == hurt)
+		SL.occupant = null
+	crew.mind = null
+	qdel(hurt)
+	qdel(crew)
+	qdel(SL)
+	qdel(POD)
+	qdel(CC)
+	qdel(J.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, 5)
+
+/// The unit asks for a clone only from the record of the corpse it is handling, and only when that
+/// record's mind is this corpse's and is not in a living body. Any other record sends the corpse
+/// to the morgue without the console being asked; no other person's record is ever used instead.
+/datum/unit_test/npc_med_clone_only_own_dead_record/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/list/cloning = npc_test_med_cloning(T, J)
+	var/obj/machinery/computer/cloning/CC = cloning[1]
+	var/obj/machinery/cloning/clonepod/POD = cloning[2]
+	var/mob/living/carbon/human/alive = new(locate(T.x - 1, T.y, T.z))
+	var/mob/living/carbon/human/dead = new(locate(T.x, T.y + 1, T.z))
+	dead.death()
+	var/datum/dna2/record/theirs = npc_test_med_clone_record(CC, alive, "somebodyelse")
+	var/datum/dna2/record/own = npc_test_med_clone_record(CC, dead, "thedead")
+
+	TEST_ASSERT_EQUAL(npc_med_record_clonable(own, dead), TRUE, "the corpse's own record, mind in the dead body, may be cloned")
+	TEST_ASSERT_EQUAL(npc_med_record_clonable(theirs, dead), FALSE, "another person's record must never be cloned for this corpse")
+	dead.mind.current = alive // the mind has moved on into a living body
+	TEST_ASSERT_EQUAL(npc_med_record_clonable(own, dead), FALSE, "a record whose mind is in a living body must not be cloned")
+
+	// The corpse's record is gone from the console: the unit does not fall back on somebody else's.
+	CC.records -= own
+	J.set_corpse(dead)
+	J.clone_target_ckey = own.ckey
+	J.set_state(MED_STATE_CLONE_START)
+	J.work()
+	TEST_ASSERT_EQUAL(J.state, MED_STATE_MORGUE, "with its record gone the corpse goes to the morgue")
+	TEST_ASSERT_EQUAL((theirs in CC.records), TRUE, "another person's record must not be used instead")
+	TEST_ASSERT_EQUAL(length(POD.occupants), 0, "nobody may be cloned")
+
+	alive.mind = null
+	dead.mind = null
+	qdel(own)
+	qdel(alive)
+	qdel(dead)
+	qdel(POD)
+	qdel(CC)
+	qdel(J.body)
+	npc_test_clear(T, 5)
