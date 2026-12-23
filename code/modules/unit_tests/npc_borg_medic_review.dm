@@ -1351,10 +1351,15 @@
 	var/mob/living/carbon/human/dead = new(locate(T.x, T.y + 1, T.z))
 	dead.death()
 
+	// The first look found nobody, so the chores were considered. Forget that they were.
+	J.cryo_backoff_until = 0
+	J.pill_backoff_until = 0
 	J.set_state(MED_STATE_TRIAGE)
 	J.work()
 	TEST_ASSERT_EQUAL(J.patient, null, "triage sent back within the interval must not look for patients again")
 	TEST_ASSERT_EQUAL(J.corpse, null, "triage sent back within the interval must not look for corpses again")
+	TEST_ASSERT_EQUAL(J.state, MED_STATE_STANDBY, "without a look the unit waits for the next one")
+	TEST_ASSERT_EQUAL(J.cryo_backoff_until + J.pill_backoff_until, 0, "no chore may be considered before a look has found no patient")
 
 	J.next_patient_scan = world.time // the interval has passed
 	J.set_state(MED_STATE_TRIAGE)

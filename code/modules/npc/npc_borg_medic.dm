@@ -573,6 +573,14 @@
 
 	if(!best)
 		release_patient()
+		if(!fresh_look)
+			// Nobody in hand is not nobody in the room. A chore is only started after a look that
+			// found no patient; otherwise one chore would follow another while somebody waits.
+			if(held_corpse())
+				set_state(MED_STATE_MORGUE)
+			else
+				set_state(MED_STATE_STANDBY)
+			return
 		if(cryo_stock_due())
 			set_state(MED_STATE_CRYO_PREP)
 			return
