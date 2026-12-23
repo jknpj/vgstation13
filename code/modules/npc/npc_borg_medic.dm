@@ -500,6 +500,16 @@
 	return TRUE
 
 /// Evaluates patient priority and routes to stabilization, manual care, IV transfusion, or sleeper.
+/// The corpse the unit holds a claim on, when it is still one to deal with; otherwise the claim is
+/// dropped. Lets triage carry on with a corpse between its looks round the room.
+/datum/npc_borg_job/medic/proc/held_corpse()
+	if(!corpse)
+		return null
+	if(corpse.gcDestroyed || corpse.stat != DEAD || istype(corpse.loc, /obj/structure/morgue) || npc_med_is_forbidden_atom(corpse) || npc_med_corpse_in_use(corpse, body))
+		release_corpse()
+		return null
+	return corpse
+
 /datum/npc_borg_job/medic/proc/st_triage()
 	if(!resolved && !resolve())
 		set_state(MED_STATE_STANDBY)
@@ -530,7 +540,14 @@
 			set_state(MED_STATE_SURGERY_SETUP)
 			return
 
-	var/mob/living/carbon/human/best = npc_med_find_patient(body.z, brain, patient)
+	// Looking round the room walks every living and every dead mob in the world, so triage does it
+	// at most once per `NPC_MED_SCAN_INTERVAL`, like standby and the chore states. Between looks it
+	// carries on with the patient or corpse it already has: whatever sends the unit back to triage
+	// think after think can no longer bring those walks back with it.
+	var/fresh_look = (world.time >= next_patient_scan) ? TRUE : FALSE
+	if(fresh_look)
+		next_patient_scan = world.time + NPC_MED_SCAN_INTERVAL
+	var/mob/living/carbon/human/best = fresh_look ? npc_med_find_patient(body.z, brain, patient) : patient
 	if(best && best.health <= NPC_MED_CRIT_HEALTH)
 		if(!patient || best != patient)
 			set_patient(best)
@@ -547,7 +564,7 @@
 			// Records already in the console are not a reason to act: a clone is only ever started
 			// for a corpse this unit brought to the scanner (see `st_clone_start`).
 			if(clone_scanner && !clone_scanner.gcDestroyed)
-				var/mob/living/carbon/human/cand_corpse = npc_med_find_corpse(body.z, brain, corpse, clone_scanner)
+				var/mob/living/carbon/human/cand_corpse = fresh_look ? npc_med_find_corpse(body.z, brain, corpse, clone_scanner) : held_corpse()
 				if(cand_corpse && npc_med_corpse_clonable_state(cand_corpse) != NPC_MED_CORPSE_INELIGIBLE)
 					release_patient()
 					set_corpse(cand_corpse)
@@ -564,7 +581,7 @@
 			pill_target = target_chem
 			set_state(MED_STATE_PILL_PREP)
 			return
-		var/mob/living/carbon/human/dead_body = npc_med_find_corpse(body.z, brain, corpse, clone_scanner)
+		var/mob/living/carbon/human/dead_body = fresh_look ? npc_med_find_corpse(body.z, brain, corpse, clone_scanner) : held_corpse()
 		if(dead_body)
 			set_corpse(dead_body)
 			set_state(MED_STATE_MORGUE)
@@ -1034,7 +1051,10 @@
 		if(cloning_console && !cloning_console.gcDestroyed && world.time >= clone_rejoin_time && npc_med_find_active_clone_pod(cloning_console))
 			set_state(MED_STATE_TRIAGE)
 			return
-		if(npc_med_find_corpse(body.z, brain, corpse, clone_scanner))
+		// Triage will not look again within the interval: it is handed the corpse found here.
+		var/mob/living/carbon/human/found_corpse = npc_med_find_corpse(body.z, brain, corpse, clone_scanner)
+		if(found_corpse)
+			set_corpse(found_corpse)
 			set_state(MED_STATE_TRIAGE)
 			return
 		if(cryo_stock_due())

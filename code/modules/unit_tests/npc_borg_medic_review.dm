@@ -1326,3 +1326,40 @@
 	qdel(CC)
 	qdel(J.body)
 	npc_test_clear(T, 5)
+
+/// Triage looks round the room for patients and corpses at most once per
+/// `NPC_MED_SCAN_INTERVAL`, however often something sends the unit back to triage.
+/datum/unit_test/npc_med_triage_look_is_rate_limited/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	J.work() // the unit looks, and finds nobody
+	TEST_ASSERT_EQUAL(J.next_patient_scan, world.time + NPC_MED_SCAN_INTERVAL, "a look by triage must start the interval to the next one")
+
+	var/mob/living/carbon/human/hurt = new(locate(T.x - 1, T.y, T.z))
+	hurt.adjustToxLoss(NPC_MED_TREAT_DAMAGE + NPC_MED_SLEEPER_DONE_DAMAGE)
+	hurt.updatehealth()
+	var/mob/living/carbon/human/dead = new(locate(T.x, T.y + 1, T.z))
+	dead.death()
+
+	J.set_state(MED_STATE_TRIAGE)
+	J.work()
+	TEST_ASSERT_EQUAL(J.patient, null, "triage sent back within the interval must not look for patients again")
+	TEST_ASSERT_EQUAL(J.corpse, null, "triage sent back within the interval must not look for corpses again")
+
+	J.next_patient_scan = world.time // the interval has passed
+	J.set_state(MED_STATE_TRIAGE)
+	J.work()
+	TEST_ASSERT_EQUAL(J.patient, hurt, "once the interval has passed triage looks and takes the patient")
+
+	qdel(hurt)
+	qdel(dead)
+	qdel(J.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, 5)
