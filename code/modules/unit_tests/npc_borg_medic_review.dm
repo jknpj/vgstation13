@@ -593,3 +593,74 @@
 	qdel(chem[1])
 	qdel(J.body)
 	npc_test_clear(T, 5)
+/// Helper: a cold, running cryo cell east of `T` with `H` already inside as `J`'s patient, and no
+/// improvement for the whole cryo timeout. `mix_units` of cryomix are loaded when above zero.
+/proc/npc_test_med_stalled_cryo(var/turf/T, var/datum/npc_borg_job/medic/J, var/mix_units)
+	var/obj/machinery/atmospherics/unary/cryo_cell/CRYO = new(locate(T.x + 1, T.y, T.z))
+	CRYO.stat = 0
+	CRYO.node1 = CRYO // Mark plumbed for isolated unit fixture.
+	CRYO.air_contents = new()
+	CRYO.air_contents.temperature = T0C - NPC_MED_CRYO_MIN_BODYTEMP // well below freezing
+	CRYO.air_contents.adjust_gas(GAS_OXYGEN, MOLES_CELLSTANDARD)
+	CRYO.on = TRUE
+	if(mix_units > 0)
+		var/obj/item/weapon/reagent_containers/glass/beaker/mix = new(CRYO)
+		mix.reagents.add_reagent(CRYOXADONE, mix_units)
+		CRYO.beaker = mix
+	var/mob/living/carbon/human/H = new(CRYO)
+	CRYO.occupant = H
+	H.bodytemperature = initial(H.bodytemperature) // warm, so the cell lets them out at once
+	H.adjustCloneLoss(NPC_MED_CRYO_CLONE_DONE + NPC_MED_TREAT_DAMAGE)
+	J.cryo_cell = CRYO
+	J.set_patient(H)
+	J.patient_scanned = TRUE
+	J.set_state(MED_STATE_CRYO_ON)
+	J.cryo_patient_last_dmg = npc_med_total_damage(H) + H.getCloneLoss()
+	J.cryo_patient_start_time = world.time - NPC_MED_CRYO_TIMEOUT - NPC_THINK_WAIT
+	return list(CRYO, H)
+
+/// A patient whose cryo care ran dry is not left inside: they are ejected, and not blacklisted,
+/// so that the cell can be restocked and the patient taken back.
+/datum/unit_test/npc_med_cryo_dry_cell_ejects_patient/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/list/fixture = npc_test_med_stalled_cryo(T, J, 0)
+	var/obj/machinery/atmospherics/unary/cryo_cell/CRYO = fixture[1]
+	var/mob/living/carbon/human/H = fixture[2]
+
+	J.work()
+
+	TEST_ASSERT_EQUAL(CRYO.occupant, null, "a patient in a cryo cell that ran dry must be ejected, not left inside")
+	TEST_ASSERT_EQUAL(J.brain.memory.is_blacklisted(H), FALSE, "a patient ejected from a dry cell must not be blacklisted: they are taken back after the restock")
+
+	qdel(H)
+	qdel(CRYO)
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
+/// Cryo care that stalls with cryomix still in the cell also ends with the patient outside.
+/datum/unit_test/npc_med_cryo_stalled_ejects_patient/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/list/fixture = npc_test_med_stalled_cryo(T, J, NPC_MED_CRYO_VOLUME)
+	var/obj/machinery/atmospherics/unary/cryo_cell/CRYO = fixture[1]
+	var/mob/living/carbon/human/H = fixture[2]
+
+	J.work()
+
+	TEST_ASSERT_EQUAL(CRYO.occupant, null, "a patient whose cryo care stalled must be ejected, not left inside")
+
+	qdel(H)
+	qdel(CRYO)
+	qdel(J.body)
+	npc_test_clear(T, 5)

@@ -572,6 +572,12 @@
 		else if(npc_med_cryo_mix_volume(cryo_cell) > 0 && (!cryo_cell.occupant || cryo_cell.occupant == patient) && npc_med_patient_can_be_moved(patient))
 			set_state(MED_STATE_CRYO_ON)
 			return
+		else if(!cryo_cell.occupant && npc_med_cryo_mix_volume(cryo_cell) <= 0 && cryo_stock_due())
+			// Cryo is the care this patient needs and the cell is dry: restocking it comes first.
+			// Without this a patient waiting for cryo kept the unit from ever restocking the cell.
+			release_patient()
+			set_state(MED_STATE_CRYO_PREP)
+			return
 	if(!surgery_refused_for_patient && npc_med_find_surgery_limb(patient))
 		if(!npc_med_patient_anesthetized(patient))
 			warn_once("surg_awake_[ref(patient)]", "[patient.name] needs surgical repair but is conscious; anaesthesia required.")
@@ -1833,29 +1839,44 @@
 		cryo_patient_start_time = world.time
 
 	if(patient.getCloneLoss() <= NPC_MED_CRYO_CLONE_DONE && npc_med_total_damage(patient) <= NPC_MED_CRYO_DAMAGE_DONE)
-		if(cryo_eject_tries < NPC_MED_EJECT_TRIES)
-			cryo_eject_tries++
-			brain.actor.api_ui(cryo_cell, list("ejectOccupant" = "1"))
-			if(cryo_cell.occupant != patient)
-				release_patient()
-				set_state(MED_STATE_TRIAGE)
-				return
-			if(cryo_cell.ejecting)
-				cryo_eject_pending = TRUE
-		else
-			warn_once("cryo_eject_[ref(patient)]", "could not eject healed patient [patient.name] from cryo cell; leaving in place.")
-			if(brain && brain.memory)
-				brain.memory.note_unreachable(patient)
+		if(cryo_eject("healed"))
 			release_patient()
 			set_state(MED_STATE_TRIAGE)
 		return
 
+	// No improvement for the whole timeout. The patient is never left inside for somebody else to
+	// find: on a quiet shift nobody would. They are ejected; a cell that ran dry is restocked and
+	// the patient taken back, and care that stalled with mix still in the cell is not retried.
 	if(cryo_patient_start_time && world.time >= cryo_patient_start_time + NPC_MED_CRYO_TIMEOUT)
-		warn_once("cryo_timeout_[ref(patient)]", "cryo care for [patient.name] stalled without improvement; leaving patient safely inside.")
+		if(npc_med_cryo_mix_volume(cryo_cell) <= 0)
+			warn_once("cryo_dry_[ref(patient)]", "cryo cell [cryo_cell.name] ran out of cryomix with [patient.name] inside; ejecting the patient to restock.")
+			cryo_backoff_until = 0
+		else
+			warn_once("cryo_timeout_[ref(patient)]", "cryo care for [patient.name] stalled without improvement; ejecting the patient.")
+			if(brain && brain.memory)
+				brain.memory.note_unreachable(patient)
+		if(cryo_eject("no improvement"))
+			release_patient()
+			set_state(MED_STATE_TRIAGE)
+
+/// Asks the cryo cell to eject the patient. TRUE once the patient is out. FALSE while they are
+/// still inside: the eject is under way, or it failed and is tried again next think. After
+/// `NPC_MED_EJECT_TRIES` failures the unit says loudly that somebody must let them out, and lets go.
+/datum/npc_borg_job/medic/proc/cryo_eject(var/why)
+	if(cryo_eject_tries >= NPC_MED_EJECT_TRIES)
+		warn_once("cryo_eject_[ref(patient)]", "COULD NOT EJECT [patient.name] from cryo cell [cryo_cell.name] ([why]); the patient is still inside and somebody must let them out.")
 		if(brain && brain.memory)
 			brain.memory.note_unreachable(patient)
 		release_patient()
 		set_state(MED_STATE_TRIAGE)
+		return FALSE
+	cryo_eject_tries++
+	brain.actor.api_ui(cryo_cell, list("ejectOccupant" = "1"))
+	if(cryo_cell.occupant != patient)
+		return TRUE
+	if(cryo_cell.ejecting)
+		cryo_eject_pending = TRUE
+	return FALSE
 
 /*
 	Phase 4: Surgery pipeline (optable/surgery roller only, explicit zone_sel, data-driven steps).
