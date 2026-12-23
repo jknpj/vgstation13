@@ -960,13 +960,18 @@
 		abort_pill_batch("missing chemistry gripper")
 		return
 
-	if(chem_dispenser.container && npc_med_beaker_usable(chem_dispenser.container))
+	// A batch only ever starts in a verified-empty beaker: whatever a beaker already holds would
+	// end up in the pills.
+	if(pill_beaker && (pill_beaker.gcDestroyed || !npc_med_beaker_empty(pill_beaker)))
+		npc_release_box(pill_beaker, brain)
+		pill_beaker = null
+	if(!pill_beaker && chem_dispenser.container && npc_med_beaker_empty(chem_dispenser.container))
 		pill_beaker = chem_dispenser.container
 		npc_claim_box(pill_beaker, brain)
-	if(!pill_beaker && G.wrapped && npc_med_beaker_usable(G.wrapped))
+	if(!pill_beaker && G.wrapped && npc_med_beaker_empty(G.wrapped))
 		pill_beaker = G.wrapped
 		npc_claim_box(pill_beaker, brain)
-	if(!pill_beaker && chem_master.container && npc_med_beaker_usable(chem_master.container))
+	if(!pill_beaker && chem_master.container && npc_med_beaker_empty(chem_master.container))
 		if(!npc_in_reach(body, chem_master))
 			if(!walk_to_interact(chem_master) && walk_has_no_route())
 				abort_pill_batch("no route to ChemMaster for beaker")
@@ -1108,11 +1113,13 @@
 			if(!chem_master.mode)
 				brain.actor.api_ui(chem_master, list("toggle" = "1"))
 
+	// Only the target reagent goes into the buffer; anything else stays behind in the beaker.
 	if(pill_beaker.reagents && pill_beaker.reagents.total_volume > 0)
-		brain.actor.api_ui(chem_master, list("addall" = "1", "percent" = "100"))
+		brain.actor.api_ui(chem_master, list("add" = pill_target, "percent" = "100"))
 
-	if(!chem_master.reagents || !chem_master.reagents.has_reagent(pill_target))
-		abort_pill_batch("ChemMaster buffer missing [pill_target]")
+	// The pills are pressed from the buffer: it must hold the target and nothing else.
+	if(!npc_med_holder_only(chem_master.reagents, list(pill_target)))
+		abort_pill_batch("ChemMaster buffer is not pure [pill_target]")
 		return
 	set_state(MED_STATE_PILL_MAKE)
 
@@ -1242,11 +1249,12 @@
 		return
 
 	if(!cryo_beaker || cryo_beaker.gcDestroyed)
-		if(chem_dispenser.container && npc_med_beaker_usable(chem_dispenser.container))
+		// A batch only ever starts in a verified-empty beaker (or a plasma-only catalyst beaker).
+		if(chem_dispenser.container && npc_med_beaker_empty(chem_dispenser.container))
 			cryo_beaker = chem_dispenser.container
-		else if(G.wrapped && npc_med_beaker_usable(G.wrapped))
+		else if(G.wrapped && npc_med_beaker_empty(G.wrapped))
 			cryo_beaker = G.wrapped
-		else if(chem_master.container && npc_med_beaker_usable(chem_master.container))
+		else if(chem_master.container && npc_med_beaker_empty(chem_master.container))
 			if(!npc_in_reach(body, chem_master))
 				if(!walk_to_interact(chem_master) && walk_has_no_route())
 					abort_cryo_batch("no route to ChemMaster for beaker")
@@ -1255,7 +1263,7 @@
 			return
 		else
 			cryo_beaker = npc_med_find_plasma_beaker(body.z, get_turf(chem_dispenser) || home_turf, brain) || npc_med_find_beaker(body.z, get_turf(chem_dispenser) || home_turf, brain)
-		if(!cryo_beaker && reagent_grinder && !reagent_grinder.gcDestroyed && reagent_grinder.beaker && npc_med_beaker_usable(reagent_grinder.beaker))
+		if(!cryo_beaker && reagent_grinder && !reagent_grinder.gcDestroyed && reagent_grinder.beaker && npc_med_beaker_empty(reagent_grinder.beaker))
 			if(!npc_in_reach(body, reagent_grinder))
 				if(!walk_to_interact(reagent_grinder) && walk_has_no_route())
 					abort_cryo_batch("no route to grinder for beaker")
@@ -1557,6 +1565,10 @@
 	var/obj/item/weapon/gripper/chemistry/G = brain.actor.module_item(/obj/item/weapon/gripper/chemistry)
 	if(!G)
 		abort_cryo_batch("missing chemistry gripper")
+		return
+	// The cell doses its beaker into the patient: it gets cryoxadone and nothing else.
+	if(cryo_cell.beaker != cryo_beaker && !npc_med_holder_only(cryo_beaker.reagents, list(CRYOXADONE)))
+		abort_cryo_batch("cryomix beaker is not pure cryoxadone")
 		return
 
 	if(chem_dispenser && chem_dispenser.container == cryo_beaker)

@@ -460,15 +460,31 @@ var/global/list/npc_med_reactions_by_result = null
 		return FALSE
 	return TRUE
 
-/// Nearest reachable, unclaimed usable beaker on `z` (preferring empty, then largest volume).
+/// TRUE when `B` is usable and verified empty: the only state in which a batch may start in it.
+/// A beaker with anything in it is somebody's chemistry, and whatever it holds would end up in
+/// the pills or the cryo cell.
+/proc/npc_med_beaker_empty(var/obj/item/weapon/reagent_containers/glass/beaker/B)
+	if(!npc_med_beaker_usable(B))
+		return FALSE
+	return (!B.reagents || !B.reagents.total_volume) ? TRUE : FALSE
+
+/// TRUE when holder `R` is not empty and holds nothing outside `allowed` (reagent ids).
+/proc/npc_med_holder_only(var/datum/reagents/R, var/list/allowed)
+	if(!R || !R.total_volume || !length(allowed))
+		return FALSE
+	for(var/datum/reagent/RG in R.reagent_list)
+		if(!(RG.id in allowed))
+			return FALSE
+	return TRUE
+
+/// Nearest reachable, unclaimed, verified-empty usable beaker on `z` (largest volume first).
 /proc/npc_med_find_beaker(var/z, var/turf/near, var/datum/npc_borg_brain/B = null)
 	if(!z || !near)
 		return null
 	var/obj/item/weapon/reagent_containers/glass/beaker/best = null
-	var/best_empty = FALSE
 	var/best_vol = -1
 	for(var/obj/item/weapon/reagent_containers/glass/beaker/BK in range(NPC_MED_BEAKER_SCAN_RADIUS, near))
-		if(BK.z != z || !isturf(BK.loc) || !npc_med_beaker_usable(BK))
+		if(BK.z != z || !isturf(BK.loc) || !npc_med_beaker_empty(BK))
 			continue
 		if(npc_box_taken(BK, B))
 			continue
@@ -476,10 +492,8 @@ var/global/list/npc_med_reactions_by_result = null
 			continue
 		if(!npc_med_standable_for(BK, near))
 			continue
-		var/is_empty = (!BK.reagents || BK.reagents.total_volume <= 0) ? TRUE : FALSE
-		if(!best || (is_empty && !best_empty) || (is_empty == best_empty && (BK.volume > best_vol || (BK.volume == best_vol && get_dist(near, BK) < get_dist(near, best)))))
+		if(!best || BK.volume > best_vol || (BK.volume == best_vol && get_dist(near, BK) < get_dist(near, best)))
 			best = BK
-			best_empty = is_empty
 			best_vol = BK.volume
 	return best
 
@@ -626,7 +640,8 @@ var/global/list/npc_med_reactions_by_result = null
 			best = P
 	return best
 
-/// Nearest unclaimed, reachable usable beaker holding at least `NPC_MED_CRYO_PLASMA_CATALYST` units of plasma.
+/// Nearest unclaimed, reachable usable beaker holding at least `NPC_MED_CRYO_PLASMA_CATALYST` units of
+/// plasma and nothing else (a catalyst source whose whole contents are verified).
 /proc/npc_med_find_plasma_beaker(var/z, var/turf/near, var/datum/npc_borg_brain/B = null)
 	if(!z || !near)
 		return null
@@ -635,6 +650,8 @@ var/global/list/npc_med_reactions_by_result = null
 		if(BK.z != z || !isturf(BK.loc) || !npc_med_beaker_usable(BK))
 			continue
 		if(!BK.reagents || BK.reagents.get_reagent_amount(PLASMA) < NPC_MED_CRYO_PLASMA_CATALYST)
+			continue
+		if(!npc_med_holder_only(BK.reagents, list(PLASMA)))
 			continue
 		if(npc_box_taken(BK, B))
 			continue
