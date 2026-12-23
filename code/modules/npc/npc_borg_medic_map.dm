@@ -7,6 +7,11 @@
 	antibody scanners, `VACCINE`, and infected blood).
 */
 
+// `NPC_MED_CLONE_BIOMASS` is the game's `CLONE_BIOMASS`, a define of `code/modules/medical/cloning.dm`.
+#ifndef CLONE_BIOMASS
+#error NPC medic: CLONE_BIOMASS is not defined here (cloning.dm must be compiled first and must not undef it)
+#endif
+
 /// Area types a Medic Automaton may never enter, path through, or resolve targets inside.
 /proc/npc_med_forbidden_areas()
 	return list(/area/medical/virology, /area/medical/virology_break)

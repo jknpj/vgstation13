@@ -1642,3 +1642,87 @@
 	qdel(J.body)
 	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
+
+/// The whole clone start, through the real console and pod: the unit asks for a clone of the corpse
+/// in hand from that corpse's own record, the pod starts growing it, and the unit waits on it.
+/datum/unit_test/npc_med_clone_starts_for_own_corpse/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/list/cloning = npc_test_med_cloning(T, J)
+	var/obj/machinery/computer/cloning/CC = cloning[1]
+	var/obj/machinery/cloning/clonepod/POD = cloning[2]
+	var/mob/living/carbon/human/dead = new(locate(T.x, T.y + 1, T.z))
+	dead.death()
+	var/datum/dna2/record/own = npc_test_med_clone_record(CC, dead, "thedead")
+	own.dna = dead.dna.Clone()
+	var/datum/mind/dead_mind = dead.mind
+
+	J.set_corpse(dead)
+	J.clone_target_ckey = own.ckey
+	J.set_state(MED_STATE_CLONE_START)
+	J.work()
+
+	TEST_ASSERT_EQUAL(length(POD.occupants), 1, "the pod must be growing the clone")
+	TEST_ASSERT_EQUAL(length(CC.records), 0, "the console uses the record up when the clone starts")
+	TEST_ASSERT_EQUAL(J.state, MED_STATE_CLONE_WAIT, "the unit waits on the clone it started")
+	TEST_ASSERT_EQUAL(J.clone_pod, POD, "the unit watches the pod it started")
+
+	for(var/mob/living/grown in POD.occupants)
+		grown.mind = null
+		grown.ckey = null
+		POD.occupants -= grown
+		qdel(grown)
+	if(dead_mind)
+		dead_mind.current = null
+	dead.mind = null
+	qdel(dead)
+	qdel(POD)
+	qdel(CC)
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
+/// A patient in critical condition takes the unit away from scanning a corpse, from starting a
+/// clone and from tending a fresh clone.
+/datum/unit_test/npc_med_crit_preempts_clone_work/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/mob/living/carbon/human/dead = new(locate(T.x, T.y + 1, T.z))
+	dead.death()
+	var/mob/living/carbon/human/fresh_clone = new(locate(T.x + 1, T.y + 1, T.z))
+	var/mob/living/carbon/human/dying = new(locate(T.x - 1, T.y, T.z))
+	dying.adjustOxyLoss(dying.maxHealth + NPC_MED_TREAT_DAMAGE)
+	dying.updatehealth()
+	TEST_ASSERT_EQUAL(dying.health <= NPC_MED_CRIT_HEALTH, TRUE, "fixture: the patient is critical")
+
+	for(var/clone_state in list(MED_STATE_CLONE_SCAN, MED_STATE_CLONE_START, MED_STATE_POST_CLONE))
+		J.release_patient()
+		if(clone_state == MED_STATE_POST_CLONE)
+			J.post_clone_patient = fresh_clone
+		else
+			J.set_corpse(dead)
+		J.set_state(clone_state)
+		J.next_patient_scan = 0 // the look-for-patients interval has passed
+		J.work()
+		TEST_ASSERT_EQUAL(J.patient, dying, "[clone_state]: a critical patient must take the unit away")
+		TEST_ASSERT_EQUAL(J.state, MED_STATE_TRIAGE, "[clone_state]: the unit must turn to the patient at once")
+		TEST_ASSERT_EQUAL(J.corpse, null, "[clone_state]: the corpse is let go")
+		TEST_ASSERT_EQUAL(J.post_clone_patient, null, "[clone_state]: the clone is left for later")
+
+	qdel(dying)
+	qdel(fresh_clone)
+	qdel(dead)
+	qdel(J.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, 5)

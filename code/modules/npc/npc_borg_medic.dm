@@ -2197,9 +2197,9 @@
 	set_state(MED_STATE_STANDBY)
 	return TRUE
 
-/// Pushes back in the morgue tray the unit pulled out, when it is within reach and nobody is on
-/// it: an open tray is dense and would block the way until some later corpse reused it. One click,
-/// no walking; a tray with anybody on it is left open.
+/// Pushes back in the morgue tray the unit pulled out, when it is within reach and no living-type
+/// mob, the corpse included, lies on it: an open tray is dense and blocks the way. One click, no
+/// walking. A tray still holding the given-up corpse therefore stays out.
 /datum/npc_borg_job/medic/proc/leave_tray()
 	if(!target_morgue || target_morgue.gcDestroyed || !target_morgue.connected)
 		return
