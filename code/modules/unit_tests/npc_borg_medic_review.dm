@@ -834,6 +834,7 @@
 	CC.stat = 0
 	var/obj/machinery/cloning/clonepod/POD = new(locate(T.x + 2, T.y, T.z))
 	POD.stat = 0
+	POD.biomass = NPC_MED_CLONE_BIOMASS
 	CC.updatemodules()
 	J.cloning_console = CC
 	return list(CC, POD)
@@ -871,6 +872,7 @@
 	var/mob/living/carbon/human/crew = new(locate(T.x - NPC_TEST_MED_WARD_RADIUS, T.y - NPC_TEST_MED_WARD_RADIUS, T.z))
 	var/datum/dna2/record/R = npc_test_med_clone_record(CC, crew, "prescanned")
 	var/menu_before = CC.menu
+	TEST_ASSERT_EQUAL(npc_med_find_clone_pod(CC, TRUE, TRUE), POD, "fixture: the pod is linked, empty and stocked, ready to clone")
 	var/mob/living/carbon/human/hurt = new(locate(T.x - 1, T.y, T.z))
 	hurt.adjustToxLoss(NPC_MED_TREAT_DAMAGE + NPC_MED_SLEEPER_DONE_DAMAGE)
 	hurt.updatehealth()
@@ -1186,6 +1188,7 @@
 	dead.death()
 	dead.forceMove(MG.connected.loc)
 	dead.anchored = TRUE
+	dead.density = FALSE // a corpse lies flat: the tray slides out under it
 	J.set_corpse(dead)
 	J.target_morgue = MG
 	J.set_state(MED_STATE_MORGUE)
