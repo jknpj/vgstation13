@@ -554,10 +554,15 @@
 #define NPC_MED_SURGERY_STEP_WAIT 150
 /// `affected.open` level after cut + retract (required for bone, vein, and non-encased internal surgery).
 #define NPC_MED_SURGERY_OPEN_RETRACTED 2
+/// `datum/organ/external.open` right after the first incision (`generic.dm`, cut_open).
+#define NPC_MED_SURGERY_OPEN_CUT 1
 /// `affected.open` level after sawing/closing encased ribcage or skull.
 #define NPC_MED_SURGERY_OPEN_ENCASED_CUT 2.5
 /// `affected.open` level after retracting encased ribcage or skull (required for encased internal organs/implants).
 #define NPC_MED_SURGERY_OPEN_ENCASED 3
+/// Deciseconds between attempts to close an open incision that could not be closed (no step
+/// available, or the close keeps failing): long enough not to hurt the patient every think.
+#define NPC_MED_SURGERY_RETRY 100
 /// `datum/organ/internal.robotic` threshold at/above which organic `fix_organ` refuses (`organs_internal.dm:76`).
 #define NPC_MED_SURGERY_ROBOTIC_ORG_THRESHOLD 2
 /// Failed DNA scans for a missing client before routing corpse to morgue (Decision §7.8).

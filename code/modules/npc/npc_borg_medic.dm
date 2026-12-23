@@ -68,6 +68,8 @@
 	var/surgery_step_is_clamp = FALSE
 	var/surgery_prev_sig = null
 	var/surgery_refused_for_patient = FALSE
+	/// Earliest time a stalled attempt to close an open incision is retried.
+	var/surgery_retry_time = 0
 
 	/// Cloning and morgue state (Phase 5).
 	var/clone_scan_tries = 0
@@ -200,7 +202,25 @@
 		return brain.actor.api_walk_to(stand, TRUE, TRUE, NPC_ROUTE_WALK)
 	return brain.actor.api_walk_beside(target, NPC_ROUTE_WALK)
 
+/// The limb of the claimed, living patient that this unit is operating on and that is still open,
+/// or null. While it returns a limb the unit has exactly two exits: close it, or stay with the
+/// patient and say so loudly.
+/datum/npc_borg_job/medic/proc/open_incision()
+	if(!patient || patient.gcDestroyed || patient.stat == DEAD || !surgery_zone)
+		return null
+	var/datum/organ/external/O = patient.get_organ(surgery_zone)
+	return (O && O.open > 0) ? O : null
+
+/// Reports once that an open incision cannot be closed right now, keeps the patient claimed, and
+/// spaces out the next attempt so a failing close does not hurt the patient every think.
+/datum/npc_borg_job/medic/proc/hold_open_incision(var/reason)
+	warn_once("surg_open_[ref(patient)]", "CANNOT CLOSE the open [surgery_zone] incision on [patient ? patient.name : "its patient"] ([reason]); staying with the patient. A surgeon is needed.")
+	surgery_retry_time = world.time + NPC_MED_SURGERY_RETRY
+	pipeline_tries = 0
+
 /datum/npc_borg_job/medic/proc/release_patient()
+	if(open_incision())
+		warn_once("surg_left_[ref(patient)]", "is letting go of [patient.name] with the [surgery_zone] incision still OPEN. A surgeon is needed.")
 	if(body && !body.gcDestroyed && patient && body.pulling == patient && brain && brain.actor)
 		brain.actor.api_release()
 	if(patient)
@@ -232,6 +252,7 @@
 	surgery_step_is_clamp = FALSE
 	surgery_prev_sig = null
 	surgery_refused_for_patient = FALSE
+	surgery_retry_time = 0
 
 /datum/npc_borg_job/medic/proc/set_patient(var/mob/living/carbon/human/H)
 	if(H == patient)
@@ -243,6 +264,10 @@
 
 /datum/npc_borg_job/medic/proc/pipeline_fail(var/reason)
 	pipeline_tries++
+	if(pipeline_tries >= NPC_MED_MAX_PIPELINE_TRIES && open_incision())
+		// Never stand by or blacklist a patient who is lying open.
+		hold_open_incision(reason)
+		return FALSE
 	if(pipeline_tries >= NPC_MED_MAX_PIPELINE_TRIES)
 		warn_once("pipe_[state]", "medical pipeline [state] stalled ([reason]); entering standby.")
 		if(patient && brain && brain.memory)
@@ -436,6 +461,10 @@
 		return
 	if(patient && bodyscanner && patient.loc == bodyscanner)
 		set_state(MED_STATE_SCAN)
+		return
+	// An incision this unit opened comes before everything else, awake patient or not.
+	if(open_incision())
+		set_state(MED_STATE_SURGERY_SETUP)
 		return
 	if(patient && npc_med_on_surgery_surface(patient) && npc_med_patient_anesthetized(patient))
 		var/datum/organ/external/open_limb = npc_med_find_surgery_limb(patient)
@@ -1762,13 +1791,16 @@
 /// Moves `patient` onto `optable`, selects the next surgical step from `surgery_steps`, and
 /// launches `api_surgery_step` in its own coroutine.
 /datum/npc_borg_job/medic/proc/st_surgery_setup()
-	if(!validate_patient() || !optable || optable.gcDestroyed)
+	if(!validate_patient())
 		set_state(MED_STATE_TRIAGE)
 		return
-	if(!npc_med_patient_anesthetized(patient))
-		warn_once("surg_awake_[ref(patient)]", "[patient.name] is conscious; refusing surgery without anaesthesia.")
-		surgery_refused_for_patient = TRUE
+	if(!optable || optable.gcDestroyed)
+		if(open_incision())
+			hold_open_incision("no operating table")
+			return
 		set_state(MED_STATE_TRIAGE)
+		return
+	if(world.time < surgery_retry_time)
 		return
 
 	var/datum/organ/external/O = surgery_zone ? patient.get_organ(surgery_zone) : null
@@ -1778,6 +1810,17 @@
 	if(!O || !surgery_zone)
 		set_state(MED_STATE_TRIAGE)
 		return
+
+	if(!npc_med_patient_anesthetized(patient))
+		if(O.open <= 0)
+			warn_once("surg_awake_[ref(patient)]", "[patient.name] is conscious; refusing surgery without anaesthesia.")
+			surgery_refused_for_patient = TRUE
+			set_state(MED_STATE_TRIAGE)
+			return
+		// The patient woke on the table with the incision open: nothing new is started, but the
+		// wound is closed. Walking away from an open chest is worse than closing it awake.
+		warn_once("surg_woke_[ref(patient)]", "[patient.name] woke with the [surgery_zone] incision open; closing it without anaesthesia.")
+		surgery_closing_only = TRUE
 
 	// Preempt if another critical patient arrives and the current limb is not incised.
 	if(O.open <= 0)
@@ -1825,9 +1868,15 @@
 			surgery_closing_only = TRUE
 			plan = npc_med_plan_surgery_step(body, patient, surgery_zone, TRUE)
 		if(!plan)
+			if(O.open > 0)
+				hold_open_incision("no closing step available")
+				return
 			surgery_refused_for_patient = TRUE
 			set_state(MED_STATE_TRIAGE)
 			return
+	// A close that keeps failing is reported and retried at intervals, never abandoned.
+	if(O.open > 0 && surgery_fails >= NPC_MED_SURGERY_FAIL_LIMIT)
+		hold_open_incision("closing the wound keeps failing")
 
 	surgery_prev_sig = npc_med_limb_surgery_sig(patient, surgery_zone)
 	surgery_step_is_clamp = istype(plan["step"], /datum/surgery_step/generic/clamp_bleeders) ? TRUE : FALSE
@@ -2206,8 +2255,19 @@
 		return tiles * NPC_RETURN_DS_PER_TILE
 	return 0
 
+/// A unit with a patient lying open finishes closing before it leaves to recharge; the brain still
+/// sends it at the cell reserve.
+/datum/npc_borg_job/medic/defers_recharge()
+	return open_incision() ? TRUE : FALSE
+
 /datum/npc_borg_job/medic/route_to_recharge()
-	release_patient()
+	// Out of charge with the incision still open: the claim is kept so the unit comes straight back.
+	if(open_incision())
+		warn_once("surg_recharge_[ref(patient)]", "must recharge with the [surgery_zone] incision on [patient.name] still OPEN. A surgeon is needed.")
+		if(body.pulling == patient)
+			brain.actor.api_release()
+	else
+		release_patient()
 	var/obj/machinery/recharge_station/npc_dock/dock = body ? body.npc_dock : null
 	if(dock && !dock.gcDestroyed)
 		var/turf/stand = npc_standable_near(get_turf(dock))
@@ -2217,7 +2277,8 @@
 /datum/npc_borg_job/medic/on_recharge_blocked()
 	if(!body || !body.pulling)
 		return FALSE
-	release_patient()
+	if(!open_incision())
+		release_patient()
 	brain.actor.api_release()
 	return TRUE
 

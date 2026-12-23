@@ -534,6 +534,10 @@
 		return FALSE
 	if(manual_recall)
 		return TRUE
+	// A job may hold the unit at work it must not walk away from (a patient lying open), down to
+	// the cell reserve and no further.
+	if(job && C.charge > NPC_CELL_RESERVE && job.defers_recharge())
+		return FALSE
 	if(body.get_cell_charge_fraction() <= NPC_RECHARGE_FRACTION || C.charge <= NPC_CELL_RESERVE)
 		return TRUE
 	// Far from the dock, head back while the charge still covers the trip with a margin.

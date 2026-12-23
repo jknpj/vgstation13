@@ -203,3 +203,105 @@
 	qdel(CRYO)
 	qdel(J.body)
 	npc_test_clear(T, 5)
+/// Helper: a sleeping patient on an operating table beside `T` with the left leg already incised,
+/// claimed by `J` as its surgery patient.
+/proc/npc_test_med_open_patient(var/turf/T, var/datum/npc_borg_job/medic/J)
+	var/turf/ot_turf = locate(T.x + 1, T.y, T.z)
+	var/obj/machinery/optable/OT = new(ot_turf)
+	var/mob/living/carbon/human/H = new(ot_turf)
+	H.lying = TRUE
+	H.resting = TRUE
+	H.sleeping = NPC_MED_SURGERY_STEP_WAIT
+	OT.victim = H
+	var/datum/organ/external/leg = H.get_organ(LIMB_LEFT_LEG)
+	leg.open = NPC_MED_SURGERY_OPEN_CUT
+	J.optable = OT
+	J.set_patient(H)
+	J.patient_scanned = TRUE
+	J.surgery_zone = LIMB_LEFT_LEG
+	J.set_state(MED_STATE_SURGERY_SETUP)
+	return list(OT, H, leg)
+
+/// A patient who wakes on the table with the incision open is never walked away from: the wound
+/// is closed, or the medic is still holding the claim on the patient.
+/datum/unit_test/npc_med_surgery_wake_keeps_open_incision/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/list/fixture = npc_test_med_open_patient(T, J)
+	var/mob/living/carbon/human/H = fixture[2]
+	var/datum/organ/external/leg = fixture[3]
+	H.sleeping = 0 // the patient wakes mid-surgery
+
+	for(var/step = 1 to 30)
+		J.work()
+		if(!leg.open)
+			break
+
+	TEST_ASSERT_EQUAL((!leg.open || J.patient == H) ? TRUE : FALSE, TRUE, "a patient who wakes with an open incision must be closed or stay claimed")
+	TEST_ASSERT_EQUAL((leg.open && J.brain.memory.is_blacklisted(H)) ? TRUE : FALSE, FALSE, "a patient lying open must never be blacklisted")
+
+	qdel(H)
+	qdel(fixture[1])
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
+/// Repeated pipeline failures never send the medic to standby or drop the claim while the
+/// incision is open.
+/datum/unit_test/npc_med_surgery_pipeline_fail_keeps_open_incision/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/list/fixture = npc_test_med_open_patient(T, J)
+	var/mob/living/carbon/human/H = fixture[2]
+
+	for(var/i = 1 to NPC_MED_MAX_PIPELINE_TRIES)
+		J.pipeline_fail("test failure")
+
+	TEST_ASSERT_EQUAL(J.patient, H, "pipeline failures must not drop a patient lying open")
+	TEST_ASSERT_EQUAL(J.state == MED_STATE_STANDBY, FALSE, "pipeline failures must not send the medic to standby with an incision open")
+
+	qdel(H)
+	qdel(fixture[1])
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
+/// A low cell does not pull the medic off a patient lying open; only the cell reserve does.
+/datum/unit_test/npc_med_surgery_recharge_waits_for_open_incision/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/obj/machinery/recharge_station/npc_dock/D = new(get_step(T, NORTH))
+	D.prepare()
+	J.body.npc_dock = D
+	var/list/fixture = npc_test_med_open_patient(T, J)
+	var/mob/living/carbon/human/H = fixture[2]
+	var/datum/organ/external/leg = fixture[3]
+	var/obj/item/weapon/cell/C = J.body.get_cell()
+	C.charge = C.maxcharge * NPC_RECHARGE_FRACTION
+	TEST_ASSERT_EQUAL(C.charge > NPC_CELL_RESERVE, TRUE, "fixture: the low-cell threshold must sit above the reserve")
+
+	TEST_ASSERT_EQUAL(J.brain.should_recharge(), FALSE, "a low cell must not pull the medic off a patient lying open")
+	C.charge = NPC_CELL_RESERVE
+	TEST_ASSERT_EQUAL(J.brain.should_recharge(), TRUE, "at the cell reserve the medic must go and recharge")
+	C.charge = C.maxcharge * NPC_RECHARGE_FRACTION
+	leg.open = initial(leg.open)
+	TEST_ASSERT_EQUAL(J.brain.should_recharge(), TRUE, "with the incision closed a low cell recharges as usual")
+
+	qdel(H)
+	qdel(fixture[1])
+	qdel(D)
+	qdel(J.body)
+	npc_test_clear(T, 5)

@@ -66,6 +66,11 @@
 /datum/npc_borg_job/proc/on_recharge_blocked()
 	return FALSE
 
+/// TRUE while the job is in the middle of something it must not walk away from to recharge. The
+/// brain honours it only above the cell reserve.
+/datum/npc_borg_job/proc/defers_recharge()
+	return FALSE
+
 /// Called by the brain when the dock finished charging.
 /datum/npc_borg_job/proc/on_recharged()
 	return

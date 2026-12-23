@@ -287,7 +287,9 @@
 		return TRUE
 	if(npc_med_find_bandagable_limb(H) || npc_med_find_salvable_limb(H) || npc_med_find_splintable_limb(H))
 		return TRUE
-	if(npc_med_find_surgery_limb(H) && (npc_med_patient_anesthetized(H) || npc_med_find_splintable_limb(H)))
+	var/datum/organ/external/surgery_limb = npc_med_find_surgery_limb(H)
+	// An open incision always needs care, awake or not: it must be closed.
+	if(surgery_limb && (surgery_limb.open > 0 || npc_med_patient_anesthetized(H) || npc_med_find_splintable_limb(H)))
 		return TRUE
 	return FALSE
 
