@@ -703,7 +703,10 @@
 				if(!istype(in_way, /mob/living/silicon/robot/npc_unit) && in_way != body.pulling)
 					if(detour_round(next_turf))
 						return FALSE
-					api_step(next_turf)
+					// Only with free floor behind them: a push must never put somebody into a
+					// machine that takes in whoever is pushed against it, or off the station.
+					if(npc_turf_free(get_step(next_turf, get_dir(body, next_turf))))
+						api_step(next_turf)
 				step_failed(next_turf)
 				return FALSE
 			break

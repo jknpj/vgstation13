@@ -1726,3 +1726,42 @@
 	qdel(J.body)
 	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
+
+/// The unit does not walk into somebody when that would shove them into something: here a
+/// recharging station, which takes in whoever is pushed against it.
+/datum/unit_test/npc_actor_does_not_shove_into_things/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 8)
+	var/route_tiles = 4
+	var/list/rec = list()
+	for(var/dx = -1 to route_tiles + 1)
+		npc_test_make(locate(T.x + dx, T.y + 1, T.z), /turf/simulated/wall, null, rec)
+		npc_test_make(locate(T.x + dx, T.y - 1, T.z), /turf/simulated/wall, null, rec)
+	npc_test_make(locate(T.x - 1, T.y, T.z), /turf/simulated/wall, null, rec)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_STANDBY)
+	var/datum/npc_actor/A = J.brain.actor
+	var/list/route = npc_test_walk_east(A, T, route_tiles)
+	var/mob/living/carbon/human/stander = new(route[1])
+	var/obj/machinery/recharge_station/station = new(route[2])
+	sleep(1)
+
+	var/fires = NPC_OBSTACLE_WAIT_LIMIT + 1 + NPC_STEP_RETRY_EXCLUDE
+	for(var/fire = 1 to fires)
+		A.step_path()
+		sleep(1)
+	A.in_tick = FALSE
+	A.stop_walk()
+
+	TEST_ASSERT_EQUAL(stander.loc, route[1], "somebody with a machine behind them must not be pushed into it")
+
+	if(station.occupant == stander)
+		station.occupant = null
+	qdel(stander)
+	qdel(station)
+	qdel(J.body)
+	npc_test_restore(rec)
+	npc_test_clear(T, 8)
