@@ -371,6 +371,9 @@ var/global/npc_med_machine_index_time = 0
 			continue
 		if(!npc_med_is_medbay_area(get_area(H)) && H != current)
 			continue
+		// A clone still growing in its pod is the pod's business until it steps out.
+		if(istype(H.loc, /obj/machinery/cloning/clonepod))
+			continue
 		if(!npc_med_human_needs_care(H))
 			continue
 		if(npc_box_taken(H, B))

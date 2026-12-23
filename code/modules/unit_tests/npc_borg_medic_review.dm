@@ -950,3 +950,88 @@
 	qdel(CC)
 	qdel(J.body)
 	npc_test_clear(T, 5)
+
+/// Helper: puts a damaged clone into `POD` mid-cycle and has `J` wait on it.
+/proc/npc_test_med_growing_clone(var/obj/machinery/cloning/clonepod/POD, var/datum/npc_borg_job/medic/J)
+	var/mob/living/carbon/human/clone = new(POD)
+	clone.adjustCloneLoss(NPC_MED_CRYO_CLONE_DONE + NPC_MED_TREAT_DAMAGE)
+	POD.occupants += clone
+	POD.working = TRUE
+	POD.locked = TRUE
+	J.clone_pod = POD
+	J.clone_wait_start = world.time
+	J.set_state(MED_STATE_CLONE_WAIT)
+	return clone
+
+/// A patient in critical condition takes the unit away from a growing clone at once; the clone
+/// in the pod is not mistaken for a patient.
+/datum/unit_test/npc_med_crit_preempts_clone_wait/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/list/cloning = npc_test_med_cloning(T, J)
+	var/obj/machinery/cloning/clonepod/POD = cloning[2]
+	var/mob/living/carbon/human/clone = npc_test_med_growing_clone(POD, J)
+
+	J.work()
+	TEST_ASSERT_EQUAL(J.state, MED_STATE_CLONE_WAIT, "fixture: with nobody dying the unit waits at the pod")
+	TEST_ASSERT_EQUAL(J.patient, null, "a clone still in its pod is not a patient")
+
+	var/mob/living/carbon/human/dying = new(locate(T.x - 1, T.y, T.z))
+	dying.adjustOxyLoss(dying.maxHealth + NPC_MED_TREAT_DAMAGE)
+	dying.updatehealth()
+	TEST_ASSERT_EQUAL(dying.health <= NPC_MED_CRIT_HEALTH, TRUE, "fixture: the new patient is critical")
+	J.next_patient_scan = 0 // the look-for-patients interval has passed
+	J.work()
+
+	TEST_ASSERT_EQUAL(J.patient, dying, "a critical patient must take the unit away from a growing clone")
+	TEST_ASSERT_EQUAL(J.state == MED_STATE_CLONE_WAIT, FALSE, "the unit must not keep standing at the pod")
+	TEST_ASSERT_EQUAL((clone in POD.occupants), TRUE, "the pod is left to finish on its own")
+
+	POD.occupants.Cut()
+	qdel(clone)
+	qdel(dying)
+	qdel(POD)
+	qdel(cloning[1])
+	qdel(J.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, 5)
+
+/// After a wait at the pod times out the unit does not walk straight back to the same pod: it
+/// stays away, and the next wait it does start gets a clock of its own.
+/datum/unit_test/npc_med_clone_wait_timeout_no_pingpong/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/list/cloning = npc_test_med_cloning(T, J)
+	var/obj/machinery/cloning/clonepod/POD = cloning[2]
+	var/mob/living/carbon/human/clone = npc_test_med_growing_clone(POD, J)
+	J.clone_wait_start = world.time - NPC_MED_CLONE_TIMEOUT - NPC_THINK_WAIT
+
+	J.work()
+	TEST_ASSERT_EQUAL(J.state == MED_STATE_CLONE_WAIT, FALSE, "fixture: the wait timed out")
+	var/went_back = FALSE
+	var/thinks = 8
+	for(var/fire = 1 to thinks)
+		J.work()
+		if(J.state == MED_STATE_CLONE_WAIT)
+			went_back = TRUE
+	TEST_ASSERT_EQUAL(went_back, FALSE, "after a timeout the unit must not go straight back to wait on the same pod")
+	TEST_ASSERT_EQUAL(J.clone_wait_start, 0, "the timed-out wait's start time must be cleared")
+
+	POD.occupants.Cut()
+	qdel(clone)
+	qdel(POD)
+	qdel(cloning[1])
+	qdel(J.body)
+	npc_test_clear(T, 5)
