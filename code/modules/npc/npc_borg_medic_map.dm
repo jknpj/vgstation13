@@ -243,13 +243,16 @@ var/global/npc_med_machine_index_time = 0
 			best = IV
 	return best
 
-/// Nearest reachable, compatible, virus-free blood pack or beaker within `NPC_MED_BLOOD_SCAN_RADIUS`.
+/// Nearest reachable, compatible, virus-free blood pack or beaker in non-virology Medbay within
+/// `NPC_MED_BLOOD_SCAN_RADIUS`. The radius alone reaches through walls into other departments.
 /proc/npc_med_find_blood_container(var/mob/living/carbon/human/H, var/turf/near, var/z, var/datum/npc_borg_brain/B = null)
 	if(!istype(H) || !near || !z)
 		return null
 	var/obj/item/weapon/reagent_containers/best = null
 	for(var/obj/item/weapon/reagent_containers/R in range(NPC_MED_BLOOD_SCAN_RADIUS, near))
 		if(R.gcDestroyed || R.z != z || !isturf(R.loc))
+			continue
+		if(npc_med_is_forbidden_atom(R) || !npc_med_is_medbay_area(get_area(R)))
 			continue
 		if(npc_box_taken(R, B))
 			continue
@@ -533,7 +536,9 @@ var/global/list/npc_med_reactions_by_result = null
 			return FALSE
 	return TRUE
 
-/// Nearest reachable, unclaimed, verified-empty usable beaker on `z` (largest volume first).
+/// Nearest reachable, unclaimed, verified-empty usable beaker in non-virology Medbay on `z`
+/// (largest volume first). The radius alone reaches through walls: the nearest empty beaker may be
+/// in the R&D lab next door, and that one is not the medic's to take.
 /proc/npc_med_find_beaker(var/z, var/turf/near, var/datum/npc_borg_brain/B = null)
 	if(!z || !near)
 		return null
@@ -541,6 +546,8 @@ var/global/list/npc_med_reactions_by_result = null
 	var/best_vol = -1
 	for(var/obj/item/weapon/reagent_containers/glass/beaker/BK in range(NPC_MED_BEAKER_SCAN_RADIUS, near))
 		if(BK.z != z || !isturf(BK.loc) || !npc_med_beaker_empty(BK))
+			continue
+		if(npc_med_is_forbidden_atom(BK) || !npc_med_is_medbay_area(get_area(BK)))
 			continue
 		if(npc_box_taken(BK, B))
 			continue
@@ -724,6 +731,8 @@ var/global/list/npc_med_reactions_by_result = null
 		if(!BK.reagents || BK.reagents.get_reagent_amount(PLASMA) < NPC_MED_CRYO_PLASMA_CATALYST)
 			continue
 		if(!npc_med_holder_only(BK.reagents, list(PLASMA)))
+			continue
+		if(npc_med_is_forbidden_atom(BK) || !npc_med_is_medbay_area(get_area(BK)))
 			continue
 		if(npc_box_taken(BK, B))
 			continue

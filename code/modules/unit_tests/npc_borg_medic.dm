@@ -9,6 +9,19 @@
 /// room for the rounding of recipe portions.
 #define NPC_TEST_MED_MIN_BATCH (NPC_MED_PILL_BATCH_VOLUME * 0.8)
 
+/// Tiles around the test spot that `npc_test_med_ward` turns into Medbay: the fixtures stand
+/// within two tiles of it.
+#define NPC_TEST_MED_WARD_RADIUS 2
+
+/// Helper: turns the block of `radius` around `T` into Medbay floor, recorded in `rec` for
+/// `npc_test_restore(rec, area)`, and returns the area. Loose beakers and blood are the medic's
+/// to take only inside Medbay, so a fixture that leaves one lying about needs this.
+/proc/npc_test_med_ward(var/turf/T, var/radius, var/list/rec)
+	var/area/medical/medbay/ward = new
+	for(var/turf/W in block(locate(T.x - radius, T.y - radius, T.z), locate(T.x + radius, T.y + radius, T.z)))
+		npc_test_make(W, /turf/simulated/floor, ward, rec)
+	return ward
+
 /// Helper: creates a Medic Automaton on an isolated fixture without needing full map init.
 /proc/npc_test_medic(var/turf/T, var/state = MED_STATE_TRIAGE)
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
@@ -203,6 +216,9 @@
 	var/list/rec = list()
 	npc_test_make(patient_turf, /turf/simulated/floor, med_area, rec)
 	npc_test_make(iv_turf, /turf/simulated/floor, med_area, rec)
+	// The blood packs lie in Medbay too: blood outside it is not the medic's to take.
+	for(var/turf/pack_turf in list(locate(T.x + 2, T.y, T.z), locate(T.x + 2, T.y + 1, T.z), locate(T.x, T.y + 1, T.z)))
+		npc_test_make(pack_turf, /turf/simulated/floor, med_area, rec)
 
 	var/mob/living/carbon/human/H = new(patient_turf)
 	H.dna.b_type = "A+"
@@ -473,6 +489,8 @@
 		fail("no test turf")
 		return
 	npc_test_clear(T, 5)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
 
 	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
 	var/obj/machinery/chem_dispenser/CD = new(locate(T.x + 1, T.y, T.z))
@@ -501,6 +519,7 @@
 	qdel(CD)
 	qdel(B)
 	qdel(J.body)
+	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
 
 /// Verifies `MED_STATE_PILL_MAKE` creates pills of `NPC_MED_PILL_UNITS` each with the

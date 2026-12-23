@@ -21,6 +21,8 @@
 		fail("no test turf")
 		return
 	npc_test_clear(T, 5)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
 
 	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
 	var/list/chem = npc_test_med_chemistry(T, J)
@@ -53,6 +55,7 @@
 	qdel(CM)
 	qdel(CD)
 	qdel(J.body)
+	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
 
 /// A beaker holding cryoxadone and something else is never taken for the cryo cell, however much
@@ -142,6 +145,8 @@
 		fail("no test turf")
 		return
 	npc_test_clear(T, 5)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
 
 	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
 	var/list/chem = npc_test_med_chemistry(T, J)
@@ -168,6 +173,7 @@
 	qdel(CM)
 	qdel(CD)
 	qdel(J.body)
+	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
 
 /// A cryo cell whose beaker still holds somebody's cryomix keeps that beaker: the medic never
@@ -723,4 +729,44 @@
 
 	npc_console_icon_cache -= ref(U)
 	qdel(U)
+	npc_test_clear(T, 5)
+/// A beaker or a blood pack outside Medbay is not the medic's to take, however near it lies: the
+/// search radius reaches through walls into other departments.
+/datum/unit_test/npc_med_supplies_only_from_medbay/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/turf/next_door = locate(T.x + NPC_TEST_MED_WARD_RADIUS + 1, T.y, T.z)
+	var/turf/in_ward = locate(T.x - NPC_TEST_MED_WARD_RADIUS, T.y, T.z)
+	TEST_ASSERT_EQUAL(npc_med_is_medbay_area(get_area(next_door)), FALSE, "fixture: the tile next door is outside Medbay")
+	TEST_ASSERT_EQUAL(get_dist(T, next_door) <= NPC_MED_BEAKER_SCAN_RADIUS, TRUE, "fixture: next door is well within the search radius")
+
+	var/mob/living/carbon/human/H = new(T)
+	var/obj/item/weapon/reagent_containers/glass/beaker/their_beaker = new(next_door)
+	var/obj/item/weapon/reagent_containers/blood/their_blood = new(next_door)
+	their_blood.blood_type = NPC_MED_UNIVERSAL_DONOR
+	their_blood.reagents.clear_reagents()
+	their_blood.reagents.add_reagent(BLOOD, their_blood.volume, list("blood_type" = NPC_MED_UNIVERSAL_DONOR, "virus2" = list()))
+	TEST_ASSERT_EQUAL(npc_med_container_compatible_blood(their_blood, H), TRUE, "fixture: the blood next door would suit the patient")
+
+	TEST_ASSERT_EQUAL(npc_med_find_beaker(T.z, T, J.brain), null, "an empty beaker outside Medbay must not be taken")
+	TEST_ASSERT_EQUAL(npc_med_find_blood_container(H, T, T.z, J.brain), null, "blood outside Medbay must not be taken")
+
+	var/obj/item/weapon/reagent_containers/glass/beaker/ward_beaker = new(in_ward)
+	their_blood.forceMove(in_ward)
+	TEST_ASSERT_EQUAL(npc_med_find_beaker(T.z, T, J.brain), ward_beaker, "an empty beaker inside Medbay is found")
+	TEST_ASSERT_EQUAL(npc_med_find_blood_container(H, T, T.z, J.brain), their_blood, "blood inside Medbay is found")
+
+	qdel(ward_beaker)
+	qdel(their_beaker)
+	qdel(their_blood)
+	qdel(H)
+	qdel(J.body)
+	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
