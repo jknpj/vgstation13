@@ -860,7 +860,7 @@
 	var/done_dmg = npc_med_total_damage(patient) < NPC_MED_SLEEPER_DONE_DAMAGE
 	var/crit_blocked = (!sleeper.works_in_crit && patient.health < NPC_MED_CRIT_HEALTH)
 	if(done_dmg)
-		brain.actor.api_ui(sleeper, list("wakeup" = "1", "eject" = "1"))
+		brain.actor.api_ui(sleeper, list("wakeup" = NPC_HREF_ON, "eject" = NPC_HREF_ON))
 		sleeper_wait_since = 0
 		release_patient()
 		set_state(MED_STATE_TRIAGE)
@@ -876,7 +876,7 @@
 	// Decision (§7.7): when below 0 HP and only non-crit chems remain, eject cleanly (not a failure).
 	if(crit_blocked)
 		sleeper_crit_refused = TRUE
-		brain.actor.api_ui(sleeper, list("eject" = "1"))
+		brain.actor.api_ui(sleeper, list("eject" = NPC_HREF_ON))
 		sleeper_wait_since = 0
 		set_state(MED_STATE_TRIAGE)
 		return
@@ -885,7 +885,7 @@
 	if(!sleeper_wait_since)
 		sleeper_wait_since = world.time
 	if(world.time >= sleeper_wait_since + NPC_MED_SLEEPER_WAIT)
-		brain.actor.api_ui(sleeper, list("wakeup" = "1", "eject" = "1"))
+		brain.actor.api_ui(sleeper, list("wakeup" = NPC_HREF_ON, "eject" = NPC_HREF_ON))
 		sleeper_wait_since = 0
 		set_state(MED_STATE_TRIAGE)
 
@@ -1112,7 +1112,7 @@
 			if(!walk_to_interact(chem_master) && walk_has_no_route())
 				abort_pill_batch("no route to ChemMaster for beaker")
 			return
-		brain.actor.api_npc_act(chem_master, list("eject" = "1"))
+		brain.actor.api_npc_act(chem_master, list("eject" = NPC_HREF_ON))
 		return
 	if(!pill_beaker || pill_beaker.gcDestroyed)
 		pill_beaker = npc_med_find_beaker(body.z, get_turf(chem_dispenser) || home_turf, brain)
@@ -1141,7 +1141,7 @@
 				abort_pill_batch("no route to chem dispenser")
 			return
 		if(chem_dispenser.container)
-			brain.actor.api_ui(chem_dispenser, list("ejectBeaker" = "1"))
+			brain.actor.api_ui(chem_dispenser, list("ejectBeaker" = NPC_HREF_ON))
 			return
 		if(!brain.actor.api_use_gripper(chem_dispenser) || chem_dispenser.container != pill_beaker)
 			abort_pill_batch("failed to insert beaker into chem dispenser")
@@ -1176,7 +1176,7 @@
 		if(++energy_wait_ticks >= NPC_MED_ENERGY_WAIT)
 			energy_wait_ticks = 0
 			if(++energy_timeouts >= NPC_MED_ENERGY_TIMEOUTS)
-				brain.actor.api_ui(chem_dispenser, list("ejectBeaker" = "1"))
+				brain.actor.api_ui(chem_dispenser, list("ejectBeaker" = NPC_HREF_ON))
 				abort_pill_batch("chem dispenser energy stalled")
 		return
 	energy_wait_ticks = 0
@@ -1201,7 +1201,7 @@
 			if(!walk_to_interact(chem_dispenser) && walk_has_no_route())
 				abort_pill_batch("no route to eject beaker")
 			return
-		brain.actor.api_ui(chem_dispenser, list("ejectBeaker" = "1"))
+		brain.actor.api_ui(chem_dispenser, list("ejectBeaker" = NPC_HREF_ON))
 		return
 
 	if(chem_master.container != pill_beaker)
@@ -1227,7 +1227,7 @@
 			abort_pill_batch("ChemMaster is in use")
 			return
 		if(chem_master.container)
-			brain.actor.api_npc_act(chem_master, list("eject" = "1"))
+			brain.actor.api_npc_act(chem_master, list("eject" = NPC_HREF_ON))
 			return
 		if(!brain.actor.api_use_gripper(chem_master) || chem_master.container != pill_beaker)
 			abort_pill_batch("failed to insert beaker into ChemMaster")
@@ -1241,7 +1241,7 @@
 
 	// Only the target reagent goes into the buffer; anything else stays behind in the beaker.
 	if(pill_beaker.reagents && pill_beaker.reagents.total_volume > 0)
-		brain.actor.api_npc_act(chem_master, list("add" = pill_target, "percent" = "100"))
+		brain.actor.api_npc_act(chem_master, list("add" = pill_target, "percent" = "[NPC_PERCENT]"))
 
 	// The pills are pressed from the buffer: it must hold the target and nothing else.
 	if(!npc_med_holder_only(chem_master.reagents, list(pill_target)))
@@ -1279,7 +1279,7 @@
 			if(!walk_to_interact(chem_master) && walk_has_no_route())
 				abort_pill_batch("no route to eject beaker")
 			return
-		brain.actor.api_npc_act(chem_master, list("eject" = "1"))
+		brain.actor.api_npc_act(chem_master, list("eject" = NPC_HREF_ON))
 		return
 	var/turf/T = pill_made_turf || get_turf(chem_master)
 	var/obj/item/weapon/storage/bag/chem/bag = brain.actor.module_item(/obj/item/weapon/storage/bag/chem)
@@ -1401,7 +1401,7 @@
 				if(!walk_to_interact(chem_master) && walk_has_no_route())
 					abort_cryo_batch("no route to ChemMaster for beaker")
 				return
-			brain.actor.api_npc_act(chem_master, list("eject" = "1"))
+			brain.actor.api_npc_act(chem_master, list("eject" = NPC_HREF_ON))
 			return
 		else
 			cryo_beaker = npc_med_find_plasma_beaker(body.z, get_turf(chem_dispenser) || home_turf, brain) || npc_med_find_beaker(body.z, get_turf(chem_dispenser) || home_turf, brain)
@@ -1426,19 +1426,19 @@
 		set_state(MED_STATE_CRYO_LOAD)
 		return
 
-	if(cryo_stage == "cryoxadone" || (has_dex > 0 && has_plasma <= 0))
-		cryo_stage = "cryoxadone"
+	if(cryo_stage == NPC_MED_CRYO_STAGE_CRYOXADONE || (has_dex > 0 && has_plasma <= 0))
+		cryo_stage = NPC_MED_CRYO_STAGE_CRYOXADONE
 	else if(has_plasma >= NPC_MED_CRYO_PLASMA_CATALYST)
 		// If grinder filled the beaker with too much plasma, trim excess in ChemMaster keeping 5u catalyst.
 		if(cryo_beaker.volume - total_vol < NPC_MED_CRYO_DEXALIN_OXY_RATIO * 2)
-			cryo_stage = "trim_plasma"
+			cryo_stage = NPC_MED_CRYO_STAGE_TRIM_PLASMA
 			set_state(MED_STATE_CRYO_MIX)
 			return
-		cryo_stage = "dexalin"
+		cryo_stage = NPC_MED_CRYO_STAGE_DEXALIN
 	else
 		// Need plasma catalyst first: check dispenser, ChemMaster buffer, or reagent grinder.
 		if(PLASMA in chem_dispenser.dispensable_reagents)
-			cryo_stage = "dexalin"
+			cryo_stage = NPC_MED_CRYO_STAGE_DEXALIN
 		else if(reagent_grinder && !reagent_grinder.gcDestroyed && !(reagent_grinder.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
 			set_state(MED_STATE_CRYO_GRIND)
 			return
@@ -1466,13 +1466,13 @@
 				abort_cryo_batch("no route to chem dispenser")
 			return
 		if(chem_dispenser.container)
-			brain.actor.api_ui(chem_dispenser, list("ejectBeaker" = "1"))
+			brain.actor.api_ui(chem_dispenser, list("ejectBeaker" = NPC_HREF_ON))
 			return
 		if(!brain.actor.api_use_gripper(chem_dispenser) || chem_dispenser.container != cryo_beaker)
 			abort_cryo_batch("failed to insert cryomix beaker into dispenser")
 			return
 
-	if(cryo_stage == "dexalin")
+	if(cryo_stage == NPC_MED_CRYO_STAGE_DEXALIN)
 		var/target_dex = min(NPC_MED_CRYO_DEXALIN_MAX_STAGE, round((cryo_beaker.volume - NPC_MED_CRYO_PLASMA_CATALYST) / NPC_MED_CRYO_REAGENT_DIVISOR))
 		if(target_dex < 1)
 			abort_cryo_batch("cryomix beaker too small")
@@ -1602,8 +1602,8 @@
 		abort_cryo_batch("dispenser or beaker lost during cryomix dispense")
 		return
 	if(cryo_step_idx > length(cryo_steps))
-		if(cryo_stage == "dexalin")
-			cryo_stage = "strip_plasma"
+		if(cryo_stage == NPC_MED_CRYO_STAGE_DEXALIN)
+			cryo_stage = NPC_MED_CRYO_STAGE_STRIP_PLASMA
 			set_state(MED_STATE_CRYO_MIX)
 		else
 			set_state(MED_STATE_CRYO_LOAD)
@@ -1619,7 +1619,7 @@
 		if(++energy_wait_ticks >= NPC_MED_ENERGY_WAIT)
 			energy_wait_ticks = 0
 			if(++energy_timeouts >= NPC_MED_ENERGY_TIMEOUTS)
-				brain.actor.api_ui(chem_dispenser, list("ejectBeaker" = "1"))
+				brain.actor.api_ui(chem_dispenser, list("ejectBeaker" = NPC_HREF_ON))
 				abort_cryo_batch("chem dispenser energy stalled")
 		return
 	energy_wait_ticks = 0
@@ -1644,7 +1644,7 @@
 			if(!walk_to_interact(chem_dispenser) && walk_has_no_route())
 				abort_cryo_batch("no route to eject cryomix beaker")
 			return
-		brain.actor.api_ui(chem_dispenser, list("ejectBeaker" = "1"))
+		brain.actor.api_ui(chem_dispenser, list("ejectBeaker" = NPC_HREF_ON))
 		return
 
 	if(chem_master.container != cryo_beaker)
@@ -1670,7 +1670,7 @@
 			abort_cryo_batch("ChemMaster is in use")
 			return
 		if(chem_master.container)
-			brain.actor.api_npc_act(chem_master, list("eject" = "1"))
+			brain.actor.api_npc_act(chem_master, list("eject" = NPC_HREF_ON))
 			return
 		if(!brain.actor.api_use_gripper(chem_master) || chem_master.container != cryo_beaker)
 			abort_cryo_batch("failed to insert cryomix beaker into ChemMaster")
@@ -1683,20 +1683,20 @@
 
 	// The buffer was empty when the unit's beaker went in, and ejecting the beaker clears it again
 	// (`chem_master.dm:537-543`): the plasma moved into it below is the unit's own, thrown away.
-	if(cryo_stage == "trim_plasma")
+	if(cryo_stage == NPC_MED_CRYO_STAGE_TRIM_PLASMA)
 		var/excess = cryo_beaker.reagents.get_reagent_amount(PLASMA) - NPC_MED_CRYO_PLASMA_CATALYST
 		if(excess > 0)
 			brain.actor.api_npc_act(chem_master, list("add" = PLASMA, "amount" = "[excess]"))
-		brain.actor.api_npc_act(chem_master, list("eject" = "1"))
-		cryo_stage = "dexalin"
+		brain.actor.api_npc_act(chem_master, list("eject" = NPC_HREF_ON))
+		cryo_stage = NPC_MED_CRYO_STAGE_DEXALIN
 		set_state(MED_STATE_CRYO_PREP)
 		return
 
 	// `strip_plasma`: take the PLASMA catalyst out through the (empty) buffer so the Cryoxadone is pure.
 	if(cryo_beaker.reagents && cryo_beaker.reagents.has_reagent(PLASMA))
-		brain.actor.api_npc_act(chem_master, list("add" = PLASMA, "percent" = "100"))
-	brain.actor.api_npc_act(chem_master, list("eject" = "1"))
-	cryo_stage = "cryoxadone"
+		brain.actor.api_npc_act(chem_master, list("add" = PLASMA, "percent" = "[NPC_PERCENT]"))
+	brain.actor.api_npc_act(chem_master, list("eject" = NPC_HREF_ON))
+	cryo_stage = NPC_MED_CRYO_STAGE_CRYOXADONE
 	set_state(MED_STATE_CRYO_PREP)
 
 /// Loads the finished `cryo_beaker` into `cryo_cell` and turns it on when cold.
@@ -1718,7 +1718,7 @@
 			if(!walk_to_interact(chem_dispenser) && walk_has_no_route())
 				abort_cryo_batch("no route to eject cryomix beaker")
 			return
-		brain.actor.api_ui(chem_dispenser, list("ejectBeaker" = "1"))
+		brain.actor.api_ui(chem_dispenser, list("ejectBeaker" = NPC_HREF_ON))
 		return
 
 	if(cryo_cell.beaker != cryo_beaker)
@@ -1746,7 +1746,7 @@
 			return
 		// An empty or own beaker is ejected first (`cryo.dm:375-376` uses `put_in_hands`).
 		if(cryo_cell.beaker)
-			brain.actor.api_ui(cryo_cell, list("ejectBeaker" = "1"))
+			brain.actor.api_ui(cryo_cell, list("ejectBeaker" = NPC_HREF_ON))
 			return
 		if(!brain.actor.api_use_gripper(cryo_cell) || cryo_cell.beaker != cryo_beaker)
 			abort_cryo_batch("failed to insert beaker into cryo cell")
@@ -1760,7 +1760,7 @@
 	if(!npc_med_cryo_is_cold(cryo_cell))
 		warn_once("cryo_warm_[ref(cryo_cell)]", "refused to start warm cryo cell [cryo_cell.name] (freezer/gas setup out of scope).")
 	else if(!cryo_cell.on)
-		brain.actor.api_ui(cryo_cell, list("switchOn" = "1"))
+		brain.actor.api_ui(cryo_cell, list("switchOn" = NPC_HREF_ON))
 
 	reset_cryo_batch()
 	set_state(MED_STATE_TRIAGE)
@@ -1830,7 +1830,7 @@
 			cryo_refused_for_patient = TRUE
 			set_state(MED_STATE_TRIAGE)
 			return
-		brain.actor.api_ui(cryo_cell, list("switchOn" = "1"))
+		brain.actor.api_ui(cryo_cell, list("switchOn" = NPC_HREF_ON))
 		return
 
 	var/cur_dmg = npc_med_total_damage(patient) + patient.getCloneLoss()
@@ -1871,7 +1871,7 @@
 		set_state(MED_STATE_TRIAGE)
 		return FALSE
 	cryo_eject_tries++
-	brain.actor.api_ui(cryo_cell, list("ejectOccupant" = "1"))
+	brain.actor.api_ui(cryo_cell, list("ejectOccupant" = NPC_HREF_ON))
 	if(cryo_cell.occupant != patient)
 		return TRUE
 	if(cryo_cell.ejecting)

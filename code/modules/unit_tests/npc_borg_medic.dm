@@ -3,6 +3,12 @@
 // IV blood type + viral contamination guards, hard virology exclusion (pathing + targets),
 // and console/spawn lifecycle + patient claim exclusion.
 
+/// Deciseconds: far enough ahead that a fixture's next resolve never comes due during a test.
+#define NPC_TEST_MED_NEVER 10000
+/// Least reacted medicine a pill batch must yield: four fifths of the batch volume, which leaves
+/// room for the rounding of recipe portions.
+#define NPC_TEST_MED_MIN_BATCH (NPC_MED_PILL_BATCH_VOLUME * 0.8)
+
 /// Helper: creates a Medic Automaton on an isolated fixture without needing full map init.
 /proc/npc_test_medic(var/turf/T, var/state = MED_STATE_TRIAGE)
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
@@ -14,7 +20,7 @@
 	J.on_deployed()
 	J.home_turf = T
 	J.resolved = TRUE
-	J.next_resolve_time = world.time + 10000
+	J.next_resolve_time = world.time + NPC_TEST_MED_NEVER
 	J.set_state(state)
 	return J
 
@@ -416,7 +422,7 @@
 
 	var/datum/npc_borg_job/medic/J2 = npc_test_medic(T)
 	var/mob/living/carbon/human/H2 = new(patient_turf)
-	H2.lying = 1
+	H2.lying = TRUE
 	H2.density = FALSE
 
 	TEST_ASSERT_EQUAL(J2.brain.actor.api_pull(H2), TRUE, "medic must pull lying patient")
@@ -488,7 +494,7 @@
 
 	TEST_ASSERT_EQUAL(J.state, MED_STATE_PILL_MAKE, "pill mix must advance to MED_STATE_PILL_MAKE")
 	TEST_ASSERT_EQUAL(CM.container, B, "ChemMaster must hold the reacted beaker")
-	TEST_ASSERT_EQUAL(CM.reagents.get_reagent_amount(BICARIDINE) >= 40, TRUE, "ChemMaster buffer must hold reacted Bicaridine")
+	TEST_ASSERT_EQUAL(CM.reagents.get_reagent_amount(BICARIDINE) >= NPC_TEST_MED_MIN_BATCH, TRUE, "ChemMaster buffer must hold reacted Bicaridine")
 	TEST_ASSERT_EQUAL(locate(/obj/item/weapon/reagent_containers/pill) in get_turf(CM), null, "no pills should exist before MED_STATE_PILL_MAKE")
 
 	qdel(CM)
@@ -718,7 +724,7 @@
 
 	for(var/step = 1 to 50)
 		if(RG.inuse)
-			RG.inuse = 0
+			RG.inuse = FALSE
 		J.work()
 		if(J.state == MED_STATE_TRIAGE)
 			break
@@ -786,7 +792,7 @@
 	CRYO.air_contents = new()
 	CRYO.air_contents.temperature = 80
 	CRYO.air_contents.adjust_gas(GAS_OXYGEN, 20)
-	CRYO.on = 1
+	CRYO.on = TRUE
 
 	var/mob/living/carbon/human/H = new(CRYO)
 	CRYO.occupant = H
@@ -802,7 +808,7 @@
 	TEST_ASSERT_EQUAL(J.cryo_eject_tries, 0, "")
 
 	H.setCloneLoss(0)
-	CRYO.ejecting = 1
+	CRYO.ejecting = TRUE
 	J.work()
 	J.work()
 	TEST_ASSERT_EQUAL(J.cryo_eject_tries, 0, "medic must never call ejectOccupant while ejecting is active")
@@ -828,7 +834,7 @@
 	CRYO.air_contents = new()
 	CRYO.air_contents.temperature = 80
 	CRYO.air_contents.adjust_gas(GAS_OXYGEN, 20)
-	CRYO.on = 1
+	CRYO.on = TRUE
 
 	var/mob/living/carbon/human/H = new(CRYO)
 	CRYO.occupant = H
@@ -860,7 +866,7 @@
 	var/obj/item/tool/scalpel/SC = J.brain.actor.module_item(/obj/item/tool/scalpel)
 	var/turf/pt = locate(T.x + 1, T.y, T.z)
 	var/mob/living/carbon/human/H = new(pt)
-	H.lying = 1
+	H.lying = TRUE
 	H.sleeping = 200
 
 	TEST_ASSERT_EQUAL(npc_med_on_surgery_surface(H), FALSE, "plain floor must not be a surgery surface")
@@ -900,8 +906,8 @@
 	var/turf/ot_turf = locate(T.x + 1, T.y, T.z)
 	var/obj/machinery/optable/OT = new(ot_turf)
 	var/mob/living/carbon/human/H = new(ot_turf)
-	H.lying = 1
-	H.resting = 1
+	H.lying = TRUE
+	H.resting = TRUE
 	H.sleeping = 200
 	OT.victim = H
 
@@ -946,8 +952,8 @@
 	var/turf/ot_turf = locate(T.x + 1, T.y, T.z)
 	var/obj/machinery/optable/OT = new(ot_turf)
 	var/mob/living/carbon/human/H = new(ot_turf)
-	H.lying = 1
-	H.resting = 1
+	H.lying = TRUE
+	H.resting = TRUE
 	H.sleeping = 200
 	OT.victim = H
 
@@ -992,8 +998,8 @@
 	var/turf/ot_turf = locate(T.x + 1, T.y, T.z)
 	var/obj/machinery/optable/OT = new(ot_turf)
 	var/mob/living/carbon/human/H = new(ot_turf)
-	H.lying = 1
-	H.resting = 1
+	H.lying = TRUE
+	H.resting = TRUE
 	H.sleeping = 200
 	OT.victim = H
 
@@ -1260,7 +1266,7 @@
 	POD.working = FALSE
 	POD.occupants.Cut()
 	H.forceMove(POD.output_turf())
-	H.lying = 1
+	H.lying = TRUE
 	H.sleeping = 20
 
 	J.work()

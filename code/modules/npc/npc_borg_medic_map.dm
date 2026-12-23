@@ -781,7 +781,7 @@ var/global/list/npc_med_reactions_by_result = null
 		if(B && B.memory && B.memory.is_blacklisted(stand))
 			continue
 		var/area/A = get_area(OT)
-		var/tier = istype(A, /area/medical/surgery) ? 3 : (!istype(A, /area/medical/morgue) ? 2 : 1)
+		var/tier = istype(A, /area/medical/surgery) ? NPC_MED_OPTABLE_TIER_SURGERY : (!istype(A, /area/medical/morgue) ? NPC_MED_OPTABLE_TIER_WARD : NPC_MED_OPTABLE_TIER_MORGUE)
 		var/better = FALSE
 		if(!best || tier > best_tier)
 			better = TRUE
@@ -875,15 +875,15 @@ var/global/list/npc_med_reactions_by_result = null
 	for(var/datum/organ/external/O in H.organs)
 		if(!npc_med_limb_needs_surgery(H, O))
 			continue
-		var/prio = 1
+		var/prio = NPC_MED_SURGERY_PRIO_OTHER
 		if(O.open > 0)
-			prio = 5
+			prio = NPC_MED_SURGERY_PRIO_OPEN
 		else if(npc_med_limb_has_internal_bleed(O))
-			prio = 4
+			prio = NPC_MED_SURGERY_PRIO_BLEED
 		else if(npc_med_limb_has_damaged_organ(O))
-			prio = 3
+			prio = NPC_MED_SURGERY_PRIO_ORGAN
 		else if(O.status & ORGAN_BROKEN)
-			prio = 2
+			prio = NPC_MED_SURGERY_PRIO_BONE
 		if(!best || prio > best_prio)
 			best = O
 			best_prio = prio
@@ -896,12 +896,14 @@ var/global/list/npc_med_reactions_by_result = null
 	var/datum/organ/external/O = H.get_organ(zone_name)
 	if(!O)
 		return ""
-	var/has_int_dmg = npc_med_limb_has_damaged_organ(O) ? 1 : 0
+	var/has_int_dmg = npc_med_limb_has_damaged_organ(O) ? TRUE : FALSE
 	var/int_wounds = 0
 	for(var/datum/wound/W in O.wounds)
 		if(W && W.internal)
 			int_wounds++
-	var/emb = (O.hidden ? 1 : 0) + length(O.implants)
+	var/emb = length(O.implants)
+	if(O.hidden)
+		emb++
 	return "[O.open]|[O.stage]|[!!(O.status & ORGAN_BROKEN)]|[has_int_dmg]|[int_wounds]|[emb]|[O.cavity]"
 
 /// TRUE when `zone_name` on `H` has `ORGAN_BLEEDING` set.
@@ -1220,7 +1222,7 @@ var/global/list/npc_med_reactions_by_result = null
 		if(!stand || npc_med_is_forbidden_area(get_area(stand)))
 			continue
 		var/cstate = npc_med_corpse_clonable_state(H)
-		var/prio = (cstate == NPC_MED_CORPSE_READY) ? 3 : ((cstate == NPC_MED_CORPSE_NO_CLIENT) ? 2 : 1)
+		var/prio = (cstate == NPC_MED_CORPSE_READY) ? NPC_MED_CORPSE_PRIO_READY : ((cstate == NPC_MED_CORPSE_NO_CLIENT) ? NPC_MED_CORPSE_PRIO_NO_CLIENT : NPC_MED_CORPSE_PRIO_OTHER)
 		if(!best || prio > best_prio)
 			best = H
 			best_prio = prio

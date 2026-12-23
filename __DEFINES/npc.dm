@@ -599,3 +599,31 @@
 #define NPC_MED_CORPSE_INELIGIBLE "ineligible"
 #define NPC_MED_CORPSE_NO_CLIENT "no_client"
 #define NPC_MED_CORPSE_READY "ready"
+/// Which corpse is handled first: one that can be scanned now, then one whose player is away,
+/// then the rest (which go to the morgue).
+#define NPC_MED_CORPSE_PRIO_READY 3
+#define NPC_MED_CORPSE_PRIO_NO_CLIENT 2
+#define NPC_MED_CORPSE_PRIO_OTHER 1
+/// Operating table preference by the area it stands in: a surgery room first, a morgue last.
+#define NPC_MED_OPTABLE_TIER_SURGERY 3
+#define NPC_MED_OPTABLE_TIER_WARD 2
+#define NPC_MED_OPTABLE_TIER_MORGUE 1
+/// Which limb is operated on first: an incision already open, then internal bleeding, a damaged
+/// organ, a broken bone, and anything else last.
+#define NPC_MED_SURGERY_PRIO_OPEN 5
+#define NPC_MED_SURGERY_PRIO_BLEED 4
+#define NPC_MED_SURGERY_PRIO_ORGAN 3
+#define NPC_MED_SURGERY_PRIO_BONE 2
+#define NPC_MED_SURGERY_PRIO_OTHER 1
+/// Stages of a cryomix batch (`cryo_stage`), in the order they run.
+/// A catalyst beaker holding more plasma than the catalyst needs is trimmed down first.
+#define NPC_MED_CRYO_STAGE_TRIM_PLASMA "trim_plasma"
+/// Dexalin is dispensed and reacted over the plasma catalyst.
+#define NPC_MED_CRYO_STAGE_DEXALIN "dexalin"
+/// The plasma catalyst is taken out of the reacted Dexalin.
+#define NPC_MED_CRYO_STAGE_STRIP_PLASMA "strip_plasma"
+/// Cryoxadone is dispensed and reacted on the plasma-free Dexalin.
+#define NPC_MED_CRYO_STAGE_CRYOXADONE "cryoxadone"
+/// Value sent with a Topic link that is a plain switch ("eject=1"): the machines test that the key
+/// is set, not what it holds.
+#define NPC_HREF_ON "1"
