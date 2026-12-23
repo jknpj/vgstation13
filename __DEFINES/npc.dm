@@ -480,6 +480,17 @@
 #define NPC_MED_MACHINE_BAD_TIME 6000
 /// Consecutive pipeline failures before dropping claim and entering standby.
 #define NPC_MED_MAX_PIPELINE_TRIES 3
+/// Deciseconds a step must have been failing, besides the count above, before the job is given up.
+/// The count alone is reached in three thinks (1.2 s); somebody pausing in a doorway takes longer
+/// than that and is no reason to drop a patient.
+#define NPC_MED_PIPELINE_FAIL_TIME 50
+/// Deciseconds the unit keeps re-trying a walk that somebody is standing in the way of before it
+/// gives the job up. Long enough for a person to notice the unit and step aside, short next to the
+/// time a patient in critical condition has.
+#define NPC_MED_WALK_BLOCKED_WAIT 150
+/// Deciseconds a patient or corpse is left alone after being given up because somebody stood in the
+/// way: they will have moved on long before `NPC_BLACKLIST_TIME` is up.
+#define NPC_MED_MOVER_BLACKLIST_TIME 150
 /// Deciseconds held in standby after repeated pipeline failures.
 #define NPC_MED_STANDBY_TIME 100
 /// Health at or below which a living patient counts as critical for triage.

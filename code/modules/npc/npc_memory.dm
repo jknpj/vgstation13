@@ -27,8 +27,9 @@
 		return FALSE
 	return TRUE
 
-/datum/npc_memory/proc/note_unreachable(var/atom/A)
+/// `duration` is for a caller that knows the cause will pass sooner than a dead end does.
+/datum/npc_memory/proc/note_unreachable(var/atom/A, var/duration = NPC_BLACKLIST_TIME)
 	if(!A)
 		return
-	blacklist[A] = world.time + NPC_BLACKLIST_TIME
+	blacklist[A] = world.time + duration
 

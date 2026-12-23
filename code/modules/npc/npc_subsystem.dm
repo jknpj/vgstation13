@@ -155,6 +155,10 @@ var/datum/subsystem/npc_units/SSnpc_units
 		if(MC_TICK_CHECK)
 			break
 		var/list/cached = dispatcher ? dispatcher.cached_route_from(A.body, entry[2], A.body) : null
+		// A remembered route through the tile somebody is standing on is not handed out again.
+		var/turf/avoid = A.standing_block(entry[2])
+		if(avoid && (avoid in cached))
+			cached = null
 		if(length(cached))
 			path_queue.Cut(1, 2)
 			served++

@@ -98,6 +98,10 @@
 	/// and a unit standing on that tile is asked to give it up.
 	var/mover_block_time = -NPC_MOVER_BLOCK_MEMORY
 	var/turf/mover_block_turf = null
+	/// The goal of the walk that ended there, and the mob that stood in the way. Kept so that the
+	/// next walk to the same goal plans round that tile instead of taking the same route again.
+	var/turf/mover_block_goal = null
+	var/mob/living/mover_block_mob = null
 	/// Re-plans spent on the current path after blocked steps.
 	var/step_repaths = 0
 	/// A goal abandoned after repeated blocked steps, with the retry window.
@@ -136,6 +140,8 @@
 	walk_tow = null
 	failed_step = null
 	mover_block_turf = null
+	mover_block_goal = null
+	mover_block_mob = null
 	abandoned_goal = null
 	queue_giveup_goal = null
 	return ..()
@@ -342,7 +348,7 @@
 
 	route_purpose = purpose
 	var/start = REALTIMEOFDAY
-	var/list/new_path = plan_route(T, purpose, mobs_block)
+	var/list/new_path = plan_route(T, purpose, mobs_block, standing_block(T))
 	last_path_ms = (REALTIMEOFDAY - start) * NPC_TICK_TO_MS
 
 	if(!length(new_path))
@@ -420,9 +426,15 @@
 			last_walk_result = NPC_WALK_MOVING
 			return FALSE
 		}
+		// Somebody stood on the last route to this goal and is still there: the remembered route
+		// through that tile is not taken again, and the engine search is told to leave the tile out.
+		var/turf/avoid = standing_block(T)
 		var/list/cached = SSnpc_units && SSnpc_units.dispatcher ? SSnpc_units.dispatcher.cached_route_from(body, T, body) : null
-		if(length(cached))
+		if(length(cached) && !(avoid && (avoid in cached)))
 			return begin_path(cached)
+		if(avoid)
+			path_exclude_turf = avoid
+			path_exclude_goal = T
 		if(goal_abandoned(T) || path_queue_given_up(T))
 		{
 			last_walk_result = NPC_WALK_FAILED
@@ -683,6 +695,15 @@
 			obstacle_wait++
 			if(obstacle_wait > NPC_OBSTACLE_WAIT_LIMIT)
 				obstacle_wait = 0
+				// Somebody is standing there and has not moved on. Another unit gives way by its
+				// own rule (`maybe_yield`). Anybody else: go round them when there is a way round;
+				// when there is none, walk into them as a player would, and the game swaps the two
+				// places or pushes them on (`living.dm:1300-1395`). The step is still counted as
+				// failed, so a mob that cannot be passed either way ends the walk.
+				if(!istype(in_way, /mob/living/silicon/robot/npc_unit) && in_way != body.pulling)
+					if(detour_round(next_turf))
+						return FALSE
+					api_step(next_turf)
 				step_failed(next_turf)
 				return FALSE
 			break
@@ -763,6 +784,49 @@
 		return S
 	return null
 
+/// Goes round a mob standing on the next tile of the path: a short local search, with that tile left
+/// out and mobs counted as blocking, to one of the tiles the path reaches after it. The rest of the
+/// path is kept. A long route cannot be planned afresh by the local search, so without this a mob
+/// on a cached station-long route stopped the unit although the way round was two tiles long.
+/// TRUE when the path was changed.
+/datum/npc_actor/proc/detour_round(var/turf/blocked_turf)
+	if(!body || length(path) < 2 || path[1] != blocked_turf)
+		return FALSE
+	var/nodes_left = NPC_PATH_REPAIR_NODES
+	var/last = min(length(path), 1 + NPC_PATH_REPAIR_LOOKAHEAD)
+	for(var/j = 2 to last)
+		if(nodes_left <= 0)
+			break
+		var/turf/rejoin = path[j]
+		if(!npc_turf_free(rejoin))
+			continue
+		var/datum/npc_search/S = new(body, rejoin, nodes_left, null, TRUE, blocked_turf)
+		S.advance(nodes_left + 1)
+		nodes_left -= S.expanded
+		if(!length(S.result))
+			continue
+		var/list/fresh = S.result
+		if(j < length(path))
+			fresh += path.Copy(j + 1)
+		path = fresh
+		failed_step = null
+		failed_step_tries = 0
+		return TRUE
+	return FALSE
+
+/// The tile on which a mob stood in the way of the last walk to `goal`, while that mob is still
+/// standing there and the memory is fresh (`NPC_MOVER_BLOCK_MEMORY`); null otherwise. Another unit
+/// is never remembered this way: units give way to each other.
+/datum/npc_actor/proc/standing_block(var/turf/goal)
+	if(!goal || mover_block_goal != goal || !mover_block_turf)
+		return null
+	if(world.time - mover_block_time > NPC_MOVER_BLOCK_MEMORY)
+		return null
+	var/mob/living/M = mover_block_mob
+	if(!M || M.gcDestroyed || !M.density || istype(M, /mob/living/silicon/robot/npc_unit) || get_turf(M) != mover_block_turf)
+		return null
+	return mover_block_turf
+
 /// Handles a step that did not land: retry a named number of fires, then re-path with the
 /// tile excluded, then abandon the goal. No sleeping and no endless retry of one tile.
 /datum/npc_actor/proc/step_failed(var/turf/blocked_turf)
@@ -797,6 +861,8 @@
 		step_repaths = 0
 		mover_block_time = world.time
 		mover_block_turf = blocked_turf
+		mover_block_goal = path_goal
+		mover_block_mob = in_way
 		stop_walk()
 		return fail("waiting for \the [in_way ? in_way : blocker] at ([blocked_turf.x],[blocked_turf.y],[blocked_turf.z]) to move", NPC_FAIL_BLOCKED)
 	abandon_goal(path_goal, "step blocked at ([blocked_turf.x],[blocked_turf.y],[blocked_turf.z]) by [blocker]; goal abandoned")

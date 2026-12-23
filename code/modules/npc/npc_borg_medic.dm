@@ -97,6 +97,12 @@
 	/// Earliest time a transfusion that found no drip or no blood is looked into again.
 	var/iv_backoff_until = 0
 	var/pipeline_tries = 0
+	/// When the first of the failures counted in `pipeline_tries` happened.
+	var/pipeline_first_fail = 0
+	/// When the current run of walks stopped by somebody standing in the way began (0: none), and
+	/// the time of the last such stop this job has taken note of.
+	var/walk_blocked_since = 0
+	var/walk_block_last = 0
 	/// When the unit started waiting on a sleeper occupant it can give nothing more to (0: not waiting).
 	var/sleeper_wait_since = 0
 	var/patient_scanned = FALSE
@@ -305,22 +311,68 @@
 	if(patient)
 		npc_claim_box(patient, brain)
 
-/datum/npc_borg_job/medic/proc/pipeline_fail(var/reason)
+/// Counts a failed step of the job in hand. The job is given up, and TRUE returned, when the step
+/// has failed `NPC_MED_MAX_PIPELINE_TRIES` times AND has been failing for `NPC_MED_PIPELINE_FAIL_TIME`:
+/// three failures take three thinks, and somebody pausing in a doorway for a second must not cost
+/// a patient the unit's help. `blocked_by_mover` gives up at once: the caller has already waited.
+///
+/// What was given up is left alone for `NPC_BLACKLIST_TIME`, or only `NPC_MED_MOVER_BLACKLIST_TIME`
+/// when the cause was somebody or something movable standing in the way, which will pass.
+/datum/npc_borg_job/medic/proc/pipeline_fail(var/reason, var/blocked_by_mover = FALSE)
+	if(!pipeline_tries)
+		pipeline_first_fail = world.time
 	pipeline_tries++
-	if(pipeline_tries >= NPC_MED_MAX_PIPELINE_TRIES && open_incision())
+	var/spent = blocked_by_mover || (pipeline_tries >= NPC_MED_MAX_PIPELINE_TRIES && world.time - pipeline_first_fail >= NPC_MED_PIPELINE_FAIL_TIME)
+	if(!spent)
+		return FALSE
+	if(open_incision())
 		// Never stand by or blacklist a patient who is lying open.
 		hold_open_incision(reason)
 		return FALSE
-	if(pipeline_tries >= NPC_MED_MAX_PIPELINE_TRIES)
-		warn_once("pipe_[state]", "medical pipeline [state] stalled ([reason]); entering standby.")
-		if(patient && brain && brain.memory)
-			brain.memory.note_unreachable(patient)
+	var/datum/npc_actor/A = brain ? brain.actor : null
+	var/mover = blocked_by_mover || (A && (A.last_queue_blocked_by_movable || world.time - A.mover_block_time <= NPC_MOVER_BLOCK_MEMORY))
+	var/leave_alone = mover ? NPC_MED_MOVER_BLACKLIST_TIME : NPC_BLACKLIST_TIME
+	warn_once("pipe_[state]", "medical pipeline [state] stalled ([reason]); entering standby.")
+	if(patient)
+		if(brain && brain.memory)
+			brain.memory.note_unreachable(patient, leave_alone)
 		release_patient()
-		give_up_corpse()
-		standby_until = world.time + NPC_MED_STANDBY_TIME
-		set_state(MED_STATE_STANDBY)
-		return TRUE
-	return FALSE
+	else
+		// Only a job that was about the corpse gives the corpse up: one waiting in the scanner
+		// while a patient is cared for is not lost to that patient's route failure.
+		give_up_corpse(leave_alone)
+	pipeline_tries = 0
+	standby_until = world.time + NPC_MED_STANDBY_TIME
+	set_state(MED_STATE_STANDBY)
+	return TRUE
+
+/// TRUE once the unit's walks have kept ending on somebody standing in the way for
+/// `NPC_MED_WALK_BLOCKED_WAIT`. The actor ends such a walk with `NPC_FAIL_BLOCKED` and notes the
+/// time (`mover_block_time`); the job issues the walk again on its next think, so each of those
+/// endings is one more link in the same wait as long as they follow each other within the wait.
+/// In time, not thinks.
+/datum/npc_borg_job/medic/proc/route_blocked_too_long()
+	var/datum/npc_actor/A = brain ? brain.actor : null
+	if(!A || A.mover_block_time <= walk_block_last)
+		return FALSE
+	if(!walk_blocked_since || A.mover_block_time - walk_block_last > NPC_MED_WALK_BLOCKED_WAIT)
+		walk_blocked_since = A.mover_block_time
+	walk_block_last = A.mover_block_time
+	if(walk_block_last - walk_blocked_since < NPC_MED_WALK_BLOCKED_WAIT)
+		return FALSE
+	walk_blocked_since = 0
+	return TRUE
+
+/// Gives up the job in hand because the way to it stayed blocked by somebody standing in it.
+/datum/npc_borg_job/medic/proc/route_blocked()
+	var/datum/npc_actor/A = brain.actor
+	var/reason = "the way is blocked by [A.mover_block_mob ? A.mover_block_mob.name : "somebody"] standing in it"
+	if(state in list(MED_STATE_CRYO_PREP, MED_STATE_CRYO_GRIND, MED_STATE_CRYO_DISPENSE, MED_STATE_CRYO_MIX, MED_STATE_CRYO_LOAD))
+		abort_cryo_batch(reason)
+	else if(state in list(MED_STATE_PILL_PREP, MED_STATE_PILL_DISPENSE, MED_STATE_PILL_MIX, MED_STATE_PILL_MAKE, MED_STATE_PILL_GATHER, MED_STATE_PILL_DELIVER))
+		abort_pill_batch(reason)
+	else
+		pipeline_fail(reason, TRUE)
 
 /datum/npc_borg_job/medic/deploy_check(var/turf/T)
 	if(!T)
@@ -390,6 +442,10 @@
 	if(patient && npc_med_is_forbidden_atom(patient))
 		release_patient()
 		set_state(MED_STATE_TRIAGE)
+	// Somebody has stood in the unit's way for too long: the job in hand is given up for now.
+	if(route_blocked_too_long())
+		route_blocked()
+		return
 	// Priority (§5): a critical patient preempts pill and cryomix synthesis in the same think.
 	if(state in list(MED_STATE_PILL_PREP, MED_STATE_PILL_DISPENSE, MED_STATE_PILL_MIX, MED_STATE_PILL_MAKE, MED_STATE_PILL_GATHER, MED_STATE_PILL_DELIVER))
 		var/mob/living/carbon/human/crit = find_preempting_crit()
@@ -2111,11 +2167,11 @@
 
 /// Lets go of a corpse the unit cannot deal with and leaves it alone for `NPC_BLACKLIST_TIME`, so
 /// that the same failure is not walked into again at once and another unit or the crew may take it.
-/datum/npc_borg_job/medic/proc/give_up_corpse()
+/datum/npc_borg_job/medic/proc/give_up_corpse(var/leave_alone = NPC_BLACKLIST_TIME)
 	if(!corpse)
 		return
 	if(brain && brain.memory)
-		brain.memory.note_unreachable(corpse)
+		brain.memory.note_unreachable(corpse, leave_alone)
 	release_corpse()
 
 /// Loads an eligible corpse into `clone_scanner` and scans via `cloning_console`, retrying

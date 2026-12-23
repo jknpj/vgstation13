@@ -272,6 +272,7 @@
 
 	for(var/i = 1 to NPC_MED_MAX_PIPELINE_TRIES)
 		J.pipeline_fail("test failure")
+		J.pipeline_first_fail = world.time - NPC_MED_PIPELINE_FAIL_TIME // the step has been failing for a while
 
 	TEST_ASSERT_EQUAL(J.patient, H, "pipeline failures must not drop a patient lying open")
 	TEST_ASSERT_EQUAL(J.state == MED_STATE_STANDBY, FALSE, "pipeline failures must not send the medic to standby with an incision open")
@@ -1058,6 +1059,7 @@
 
 	for(var/failure = 1 to NPC_MED_MAX_PIPELINE_TRIES)
 		J.pipeline_fail("no route to DNA scanner")
+		J.pipeline_first_fail = world.time - NPC_MED_PIPELINE_FAIL_TIME // the step has been failing for a while
 
 	TEST_ASSERT_EQUAL(J.state, MED_STATE_STANDBY, "fixture: the failures put the unit on standby")
 	TEST_ASSERT_EQUAL(J.corpse, null, "a corpse the unit cannot move must be let go")
@@ -1370,4 +1372,153 @@
 	qdel(dead)
 	qdel(J.body)
 	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, 5)
+
+/// Helper: a unit on `T` set walking due east along a straight path of `tiles` tiles, the way a
+/// remembered long route hands it over. Returns the path.
+/proc/npc_test_walk_east(var/datum/npc_actor/A, var/turf/T, var/tiles)
+	var/list/route = list()
+	for(var/step = 1 to tiles)
+		route += locate(T.x + step, T.y, T.z)
+	A.in_tick = TRUE
+	A.begin_path(route.Copy()) // the actor eats its path as it walks
+	return route
+
+/// Somebody standing on the unit's route with room to pass is walked round after one obstacle
+/// wait: the unit does not stand there waiting for them to move, and does not shove them.
+/datum/unit_test/npc_actor_goes_round_standing_mob/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 8)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_STANDBY)
+	var/datum/npc_actor/A = J.brain.actor
+	var/route_tiles = 5
+	var/list/route = npc_test_walk_east(A, T, route_tiles)
+	var/turf/goal = route[route_tiles]
+	var/mob/living/carbon/human/stander = new(route[1])
+	stander.anchored = TRUE // stays where it is whatever walks into it
+
+	// One obstacle wait, then a tile a fire for the way round (two tiles longer than the way through).
+	var/fires = NPC_OBSTACLE_WAIT_LIMIT + 1 + route_tiles + 2 + 1
+	for(var/fire = 1 to fires)
+		A.step_path()
+		if(get_turf(J.body) == goal)
+			break
+	A.in_tick = FALSE
+
+	TEST_ASSERT_EQUAL(get_turf(J.body), goal, "the unit must go round somebody standing on its route (err=[A.last_error])")
+	TEST_ASSERT_EQUAL(get_turf(stander), route[1], "the person standing there is not moved when there is a way round")
+
+	qdel(stander)
+	qdel(J.body)
+	npc_test_clear(T, 8)
+
+/// With no way round, the unit walks into whoever is standing in its way, as a player would, and
+/// the game's own rule (swap places on help intent, or push) lets it through.
+/datum/unit_test/npc_actor_walks_into_standing_mob/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 8)
+	var/route_tiles = 4
+	var/list/rec = list()
+	for(var/dx = -1 to route_tiles + 1)
+		npc_test_make(locate(T.x + dx, T.y + 1, T.z), /turf/simulated/wall, null, rec)
+		npc_test_make(locate(T.x + dx, T.y - 1, T.z), /turf/simulated/wall, null, rec)
+	npc_test_make(locate(T.x - 1, T.y, T.z), /turf/simulated/wall, null, rec) // no way round behind the unit either
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_STANDBY)
+	var/datum/npc_actor/A = J.brain.actor
+	var/list/route = npc_test_walk_east(A, T, route_tiles)
+	var/mob/living/carbon/human/stander = new(route[1])
+	sleep(1) // the swap rule wants both to have been standing for a moment
+
+	// One obstacle wait, the bump, and a few fires for the step that follows it.
+	var/fires = NPC_OBSTACLE_WAIT_LIMIT + 1 + NPC_STEP_RETRY_EXCLUDE
+	for(var/fire = 1 to fires)
+		A.step_path()
+		sleep(1) // the game handles the bump in its own time (`to_bump` spawns)
+		if(get_turf(J.body) == route[1])
+			break
+	A.in_tick = FALSE
+
+	TEST_ASSERT_EQUAL(get_turf(J.body), route[1], "the unit must walk into somebody standing in a one-tile passage and get past or push on (err=[A.last_error])")
+	TEST_ASSERT_EQUAL(get_turf(stander) == route[1], FALSE, "the person is swapped or pushed off the tile by the game's own rule")
+
+	A.stop_walk()
+	qdel(stander)
+	qdel(J.body)
+	npc_test_restore(rec)
+	npc_test_clear(T, 8)
+
+/// A walk that keeps ending on somebody standing in the way is given up after
+/// `NPC_MED_WALK_BLOCKED_WAIT`, and the patient is left alone only briefly: the person will move.
+/datum/unit_test/npc_med_blocked_walk_gives_up_in_time/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_SLEEPER)
+	var/datum/npc_actor/A = J.brain.actor
+	var/mob/living/carbon/human/hurt = new(locate(T.x + 3, T.y, T.z))
+	J.set_patient(hurt)
+	var/turf/blocked = locate(T.x + 1, T.y, T.z)
+	// Each of the actor's walks ends blocked on the same tile; the times are the actor's own notes.
+	var/first_block = world.time + NPC_THINK_WAIT
+
+	A.mover_block_turf = blocked
+	A.mover_block_time = first_block
+	TEST_ASSERT_EQUAL(J.route_blocked_too_long(), FALSE, "the first blocked walk starts the wait")
+	A.mover_block_time = first_block + NPC_MED_WALK_BLOCKED_WAIT / 2
+	TEST_ASSERT_EQUAL(J.route_blocked_too_long(), FALSE, "half the wait is not yet too long")
+	TEST_ASSERT_EQUAL(J.patient, hurt, "the patient is kept while the unit waits")
+
+	A.mover_block_time = first_block + NPC_MED_WALK_BLOCKED_WAIT
+	J.work()
+	TEST_ASSERT_EQUAL(J.patient, null, "after the full wait the job is given up")
+	TEST_ASSERT_EQUAL(J.state, MED_STATE_STANDBY, "the unit stands by after giving the job up")
+	TEST_ASSERT_EQUAL(J.brain.memory.is_blacklisted(hurt) ? TRUE : FALSE, TRUE, "the patient is left alone for a moment")
+	TEST_ASSERT_EQUAL(J.brain.memory.blacklist[hurt] <= world.time + NPC_MED_MOVER_BLACKLIST_TIME, TRUE, "a patient given up because somebody stood in the way is left alone only briefly")
+
+	qdel(hurt)
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
+/// Three failed steps in three thinks do not give a patient up: the step must also have been
+/// failing for `NPC_MED_PIPELINE_FAIL_TIME`. A corpse the unit holds is not given up over a
+/// patient's failure.
+/datum/unit_test/npc_med_pipeline_fail_needs_time/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_SLEEPER)
+	var/mob/living/carbon/human/hurt = new(locate(T.x + 1, T.y, T.z))
+	var/mob/living/carbon/human/dead = new(locate(T.x, T.y + 1, T.z))
+	dead.death()
+	J.set_corpse(dead)
+	J.set_patient(hurt)
+	TEST_ASSERT_EQUAL(J.corpse, dead, "fixture: the unit holds a corpse and a patient")
+
+	for(var/failure = 1 to NPC_MED_MAX_PIPELINE_TRIES)
+		J.pipeline_fail("no route to sleeper")
+	TEST_ASSERT_EQUAL(J.patient, hurt, "failures within a second must not give the patient up")
+
+	sleep(NPC_MED_PIPELINE_FAIL_TIME + NPC_THINK_WAIT)
+	J.pipeline_fail("no route to sleeper")
+	TEST_ASSERT_EQUAL(J.patient, null, "a step that kept failing for the named time gives the patient up")
+	TEST_ASSERT_EQUAL(J.brain.memory.blacklist[hurt] > world.time + NPC_MED_MOVER_BLACKLIST_TIME, TRUE, "with nobody in the way the patient is left alone for the full time")
+	TEST_ASSERT_EQUAL(J.corpse, dead, "the corpse in hand is not given up over a patient's failure")
+
+	qdel(hurt)
+	qdel(dead)
+	qdel(J.body)
 	npc_test_clear(T, 5)
