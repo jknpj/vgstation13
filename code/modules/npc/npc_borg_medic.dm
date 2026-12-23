@@ -466,8 +466,23 @@
 			set_patient(crit)
 			set_state(MED_STATE_TRIAGE)
 			return
-	// The dead and a growing clone can wait; somebody dying cannot.
-	if(state in list(MED_STATE_CLONE_SCAN, MED_STATE_CLONE_START, MED_STATE_CLONE_WAIT, MED_STATE_POST_CLONE))
+	// Standing by a growing clone is for when nobody needs the unit: any patient takes it away,
+	// and it keeps an eye on the pod from wherever it is (`clone_came_out`).
+	if(state == MED_STATE_CLONE_WAIT)
+		if(clone_came_out())
+			end_clone_wait()
+			set_state(MED_STATE_POST_CLONE)
+			return
+		if(world.time >= next_patient_scan)
+			next_patient_scan = world.time + NPC_MED_SCAN_INTERVAL
+			var/mob/living/carbon/human/waiting = npc_med_find_patient(body.z, brain, null, deferred)
+			if(waiting)
+				end_clone_wait()
+				set_patient(waiting)
+				set_state(MED_STATE_TRIAGE)
+				return
+	// The dead and a fresh clone can wait; somebody dying cannot.
+	if(state in list(MED_STATE_CLONE_SCAN, MED_STATE_CLONE_START, MED_STATE_POST_CLONE))
 		var/mob/living/carbon/human/crit = find_preempting_crit()
 		if(crit)
 			release_corpse()
@@ -613,15 +628,14 @@
 		if(!patient || best != patient)
 			set_patient(best)
 	else
-		// §5 Priority: active pod / stored clone record / clonable corpse beat non-crit treatment.
+		// A clone that has just come out of the pod comes before non-critical care; a clone still
+		// growing does not, and neither does a record in the console.
+		if(clone_came_out())
+			release_patient()
+			set_state(MED_STATE_POST_CLONE)
+			return
+		// A clonable corpse beats non-critical treatment.
 		if(cloning_console && !cloning_console.gcDestroyed && !(cloning_console.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
-			var/obj/machinery/cloning/clonepod/active_pod = (world.time >= clone_rejoin_time) ? npc_med_find_active_clone_pod(cloning_console) : null
-			if(active_pod)
-				release_patient()
-				clone_pod = active_pod
-				clone_wait_start = world.time
-				set_state(MED_STATE_CLONE_WAIT)
-				return
 			// Records already in the console are not a reason to act: a clone is only ever started
 			// for a corpse this unit brought to the scanner (see `st_clone_start`).
 			if(clone_scanner && !clone_scanner.gcDestroyed)
@@ -654,6 +668,9 @@
 		if(dead_body)
 			set_corpse(dead_body)
 			set_state(MED_STATE_MORGUE)
+			return
+		if(clone_pod_to_wait_at())
+			set_state(MED_STATE_CLONE_WAIT)
 			return
 		set_state(MED_STATE_STANDBY)
 		return
@@ -1131,8 +1148,8 @@
 			set_patient(cand)
 			set_state(MED_STATE_TRIAGE)
 			return
-		if(cloning_console && !cloning_console.gcDestroyed && world.time >= clone_rejoin_time && npc_med_find_active_clone_pod(cloning_console))
-			set_state(MED_STATE_TRIAGE)
+		if(clone_came_out())
+			set_state(MED_STATE_POST_CLONE)
 			return
 		// Triage will not look again within the interval: it is handed the corpse found here.
 		var/mob/living/carbon/human/found_corpse = npc_med_find_corpse(body.z, brain, corpse, clone_scanner)
@@ -1147,6 +1164,9 @@
 		if(target_chem)
 			pill_target = target_chem
 			set_state(MED_STATE_PILL_PREP)
+			return
+		if(clone_pod_to_wait_at())
+			set_state(MED_STATE_CLONE_WAIT)
 			return
 	if(world.time >= next_resolve_time)
 		set_state(MED_STATE_RESOLVE)
@@ -2329,24 +2349,58 @@
 	warn_once("clone_start_[ref(R)]", "cloning console refused to start clone for [clone_target_name ? clone_target_name : "record"].")
 	set_state(MED_STATE_MORGUE)
 
-/// Ends a wait at the clone pod: the pod and the wait's start time are forgotten, so that a later
-/// wait starts its own clock. With `leave_pod_alone` the unit does not come back to the pod for
-/// another `NPC_MED_CLONE_TIMEOUT`: it has other patients and chores, and the pod finishes alone.
+/// Ends a stand at the clone pod; a later one starts its own clock. The pod stays watched
+/// (`clone_came_out`). With `leave_pod_alone` the unit does not stand there again for another
+/// `NPC_MED_CLONE_TIMEOUT`.
 /datum/npc_borg_job/medic/proc/end_clone_wait(var/leave_pod_alone = FALSE)
-	clone_pod = null
-	clone_growing = null
 	clone_wait_start = 0
 	if(leave_pod_alone)
 		clone_rejoin_time = world.time + NPC_MED_CLONE_TIMEOUT
 
-/// Watches `clone_pod` until it auto-ejects; NEVER early-ejects a locked/working pod.
-/datum/npc_borg_job/medic/proc/st_clone_wait()
-	if(!cloning_console || cloning_console.gcDestroyed)
-		end_clone_wait()
-		set_state(MED_STATE_TRIAGE)
-		return
-	if(!clone_pod || clone_pod.gcDestroyed)
+/datum/npc_borg_job/medic/proc/forget_clone_pod()
+	clone_pod = null
+	clone_growing = null
+
+/// Looks at the console's pods from wherever the unit is; no walking, no mob list. Remembers the
+/// pod that is growing a clone and the clone in it. TRUE when that clone has come out and is there
+/// to be tended: it is then `post_clone_patient`. The clone is the very mob seen in the pod; nobody
+/// else is taken for it, whatever their name or however often they were cloned.
+/datum/npc_borg_job/medic/proc/clone_came_out()
+	if(!cloning_console || cloning_console.gcDestroyed || (clone_pod && clone_pod.gcDestroyed))
+		forget_clone_pod()
+		return FALSE
+	if(!clone_pod)
 		clone_pod = npc_med_find_active_clone_pod(cloning_console)
+	if(!clone_pod)
+		return FALSE
+	if(length(clone_pod.occupants))
+		var/mob/living/carbon/human/O = clone_pod.occupants[1]
+		if(istype(O))
+			clone_growing = O
+		return FALSE
+	if(clone_pod.working)
+		return FALSE
+	var/mob/living/carbon/human/found_clone = clone_growing
+	forget_clone_pod()
+	if(!found_clone || found_clone.gcDestroyed || found_clone.stat == DEAD || !isturf(found_clone.loc) || found_clone.z != body.z || npc_med_is_forbidden_atom(found_clone))
+		return FALSE
+	post_clone_patient = found_clone
+	return TRUE
+
+/// The pod with a clone growing in it, when the unit may go and stand by it: nothing else to do
+/// (the caller's business) and not within `clone_rejoin_time` of a stand that timed out.
+/datum/npc_borg_job/medic/proc/clone_pod_to_wait_at()
+	if(world.time < clone_rejoin_time || !clone_pod || clone_pod.gcDestroyed)
+		return null
+	return (length(clone_pod.occupants) || clone_pod.working) ? clone_pod : null
+
+/// Stands by `clone_pod` until it auto-ejects; NEVER early-ejects a locked/working pod. Any
+/// patient takes the unit away from here (`work`).
+/datum/npc_borg_job/medic/proc/st_clone_wait()
+	if(clone_came_out())
+		end_clone_wait()
+		set_state(MED_STATE_POST_CLONE)
+		return
 	if(!clone_pod)
 		end_clone_wait()
 		set_state(MED_STATE_TRIAGE)
@@ -2358,30 +2412,10 @@
 	if(watch_turf && !npc_in_reach(body, watch_turf))
 		walk_to_interact(watch_turf)
 
-	if(length(clone_pod.occupants) > 0 || clone_pod.working)
-		if(length(clone_pod.occupants))
-			var/mob/living/carbon/human/O = clone_pod.occupants[1]
-			if(istype(O))
-				clone_growing = O
-		if(world.time >= clone_wait_start + NPC_MED_CLONE_TIMEOUT)
-			warn_once("clone_timeout_[ref(clone_pod)]", "clone pod wait timed out; pod will finish on its own.")
-			end_clone_wait(TRUE)
-			set_state(MED_STATE_TRIAGE)
-		return
-
-	// Pod auto-ejected: the clone is the very mob the unit watched grow in it, wherever it has got
-	// to. Nobody else is taken for it, whatever their name or however often they were cloned.
-	var/mob/living/carbon/human/found_clone = clone_growing
-	if(found_clone && (found_clone.gcDestroyed || !isturf(found_clone.loc) || found_clone.z != body.z || npc_med_is_forbidden_atom(found_clone)))
-		found_clone = null
-	if(found_clone)
-		post_clone_patient = found_clone
-		end_clone_wait()
-		set_state(MED_STATE_POST_CLONE)
-		return
-
-	end_clone_wait()
-	set_state(MED_STATE_TRIAGE)
+	if(world.time >= clone_wait_start + NPC_MED_CLONE_TIMEOUT)
+		warn_once("clone_timeout_[ref(clone_pod)]", "clone pod wait timed out; pod will finish on its own.")
+		end_clone_wait(TRUE)
+		set_state(MED_STATE_TRIAGE)
 
 /// Prods a freshly ejected clone to wake them and hands them into standard care (Cryo/Sleeper).
 /datum/npc_borg_job/medic/proc/st_post_clone()

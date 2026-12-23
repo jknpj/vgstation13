@@ -1593,3 +1593,52 @@
 
 	var/list/bicaridine = npc_med_plan_recipe(BICARIDINE, disp, NPC_MED_PILL_BATCH_VOLUME, FALSE, NPC_MED_PILL_UNITS)
 	TEST_ASSERT_NOTNULL(bicaridine, "fixture: bicaridine comes out of the stock dispenser")
+
+/// While a clone grows the unit treats a non-critical patient instead of standing at the pod.
+/// When the clone comes out, tending it comes before going on with non-critical care.
+/datum/unit_test/npc_med_treats_patients_while_clone_grows/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/list/cloning = npc_test_med_cloning(T, J)
+	var/obj/machinery/cloning/clonepod/POD = cloning[2]
+	var/mob/living/carbon/human/clone = npc_test_med_growing_clone(POD, J)
+	var/mob/living/carbon/human/hurt = new(locate(T.x - 1, T.y, T.z))
+	hurt.adjustToxLoss(NPC_MED_TREAT_DAMAGE * 4)
+	hurt.updatehealth()
+	TEST_ASSERT_EQUAL(hurt.health > NPC_MED_CRIT_HEALTH, TRUE, "fixture: the patient is not critical")
+
+	J.next_patient_scan = 0
+	J.work()
+	TEST_ASSERT_EQUAL(J.patient, hurt, "a non-critical patient must be treated while a clone grows")
+	TEST_ASSERT_EQUAL(J.state == MED_STATE_CLONE_WAIT, FALSE, "the unit must not stand at the pod with a patient waiting")
+	var/thinks = 4
+	for(var/fire = 1 to thinks)
+		J.work()
+	TEST_ASSERT_EQUAL(J.state == MED_STATE_CLONE_WAIT, FALSE, "the unit must not go back to the pod while the patient needs it")
+	TEST_ASSERT_EQUAL((clone in POD.occupants), TRUE, "the pod is left to grow the clone")
+
+	// The pod finishes while the unit is busy with the patient.
+	POD.occupants.Cut()
+	POD.working = FALSE
+	POD.locked = FALSE
+	clone.forceMove(locate(T.x, T.y - 1, T.z))
+	J.set_patient(hurt)
+	J.set_state(MED_STATE_TRIAGE)
+	J.work()
+	TEST_ASSERT_EQUAL(J.state, MED_STATE_POST_CLONE, "a clone that has come out is tended before non-critical care goes on")
+	TEST_ASSERT_EQUAL(J.post_clone_patient, clone, "the clone tended is the one that grew in the pod")
+
+	qdel(clone)
+	qdel(hurt)
+	qdel(POD)
+	qdel(cloning[1])
+	qdel(J.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, 5)
