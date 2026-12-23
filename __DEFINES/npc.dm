@@ -361,6 +361,9 @@
 #define NPC_CONSOLE_STATUS_LOCKED "locked"
 #define NPC_CONSOLE_STATUS_HALTED "halted"
 #define NPC_CONSOLE_STATUS_DEAD "dead"
+/// Longest the console keeps a unit's flattened picture without making it again (deciseconds).
+/// A change of look remakes it at once; this bounds a change the look signature does not see.
+#define NPC_CONSOLE_ICON_TTL 600
 /// R&D imprinter design costs and tech level for the autonomous unit control console board.
 #define NPC_CONSOLE_TECH_PROG 4
 #define NPC_CONSOLE_BOARD_GLASS 2000

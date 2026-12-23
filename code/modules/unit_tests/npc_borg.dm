@@ -5447,11 +5447,25 @@
 			TEST_ASSERT_EQUAL(job_entry["required_module"], SUPPLY_MODULE, "")
 	TEST_ASSERT_EQUAL(found_miner, TRUE, "registered jobs list must include miner")
 
-	// Direct ui_act without an active UI is blocked, and perform_action refuses users without access.
-	TEST_ASSERT_EQUAL(C.ui_act("pause", list("ref" = ref(U)), null, null), TRUE, "")
-	TEST_ASSERT_EQUAL(U.npc_brain.paused, FALSE, "ui_act without active UI must not pause unit")
+	// ui_act checks the access of the window's own user: the same action through an interactive
+	// window pauses the unit for an operator and does nothing for an outsider.
+	var/datum/tgui/outsider_ui = new(outsider, C, "NpcUnitConsole", C.name)
+	outsider_ui.status = UI_INTERACTIVE
+	C.ui_act("pause", list("ref" = ref(U)), outsider_ui, null)
+	TEST_ASSERT_EQUAL(U.npc_brain.paused, FALSE, "ui_act from a user without access must not pause the unit")
 	TEST_ASSERT_EQUAL(C.perform_action(outsider, "pause", list("ref" = ref(U))), FALSE, "unauthorized user must be refused")
 	TEST_ASSERT_EQUAL(U.npc_brain.paused, FALSE, "unauthorized perform_action must not pause unit")
+	var/mob/living/carbon/human/operator = new(T)
+	var/obj/item/weapon/card/id/id_card = new(operator)
+	id_card.access = list(access_robotics)
+	if(!operator.put_in_active_hand(id_card))
+		fail("test operator could not hold robotics ID")
+	var/datum/tgui/operator_ui = new(operator, C, "NpcUnitConsole", C.name)
+	operator_ui.status = UI_INTERACTIVE
+	C.ui_act("pause", list("ref" = ref(U)), operator_ui, null)
+	TEST_ASSERT_EQUAL(U.npc_brain.paused, TRUE, "ui_act from an operator with access must pause the unit")
+	C.perform_action(operator, "resume", list("ref" = ref(U)))
+	qdel(operator)
 
 	C.emag_act(outsider)
 	var/list/emag_data = C.ui_data(outsider)

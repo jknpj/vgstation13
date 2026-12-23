@@ -2,10 +2,31 @@
 	Autonomous Unit Control console, circuitboard, and R&D design.
 
 	Shows live NPC units (health, damaged components, cell charge, location, current job,
-	and phase) and lets authorized robotics/RD operators assign or clear jobs, pause or
-	resume units, and recall them to their docks. Kept inside code/modules/npc/ without
-	modifying base robotics or station maps.
+	and phase) and lets authorized operators assign or clear jobs, pause or resume units, and
+	recall them to their docks. Authorized means robotics, the RD, the QM or any head of staff
+	(`req_one_access` below): the units work for several departments. Kept inside
+	code/modules/npc/ without modifying base robotics or station maps.
+
+	Access is checked three times: to open the window (`attack_hand`), on every action
+	(`ui_act`, `perform_action`), and in the data (`can_control`), which turns the window
+	read-only for an operator who loses access while it is open.
 */
+
+var/global/list/npc_console_icon_cache = list()
+
+/// The flat south-facing picture of `U` for the console, as base64. Flattening and encoding the
+/// icon is by far the most expensive part of the telemetry, and the data is rebuilt for every open
+/// window on every UI tick: the picture is made again only when the unit's look changes, or after
+/// `NPC_CONSOLE_ICON_TTL`.
+/proc/npc_console_unit_icon(var/mob/living/silicon/robot/npc_unit/U)
+	var/key = ref(U)
+	var/look = "[U.icon]/[U.icon_state]/[length(U.overlays)]/[U.stat]"
+	var/list/entry = npc_console_icon_cache[key]
+	if(entry && entry[1] == look && world.time < entry[3] + NPC_CONSOLE_ICON_TTL)
+		return entry[2]
+	var/picture = iconsouth2base64(getFlatIconDeluxe(sort_image_datas(get_content_image_datas(U)), override_dir = SOUTH))
+	npc_console_icon_cache[key] = list(look, picture, world.time)
+	return picture
 
 /obj/machinery/computer/npc_manager
 	name = "autonomous unit control"
@@ -31,12 +52,35 @@
 		return
 	tgui_interact(user)
 
+/// An emag shorts the access lock: `emagged` is set, which shows on examine, and the access lists
+/// themselves are kept so that the lock can be restored.
 /obj/machinery/computer/npc_manager/emag_act(mob/user)
 	..()
-	req_access = list()
-	req_one_access = list()
+	emagged = TRUE
 	if(user)
 		to_chat(user, "<span class='warning'>You disable the console's access requirement.</span>")
+
+/obj/machinery/computer/npc_manager/allowed(var/atom/A)
+	if(emagged)
+		return A ? TRUE : FALSE
+	return ..()
+
+/obj/machinery/computer/npc_manager/examine(mob/user)
+	..()
+	if(emagged)
+		to_chat(user, "<span class='warning'>Its access lock has been shorted out. A multitool in authorized hands would reset it.</span>")
+
+/// A multitool resets a shorted access lock, for somebody the restored lock lets in.
+/obj/machinery/computer/npc_manager/attackby(var/obj/item/I, var/mob/user)
+	if(emagged && ismultitool(I))
+		emagged = FALSE
+		if(allowed(user))
+			to_chat(user, "<span class='notice'>You reset the console's access lock.</span>")
+		else
+			emagged = TRUE
+			to_chat(user, "<span class='warning'>Access Denied.</span>")
+		return
+	return ..()
 
 /obj/machinery/computer/npc_manager/tgui_interact(mob/user, datum/tgui/ui)
 	ui = SStgui.try_update_ui(user, src, ui)
@@ -111,7 +155,7 @@
 		"paused" = (B && B.paused) ? TRUE : FALSE,
 		"halted" = (B && B.halted) ? TRUE : FALSE,
 		"can_resume" = can_resume,
-		"borgimage" = iconsouth2base64(getFlatIconDeluxe(sort_image_datas(get_content_image_datas(U)), override_dir = SOUTH)),
+		"borgimage" = npc_console_unit_icon(U),
 	)
 
 /// Serializes all registered job definitions for the assignment selector.
@@ -150,10 +194,16 @@
 	data["department_needs"] = build_needs_list()
 
 	var/list/units_data = list()
+	var/list/shown = list()
 	for(var/mob/living/silicon/robot/npc_unit/U in npc_units)
 		if(QDELETED(U))
 			continue
 		units_data.Add(list(serialize_unit(U)))
+		shown += ref(U)
+	// Pictures of units that are gone are dropped.
+	for(var/key in npc_console_icon_cache)
+		if(!(key in shown))
+			npc_console_icon_cache -= key
 	data["units"] = units_data
 	return data
 

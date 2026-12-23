@@ -664,3 +664,63 @@
 	qdel(CRYO)
 	qdel(J.body)
 	npc_test_clear(T, 5)
+/// An emagged control console shows it (`emagged`), and a multitool in authorized hands restores
+/// the access lock; in anybody else's hands it does not.
+/datum/unit_test/npc_console_emag_is_visible_and_reversible/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/obj/machinery/computer/npc_manager/C = new(T)
+	C.stat = 0
+	var/mob/living/carbon/human/outsider = new(locate(T.x + 1, T.y, T.z))
+	var/mob/living/carbon/human/operator = new(locate(T.x - 1, T.y, T.z))
+	var/obj/item/weapon/card/id/id_card = new(operator)
+	id_card.access = list(access_robotics)
+	if(!operator.put_in_active_hand(id_card))
+		fail("test operator could not hold robotics ID")
+	var/obj/item/device/multitool/tool = new(T)
+
+	TEST_ASSERT_EQUAL(C.allowed(outsider), FALSE, "fixture: an outsider has no access")
+	C.emag_act(outsider)
+	TEST_ASSERT_EQUAL(C.allowed(outsider), TRUE, "an emagged console lets anybody in")
+	TEST_ASSERT_EQUAL(C.emagged ? TRUE : FALSE, TRUE, "an emagged console must carry a visible emagged state")
+
+	C.attackby(tool, outsider)
+	TEST_ASSERT_EQUAL(C.allowed(outsider), TRUE, "somebody without access cannot reset the lock")
+	C.attackby(tool, operator)
+	TEST_ASSERT_EQUAL(C.allowed(outsider), FALSE, "an operator's multitool must restore the access lock")
+	TEST_ASSERT_EQUAL(C.allowed(operator), TRUE, "the restored lock still lets operators in")
+
+	qdel(tool)
+	qdel(operator)
+	qdel(outsider)
+	qdel(C)
+	npc_test_clear(T, 5)
+
+/// The console does not flatten and encode every unit's picture on every data refresh: the picture
+/// is kept until the unit's look changes.
+/datum/unit_test/npc_console_unit_picture_is_cached/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(MEDICAL_MODULE)
+	var/first = npc_console_unit_icon(U)
+	var/list/entry = npc_console_icon_cache[ref(U)]
+	TEST_ASSERT_EQUAL(islist(entry), TRUE, "the picture must be kept after it is made")
+	var/made_at = "kept"
+	entry[2] = made_at // stands in for the stored picture: a second request must hand this back
+	TEST_ASSERT_EQUAL(npc_console_unit_icon(U), made_at, "an unchanged unit must be served the kept picture")
+	U.icon_state = "[U.icon_state]-changed"
+	TEST_ASSERT_EQUAL(npc_console_unit_icon(U) == made_at, FALSE, "a unit whose look changed must get a new picture")
+	TEST_ASSERT_EQUAL(length(first) > 0, TRUE, "fixture: a picture was made")
+
+	npc_console_icon_cache -= ref(U)
+	qdel(U)
+	npc_test_clear(T, 5)
