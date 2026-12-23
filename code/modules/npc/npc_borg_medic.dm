@@ -88,6 +88,9 @@
 	var/patient_infected = FALSE
 	var/sleeper_crit_refused = FALSE
 	var/list/warned = list()
+	/// Beakers this unit put into service itself (adopted while verified empty). Only these may be
+	/// taken back out of a machine with something in them; anything else is somebody's chemistry.
+	var/list/own_beakers = list()
 
 	/// Cached home-route measurement for brain recharge preemption.
 	var/return_route_len = 0
@@ -126,6 +129,7 @@
 	post_clone_patient = null
 	blood_container = null
 	warned = null
+	own_beakers = null
 	return_route_dock = null
 	return ..()
 
@@ -154,6 +158,36 @@
 		return
 	warned[key] = TRUE
 	message_admins("[NPC_TRACE_PREFIX] unit [body ? body.name : "?"] [message]")
+
+/// Takes a beaker into service for a batch and remembers it as the unit's own.
+/datum/npc_borg_job/medic/proc/adopt_beaker(var/obj/item/weapon/reagent_containers/B)
+	if(!B)
+		return
+	if(!(B in own_beakers))
+		own_beakers += B
+	npc_claim_box(B, brain)
+
+/// TRUE when `container` sits in a machine holding chemistry that is not this unit's: the machine
+/// is in use, and the unit leaves it exactly as found. An empty container is machine stock, and
+/// the unit's own beakers (`mine`, `own_beakers`) are its own business.
+/datum/npc_borg_job/medic/proc/container_in_use(var/obj/item/weapon/reagent_containers/container, var/obj/item/mine = null)
+	if(!container || container == mine || (container in own_beakers))
+		return FALSE
+	return (container.reagents && container.reagents.total_volume) ? TRUE : FALSE
+
+/// TRUE when the dispenser or the ChemMaster holds somebody else's work: a loaded container that is
+/// not the unit's, or anything in the ChemMaster buffer. The buffer only lives while a container is
+/// loaded (`chem_master.dm:537-543`, `detach()` clears it), so ejecting even an empty beaker from a
+/// ChemMaster with a filled buffer destroys the mix.
+/datum/npc_borg_job/medic/proc/chemistry_in_use(var/obj/item/mine = null)
+	if(chem_dispenser && container_in_use(chem_dispenser.container, mine))
+		return TRUE
+	if(chem_master && container_in_use(chem_master.container, mine))
+		return TRUE
+	if(chem_master && chem_master.reagents && chem_master.reagents.total_volume)
+		return TRUE
+	return FALSE
+
 
 /datum/npc_borg_job/medic/proc/walk_has_no_route()
 	return brain && brain.actor && brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE
@@ -935,6 +969,8 @@
 		return null
 	if(!chem_master || chem_master.gcDestroyed || (chem_master.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
 		return null
+	if(chemistry_in_use(pill_beaker))
+		return null
 	var/obj/item/weapon/storage/bag/chem/bag = brain.actor.module_item(/obj/item/weapon/storage/bag/chem)
 	var/turf/anchor = get_turf(pill_table) || get_turf(chem_master) || home_turf
 	for(var/chem_id in npc_med_pill_targets())
@@ -960,6 +996,10 @@
 		abort_pill_batch("missing chemistry gripper")
 		return
 
+	// Somebody's loaded beaker or buffer means the machines are in use: leave them as found.
+	if(chemistry_in_use(pill_beaker))
+		abort_pill_batch("chemistry machines are in use")
+		return
 	// A batch only ever starts in a verified-empty beaker: whatever a beaker already holds would
 	// end up in the pills.
 	if(pill_beaker && (pill_beaker.gcDestroyed || !npc_med_beaker_empty(pill_beaker)))
@@ -967,10 +1007,10 @@
 		pill_beaker = null
 	if(!pill_beaker && chem_dispenser.container && npc_med_beaker_empty(chem_dispenser.container))
 		pill_beaker = chem_dispenser.container
-		npc_claim_box(pill_beaker, brain)
+		adopt_beaker(pill_beaker)
 	if(!pill_beaker && G.wrapped && npc_med_beaker_empty(G.wrapped))
 		pill_beaker = G.wrapped
-		npc_claim_box(pill_beaker, brain)
+		adopt_beaker(pill_beaker)
 	if(!pill_beaker && chem_master.container && npc_med_beaker_empty(chem_master.container))
 		if(!npc_in_reach(body, chem_master))
 			if(!walk_to_interact(chem_master) && walk_has_no_route())
@@ -983,7 +1023,7 @@
 		if(!pill_beaker)
 			abort_pill_batch("no usable beaker found")
 			return
-		npc_claim_box(pill_beaker, brain)
+		adopt_beaker(pill_beaker)
 
 	if(chem_dispenser.container != pill_beaker)
 		if(!brain.actor.hold_module(G))
@@ -1087,6 +1127,9 @@
 			if(!walk_to_interact(chem_master) && walk_has_no_route())
 				abort_pill_batch("no route to ChemMaster")
 			return
+		if(chemistry_in_use(pill_beaker))
+			abort_pill_batch("ChemMaster is in use")
+			return
 		if(chem_master.container)
 			brain.actor.api_npc_act(chem_master, list("eject" = "1"))
 			return
@@ -1099,19 +1142,6 @@
 			abort_pill_batch("no route to ChemMaster")
 		return
 
-	// Discard any unwanted reagents already sitting in the ChemMaster buffer before transferring.
-	if(chem_master.reagents && chem_master.reagents.total_volume > 0)
-		var/list/unwanted = list()
-		for(var/datum/reagent/RG in chem_master.reagents.reagent_list)
-			if(RG.id != pill_target)
-				unwanted += RG.id
-		if(length(unwanted))
-			if(chem_master.mode)
-				brain.actor.api_ui(chem_master, list("toggle" = "1"))
-			for(var/bad_id in unwanted)
-				brain.actor.api_ui(chem_master, list("remove" = bad_id, "percent" = "100"))
-			if(!chem_master.mode)
-				brain.actor.api_ui(chem_master, list("toggle" = "1"))
 
 	// Only the target reagent goes into the buffer; anything else stays behind in the beaker.
 	if(pill_beaker.reagents && pill_beaker.reagents.total_volume > 0)
@@ -1206,17 +1236,23 @@
 		return FALSE
 	if(!chem_master || chem_master.gcDestroyed || (chem_master.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
 		return FALSE
+	// The cell's beaker is somebody else's and not empty: it is theirs to top up or swap.
+	if(container_in_use(cryo_cell.beaker, cryo_beaker))
+		warn_once("cryo_foreign_[ref(cryo_cell)]", "cryo cell [cryo_cell.name] is low on cryomix but its beaker is not this unit's; leaving it for the crew.")
+		return FALSE
+	if(chemistry_in_use(cryo_beaker))
+		return FALSE
 	if(!npc_med_plan_recipe(CRYOXADONE, chem_dispenser.dispensable_reagents, NPC_MED_CRYO_VOLUME, TRUE))
 		return FALSE
 	if(PLASMA in chem_dispenser.dispensable_reagents)
-		return TRUE
-	if(chem_master.reagents && chem_master.reagents.get_reagent_amount(PLASMA) >= NPC_MED_CRYO_PLASMA_CATALYST)
 		return TRUE
 	var/turf/anchor = get_turf(chem_dispenser) || home_turf
 	if(npc_med_find_plasma_beaker(body.z, anchor, brain))
 		return TRUE
 	if(reagent_grinder && !reagent_grinder.gcDestroyed && !(reagent_grinder.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
-		if(reagent_grinder.beaker && reagent_grinder.beaker.reagents && reagent_grinder.beaker.reagents.get_reagent_amount(PLASMA) >= NPC_MED_CRYO_PLASMA_CATALYST)
+		if(container_in_use(reagent_grinder.beaker, cryo_beaker))
+			return FALSE
+		if(reagent_grinder.beaker && (reagent_grinder.beaker in own_beakers) && reagent_grinder.beaker.reagents && reagent_grinder.beaker.reagents.get_reagent_amount(PLASMA) >= NPC_MED_CRYO_PLASMA_CATALYST)
 			return TRUE
 		if(locate(/obj/item/stack/sheet/mineral/plasma) in reagent_grinder.holdingitems)
 			return TRUE
@@ -1248,6 +1284,10 @@
 		abort_cryo_batch("missing chemistry gripper")
 		return
 
+	// Somebody's loaded beaker or buffer means the machines are in use: leave them as found.
+	if(chemistry_in_use(cryo_beaker))
+		abort_cryo_batch("chemistry machines are in use")
+		return
 	if(!cryo_beaker || cryo_beaker.gcDestroyed)
 		// A batch only ever starts in a verified-empty beaker (or a plasma-only catalyst beaker).
 		if(chem_dispenser.container && npc_med_beaker_empty(chem_dispenser.container))
@@ -1273,7 +1313,7 @@
 		if(!cryo_beaker)
 			abort_cryo_batch("no usable beaker found")
 			return
-		npc_claim_box(cryo_beaker, brain)
+		adopt_beaker(cryo_beaker)
 
 	var/has_cryo = cryo_beaker.reagents ? cryo_beaker.reagents.get_reagent_amount(CRYOXADONE) : 0
 	var/has_dex = cryo_beaker.reagents ? cryo_beaker.reagents.get_reagent_amount(DEXALIN) : 0
@@ -1297,10 +1337,6 @@
 		// Need plasma catalyst first: check dispenser, ChemMaster buffer, or reagent grinder.
 		if(PLASMA in chem_dispenser.dispensable_reagents)
 			cryo_stage = "dexalin"
-		else if(chem_master.reagents && chem_master.reagents.get_reagent_amount(PLASMA) >= NPC_MED_CRYO_PLASMA_CATALYST)
-			cryo_stage = "pull_plasma"
-			set_state(MED_STATE_CRYO_MIX)
-			return
 		else if(reagent_grinder && !reagent_grinder.gcDestroyed && !(reagent_grinder.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
 			set_state(MED_STATE_CRYO_GRIND)
 			return
@@ -1401,6 +1437,9 @@
 			if(!walk_to_interact(reagent_grinder) && walk_has_no_route())
 				abort_cryo_batch("no route to reagent grinder")
 			return
+		if(container_in_use(reagent_grinder.beaker, cryo_beaker))
+			abort_cryo_batch("reagent grinder is in use")
+			return
 		if(reagent_grinder.beaker)
 			brain.actor.api_ui(reagent_grinder, list("action" = "detach"))
 			return
@@ -1408,6 +1447,11 @@
 			abort_cryo_batch("failed to insert beaker into grinder")
 			return
 
+	// Grinding pours everything loaded into the beaker: somebody else's items mean the grinder is in use.
+	for(var/obj/item/loaded in reagent_grinder.holdingitems)
+		if(!istype(loaded, /obj/item/stack/sheet/mineral/plasma))
+			abort_cryo_batch("reagent grinder is in use")
+			return
 	var/obj/item/stack/sheet/mineral/plasma/in_grinder = locate(/obj/item/stack/sheet/mineral/plasma) in reagent_grinder.holdingitems
 	if(!in_grinder)
 		if(!cryo_plasma_sheet || cryo_plasma_sheet.gcDestroyed)
@@ -1520,6 +1564,9 @@
 			if(!walk_to_interact(chem_master) && walk_has_no_route())
 				abort_cryo_batch("no route to ChemMaster")
 			return
+		if(chemistry_in_use(cryo_beaker))
+			abort_cryo_batch("ChemMaster is in use")
+			return
 		if(chem_master.container)
 			brain.actor.api_npc_act(chem_master, list("eject" = "1"))
 			return
@@ -1532,6 +1579,8 @@
 			abort_cryo_batch("no route to ChemMaster")
 		return
 
+	// The buffer was empty when the unit's beaker went in, and ejecting the beaker clears it again
+	// (`chem_master.dm:537-543`): the plasma moved into it below is the unit's own, thrown away.
 	if(cryo_stage == "trim_plasma")
 		var/excess = cryo_beaker.reagents.get_reagent_amount(PLASMA) - NPC_MED_CRYO_PLASMA_CATALYST
 		if(excess > 0)
@@ -1541,16 +1590,7 @@
 		set_state(MED_STATE_CRYO_PREP)
 		return
 
-	if(cryo_stage == "pull_plasma")
-		if(!chem_master.mode)
-			brain.actor.api_ui(chem_master, list("toggle" = "1"))
-		brain.actor.api_ui(chem_master, list("remove" = PLASMA, "amount" = "[NPC_MED_CRYO_PLASMA_CATALYST]"))
-		brain.actor.api_npc_act(chem_master, list("eject" = "1"))
-		cryo_stage = "dexalin"
-		set_state(MED_STATE_CRYO_PREP)
-		return
-
-	// `strip_plasma`: move all PLASMA catalyst into ChemMaster buffer so Cryoxadone is pure.
+	// `strip_plasma`: take the PLASMA catalyst out through the (empty) buffer so the Cryoxadone is pure.
 	if(cryo_beaker.reagents && cryo_beaker.reagents.has_reagent(PLASMA))
 		brain.actor.api_ui(chem_master, list("add" = PLASMA, "percent" = "100"))
 	brain.actor.api_npc_act(chem_master, list("eject" = "1"))
@@ -1598,7 +1638,11 @@
 			if(!walk_to_interact(cryo_cell) && walk_has_no_route())
 				abort_cryo_batch("no route to cryo cell")
 			return
-		// Always eject any existing beaker first (`cryo.dm:375-376` uses `put_in_hands`).
+		// Somebody else's beaker with cryomix still in it stays where it is.
+		if(container_in_use(cryo_cell.beaker, cryo_beaker))
+			abort_cryo_batch("cryo cell beaker is not this unit's")
+			return
+		// An empty or own beaker is ejected first (`cryo.dm:375-376` uses `put_in_hands`).
 		if(cryo_cell.beaker)
 			brain.actor.api_ui(cryo_cell, list("ejectBeaker" = "1"))
 			return
