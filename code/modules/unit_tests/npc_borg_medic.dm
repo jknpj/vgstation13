@@ -1020,3 +1020,256 @@
 	qdel(OT)
 	qdel(J.body)
 	npc_test_clear(T, 5)
+
+/// Verifies `scan_mob` and `npc_med_corpse_clonable_state` refuse a corpse with no mind.
+/datum/unit_test/npc_med_clone_refuses_no_mind/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/obj/machinery/computer/cloning/CC = new(T)
+	var/mob/living/carbon/human/H = new(locate(T.x + 1, T.y, T.z))
+	H.death()
+	H.mind = null
+
+	TEST_ASSERT_EQUAL(npc_med_corpse_clonable_state(H), NPC_MED_CORPSE_INELIGIBLE, "mindless corpse must be ineligible")
+	CC.scan_mob(H)
+	TEST_ASSERT_EQUAL(length(CC.records), 0, "mindless corpse must produce 0 cloning records")
+
+	qdel(H)
+	qdel(CC)
+	npc_test_clear(T, 5)
+
+/// Verifies `scan_mob` refuses a corpse with a mind but no client (`computer/cloning.dm:455`).
+/datum/unit_test/npc_med_clone_refuses_no_client/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/obj/machinery/computer/cloning/CC = new(T)
+	var/mob/living/carbon/human/H = new(locate(T.x + 1, T.y, T.z))
+	H.death()
+	H.mind = new /datum/mind()
+
+	TEST_ASSERT_EQUAL(npc_med_corpse_clonable_state(H), NPC_MED_CORPSE_NO_CLIENT, "clientless corpse with mind must report no_client")
+	CC.scan_mob(H)
+	TEST_ASSERT_EQUAL(length(CC.records), 0, "clientless corpse must produce 0 cloning records")
+
+	H.mind = null
+	qdel(H)
+	qdel(CC)
+	npc_test_clear(T, 5)
+
+/// Verifies `MED_STATE_CLONE_START` refuses to clone when pod `biomass < NPC_MED_CLONE_BIOMASS`,
+/// warns once, never feeds meat, and routes the corpse to `MED_STATE_MORGUE`.
+/datum/unit_test/npc_med_clone_needs_biomass/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/turf/gen_turf = locate(T.x + 1, T.y, T.z)
+	var/turf/pod_turf = locate(T.x + 2, T.y, T.z)
+	var/area/gen_area = new /area/medical/genetics()
+	var/list/rec = list()
+	npc_test_make(gen_turf, /turf/simulated/floor, gen_area, rec)
+	npc_test_make(pod_turf, /turf/simulated/floor, gen_area, rec)
+
+	var/obj/machinery/computer/cloning/CC = new(gen_turf)
+	CC.stat = 0
+	var/obj/machinery/cloning/clonepod/POD = new(pod_turf)
+	POD.stat = 0
+	POD.biomass = 0
+	CC.updatemodules()
+
+	var/datum/dna2/record/R = new()
+	R.ckey = "testplayer"
+	R.dna = new()
+	R.dna.real_name = "Test Patient"
+	CC.records += R
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_CLONE_START)
+	var/mob/living/carbon/human/H = new(locate(T.x, T.y + 1, T.z))
+	H.death()
+	J.cloning_console = CC
+	J.set_corpse(H)
+	J.work()
+
+	TEST_ASSERT_EQUAL(length(POD.occupants), 0, "pod with 0 biomass must remain empty")
+	TEST_ASSERT_EQUAL(POD.biomass, 0, "medic must never feed biomass")
+	TEST_ASSERT_EQUAL(("clone_biomass_[ref(CC)]" in J.warned), TRUE, "medic must warn once about low biomass")
+	TEST_ASSERT_EQUAL(J.state, MED_STATE_MORGUE, "low-biomass corpse must route to morgue")
+
+	qdel(H)
+	qdel(POD)
+	qdel(CC)
+	qdel(J.body)
+	npc_test_restore(rec, gen_area)
+	npc_test_clear(T, 5)
+
+/// Verifies `MED_STATE_CLONE_SCAN` retries `NPC_MED_CLONE_RETRY_LIMIT` times for a clientless
+/// corpse with a mind, warns once, then ejects and stores the corpse in a morgue tray.
+/datum/unit_test/npc_med_clone_retry_then_morgue/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/turf/cc_turf = locate(T.x + 1, T.y, T.z)
+	var/turf/sc_turf = locate(T.x + 2, T.y, T.z)
+	var/turf/morgue_turf = locate(T.x - 1, T.y + 1, T.z)
+	var/turf/tray_turf = locate(T.x, T.y + 1, T.z)
+	var/area/med_area = new /area/medical/morgue()
+	var/list/rec = list()
+	npc_test_make(cc_turf, /turf/simulated/floor, med_area, rec)
+	npc_test_make(sc_turf, /turf/simulated/floor, med_area, rec)
+	npc_test_make(morgue_turf, /turf/simulated/floor, med_area, rec)
+	npc_test_make(tray_turf, /turf/simulated/floor, med_area, rec)
+
+	var/obj/machinery/computer/cloning/CC = new(cc_turf)
+	CC.stat = 0
+	var/obj/machinery/dna_scannernew/SC = new(sc_turf)
+	SC.stat = 0
+	CC.updatemodules()
+	var/obj/structure/morgue/MG = new(morgue_turf)
+	MG.dir = EAST
+
+	var/mob/living/carbon/human/H = new(locate(T.x + 1, T.y + 1, T.z))
+	H.death()
+	H.mind = new /datum/mind()
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_CLONE_SCAN)
+	J.cloning_console = CC
+	J.clone_scanner = SC
+	J.set_corpse(H)
+
+	for(var/step = 1 to 80)
+		if(CC.loading)
+			CC.scan_mob(SC.occupant)
+			CC.loading = 0
+		if(J.clone_next_scan_time > world.time)
+			J.clone_next_scan_time = world.time
+		J.work()
+		if(H.loc == MG)
+			break
+
+	TEST_ASSERT_EQUAL(("clone_retry_[ref(H)]" in J.warned), TRUE, "medic must warn once after clone scan retries")
+	TEST_ASSERT_EQUAL(H.loc, MG, "corpse must be stored inside morgue after scan retries")
+
+	H.mind = null
+	qdel(H)
+	qdel(MG)
+	qdel(SC)
+	qdel(CC)
+	qdel(J.body)
+	npc_test_restore(rec, med_area)
+	npc_test_clear(T, 5)
+
+/// Verifies `npc_med_morgue_stand_turf` never returns the tile the tray slides onto (a unit there
+/// makes `open_up()` delete the tray), prefers a straight side, and falls back to a diagonal in a
+/// stacked morgue column where the tray tile is the only cardinal neighbour.
+/datum/unit_test/npc_med_morgue_stand_avoids_tray/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/turf/morgue_turf = get_step(T, EAST)
+	var/turf/tray_turf = get_step(morgue_turf, EAST)
+	var/obj/structure/morgue/MG = new(morgue_turf)
+	MG.dir = EAST
+
+	// Open floor, asked from the tray tile itself: a straight side that is not the tray tile.
+	var/turf/open_stand = npc_med_morgue_stand_turf(MG, tray_turf)
+	TEST_ASSERT_EQUAL(!!open_stand, TRUE, "a free-standing morgue must have a stand tile")
+	TEST_ASSERT_EQUAL(open_stand == tray_turf, FALSE, "stand tile must never be the tray tile")
+	TEST_ASSERT_EQUAL((get_dir(morgue_turf, open_stand) in cardinal), TRUE, "a straight side must win over a diagonal")
+
+	// Stacked column against a wall: only the diagonals on the tray side remain.
+	var/list/rec = list()
+	npc_test_make(get_step(morgue_turf, WEST), /turf/simulated/wall, null, rec)
+	var/obj/structure/morgue/above = new(get_step(morgue_turf, NORTH))
+	above.dir = EAST
+	var/obj/structure/morgue/below = new(get_step(morgue_turf, SOUTH))
+	below.dir = EAST
+	var/turf/stacked_stand = npc_med_morgue_stand_turf(MG, tray_turf)
+	TEST_ASSERT_EQUAL(!!stacked_stand, TRUE, "a stacked morgue must still have a stand tile")
+	TEST_ASSERT_EQUAL(stacked_stand == tray_turf, FALSE, "stacked stand tile must never be the tray tile")
+	TEST_ASSERT_EQUAL((get_dir(morgue_turf, stacked_stand) in diagonal), TRUE, "a stacked morgue is opened from a diagonal")
+	TEST_ASSERT_EQUAL(stacked_stand.Adjacent(MG), TRUE, "the stand tile must reach the morgue")
+
+	// The morgue really opens when the unit stands there, and really fails from the tray tile.
+	var/datum/npc_borg_job/medic/J = npc_test_medic(tray_turf, MED_STATE_TRIAGE)
+	MG.open_up()
+	TEST_ASSERT_EQUAL(!!MG.connected, FALSE, "a unit on the tray tile blocks the tray (the game rule the stand tile works around)")
+	J.body.forceMove(stacked_stand)
+	J.brain.actor.api_click_empty(MG)
+	TEST_ASSERT_EQUAL(!!MG.connected, TRUE, "the morgue must open from the stand tile")
+
+	qdel(MG)
+	qdel(above)
+	qdel(below)
+	qdel(J.body)
+	npc_test_restore(rec)
+	npc_test_clear(T, 5)
+
+/// Verifies `MED_STATE_CLONE_WAIT` never early-ejects a locked/working pod, and transitions
+/// to `MED_STATE_POST_CLONE` + prods the newly ejected clone with `revivalprod`.
+/datum/unit_test/npc_med_clone_never_early_ejects/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/obj/machinery/computer/cloning/CC = new(locate(T.x + 1, T.y, T.z))
+	CC.stat = 0
+	var/obj/machinery/cloning/clonepod/POD = new(locate(T.x + 2, T.y, T.z))
+	POD.stat = 0
+	POD.output_dir = WEST
+	CC.updatemodules()
+
+	var/mob/living/carbon/human/H = new(POD)
+	H.times_cloned = 1
+	H.adjustCloneLoss(150)
+	POD.occupants += H
+	POD.working = TRUE
+	POD.locked = TRUE
+	POD.heal_level = 50
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_CLONE_WAIT)
+	J.cloning_console = CC
+	J.clone_pod = POD
+	J.clone_wait_start = world.time
+
+	for(var/i = 1 to 4)
+		J.work()
+
+	TEST_ASSERT_EQUAL((H in POD.occupants), TRUE, "pod mid-cycle must never be early-ejected")
+	TEST_ASSERT_EQUAL(POD.locked, TRUE, "")
+
+	// Simulate pod auto-ejection onto `POD.output_turf()`.
+	POD.locked = FALSE
+	POD.working = FALSE
+	POD.occupants.Cut()
+	H.forceMove(POD.output_turf())
+	H.lying = 1
+	H.sleeping = 20
+
+	J.work()
+	TEST_ASSERT_EQUAL(J.state, MED_STATE_POST_CLONE, "auto-ejected clone must enter MED_STATE_POST_CLONE")
+	J.work()
+	TEST_ASSERT_EQUAL(H.sleeping < 20, TRUE, "post-clone care must prod sleeping clone with revivalprod")
+
+	qdel(H)
+	qdel(POD)
+	qdel(CC)
+	qdel(J.body)
+	npc_test_clear(T, 5)

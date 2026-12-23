@@ -449,6 +449,11 @@
 #define MED_STATE_CRYO_ON "cryo care"
 #define MED_STATE_SURGERY_SETUP "preparing surgery"
 #define MED_STATE_SURGERY_STEP "operating"
+#define MED_STATE_CLONE_SCAN "scanning corpse"
+#define MED_STATE_CLONE_START "starting clone"
+#define MED_STATE_CLONE_WAIT "watching clone pod"
+#define MED_STATE_POST_CLONE "post-clone care"
+#define MED_STATE_MORGUE "storing corpse"
 #define MED_STATE_STANDBY "standing by"
 
 /// Re-resolution retry interval for missing medbay machines (deciseconds).
@@ -555,3 +560,17 @@
 #define NPC_MED_SURGERY_OPEN_ENCASED 3
 /// `datum/organ/internal.robotic` threshold at/above which organic `fix_organ` refuses (`organs_internal.dm:76`).
 #define NPC_MED_SURGERY_ROBOTIC_ORG_THRESHOLD 2
+/// Failed DNA scans for a missing client before routing corpse to morgue (Decision §7.8).
+#define NPC_MED_CLONE_RETRY_LIMIT 3
+/// Deciseconds between scan retries while waiting for a player ghost to re-enter corpse.
+#define NPC_MED_CLONE_RETRY 100
+/// Deciseconds watching an active clone pod before yielding and reporting once.
+#define NPC_MED_CLONE_TIMEOUT 1800
+/// Biomass required per clone cycle (`CLONE_BIOMASS` in `cloning.dm:6`).
+#define NPC_MED_CLONE_BIOMASS 150
+/// Search radius for freshly ejected clones near `pod.output_turf()` / scanner.
+#define NPC_MED_CLONE_SCAN_RADIUS 20
+/// Read-only corpse cloning eligibility classifications (`computer/cloning.dm:415-462`).
+#define NPC_MED_CORPSE_INELIGIBLE "ineligible"
+#define NPC_MED_CORPSE_NO_CLIENT "no_client"
+#define NPC_MED_CORPSE_READY "ready"

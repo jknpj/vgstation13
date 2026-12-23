@@ -25,9 +25,15 @@
 	var/obj/machinery/atmospherics/unary/cryo_cell/cryo_cell = null
 	var/obj/machinery/reagentgrinder/reagent_grinder = null
 	var/atom/optable = null
+	var/obj/machinery/computer/cloning/cloning_console = null
+	var/obj/machinery/dna_scannernew/clone_scanner = null
+	var/obj/machinery/cloning/clonepod/clone_pod = null
+	var/obj/structure/morgue/target_morgue = null
 
-	/// Claimed patient and active blood transfusion container.
+	/// Claimed patient, corpse, and active blood transfusion container.
 	var/mob/living/carbon/human/patient = null
+	var/mob/living/carbon/human/corpse = null
+	var/mob/living/carbon/human/post_clone_patient = null
 	var/obj/item/weapon/reagent_containers/blood_container = null
 
 	/// Pill synthesis batch state (Phase 2).
@@ -63,6 +69,14 @@
 	var/surgery_prev_sig = null
 	var/surgery_refused_for_patient = FALSE
 
+	/// Cloning and morgue state (Phase 5).
+	var/clone_scan_tries = 0
+	var/clone_next_scan_time = 0
+	var/clone_scan_waiting = FALSE
+	var/clone_wait_start = 0
+	var/clone_target_ckey = null
+	var/clone_target_name = null
+
 	/// State machine, retry/backoff timers, and per-patient diagnostic flags.
 	var/state = MED_STATE_RESOLVE
 	var/resolved = FALSE
@@ -91,6 +105,7 @@
 		npc_release_box(blood_container, brain)
 	reset_pill_batch()
 	reset_cryo_batch()
+	release_corpse()
 	if(body && !body.gcDestroyed)
 		body.forbidden_areas = null
 	home_turf = null
@@ -103,7 +118,12 @@
 	cryo_cell = null
 	reagent_grinder = null
 	optable = null
+	cloning_console = null
+	clone_scanner = null
+	clone_pod = null
+	target_morgue = null
 	patient = null
+	post_clone_patient = null
 	blood_container = null
 	warned = null
 	return_route_dock = null
@@ -205,7 +225,7 @@
 	var/turf/med_floor = npc_med_find_home_turf(T.z)
 	if(!med_floor)
 		return "no non-virology medbay floor on z[T.z]"
-	var/has_machine = npc_med_find_machine(/obj/machinery/sleeper, T.z) || npc_med_find_machine(/obj/machinery/bodyscanner, T.z) || npc_med_find_machine(/obj/machinery/chem_dispenser, T.z) || npc_med_find_machine(/obj/machinery/optable, T.z) || npc_med_find_machine(/obj/machinery/iv_drip, T.z, null, null, FALSE) || npc_med_find_cryo_cell(T.z)
+	var/has_machine = npc_med_find_machine(/obj/machinery/sleeper, T.z) || npc_med_find_machine(/obj/machinery/bodyscanner, T.z) || npc_med_find_machine(/obj/machinery/chem_dispenser, T.z) || npc_med_find_machine(/obj/machinery/optable, T.z) || npc_med_find_machine(/obj/machinery/iv_drip, T.z, null, null, FALSE) || npc_med_find_cryo_cell(T.z) || npc_med_find_cloning_console(T.z)
 	if(!has_machine)
 		return "no usable medbay machinery on z[T.z]"
 	return null
@@ -231,6 +251,10 @@
 			reagent_grinder = npc_med_find_machine(/obj/machinery/reagentgrinder, z, get_turf(body), brain, FALSE)
 		if(!optable || optable.gcDestroyed)
 			optable = npc_med_find_optable(z, get_turf(body), brain, patient)
+		if(!cloning_console || cloning_console.gcDestroyed || (cloning_console.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
+			cloning_console = npc_med_find_cloning_console(z, get_turf(body), brain)
+		if(cloning_console && (!clone_scanner || clone_scanner.gcDestroyed))
+			clone_scanner = npc_med_find_clone_scanner(cloning_console, corpse)
 		return TRUE
 	if(resolved && world.time < next_resolve_time)
 		return FALSE
@@ -246,6 +270,8 @@
 	cryo_cell = npc_med_find_cryo_cell(z, get_turf(body), brain, patient)
 	reagent_grinder = npc_med_find_machine(/obj/machinery/reagentgrinder, z, get_turf(body), brain, FALSE)
 	optable = npc_med_find_optable(z, get_turf(body), brain, patient)
+	cloning_console = npc_med_find_cloning_console(z, get_turf(body), brain)
+	clone_scanner = cloning_console ? npc_med_find_clone_scanner(cloning_console, corpse) : null
 	if(!sleeper)
 		warn_once("no_sleeper", "found no powered non-virology sleeper on z[z]; falling back to manual/IV care.")
 	return home_turf ? TRUE : FALSE
@@ -271,6 +297,13 @@
 		var/mob/living/carbon/human/crit = npc_med_find_patient(body.z, brain, null)
 		if(crit && crit.health <= NPC_MED_CRIT_HEALTH)
 			reset_cryo_batch()
+			set_patient(crit)
+			set_state(MED_STATE_TRIAGE)
+			return
+	if(state == MED_STATE_MORGUE)
+		var/mob/living/carbon/human/crit = npc_med_find_patient(body.z, brain, null)
+		if(crit && crit.health <= NPC_MED_CRIT_HEALTH)
+			release_corpse()
 			set_patient(crit)
 			set_state(MED_STATE_TRIAGE)
 			return
@@ -317,6 +350,16 @@
 			st_surgery_setup()
 		if(MED_STATE_SURGERY_STEP)
 			st_surgery_step()
+		if(MED_STATE_CLONE_SCAN)
+			st_clone_scan()
+		if(MED_STATE_CLONE_START)
+			st_clone_start()
+		if(MED_STATE_CLONE_WAIT)
+			st_clone_wait()
+		if(MED_STATE_POST_CLONE)
+			st_post_clone()
+		if(MED_STATE_MORGUE)
+			st_morgue()
 		if(MED_STATE_STANDBY)
 			st_standby()
 
@@ -368,6 +411,31 @@
 			return
 
 	var/mob/living/carbon/human/best = npc_med_find_patient(body.z, brain, patient)
+	if(best && best.health <= NPC_MED_CRIT_HEALTH)
+		if(!patient || best != patient)
+			set_patient(best)
+	else
+		// §5 Priority: active pod / stored clone record / clonable corpse beat non-crit treatment.
+		if(cloning_console && !cloning_console.gcDestroyed && !(cloning_console.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
+			var/obj/machinery/cloning/clonepod/active_pod = npc_med_find_active_clone_pod(cloning_console)
+			if(active_pod)
+				release_patient()
+				clone_pod = active_pod
+				clone_wait_start = clone_wait_start || world.time
+				set_state(MED_STATE_CLONE_WAIT)
+				return
+			if(length(cloning_console.records) && npc_med_find_clone_pod(cloning_console, TRUE, TRUE))
+				release_patient()
+				set_state(MED_STATE_CLONE_START)
+				return
+			if(clone_scanner && !clone_scanner.gcDestroyed)
+				var/mob/living/carbon/human/cand_corpse = npc_med_find_corpse(body.z, brain, corpse, clone_scanner)
+				if(cand_corpse && npc_med_corpse_clonable_state(cand_corpse) != NPC_MED_CORPSE_INELIGIBLE)
+					release_patient()
+					set_corpse(cand_corpse)
+					set_state(MED_STATE_CLONE_SCAN)
+					return
+
 	if(!best)
 		release_patient()
 		if(world.time >= cryo_backoff_until && can_stock_cryo())
@@ -379,6 +447,11 @@
 				pill_target = target_chem
 				set_state(MED_STATE_PILL_PREP)
 				return
+		var/mob/living/carbon/human/dead_body = npc_med_find_corpse(body.z, brain, corpse, clone_scanner)
+		if(dead_body)
+			set_corpse(dead_body)
+			set_state(MED_STATE_MORGUE)
+			return
 		set_state(MED_STATE_STANDBY)
 		return
 	if(!patient || (best != patient && best.health <= NPC_MED_CRIT_HEALTH && patient.health > NPC_MED_CRIT_HEALTH))
@@ -812,6 +885,12 @@
 		var/mob/living/carbon/human/cand = npc_med_find_patient(body.z, brain, null)
 		if(cand)
 			set_patient(cand)
+			set_state(MED_STATE_TRIAGE)
+			return
+		if(cloning_console && !cloning_console.gcDestroyed && npc_med_find_active_clone_pod(cloning_console))
+			set_state(MED_STATE_TRIAGE)
+			return
+		if(npc_med_find_corpse(body.z, brain, corpse, clone_scanner))
 			set_state(MED_STATE_TRIAGE)
 			return
 		if(world.time >= cryo_backoff_until && can_stock_cryo())
@@ -1726,6 +1805,320 @@
 			warn_once("surg_fail_[ref(patient)]", "surgery on [patient.name] hit failure limit ([surgery_fails]); switching to cauterize/close.")
 			surgery_closing_only = TRUE
 	set_state(MED_STATE_SURGERY_SETUP)
+
+/*
+	Phase 5: Cloning and morgue pipelines (read-only eligibility, never forces, never feeds biomass).
+*/
+
+/datum/npc_borg_job/medic/proc/release_corpse()
+	if(body && !body.gcDestroyed && corpse && body.pulling == corpse && brain && brain.actor)
+		brain.actor.api_release()
+	if(corpse)
+		npc_release_box(corpse, brain)
+	corpse = null
+	target_morgue = null
+	clone_scan_tries = 0
+	clone_next_scan_time = 0
+	clone_scan_waiting = FALSE
+	clone_target_ckey = null
+	clone_target_name = null
+
+/datum/npc_borg_job/medic/proc/set_corpse(var/mob/living/carbon/human/H)
+	if(H == corpse)
+		return
+	release_corpse()
+	corpse = H
+	if(corpse)
+		npc_claim_box(corpse, brain)
+
+/// Loads an eligible corpse into `clone_scanner` and scans via `cloning_console`, retrying
+/// up to `NPC_MED_CLONE_RETRY_LIMIT` times if no client is inside before routing to morgue.
+/datum/npc_borg_job/medic/proc/st_clone_scan()
+	if(!corpse || corpse.gcDestroyed || corpse.stat != DEAD || npc_med_is_forbidden_atom(corpse))
+		release_corpse()
+		set_state(MED_STATE_TRIAGE)
+		return
+	if(!cloning_console || cloning_console.gcDestroyed || (cloning_console.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || !clone_scanner || clone_scanner.gcDestroyed || (clone_scanner.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
+		set_state(MED_STATE_MORGUE)
+		return
+
+	if(npc_med_corpse_clonable_state(corpse) == NPC_MED_CORPSE_INELIGIBLE)
+		set_state(MED_STATE_MORGUE)
+		return
+
+	if(corpse.ckey && cloning_console.find_record(corpse.ckey))
+		clone_target_ckey = corpse.ckey
+		clone_target_name = corpse.real_name
+		set_state(MED_STATE_CLONE_START)
+		return
+
+	if(clone_scanner.occupant && clone_scanner.occupant != corpse)
+		release_corpse()
+		set_state(MED_STATE_TRIAGE)
+		return
+
+	if(clone_scanner.occupant != corpse)
+		if(!body.Adjacent(corpse))
+			if(body.pulling == corpse)
+				brain.actor.api_release()
+			if(!brain.actor.api_walk_beside(corpse, NPC_ROUTE_WALK) && walk_has_no_route())
+				pipeline_fail("no route to corpse for cloning")
+			return
+		if(!body.Adjacent(clone_scanner))
+			if(body.pulling != corpse && !brain.actor.api_pull(corpse))
+				pipeline_fail("could not pull corpse to DNA scanner")
+				return
+			if(!walk_to_interact(clone_scanner) && walk_has_no_route())
+				pipeline_fail("no route to DNA scanner")
+			return
+		brain.actor.api_drag_into(clone_scanner, corpse)
+		return
+
+	if(!npc_in_reach(body, cloning_console))
+		if(!walk_to_interact(cloning_console) && walk_has_no_route())
+			pipeline_fail("no route to cloning console")
+		return
+
+	if(cloning_console.loading)
+		return
+
+	if(clone_scan_waiting)
+		clone_scan_waiting = FALSE
+		if(corpse.ckey && cloning_console.find_record(corpse.ckey))
+			clone_target_ckey = corpse.ckey
+			clone_target_name = corpse.real_name
+			set_state(MED_STATE_CLONE_START)
+			return
+		clone_scan_tries++
+		clone_next_scan_time = world.time + NPC_MED_CLONE_RETRY
+		if(clone_scan_tries >= NPC_MED_CLONE_RETRY_LIMIT)
+			warn_once("clone_retry_[ref(corpse)]", "could not scan [corpse.name] after [NPC_MED_CLONE_RETRY_LIMIT] attempts (no client/ghost in body); moving corpse to morgue.")
+			set_state(MED_STATE_MORGUE)
+		return
+
+	if(world.time < clone_next_scan_time)
+		return
+
+	if(!clone_scanner.locked)
+		brain.actor.api_ui(cloning_console, list("lock" = "\ref[clone_scanner]"))
+		return
+
+	if(brain.actor.api_ui(cloning_console, list("scan" = "\ref[clone_scanner]")))
+		clone_scan_waiting = TRUE
+
+/// Starts a clone cycle from a stored record; reports once and never feeds biomass if empty.
+/datum/npc_borg_job/medic/proc/st_clone_start()
+	if(!cloning_console || cloning_console.gcDestroyed || (cloning_console.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
+		set_state(MED_STATE_TRIAGE)
+		return
+	if(!npc_in_reach(body, cloning_console))
+		if(!walk_to_interact(cloning_console) && walk_has_no_route())
+			pipeline_fail("no route to cloning console")
+		return
+
+	var/datum/dna2/record/R = clone_target_ckey ? cloning_console.find_record(clone_target_ckey) : null
+	if(!R && length(cloning_console.records))
+		R = cloning_console.records[1]
+	if(!R)
+		if(corpse)
+			set_state(MED_STATE_MORGUE)
+		else
+			set_state(MED_STATE_TRIAGE)
+		return
+
+	var/obj/machinery/cloning/clonepod/ready_pod = npc_med_find_clone_pod(cloning_console, TRUE, TRUE)
+	if(!ready_pod)
+		if(npc_med_find_clone_pod(cloning_console, FALSE, TRUE))
+			warn_once("clone_biomass_[ref(cloning_console)]", "cloning pod has insufficient biomass (< [NPC_MED_CLONE_BIOMASS]); human restock required.")
+		if(corpse)
+			set_state(MED_STATE_MORGUE)
+		else
+			set_state(MED_STATE_TRIAGE)
+		return
+
+	if(cloning_console.active_record != R)
+		brain.actor.api_ui(cloning_console, list("view_rec" = "\ref[R]"))
+		return
+
+	clone_target_name = R.dna ? R.dna.real_name : clone_target_name
+	brain.actor.api_ui(cloning_console, list("clone" = "\ref[R]"))
+
+	var/obj/machinery/cloning/clonepod/active_pod = npc_med_find_active_clone_pod(cloning_console)
+	if(active_pod)
+		clone_pod = active_pod
+		clone_wait_start = world.time
+		if(corpse && clone_scanner && corpse.loc == clone_scanner)
+			set_state(MED_STATE_CLONE_WAIT)
+			return
+		release_corpse()
+		set_state(MED_STATE_CLONE_WAIT)
+		return
+
+	warn_once("clone_start_[ref(R)]", "cloning console refused to start clone for [clone_target_name ? clone_target_name : "record"].")
+	if(corpse)
+		set_state(MED_STATE_MORGUE)
+	else
+		set_state(MED_STATE_TRIAGE)
+
+/// Watches `clone_pod` until it auto-ejects; NEVER early-ejects a locked/working pod.
+/datum/npc_borg_job/medic/proc/st_clone_wait()
+	if(!cloning_console || cloning_console.gcDestroyed)
+		clone_pod = null
+		set_state(MED_STATE_TRIAGE)
+		return
+	if(!clone_pod || clone_pod.gcDestroyed)
+		clone_pod = npc_med_find_active_clone_pod(cloning_console)
+	if(!clone_pod)
+		set_state(MED_STATE_TRIAGE)
+		return
+
+	var/turf/watch_turf = clone_pod.output_turf() || get_turf(clone_pod)
+	if(watch_turf && !npc_in_reach(body, watch_turf))
+		walk_to_interact(watch_turf)
+
+	if(length(clone_pod.occupants) > 0 || clone_pod.working)
+		if(length(clone_pod.occupants))
+			var/mob/living/O = clone_pod.occupants[1]
+			if(O && !clone_target_name)
+				clone_target_name = O.real_name
+		if(clone_wait_start && world.time >= clone_wait_start + NPC_MED_CLONE_TIMEOUT)
+			warn_once("clone_timeout_[ref(clone_pod)]", "clone pod wait timed out; pod will finish on its own.")
+			clone_pod = null
+			set_state(MED_STATE_TRIAGE)
+		return
+
+	// Pod auto-ejected: locate the newly cloned human near `output_turf()`.
+	var/mob/living/carbon/human/found_clone = null
+	for(var/mob/living/carbon/human/H in range(NPC_MED_CLONE_SCAN_RADIUS, watch_turf))
+		if(!H || H.gcDestroyed || H.z != body.z || npc_med_is_forbidden_atom(H))
+			continue
+		if(H.times_cloned > 0 || (clone_target_name && H.real_name == clone_target_name) || (clone_target_ckey && H.ckey == clone_target_ckey))
+			found_clone = H
+			break
+	if(found_clone)
+		post_clone_patient = found_clone
+		set_state(MED_STATE_POST_CLONE)
+		return
+
+	clone_pod = null
+	set_state(MED_STATE_TRIAGE)
+
+/// Prods a freshly ejected clone to wake them and hands them into standard care (Cryo/Sleeper).
+/datum/npc_borg_job/medic/proc/st_post_clone()
+	if(!post_clone_patient || post_clone_patient.gcDestroyed)
+		post_clone_patient = null
+		clone_pod = null
+		set_state(MED_STATE_TRIAGE)
+		return
+	if(post_clone_patient.stat == DEAD)
+		set_corpse(post_clone_patient)
+		post_clone_patient = null
+		clone_pod = null
+		set_state(MED_STATE_MORGUE)
+		return
+	if(post_clone_patient.lying && (post_clone_patient.sleeping > 0 || post_clone_patient.paralysis > 0))
+		if(!npc_in_reach(body, post_clone_patient))
+			if(!brain.actor.api_walk_beside(post_clone_patient, NPC_ROUTE_WALK) && walk_has_no_route())
+				set_patient(post_clone_patient)
+				post_clone_patient = null
+				clone_pod = null
+				set_state(MED_STATE_TRIAGE)
+			return
+		var/obj/item/weapon/revivalprod/RP = brain.actor.module_item(/obj/item/weapon/revivalprod)
+		if(RP && brain.actor.hold_module(RP))
+			brain.actor.api_use_with(RP, post_clone_patient)
+			return
+
+	set_patient(post_clone_patient)
+	post_clone_patient = null
+	clone_pod = null
+	set_state(MED_STATE_TRIAGE)
+
+/// Stores an un-clonable or scan-exhausted corpse into an empty `/obj/structure/morgue` tray.
+/datum/npc_borg_job/medic/proc/st_morgue()
+	if(!corpse || corpse.gcDestroyed || corpse.stat != DEAD || npc_med_is_forbidden_atom(corpse))
+		release_corpse()
+		set_state(MED_STATE_TRIAGE)
+		return
+	if(istype(corpse.loc, /obj/structure/morgue))
+		release_corpse()
+		set_state(MED_STATE_TRIAGE)
+		return
+
+	if(clone_scanner && corpse.loc == clone_scanner)
+		if(clone_scanner.locked && cloning_console && !cloning_console.gcDestroyed)
+			if(!npc_in_reach(body, cloning_console))
+				if(!walk_to_interact(cloning_console) && walk_has_no_route())
+					pipeline_fail("no route to unlock DNA scanner")
+				return
+			brain.actor.api_ui(cloning_console, list("lock" = "\ref[clone_scanner]"))
+			return
+		if(!npc_in_reach(body, clone_scanner))
+			if(!walk_to_interact(clone_scanner) && walk_has_no_route())
+				pipeline_fail("no route to eject corpse from DNA scanner")
+			return
+		var/turf/eject_turf = npc_med_standable_for(clone_scanner, body) || get_turf(body)
+		if(eject_turf && !npc_med_is_forbidden_area(get_area(eject_turf)))
+			brain.actor.api_drag_out(clone_scanner, eject_turf)
+		return
+
+	if(!target_morgue || target_morgue.gcDestroyed || length(target_morgue.contents))
+		target_morgue = npc_med_find_morgue(body.z, get_turf(body), brain, corpse)
+	if(!target_morgue)
+		warn_once("no_morgue_[body.z]", "no empty morgue tray available on z[body.z]; leaving [corpse.name] in place.")
+		if(brain && brain.memory)
+			brain.memory.note_unreachable(corpse)
+		release_corpse()
+		set_state(MED_STATE_TRIAGE)
+		return
+
+	if(!target_morgue.connected)
+		// The tray slides onto `get_step(morgue, dir)`; a unit standing there blocks it and the
+		// morgue deletes the tray (`morgue.dm:127-140`). Open it from any other adjacent tile.
+		var/turf/tray_turf = get_step(target_morgue, target_morgue.dir)
+		if(get_turf(body) == tray_turf || !npc_in_reach(body, target_morgue))
+			var/turf/stand = npc_med_morgue_stand_turf(target_morgue, body)
+			if(!stand)
+				if(brain && brain.memory)
+					brain.memory.note_unreachable(target_morgue)
+				target_morgue = null
+				return
+			if(!brain.actor.api_walk_to(stand, TRUE, TRUE, NPC_ROUTE_WALK) && walk_has_no_route())
+				pipeline_fail("no route to morgue")
+			return
+		brain.actor.api_click_empty(target_morgue)
+		if(!target_morgue.connected)
+			if(brain && brain.memory)
+				brain.memory.note_unreachable(target_morgue)
+			target_morgue = null
+		return
+
+	if(corpse.loc != target_morgue.connected.loc)
+		if(!body.Adjacent(corpse))
+			if(body.pulling == corpse)
+				brain.actor.api_release()
+			if(!brain.actor.api_walk_beside(corpse, NPC_ROUTE_WALK) && walk_has_no_route())
+				pipeline_fail("no route to corpse for morgue")
+			return
+		if(!body.Adjacent(target_morgue.connected))
+			if(body.pulling != corpse && !brain.actor.api_pull(corpse))
+				pipeline_fail("could not pull corpse to morgue tray")
+				return
+			if(!walk_to_interact(target_morgue.connected) && walk_has_no_route())
+				pipeline_fail("no route to morgue tray")
+			return
+		brain.actor.api_drag_into(target_morgue.connected, corpse)
+		return
+
+	if(!npc_in_reach(body, target_morgue.connected))
+		if(!walk_to_interact(target_morgue.connected) && walk_has_no_route())
+			pipeline_fail("no route to close morgue tray")
+		return
+
+	brain.actor.api_click_empty(target_morgue.connected)
+	if(corpse.loc == target_morgue)
+		release_corpse()
+		set_state(MED_STATE_TRIAGE)
 
 /*
 	Recharge and retreat routing.

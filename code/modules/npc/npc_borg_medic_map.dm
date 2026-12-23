@@ -929,3 +929,210 @@ var/global/list/npc_med_reactions_by_result = null
 		return _npc_med_pick_step_in_types(U, H, zone_name, close_types)
 
 	return null
+
+/*
+	Phase 5: Cloning and morgue discovery + read-only eligibility checks.
+*/
+
+/// Read-only mirror of `computer/cloning.dm:415-462` eligibility checks (never decides or forces).
+/proc/npc_med_corpse_clonable_state(var/mob/living/carbon/human/H)
+	if(!istype(H) || H.gcDestroyed || H.stat != DEAD || !H.dna || ismanifested(H))
+		return NPC_MED_CORPSE_INELIGIBLE
+	if(!H.has_brain() || !H.mind || H.mind.suiciding || (M_NOCLONE in H.mutations))
+		return NPC_MED_CORPSE_INELIGIBLE
+	if(!H.client || !H.ckey)
+		return NPC_MED_CORPSE_NO_CLIENT
+	return NPC_MED_CORPSE_READY
+
+/// Nearest powered, reachable `/obj/machinery/computer/cloning` in non-virology Medbay on `z`.
+/proc/npc_med_find_cloning_console(var/z, var/turf/from_turf = null, var/datum/npc_borg_brain/B = null)
+	if(!z)
+		return null
+	var/obj/machinery/computer/cloning/best = null
+	var/best_linked = FALSE
+	for(var/obj/machinery/computer/cloning/C in all_machines)
+		if(C.gcDestroyed || !isturf(C.loc) || C.z != z)
+			continue
+		if(C.stat & (NOPOWER|BROKEN|FORCEDISABLE))
+			continue
+		if(npc_med_is_forbidden_atom(C) || !npc_med_is_medbay_area(get_area(C)))
+			continue
+		if(B && B.memory && B.memory.is_blacklisted(C))
+			continue
+		var/turf/stand = npc_med_standable_for(C, from_turf)
+		if(!stand || npc_med_is_forbidden_area(get_area(stand)))
+			continue
+		if(B && B.memory && B.memory.is_blacklisted(stand))
+			continue
+		if(!length(C.scanners) || !length(C.pods))
+			C.updatemodules()
+		var/linked = (length(C.scanners) > 0 && length(C.pods) > 0) ? TRUE : FALSE
+		var/better = FALSE
+		if(!best || (linked && !best_linked))
+			better = TRUE
+		else if(linked == best_linked && from_turf)
+			var/cd = get_dist(from_turf, C)
+			var/bd = get_dist(from_turf, best)
+			if(cd < bd || (cd == bd && (C.y < best.y || (C.y == best.y && C.x < best.x))))
+				better = TRUE
+		if(better)
+			best = C
+			best_linked = linked
+	return best
+
+/// First powered, non-forbidden, standable `/obj/machinery/dna_scannernew` linked to `C`.
+/proc/npc_med_find_clone_scanner(var/obj/machinery/computer/cloning/C, var/mob/living/carbon/human/corpse = null)
+	if(!istype(C) || C.gcDestroyed)
+		return null
+	if(!length(C.scanners))
+		C.updatemodules()
+	for(var/obj/machinery/dna_scannernew/S in C.scanners)
+		if(!S || S.gcDestroyed || !isturf(S.loc) || (S.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
+			continue
+		if(npc_med_is_forbidden_atom(S) || !npc_med_is_medbay_area(get_area(S)))
+			continue
+		if(S.occupant && S.occupant != corpse)
+			continue
+		if(!npc_med_standable_for(S))
+			continue
+		return S
+	return null
+
+/// First powered, non-forbidden `/obj/machinery/cloning/clonepod` linked to `C`.
+/proc/npc_med_find_clone_pod(var/obj/machinery/computer/cloning/C, var/require_biomass = FALSE, var/require_empty = FALSE)
+	if(!istype(C) || C.gcDestroyed)
+		return null
+	if(!length(C.pods))
+		C.updatemodules()
+	for(var/obj/machinery/cloning/clonepod/P in C.pods)
+		if(!P || P.gcDestroyed || !isturf(P.loc) || (P.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || P.mess)
+			continue
+		if(!C.canLink(P) || npc_med_is_forbidden_atom(P))
+			continue
+		if(require_empty && (length(P.occupants) > 0 || P.working))
+			continue
+		if(require_biomass && P.biomass < NPC_MED_CLONE_BIOMASS)
+			continue
+		return P
+	return null
+
+/// First non-forbidden `/obj/machinery/cloning/clonepod` linked to `C` with an active cycle.
+/proc/npc_med_find_active_clone_pod(var/obj/machinery/computer/cloning/C)
+	if(!istype(C) || C.gcDestroyed)
+		return null
+	for(var/obj/machinery/cloning/clonepod/P in C.pods)
+		if(!P || P.gcDestroyed || npc_med_is_forbidden_atom(P))
+			continue
+		if(length(P.occupants) > 0 || P.working)
+			return P
+	return null
+
+/// Where a unit stands to open morgue `M`: an `Adjacent()` walkable tile around it that is NOT
+/// the tile its tray slides onto. `open_up()` (`morgue.dm:127-140`) steps the dense tray out and
+/// deletes it when the step is blocked, so a unit on that tile can never open the morgue.
+/// Diagonals count because in a stacked morgue column every free neighbour is a diagonal.
+/// Preference: same area as the morgue, then a straight (cardinal) side, then nearest to `from`.
+/proc/npc_med_morgue_stand_turf(var/obj/structure/morgue/M, var/atom/from = null)
+	if(!istype(M) || M.gcDestroyed)
+		return null
+	var/turf/T = get_turf(M)
+	if(!T)
+		return null
+	var/turf/tray_turf = get_step(M, M.dir)
+	var/area/morgue_area = get_area(T)
+	var/turf/best = null
+	var/best_same_area = FALSE
+	var/best_straight = FALSE
+	for(var/dir in alldirs)
+		var/turf/N = get_step(T, dir)
+		if(!N || N == tray_turf || !npc_turf_walkable(N) || npc_med_is_forbidden_area(get_area(N)))
+			continue
+		if(!N.Adjacent(M))
+			continue
+		var/same_area = (get_area(N) == morgue_area) ? TRUE : FALSE
+		var/straight = (dir in cardinal) ? TRUE : FALSE
+		var/better = FALSE
+		if(!best)
+			better = TRUE
+		else if(same_area != best_same_area)
+			better = same_area
+		else if(straight != best_straight)
+			better = straight
+		else if(from && get_dist(from, N) < get_dist(from, best))
+			better = TRUE
+		if(better)
+			best = N
+			best_same_area = same_area
+			best_straight = straight
+	return best
+
+/// Nearest empty, reachable `/obj/structure/morgue` outside Virology on `z`.
+/proc/npc_med_find_morgue(var/z, var/turf/from_turf = null, var/datum/npc_borg_brain/B = null, var/mob/living/carbon/human/corpse = null)
+	if(!z)
+		return null
+	var/obj/structure/morgue/best = null
+	var/best_in_morgue = FALSE
+	for(var/obj/structure/morgue/M in morgue_list)
+		if(!M || M.gcDestroyed || !isturf(M.loc) || M.z != z)
+			continue
+		if(npc_med_is_forbidden_atom(M) || !npc_med_is_medbay_area(get_area(M)))
+			continue
+		if(B && B.memory && B.memory.is_blacklisted(M))
+			continue
+		if(length(M.contents))
+			continue
+		var/turf/tray_turf = get_step(M, M.dir)
+		if(!tray_turf || npc_med_is_forbidden_area(get_area(tray_turf)))
+			continue
+		if(M.connected)
+			var/mob/occ = locate(/mob) in M.connected.loc
+			if(occ && occ != corpse)
+				continue
+		else if(!npc_turf_walkable(tray_turf))
+			continue
+		if(!npc_med_morgue_stand_turf(M, from_turf) || !npc_med_standable_for(M.connected ? M.connected : tray_turf, from_turf))
+			continue
+		var/in_morgue = istype(get_area(M), /area/medical/morgue) ? TRUE : FALSE
+		var/better = FALSE
+		if(!best || (in_morgue && !best_in_morgue))
+			better = TRUE
+		else if(in_morgue == best_in_morgue && from_turf)
+			var/cd = get_dist(from_turf, M)
+			var/bd = get_dist(from_turf, best)
+			if(cd < bd || (cd == bd && (M.y < best.y || (M.y == best.y && M.x < best.x))))
+				better = TRUE
+		if(better)
+			best = M
+			best_in_morgue = in_morgue
+	return best
+
+/// Highest-priority unclaimed corpse outside Virology (not already in a morgue):
+/// `NPC_MED_CORPSE_READY` -> `NPC_MED_CORPSE_NO_CLIENT` -> `NPC_MED_CORPSE_INELIGIBLE`.
+/proc/npc_med_find_corpse(var/z, var/datum/npc_borg_brain/B = null, var/mob/living/carbon/human/current = null, var/obj/machinery/dna_scannernew/scanner = null)
+	if(!z)
+		return null
+	var/mob/living/carbon/human/best = null
+	var/best_prio = 0
+	for(var/mob/living/carbon/human/H in dead_mob_list)
+		if(!H || H.gcDestroyed || H.z != z || H.stat != DEAD)
+			continue
+		if(istype(H.loc, /obj/structure/morgue))
+			continue
+		var/in_our_scanner = (scanner && H.loc == scanner) ? TRUE : FALSE
+		if(!isturf(H.loc) && !in_our_scanner)
+			continue
+		if(!npc_med_is_medbay_area(get_area(H)) && H != current)
+			continue
+		if(npc_box_taken(H, B))
+			continue
+		if(B && B.memory && B.memory.is_blacklisted(H))
+			continue
+		var/turf/stand = isturf(H.loc) ? npc_nearest_standable(get_turf(H), B && B.body ? get_turf(B.body) : null) : npc_med_standable_for(H.loc)
+		if(!stand || npc_med_is_forbidden_area(get_area(stand)))
+			continue
+		var/cstate = npc_med_corpse_clonable_state(H)
+		var/prio = (cstate == NPC_MED_CORPSE_READY) ? 3 : ((cstate == NPC_MED_CORPSE_NO_CLIENT) ? 2 : 1)
+		if(!best || prio > best_prio)
+			best = H
+			best_prio = prio
+	return best
