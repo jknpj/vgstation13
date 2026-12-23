@@ -40,6 +40,8 @@
 	var/obj/item/weapon/reagent_containers/glass/beaker/pill_beaker = null
 	var/pill_target = null
 	var/list/pill_steps = null
+	/// Units of medicine the planned batch should come to.
+	var/pill_yield = 0
 	var/pill_step_idx = 0
 	var/energy_wait_ticks = 0
 	var/energy_timeouts = 0
@@ -1162,6 +1164,7 @@
 	pill_beaker = null
 	pill_target = null
 	pill_steps = null
+	pill_yield = 0
 	pill_step_idx = 0
 	energy_wait_ticks = 0
 	energy_timeouts = 0
@@ -1187,7 +1190,7 @@
 	// One pass over the room counts the stock of every target.
 	var/list/stock = null
 	for(var/chem_id in targets)
-		if(!npc_med_plan_recipe(chem_id, chem_dispenser.dispensable_reagents, NPC_MED_PILL_BATCH_VOLUME, FALSE))
+		if(!npc_med_plan_recipe(chem_id, chem_dispenser.dispensable_reagents, NPC_MED_PILL_BATCH_VOLUME, FALSE, NPC_MED_PILL_UNITS))
 			continue
 		if(!stock)
 			stock = npc_med_count_pills_by_reagent(targets, body.z, anchor, bag, chem_master)
@@ -1266,11 +1269,12 @@
 			abort_pill_batch("failed to insert beaker into chem dispenser")
 			return
 
-	var/list/plan = npc_med_plan_recipe(pill_target, chem_dispenser.dispensable_reagents, pill_beaker.volume, FALSE)
+	var/list/plan = npc_med_plan_recipe(pill_target, chem_dispenser.dispensable_reagents, pill_beaker.volume, FALSE, NPC_MED_PILL_UNITS)
 	if(!plan || !length(plan["steps"]))
 		abort_pill_batch("no dispensable recipe for [pill_target]")
 		return
 	pill_steps = plan["steps"]
+	pill_yield = plan["yield"]
 	pill_step_idx = 1
 	energy_wait_ticks = 0
 	energy_timeouts = 0
@@ -1379,6 +1383,8 @@
 		return
 	// As many pills as make each one NPC_MED_PILL_UNITS; the machine caps the count, never the unit's dose.
 	var/buffered = chem_master.reagents ? chem_master.reagents.total_volume : 0
+	if(pill_yield && abs(buffered - pill_yield) > NPC_MED_RECIPE_EPSILON)
+		warn_once("pill_yield_[pill_target]", "the [pill_target] batch came to [buffered]u, not the [pill_yield]u planned; the pills will not be [NPC_MED_PILL_UNITS]u each.")
 	var/pill_count = max(1, min(chem_master.max_pill_count, Ceiling(buffered / NPC_MED_PILL_UNITS)))
 	if(buffered / pill_count > NPC_MED_PILL_MAX_UNITS)
 		abort_pill_batch("[buffered]u would make pills over [NPC_MED_PILL_MAX_UNITS]u")

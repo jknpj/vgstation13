@@ -482,7 +482,9 @@ var/global/list/npc_med_reactions_by_result = null
 	return FALSE
 
 /// Plans a clean integer-scaled dispenser sequence for `target_id` up to `max_volume`, or null.
-/proc/npc_med_plan_recipe(var/target_id, var/list/dispensable, var/max_volume = NPC_MED_PILL_BATCH_VOLUME, var/allow_catalysts = FALSE)
+/// With `yield_unit` the batch is the largest whose yield is a whole number of that unit (the pill
+/// size), so that the ChemMaster, which divides its buffer evenly, makes pills of exactly that size.
+/proc/npc_med_plan_recipe(var/target_id, var/list/dispensable, var/max_volume = NPC_MED_PILL_BATCH_VOLUME, var/allow_catalysts = FALSE, var/yield_unit = 0)
 	if(!target_id || !islist(dispensable) || !length(dispensable))
 		return null
 	var/list/raw_steps = list()
@@ -515,6 +517,11 @@ var/global/list/npc_med_reactions_by_result = null
 		return null
 	var/cap = min(max_volume > 0 ? max_volume : NPC_MED_PILL_BATCH_VOLUME, NPC_MED_PILL_BATCH_VOLUME)
 	var/mult = max(1, round(cap / (unit_sum * base_yield)))
+	if(yield_unit > 0)
+		for(var/whole = mult to 1 step -1)
+			if(!((base_yield * whole) % yield_unit))
+				mult = whole
+				break
 	var/list/steps = list()
 	var/list/inputs = list()
 	for(var/id in merged)

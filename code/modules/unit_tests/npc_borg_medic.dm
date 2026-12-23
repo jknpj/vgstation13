@@ -5,9 +5,9 @@
 
 /// Deciseconds: far enough ahead that a fixture's next resolve never comes due during a test.
 #define NPC_TEST_MED_NEVER 10000
-/// Least reacted medicine a pill batch must yield: four fifths of the batch volume, which leaves
-/// room for the rounding of recipe portions.
-#define NPC_TEST_MED_MIN_BATCH (NPC_MED_PILL_BATCH_VOLUME * 0.8)
+/// Least reacted medicine a pill batch must yield: enough pills to bring an empty stock to its
+/// target. A batch is sized to whole pills, so it may be well under the beaker's volume.
+#define NPC_TEST_MED_MIN_BATCH (NPC_MED_PILL_TARGET * NPC_MED_PILL_UNITS)
 
 /// Tiles around the test spot that `npc_test_med_ward` turns into Medbay: the fixtures stand
 /// within two tiles of it.
@@ -518,6 +518,7 @@
 	TEST_ASSERT_EQUAL(J.state, MED_STATE_PILL_MAKE, "pill mix must advance to MED_STATE_PILL_MAKE")
 	TEST_ASSERT_EQUAL(CM.container, B, "ChemMaster must hold the reacted beaker")
 	TEST_ASSERT_EQUAL(CM.reagents.get_reagent_amount(BICARIDINE) >= NPC_TEST_MED_MIN_BATCH, TRUE, "ChemMaster buffer must hold reacted Bicaridine")
+	TEST_ASSERT_EQUAL(CM.reagents.total_volume % NPC_MED_PILL_UNITS, 0, "the buffer must divide into whole pills (was [CM.reagents.total_volume]u)")
 	TEST_ASSERT_EQUAL(locate(/obj/item/weapon/reagent_containers/pill) in get_turf(CM), null, "no pills should exist before MED_STATE_PILL_MAKE")
 
 	qdel(CM)

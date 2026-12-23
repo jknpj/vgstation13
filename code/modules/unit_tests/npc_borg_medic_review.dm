@@ -1575,3 +1575,21 @@
 	qdel(J.body)
 	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
+
+/// A pill batch is planned to come to a whole number of pills of `NPC_MED_PILL_UNITS`: the
+/// ChemMaster divides its buffer evenly, so 48u would make ten pills of 4.8u.
+/datum/unit_test/npc_med_pill_batch_is_whole_pills/start()
+	var/obj/machinery/chem_dispenser/CD = new(null)
+	var/list/disp = CD.dispensable_reagents.Copy()
+	qdel(CD)
+
+	for(var/chem in npc_med_pill_targets())
+		var/list/plan = npc_med_plan_recipe(chem, disp, NPC_MED_PILL_BATCH_VOLUME, FALSE, NPC_MED_PILL_UNITS)
+		if(!plan)
+			continue // not every medicine comes out of every dispenser
+		var/yield = plan["yield"]
+		TEST_ASSERT_EQUAL(yield > 0 && yield <= NPC_MED_PILL_BATCH_VOLUME, TRUE, "[chem]: the batch must fit the beaker (was [yield]u)")
+		TEST_ASSERT_EQUAL(yield % NPC_MED_PILL_UNITS, 0, "[chem]: a batch of [yield]u does not divide into [NPC_MED_PILL_UNITS]u pills")
+
+	var/list/bicaridine = npc_med_plan_recipe(BICARIDINE, disp, NPC_MED_PILL_BATCH_VOLUME, FALSE, NPC_MED_PILL_UNITS)
+	TEST_ASSERT_NOTNULL(bicaridine, "fixture: bicaridine comes out of the stock dispenser")
