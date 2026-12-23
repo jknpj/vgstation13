@@ -1765,3 +1765,110 @@
 	qdel(J.body)
 	npc_test_restore(rec)
 	npc_test_clear(T, 8)
+
+/datum/unit_test/npc_med_crit_patient_not_cycled_through_sleeper/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/obj/machinery/sleeper/SL = npc_test_med_sleeper(T, J)
+	var/obj/machinery/atmospherics/unary/cryo_cell/CRYO = new(locate(T.x - 1, T.y, T.z))
+	CRYO.stat = 0
+	CRYO.node1 = CRYO
+	CRYO.air_contents = new()
+	CRYO.air_contents.temperature = T20C // warm: out of the unit's reach
+	CRYO.air_contents.adjust_gas(GAS_OXYGEN, MOLES_CELLSTANDARD)
+	J.cryo_cell = CRYO
+	var/mob/living/carbon/human/H = new(locate(T.x + 1, T.y, T.z))
+	// Genetic damage only: no sleeper chemical mends it.
+	H.adjustCloneLoss(H.maxHealth + NPC_MED_TREAT_DAMAGE)
+	H.updatehealth()
+	TEST_ASSERT_EQUAL(H.health <= NPC_MED_CRIT_HEALTH, TRUE, "fixture: the patient is critical")
+	J.set_patient(H)
+	J.patient_scanned = TRUE
+
+	var/machine_pass = FALSE
+	var/thinks = 30
+	for(var/fire = 1 to thinks)
+		J.work()
+		if(J.state == MED_STATE_SLEEPER || J.state == MED_STATE_CRYO_ON || !isturf(H.loc))
+			machine_pass = TRUE
+			break
+	TEST_ASSERT_EQUAL(machine_pass, FALSE, "a critical patient no machine can help must not be put through one")
+	TEST_ASSERT_EQUAL(J.patient, H, "the critical patient stays in the unit's care")
+	TEST_ASSERT_EQUAL(J.brain.memory.is_blacklisted(H), FALSE, "the critical patient is not blacklisted")
+	TEST_ASSERT_EQUAL(length(J.deferred), 0, "the critical patient is not deferred")
+	TEST_ASSERT_EQUAL(H.reagents.get_reagent_amount(INAPROVALINE) > 0, TRUE, "the unit keeps the patient stable meanwhile")
+
+	// The cryo cell is made ready: that is a change, and the care it offers is taken.
+	CRYO.air_contents.temperature = T0C - NPC_MED_CRYO_MIN_BODYTEMP
+	var/obj/item/weapon/reagent_containers/glass/beaker/mix = new(CRYO)
+	mix.reagents.add_reagent(CRYOXADONE, NPC_MED_CRYO_VOLUME)
+	CRYO.beaker = mix
+	var/went_to_cryo = FALSE
+	for(var/fire = 1 to thinks)
+		J.work()
+		if(J.state == MED_STATE_CRYO_ON)
+			went_to_cryo = TRUE
+			break
+	TEST_ASSERT_EQUAL(went_to_cryo, TRUE, "once the cryo cell is ready the critical patient is taken to it")
+
+	if(CRYO.occupant == H)
+		CRYO.occupant = null
+	qdel(H)
+	qdel(CRYO)
+	qdel(SL)
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
+/datum/unit_test/npc_med_crit_patient_held_after_stalled_cryo/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/list/fixture = npc_test_med_stalled_cryo(T, J, NPC_MED_CRYO_VOLUME)
+	var/obj/machinery/atmospherics/unary/cryo_cell/CRYO = fixture[1]
+	var/mob/living/carbon/human/H = fixture[2]
+	H.adjustCloneLoss(H.maxHealth + NPC_MED_CRIT_RETRY_HEALTH)
+	H.updatehealth()
+	TEST_ASSERT_EQUAL(H.health <= NPC_MED_CRIT_HEALTH, TRUE, "fixture: the patient is critical")
+	J.cryo_patient_last_dmg = npc_med_total_damage(H) + H.getCloneLoss()
+
+	J.work()
+	TEST_ASSERT_EQUAL(CRYO.occupant, null, "cryo care that stalled ends with the patient outside")
+	TEST_ASSERT_EQUAL(J.patient, H, "a critical patient stays in the unit's care after a stalled cryo pass")
+	TEST_ASSERT_EQUAL(J.brain.memory.is_blacklisted(H), FALSE, "a critical patient is not blacklisted")
+
+	var/back_in = FALSE
+	var/thinks = 30
+	for(var/fire = 1 to thinks)
+		J.work()
+		if(J.state == MED_STATE_CRYO_ON || H.loc == CRYO)
+			back_in = TRUE
+			break
+	TEST_ASSERT_EQUAL(back_in, FALSE, "with nothing changed the patient is not put back into the cell")
+	TEST_ASSERT_EQUAL(J.patient, H, "the unit stays with the patient")
+
+	// Still critical, but their health has moved by the retry threshold.
+	H.adjustCloneLoss(-NPC_MED_CRIT_RETRY_HEALTH)
+	H.updatehealth()
+	TEST_ASSERT_EQUAL(H.health <= NPC_MED_CRIT_HEALTH, TRUE, "fixture: the patient is still critical")
+	for(var/fire = 1 to thinks)
+		J.work()
+		if(J.state == MED_STATE_CRYO_ON)
+			back_in = TRUE
+			break
+	TEST_ASSERT_EQUAL(back_in, TRUE, "a change in the patient's health is reason to try the cell again")
+
+	if(CRYO.occupant == H)
+		CRYO.occupant = null
+	qdel(H)
+	qdel(CRYO)
+	qdel(J.body)
+	npc_test_clear(T, 5)

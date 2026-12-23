@@ -110,6 +110,9 @@
 	var/patient_scanned = FALSE
 	var/patient_infected = FALSE
 	var/sleeper_crit_refused = FALSE
+	/// What the machines offered, and the patient's health, when one of them was last refused.
+	var/care_refused_sig = null
+	var/care_refused_health = 0
 	var/list/warned = list()
 	/// Beakers this unit put into service itself (adopted while verified empty). Only these may be
 	/// taken back out of a machine with something in them; anything else is somebody's chemistry.
@@ -262,6 +265,7 @@
 	patient_scanned = FALSE
 	patient_infected = FALSE
 	sleeper_crit_refused = FALSE
+	care_refused_sig = null
 	sleeper_wait_since = 0
 	pipeline_tries = 0
 	cryo_patient_start_time = 0
@@ -824,8 +828,10 @@
 		set_state(MED_STATE_IV)
 		return
 
-	// Sleeper crit handoff (only Inaprovaline unless high-tier `works_in_crit`).
-	if(!sleeper_crit_refused && sleeper && !sleeper.gcDestroyed && !(sleeper.stat & (NOPOWER|BROKEN|FORCEDISABLE)) && (!sleeper.occupant || sleeper.occupant == patient) && npc_med_patient_can_be_moved(patient))
+	retry_refused_care()
+	// Sleeper crit handoff (only Inaprovaline unless high-tier `works_in_crit`), and only when
+	// the sleeper has something to give: a pass that gives nothing is a pass in and out again.
+	if(!sleeper_crit_refused && sleeper && !sleeper.gcDestroyed && !(sleeper.stat & (NOPOWER|BROKEN|FORCEDISABLE)) && (sleeper.occupant == patient || (!sleeper.occupant && pick_sleeper_chem())) && npc_med_patient_can_be_moved(patient))
 		set_state(MED_STATE_SLEEPER)
 		return
 
@@ -845,6 +851,24 @@
 			return
 
 	set_state(MED_STATE_TRIAGE)
+
+/// A machine that did nothing for a critical patient is tried again only when something changed:
+/// the sleeper's chemicals, the cryo cell's cold or beaker, or the patient's health by
+/// `NPC_MED_CRIT_RETRY_HEALTH`. Until then the unit stays by the patient.
+/datum/npc_borg_job/medic/proc/retry_refused_care()
+	if(!sleeper_crit_refused && !cryo_refused_for_patient)
+		care_refused_sig = null
+		return
+	var/sig = "[sleeper ? "[jointext(sleeper.available_options, ",")]/[sleeper.works_in_crit]" : ""]|[cryo_cell ? "[npc_med_cryo_is_cold(cryo_cell)]/[ref(cryo_cell.beaker)]" : ""]"
+	if(isnull(care_refused_sig))
+		care_refused_sig = sig
+		care_refused_health = patient.health
+		return
+	if(sig == care_refused_sig && abs(patient.health - care_refused_health) < NPC_MED_CRIT_RETRY_HEALTH)
+		return
+	sleeper_crit_refused = FALSE
+	cryo_refused_for_patient = FALSE
+	care_refused_sig = null
 
 /// Applies trauma kits, burn kits, splints, Spaceacillin, and Tricordrazine directly on `patient`.
 /datum/npc_borg_job/medic/proc/st_manual()
@@ -997,7 +1021,11 @@
 	if(done_dmg)
 		brain.actor.api_ui(sleeper, list("wakeup" = NPC_HREF_ON, "eject" = NPC_HREF_ON))
 		sleeper_wait_since = 0
-		release_patient()
+		// Still critical with nothing left for the sleeper to mend (genetic damage): kept in care.
+		if(patient.health <= NPC_MED_CRIT_HEALTH)
+			sleeper_crit_refused = TRUE
+		else
+			release_patient()
 		set_state(MED_STATE_TRIAGE)
 		return
 
@@ -1913,7 +1941,9 @@
 /// Places a patient into a cold `cryo_cell`, monitors healing, and ejects once when healed.
 /datum/npc_borg_job/medic/proc/st_cryo_on()
 	if(cryo_eject_pending && (!cryo_cell || cryo_cell.gcDestroyed || cryo_cell.occupant != patient))
-		release_patient()
+		cryo_eject_pending = FALSE
+		if(!cryo_refused_for_patient)
+			release_patient()
 		set_state(MED_STATE_TRIAGE)
 		return
 	if(!validate_patient() || !cryo_cell || cryo_cell.gcDestroyed || (cryo_cell.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
@@ -1998,10 +2028,14 @@
 			cryo_backoff_until = 0
 		else
 			warn_once("cryo_timeout_[ref(patient)]", "cryo care for [patient.name] stalled without improvement; ejecting the patient.")
-			if(brain && brain.memory)
+			// Somebody critical is not left alone: the unit stays by them (`retry_refused_care`).
+			if(patient.health <= NPC_MED_CRIT_HEALTH)
+				cryo_refused_for_patient = TRUE
+			else if(brain && brain.memory)
 				brain.memory.note_unreachable(patient)
 		if(cryo_eject("no improvement"))
-			release_patient()
+			if(!cryo_refused_for_patient)
+				release_patient()
 			set_state(MED_STATE_TRIAGE)
 
 /// Asks the cryo cell to eject the patient. TRUE once the patient is out. FALSE while they are

@@ -495,6 +495,9 @@
 #define NPC_MED_STANDBY_TIME 100
 /// Health at or below which a living patient counts as critical for triage.
 #define NPC_MED_CRIT_HEALTH 0
+/// A change of this much in a critical patient's health is reason to try again a machine that did
+/// nothing for them: a tenth of full health, well clear of one tick's drift.
+#define NPC_MED_CRIT_RETRY_HEALTH 10
 /// Minimum damage sum triggering non-critical medical treatment.
 #define NPC_MED_TREAT_DAMAGE 5
 /// Reagent unit thresholds for hypospray administration.
