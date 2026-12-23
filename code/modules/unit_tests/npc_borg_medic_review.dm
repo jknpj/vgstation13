@@ -209,6 +209,7 @@
 	qdel(CRYO)
 	qdel(J.body)
 	npc_test_clear(T, 5)
+
 /// Helper: a sleeping patient on an operating table beside `T` with the left leg already incised,
 /// claimed by `J` as its surgery patient.
 /proc/npc_test_med_open_patient(var/turf/T, var/datum/npc_borg_job/medic/J)
@@ -311,6 +312,7 @@
 	qdel(D)
 	qdel(J.body)
 	npc_test_clear(T, 5)
+
 /// An idle medic that finds no pill to make and no cryomix to stock does not ask again on the next
 /// think: each "nothing to do" answer stands for a backoff, because the checks scan the room.
 /datum/unit_test/npc_med_idle_chore_checks_back_off/start()
@@ -444,6 +446,7 @@
 	qdel(S)
 	qdel(J.body)
 	npc_test_clear(T, NPC_HAULER_CRATE_RADIUS)
+
 /// `api_ui` issues only the listed interface actions on the listed machines: it is not a way to
 /// send an arbitrary Topic. The ChemMaster bridge likewise knows its actions by name.
 /datum/unit_test/npc_api_ui_refuses_unlisted_actions/start()
@@ -475,6 +478,7 @@
 	qdel(CD)
 	qdel(J.body)
 	npc_test_clear(T, 5)
+
 /// Helper: a powered sleeper north of `T` stocked with the usual chemicals, set as `J`'s sleeper.
 /proc/npc_test_med_sleeper(var/turf/T, var/datum/npc_borg_job/medic/J)
 	var/obj/machinery/sleeper/SL = new(locate(T.x, T.y + 1, T.z))
@@ -523,6 +527,7 @@
 	qdel(H)
 	qdel(J.body)
 	npc_test_clear(T, 5)
+
 /// A patient whose useful sleeper chemicals are all at the dose cap is not put (back) into the
 /// sleeper, and one already inside is waited on in real time, not for a number of thinks.
 /datum/unit_test/npc_med_sleeper_no_readmit_loop/start()
@@ -563,6 +568,7 @@
 	qdel(SL)
 	qdel(J.body)
 	npc_test_clear(T, 5)
+
 /// The strength of the medic's pills does not depend on the number the last chemist typed into the
 /// ChemMaster: a batch is never pressed into one pill, and the chemist's number is left as found.
 /datum/unit_test/npc_med_pill_count_is_deliberate/start()
@@ -599,6 +605,7 @@
 	qdel(chem[1])
 	qdel(J.body)
 	npc_test_clear(T, 5)
+
 /// Helper: a cold, running cryo cell east of `T` with `H` already inside as `J`'s patient, and no
 /// improvement for the whole cryo timeout. `mix_units` of cryomix are loaded when above zero.
 /proc/npc_test_med_stalled_cryo(var/turf/T, var/datum/npc_borg_job/medic/J, var/mix_units)
@@ -670,6 +677,7 @@
 	qdel(CRYO)
 	qdel(J.body)
 	npc_test_clear(T, 5)
+
 /// An emagged control console shows it (`emagged`), and a multitool in authorized hands restores
 /// the access lock; in anybody else's hands it does not.
 /datum/unit_test/npc_console_emag_is_visible_and_reversible/start()
@@ -730,6 +738,7 @@
 	npc_console_icon_cache -= ref(U)
 	qdel(U)
 	npc_test_clear(T, 5)
+
 /// A beaker or a blood pack outside Medbay is not the medic's to take, however near it lies: the
 /// search radius reaches through walls into other departments.
 /datum/unit_test/npc_med_supplies_only_from_medbay/start()
