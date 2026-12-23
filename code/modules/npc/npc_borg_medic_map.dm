@@ -121,36 +121,42 @@ var/global/list/npc_med_machine_index = null
 var/global/npc_med_machine_index_stamp = null
 var/global/npc_med_machine_index_time = 0
 
-/// Every machine in the world of a type a medic uses. `all_machines` holds every pipe on the
-/// station: walking it once per machine type, per unit, per resolve is what made a resolve cost
-/// hundreds of milliseconds. Built once for all medics and rebuilt when `all_machines` changes
-/// (machines are appended on creation, `machinery.dm:174`, so its length and newest entry tell)
-/// or after `NPC_MED_MACHINE_CACHE_TIME`. Entries can be stale; the finders still check each one.
-/// One typed loop per machine type a medic looks for: the engine filters a typed loop itself,
-/// where a type test per machine in DM code took over a hundred milliseconds on a full station.
+/// Every machine of a type a medic uses that stands in non-virology Medbay. `all_machines` holds
+/// every pipe on the station: walking it once per machine type, per unit, per resolve is what made
+/// a resolve cost hundreds of milliseconds. Only the Medbay areas are walked, once for all medics,
+/// and again when `all_machines` changes (machines are appended on creation, `machinery.dm:174`,
+/// so its length and newest entry tell) or after `NPC_MED_MACHINE_CACHE_TIME`, which is also when
+/// a machine wheeled into Medbay is noticed. Entries can be stale; the finders check each one.
 /proc/npc_med_machines()
 	var/count = length(all_machines)
 	var/stamp = count ? "[count]/\ref[all_machines[count]]" : "0"
 	if(npc_med_machine_index && stamp == npc_med_machine_index_stamp && world.time < npc_med_machine_index_time + NPC_MED_MACHINE_CACHE_TIME)
 		return npc_med_machine_index
+	var/list/in_medbay = list()
+	for(var/area/medical/A in areas)
+		if(npc_med_is_forbidden_area(A))
+			continue
+		for(var/obj/machinery/M in A)
+			in_medbay += M
+	// One typed loop per machine type a medic looks for: the engine does the filtering.
 	var/list/found = list()
-	for(var/obj/machinery/sleeper/M in all_machines)
+	for(var/obj/machinery/sleeper/M in in_medbay)
 		found += M
-	for(var/obj/machinery/bodyscanner/M in all_machines)
+	for(var/obj/machinery/bodyscanner/M in in_medbay)
 		found += M
-	for(var/obj/machinery/chem_dispenser/M in all_machines)
+	for(var/obj/machinery/chem_dispenser/M in in_medbay)
 		found += M
-	for(var/obj/machinery/chem_master/M in all_machines)
+	for(var/obj/machinery/chem_master/M in in_medbay)
 		found += M
-	for(var/obj/machinery/reagentgrinder/M in all_machines)
+	for(var/obj/machinery/reagentgrinder/M in in_medbay)
 		found += M
-	for(var/obj/machinery/iv_drip/M in all_machines)
+	for(var/obj/machinery/iv_drip/M in in_medbay)
 		found += M
-	for(var/obj/machinery/atmospherics/unary/cryo_cell/M in all_machines)
+	for(var/obj/machinery/atmospherics/unary/cryo_cell/M in in_medbay)
 		found += M
-	for(var/obj/machinery/optable/M in all_machines)
+	for(var/obj/machinery/optable/M in in_medbay)
 		found += M
-	for(var/obj/machinery/computer/cloning/M in all_machines)
+	for(var/obj/machinery/computer/cloning/M in in_medbay)
 		found += M
 	npc_med_machine_index = found
 	npc_med_machine_index_stamp = stamp

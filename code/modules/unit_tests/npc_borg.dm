@@ -453,6 +453,9 @@
 	T.ChangeTurf(new_type)
 	if(new_area)
 		T.set_area(new_area)
+		// An area made in a test has no place in the world when it is created, so `/area/New` did not
+		// list it (`areas.dm:35`); `npc_test_restore` takes it off the list again.
+		areas |= new_area
 
 /// Restores every turf recorded by `npc_test_make`.
 /proc/npc_test_restore(var/list/record, var/area/remove_area = null)
