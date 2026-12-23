@@ -164,8 +164,15 @@
 	U.npc_act_code = NPC_FAIL_UNSUPPORTED
 	return NPC_ACT_REFUSED
 
+/// The ChemMaster Topic keys a unit may send: move a reagent from the beaker to the buffer
+/// ("add" with "amount" or "percent"), make pills, eject. Nothing else: not "remove" (which with
+/// the transfer mode off destroys reagents), not "toggle", not bottles.
+/proc/npc_chem_master_actions()
+	return list("add", "amount", "percent", "createpill_multiple", "eject")
+
 /// Bridges ChemMaster browser Topic actions (`chem_master.dm:192-463`), allowing a client-less
-/// NPC unit to eject containers or trigger `createpill_multiple` with the client-less defaults.
+/// NPC unit to move a reagent to the buffer, eject containers or trigger `createpill_multiple`
+/// with the client-less defaults. Only the keys in `npc_chem_master_actions()`.
 /obj/machinery/chem_master/proc/npc_act(var/mob/living/silicon/robot/npc_unit/U, var/list/href_list)
 	if(!istype(U)) // only NPC units, never a player's mob
 		return NPC_ACT_REFUSED
@@ -178,7 +185,14 @@
 	if(!reason && (!islist(href_list) || !length(href_list)))
 		reason = "no action given for [src]"
 		code = NPC_FAIL_UNSUPPORTED
-	if(!reason && (href_list["createpill"] || href_list["createpill_multiple"]))
+	if(!reason)
+		var/list/known = npc_chem_master_actions()
+		for(var/key in href_list)
+			if(!(key in known))
+				reason = "\"[key]\" is not an action a unit performs on [src]"
+				code = NPC_FAIL_UNSUPPORTED
+				break
+	if(!reason && href_list["createpill_multiple"])
 		if(!container)
 			reason = "[src] has no container loaded"
 		else if(!reagents || reagents.total_volume <= 0)

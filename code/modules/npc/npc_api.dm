@@ -430,17 +430,63 @@
 	G.drop_item(null, drop_at, TRUE, TRUE)
 	return (!G.wrapped) ? TRUE : FALSE
 
+var/global/list/npc_ui_action_table = null
+
+/// The only interface actions `api_ui` issues: machine type -> Topic key -> null (any value) or the
+/// values allowed. A machine or key that is not listed is refused, so `api_ui` is not a way to send
+/// an arbitrary Topic to an arbitrary machine. The ChemMaster is not here: it goes through its
+/// `npc_act` bridge (`api_npc_act`).
+/proc/npc_ui_actions()
+	if(!npc_ui_action_table)
+		npc_ui_action_table = list(
+			/obj/machinery/sleeper = list("wakeup" = null, "eject" = null, "chemical" = null, "amount" = null),
+			/obj/machinery/chem_dispenser = list("ejectBeaker" = null, "amount" = null, "dispense" = null),
+			/obj/machinery/reagentgrinder = list("action" = list("detach", "grind")),
+			/obj/machinery/atmospherics/unary/cryo_cell = list("ejectBeaker" = null, "switchOn" = null, "ejectOccupant" = null),
+			/obj/machinery/computer/cloning = list("lock" = null, "scan" = null, "view_rec" = null, "clone" = null)
+		)
+	return npc_ui_action_table
+
+/// The reason `href_list` is not an interface action a unit may issue on `M`, or null when it is.
+/proc/npc_ui_action_refusal(var/obj/machinery/M, var/list/href_list)
+	var/list/table = npc_ui_actions()
+	var/list/allowed = null
+	for(var/machine_type in table)
+		if(istype(M, machine_type))
+			allowed = table[machine_type]
+			break
+	if(!allowed)
+		return "[M] is not a machine a unit operates through its interface"
+	if(!length(href_list))
+		return "no action given for [M]"
+	for(var/key in href_list)
+		if(!(key in allowed))
+			return "\"[key]\" is not an action a unit performs on [M]"
+		var/list/values = allowed[key]
+		if(values && !(href_list[key] in values))
+			return "\"[key]=[href_list[key]]\" is not an action a unit performs on [M]"
+	return null
+
 /// Issues a prompt-free NanoUI/HTML `Topic` action (`machinery.dm:565-592`) on an adjacent machine.
+/// Only the actions listed in `npc_ui_actions()`, behind the same gates as the `npc_act` bridges.
 /datum/npc_actor/proc/api_ui(var/obj/machinery/M, var/list/href_list)
 	clear_walk_error()
 	if(!api_can_act() || !istype(M) || !islist(href_list))
 		return FALSE
+	var/refusal = npc_ui_action_refusal(M, href_list)
+	if(refusal)
+		last_error = refusal
+		last_error_code = NPC_FAIL_UNSUPPORTED
+		return FALSE
 	if(body.area_is_forbidden(get_turf(M)))
 		return api_refuse("[M] is in a forbidden area")
-	if(!body.Adjacent(M))
-		return api_refuse("[M] is out of reach")
+	var/gate = body.npc_act_gate(M) // client, incapacitated, lockdown, reach
+	if(gate)
+		return api_refuse(gate)
 	if(M.stat & (NOPOWER|BROKEN|FORCEDISABLE))
 		return api_refuse("[M] is unpowered or broken")
+	if(M.is_pulselocked(body)) // machinery.dm:597
+		return api_refuse("[M] is locked against silicons")
 	usr = body
 	M.Topic(null, href_list)
 	body.unset_machine()

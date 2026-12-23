@@ -1221,7 +1221,7 @@
 
 	// Only the target reagent goes into the buffer; anything else stays behind in the beaker.
 	if(pill_beaker.reagents && pill_beaker.reagents.total_volume > 0)
-		brain.actor.api_ui(chem_master, list("add" = pill_target, "percent" = "100"))
+		brain.actor.api_npc_act(chem_master, list("add" = pill_target, "percent" = "100"))
 
 	// The pills are pressed from the buffer: it must hold the target and nothing else.
 	if(!npc_med_holder_only(chem_master.reagents, list(pill_target)))
@@ -1660,7 +1660,7 @@
 	if(cryo_stage == "trim_plasma")
 		var/excess = cryo_beaker.reagents.get_reagent_amount(PLASMA) - NPC_MED_CRYO_PLASMA_CATALYST
 		if(excess > 0)
-			brain.actor.api_ui(chem_master, list("add" = PLASMA, "amount" = "[excess]"))
+			brain.actor.api_npc_act(chem_master, list("add" = PLASMA, "amount" = "[excess]"))
 		brain.actor.api_npc_act(chem_master, list("eject" = "1"))
 		cryo_stage = "dexalin"
 		set_state(MED_STATE_CRYO_PREP)
@@ -1668,7 +1668,7 @@
 
 	// `strip_plasma`: take the PLASMA catalyst out through the (empty) buffer so the Cryoxadone is pure.
 	if(cryo_beaker.reagents && cryo_beaker.reagents.has_reagent(PLASMA))
-		brain.actor.api_ui(chem_master, list("add" = PLASMA, "percent" = "100"))
+		brain.actor.api_npc_act(chem_master, list("add" = PLASMA, "percent" = "100"))
 	brain.actor.api_npc_act(chem_master, list("eject" = "1"))
 	cryo_stage = "cryoxadone"
 	set_state(MED_STATE_CRYO_PREP)

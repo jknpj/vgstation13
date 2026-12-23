@@ -438,3 +438,34 @@
 	qdel(S)
 	qdel(J.body)
 	npc_test_clear(T, NPC_HAULER_CRATE_RADIUS)
+/// `api_ui` issues only the listed interface actions on the listed machines: it is not a way to
+/// send an arbitrary Topic. The ChemMaster bridge likewise knows its actions by name.
+/datum/unit_test/npc_api_ui_refuses_unlisted_actions/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/list/chem = npc_test_med_chemistry(T, J)
+	var/obj/machinery/chem_dispenser/CD = chem[1]
+	var/obj/machinery/chem_master/CM = chem[2]
+	var/datum/npc_actor/A = J.brain.actor
+	var/obj/item/weapon/reagent_containers/glass/beaker/B = new(CM)
+	CM.container = B
+	var/mode_before = CM.mode
+
+	TEST_ASSERT_EQUAL(A.api_ui(CM, list("toggle" = "1")), FALSE, "api_ui must refuse a machine that is not on its list")
+	TEST_ASSERT_EQUAL(CM.mode, mode_before, "a refused action must not reach the machine")
+	TEST_ASSERT_EQUAL(A.api_npc_act(CM, list("toggle" = "1")), NPC_ACT_REFUSED, "the ChemMaster bridge must refuse an action it does not name")
+	TEST_ASSERT_EQUAL(CM.mode, mode_before, "a refused bridge action must not reach the machine")
+	TEST_ASSERT_EQUAL(A.api_ui(CD, list("togglePanel" = "1")), FALSE, "api_ui must refuse a key that is not listed for the machine")
+	TEST_ASSERT_EQUAL(A.api_ui(CD, list("amount" = "20")), TRUE, "a listed action still goes through")
+	TEST_ASSERT_EQUAL(A.api_npc_act(CM, list("eject" = "1")), NPC_ACT_DONE, "a named bridge action still goes through")
+
+	qdel(B)
+	qdel(CM)
+	qdel(CD)
+	qdel(J.body)
+	npc_test_clear(T, 5)
