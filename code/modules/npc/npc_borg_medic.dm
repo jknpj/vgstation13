@@ -310,6 +310,7 @@
 		if(patient && brain && brain.memory)
 			brain.memory.note_unreachable(patient)
 		release_patient()
+		give_up_corpse()
 		standby_until = world.time + NPC_MED_STANDBY_TIME
 		set_state(MED_STATE_STANDBY)
 		return TRUE
@@ -2038,7 +2039,17 @@
 	release_corpse()
 	corpse = H
 	if(corpse)
+		pipeline_tries = 0
 		npc_claim_box(corpse, brain)
+
+/// Lets go of a corpse the unit cannot deal with and leaves it alone for `NPC_BLACKLIST_TIME`, so
+/// that the same failure is not walked into again at once and another unit or the crew may take it.
+/datum/npc_borg_job/medic/proc/give_up_corpse()
+	if(!corpse)
+		return
+	if(brain && brain.memory)
+		brain.memory.note_unreachable(corpse)
+	release_corpse()
 
 /// Loads an eligible corpse into `clone_scanner` and scans via `cloning_console`, retrying
 /// up to `NPC_MED_CLONE_RETRY_LIMIT` times if no client is inside before routing to morgue.

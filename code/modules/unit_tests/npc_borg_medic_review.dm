@@ -1035,3 +1035,35 @@
 	qdel(cloning[1])
 	qdel(J.body)
 	npc_test_clear(T, 5)
+
+/// A corpse the unit keeps failing to move (no route to the DNA scanner, say) is let go and left
+/// alone for a while: the claim is dropped and the corpse is not picked again straight away.
+/datum/unit_test/npc_med_failed_corpse_is_released/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/mob/living/carbon/human/dead = new(locate(T.x, T.y + 1, T.z))
+	dead.death()
+	TEST_ASSERT_EQUAL(npc_med_find_corpse(T.z, J.brain), dead, "fixture: the corpse is there to be found")
+	J.set_corpse(dead)
+	J.set_state(MED_STATE_CLONE_SCAN)
+
+	for(var/failure = 1 to NPC_MED_MAX_PIPELINE_TRIES)
+		J.pipeline_fail("no route to DNA scanner")
+
+	TEST_ASSERT_EQUAL(J.state, MED_STATE_STANDBY, "fixture: the failures put the unit on standby")
+	TEST_ASSERT_EQUAL(J.corpse, null, "a corpse the unit cannot move must be let go")
+	TEST_ASSERT_EQUAL(npc_box_taken(dead, null), FALSE, "the claim on the corpse must be dropped")
+	TEST_ASSERT_EQUAL(J.brain.memory.is_blacklisted(dead) ? TRUE : FALSE, TRUE, "the corpse must be left alone for a while")
+	TEST_ASSERT_EQUAL(npc_med_find_corpse(T.z, J.brain), null, "the unit must not pick the same corpse again at once")
+
+	qdel(dead)
+	qdel(J.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, 5)
