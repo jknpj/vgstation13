@@ -2054,7 +2054,7 @@
 /// Loads an eligible corpse into `clone_scanner` and scans via `cloning_console`, retrying
 /// up to `NPC_MED_CLONE_RETRY_LIMIT` times if no client is inside before routing to morgue.
 /datum/npc_borg_job/medic/proc/st_clone_scan()
-	if(!corpse || corpse.gcDestroyed || corpse.stat != DEAD || npc_med_is_forbidden_atom(corpse))
+	if(!corpse || corpse.gcDestroyed || corpse.stat != DEAD || npc_med_is_forbidden_atom(corpse) || npc_med_corpse_in_use(corpse, body))
 		release_corpse()
 		set_state(MED_STATE_TRIAGE)
 		return
@@ -2278,7 +2278,7 @@
 
 /// Stores an un-clonable or scan-exhausted corpse into an empty `/obj/structure/morgue` tray.
 /datum/npc_borg_job/medic/proc/st_morgue()
-	if(!corpse || corpse.gcDestroyed || corpse.stat != DEAD || npc_med_is_forbidden_atom(corpse))
+	if(!corpse || corpse.gcDestroyed || corpse.stat != DEAD || npc_med_is_forbidden_atom(corpse) || npc_med_corpse_in_use(corpse, body))
 		release_corpse()
 		set_state(MED_STATE_TRIAGE)
 		return

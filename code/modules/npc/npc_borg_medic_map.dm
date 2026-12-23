@@ -1232,6 +1232,24 @@ var/global/list/npc_med_reactions_by_result = null
 			best_in_morgue = in_morgue
 	return best
 
+/// TRUE when somebody else is visibly dealing with corpse `H`, and the unit keeps its hands off:
+/// it is being pulled by anybody but `own_body`, is buckled to something, lies on an operating
+/// table or a surgery roller bed, or has an incision open. A doctor dragging a fresh corpse to the
+/// defibrillator, or taking the brain out of a husk, is not to be robbed of it.
+/proc/npc_med_corpse_in_use(var/mob/living/carbon/human/H, var/mob/own_body = null)
+	if(!istype(H))
+		return FALSE
+	if(H.pulledby && H.pulledby != own_body)
+		return TRUE
+	if(H.locked_to)
+		return TRUE
+	if(isturf(H.loc) && ((locate(/obj/machinery/optable) in H.loc) || (locate(/obj/structure/bed/roller/surgery) in H.loc)))
+		return TRUE
+	for(var/datum/organ/external/O in H.organs)
+		if(O.open > 0)
+			return TRUE
+	return FALSE
+
 /// Highest-priority unclaimed corpse outside Virology (not already in a morgue):
 /// `NPC_MED_CORPSE_READY` -> `NPC_MED_CORPSE_NO_CLIENT` -> `NPC_MED_CORPSE_INELIGIBLE`.
 /proc/npc_med_find_corpse(var/z, var/datum/npc_borg_brain/B = null, var/mob/living/carbon/human/current = null, var/obj/machinery/dna_scannernew/scanner = null)
@@ -1246,6 +1264,8 @@ var/global/list/npc_med_reactions_by_result = null
 			continue
 		var/in_our_scanner = (scanner && H.loc == scanner) ? TRUE : FALSE
 		if(!isturf(H.loc) && !in_our_scanner)
+			continue
+		if(npc_med_corpse_in_use(H, B ? B.body : null))
 			continue
 		if(!npc_med_is_medbay_area(get_area(H)) && H != current)
 			continue

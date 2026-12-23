@@ -1067,3 +1067,59 @@
 	qdel(J.body)
 	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
+
+/// A corpse somebody is handling is not the unit's to take: one being pulled by a doctor, buckled,
+/// lying on an operating table, or with an incision open. A corpse taken out of the unit's hands
+/// mid-job is let go rather than pulled back.
+/datum/unit_test/npc_med_corpse_in_crew_hands_is_left/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/turf/corpse_turf = locate(T.x, T.y + 1, T.z)
+	var/mob/living/carbon/human/dead = new(corpse_turf)
+	dead.death()
+	var/mob/living/carbon/human/doctor = new(locate(T.x + 1, T.y + 1, T.z))
+	TEST_ASSERT_EQUAL(npc_med_find_corpse(T.z, J.brain), dead, "fixture: a corpse nobody is handling is found")
+
+	dead.pulledby = doctor
+	TEST_ASSERT_EQUAL(npc_med_find_corpse(T.z, J.brain), null, "a corpse a doctor is pulling must be left alone")
+	dead.pulledby = J.body
+	TEST_ASSERT_EQUAL(npc_med_find_corpse(T.z, J.brain), dead, "the unit's own pull does not count as somebody else's")
+	dead.pulledby = null
+
+	var/obj/structure/bed/bed = new(corpse_turf)
+	dead.locked_to = bed
+	TEST_ASSERT_EQUAL(npc_med_find_corpse(T.z, J.brain), null, "a buckled corpse must be left alone")
+	dead.locked_to = null
+	qdel(bed)
+
+	var/obj/machinery/optable/table = new(corpse_turf)
+	TEST_ASSERT_EQUAL(npc_med_find_corpse(T.z, J.brain), null, "a corpse on the operating table must be left alone")
+	qdel(table)
+
+	var/datum/organ/external/chest = dead.get_organ(LIMB_CHEST)
+	chest.open = TRUE
+	TEST_ASSERT_EQUAL(npc_med_find_corpse(T.z, J.brain), null, "a corpse with an incision open must be left alone")
+	chest.open = FALSE
+	TEST_ASSERT_EQUAL(npc_med_find_corpse(T.z, J.brain), dead, "fixture: the corpse is free again")
+
+	// The doctor takes the corpse while the unit is on its way to it.
+	J.set_corpse(dead)
+	J.set_state(MED_STATE_MORGUE)
+	dead.pulledby = doctor
+	J.work()
+	TEST_ASSERT_EQUAL(J.corpse, null, "a corpse a doctor takes over must be let go")
+	TEST_ASSERT_EQUAL(dead.pulledby, doctor, "the unit must not pull the corpse out of the doctor's hands")
+
+	dead.pulledby = null
+	qdel(doctor)
+	qdel(dead)
+	qdel(J.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, 5)
