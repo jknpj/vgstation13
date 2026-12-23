@@ -1243,7 +1243,7 @@
 		return
 	set_state(MED_STATE_PILL_MAKE)
 
-/// Runs the gated `createpill_multiple` bridge (`chem_master/npc_act`) with client-less defaults.
+/// Runs the gated `createpill_multiple` bridge (`chem_master/npc_act`) with a pill count of the unit's own.
 /datum/npc_borg_job/medic/proc/st_pill_make()
 	if(!chem_master || chem_master.gcDestroyed || (chem_master.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
 		abort_pill_batch("ChemMaster lost before creating pills")
@@ -1252,7 +1252,13 @@
 		if(!walk_to_interact(chem_master) && walk_has_no_route())
 			abort_pill_batch("no route to ChemMaster")
 		return
-	if(brain.actor.api_npc_act(chem_master, list("createpill_multiple" = "1")) != NPC_ACT_DONE)
+	// As many pills as make each one NPC_MED_PILL_UNITS; the machine caps the count, never the unit's dose.
+	var/buffered = chem_master.reagents ? chem_master.reagents.total_volume : 0
+	var/pill_count = max(1, min(chem_master.max_pill_count, Ceiling(buffered / NPC_MED_PILL_UNITS)))
+	if(buffered / pill_count > NPC_MED_PILL_MAX_UNITS)
+		abort_pill_batch("[buffered]u would make pills over [NPC_MED_PILL_MAX_UNITS]u")
+		return
+	if(brain.actor.api_npc_act(chem_master, list("createpill_multiple" = "[pill_count]")) != NPC_ACT_DONE)
 		pipeline_fail("ChemMaster refused createpill_multiple")
 		abort_pill_batch(brain.actor.last_error)
 		return

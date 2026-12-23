@@ -524,6 +524,11 @@
 #define NPC_MED_PILL_TARGET 5
 /// Target volume (units) synthesized per pill batch (clamped to the beaker's capacity).
 #define NPC_MED_PILL_BATCH_VOLUME 50
+/// Units of medicine in each pill a unit makes: a 50u batch becomes ten pills.
+#define NPC_MED_PILL_UNITS 5
+/// Strongest pill a unit will ever make (units): half the standard overdose (`REAGENTS_OVERDOSE`,
+/// bicaridine's). A batch the machine's pill-count cap would press into stronger pills is not made.
+#define NPC_MED_PILL_MAX_UNITS (REAGENTS_OVERDOSE / 2)
 /// Maximum beaker `w_class` accepted by chem dispensers and ChemMasters (`W_CLASS_SMALL`).
 #define NPC_MED_PILL_CONTAINER_W W_CLASS_SMALL
 /// Scan radius around chemistry machines / home for free beakers.

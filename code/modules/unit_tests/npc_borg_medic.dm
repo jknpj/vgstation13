@@ -497,8 +497,8 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Verifies `MED_STATE_PILL_MAKE` creates `min(max_pill_count, last_pill_amt)` pills with
-/// client-less defaults (`[master reagent] (5 units) pill`).
+/// Verifies `MED_STATE_PILL_MAKE` creates pills of `NPC_MED_PILL_UNITS` each with the
+/// client-less default name (`[master reagent] (5 units) pill`).
 /datum/unit_test/npc_med_pill_defaults_clientless/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -512,7 +512,7 @@
 	var/obj/item/weapon/reagent_containers/glass/beaker/B = new(CM)
 	CM.container = B
 	B.forceMove(CM)
-	CM.reagents.add_reagent(BICARIDINE, 50)
+	CM.reagents.add_reagent(BICARIDINE, NPC_MED_PILL_BATCH_VOLUME)
 	J.chem_master = CM
 	J.pill_target = BICARIDINE
 
@@ -522,9 +522,9 @@
 	var/list/pills = list()
 	for(var/obj/item/weapon/reagent_containers/pill/P in get_turf(CM))
 		pills += P
-	TEST_ASSERT_EQUAL(length(pills), min(CM.max_pill_count, CM.last_pill_amt), "must create default pill count")
+	TEST_ASSERT_EQUAL(length(pills), NPC_MED_PILL_BATCH_VOLUME / NPC_MED_PILL_UNITS, "must create pills of NPC_MED_PILL_UNITS each")
 	var/obj/item/weapon/reagent_containers/pill/first = pills[1]
-	TEST_ASSERT_EQUAL(first.reagents.get_reagent_amount(BICARIDINE), 5, "")
+	TEST_ASSERT_EQUAL(first.reagents.get_reagent_amount(BICARIDINE), NPC_MED_PILL_UNITS, "")
 	TEST_ASSERT_EQUAL(first.name, "Bicaridine (5 units) pill", "client-less pill name must match prompt default")
 
 	qdel(CM)

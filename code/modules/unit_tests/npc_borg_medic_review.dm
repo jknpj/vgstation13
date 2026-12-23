@@ -557,3 +557,39 @@
 	qdel(SL)
 	qdel(J.body)
 	npc_test_clear(T, 5)
+/// The strength of the medic's pills does not depend on the number the last chemist typed into the
+/// ChemMaster: a batch is never pressed into one pill, and the chemist's number is left as found.
+/datum/unit_test/npc_med_pill_count_is_deliberate/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_PILL_MAKE)
+	var/list/chem = npc_test_med_chemistry(T, J)
+	var/obj/machinery/chem_master/CM = chem[2]
+	var/obj/item/weapon/reagent_containers/glass/beaker/B = new(CM)
+	CM.container = B
+	CM.reagents.add_reagent(BICARIDINE, NPC_MED_PILL_BATCH_VOLUME)
+	var/chemist_typed = 1 // the last chemist made a single pill
+	CM.last_pill_amt = chemist_typed
+	J.pill_target = BICARIDINE
+
+	J.work()
+
+	var/pills = 0
+	var/strongest = 0
+	for(var/obj/item/weapon/reagent_containers/pill/P in get_turf(CM))
+		pills++
+		strongest = max(strongest, P.reagents.total_volume)
+	TEST_ASSERT_EQUAL(pills >= NPC_MED_PILL_TARGET, TRUE, "one batch must stock the target number of pills, whatever the last chemist typed (made [pills])")
+	TEST_ASSERT_EQUAL(strongest < NPC_MED_PILL_BATCH_VOLUME, TRUE, "a batch must never be pressed into a single pill (strongest [strongest]u)")
+	TEST_ASSERT_EQUAL(CM.last_pill_amt, chemist_typed, "the chemist's own pill count must be left as found")
+
+	for(var/obj/item/weapon/reagent_containers/pill/P in get_turf(CM))
+		qdel(P)
+	qdel(CM)
+	qdel(chem[1])
+	qdel(J.body)
+	npc_test_clear(T, 5)

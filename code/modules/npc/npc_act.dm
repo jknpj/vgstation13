@@ -192,11 +192,18 @@
 				reason = "\"[key]\" is not an action a unit performs on [src]"
 				code = NPC_FAIL_UNSUPPORTED
 				break
+	// The value of "createpill_multiple" is the number of pills: what a player types into the prompt
+	// (chem_master.dm:411). A unit always says how many; it never inherits the last chemist's number.
+	var/pill_count = 0
 	if(!reason && href_list["createpill_multiple"])
+		pill_count = text2num(href_list["createpill_multiple"])
 		if(!container)
 			reason = "[src] has no container loaded"
 		else if(!reagents || reagents.total_volume <= 0)
 			reason = "[src] buffer is empty"
+			code = NPC_FAIL_UNSUPPORTED
+		else if(!pill_count || pill_count < 1 || pill_count != round(pill_count))
+			reason = "no pill count given for [src]"
 			code = NPC_FAIL_UNSUPPORTED
 	if(reason)
 		U.npc_act_reason = reason
@@ -204,7 +211,14 @@
 		return NPC_ACT_REFUSED
 	var/mob/old_usr = usr
 	usr = U
+	// The client-less branch reads the count from the prompt's default (chem_master.dm:413); the
+	// default the next chemist sees is put back afterwards.
+	var/prompt_default = last_pill_amt
+	if(pill_count)
+		last_pill_amt = pill_count
 	Topic(null, href_list)
+	if(pill_count)
+		last_pill_amt = prompt_default
 	U.unset_machine()
 	usr = old_usr
 	return NPC_ACT_DONE
