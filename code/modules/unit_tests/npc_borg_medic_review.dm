@@ -517,3 +517,43 @@
 	qdel(H)
 	qdel(J.body)
 	npc_test_clear(T, 5)
+/// A patient whose useful sleeper chemicals are all at the dose cap is not put (back) into the
+/// sleeper, and one already inside is waited on in real time, not for a number of thinks.
+/datum/unit_test/npc_med_sleeper_no_readmit_loop/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/obj/machinery/sleeper/SL = npc_test_med_sleeper(T, J)
+	var/mob/living/carbon/human/H = new(locate(T.x + 1, T.y, T.z))
+	H.adjustToxLoss(NPC_MED_TREAT_DAMAGE + NPC_MED_SLEEPER_DONE_DAMAGE)
+	H.updatehealth()
+	H.lying = TRUE
+	H.resting = TRUE
+	// The only chemical this sleeper has for toxin damage is already at the cap.
+	H.reagents.add_reagent(ANTI_TOXIN, NPC_MED_SLEEPER_CHEM_CAP)
+	J.set_patient(H)
+	J.patient_scanned = TRUE
+
+	J.work()
+	TEST_ASSERT_EQUAL(J.state == MED_STATE_SLEEPER, FALSE, "a patient the sleeper can give nothing to must not be put into it")
+
+	// Already inside, with nothing more to give: many thinks in the same instant must not eject.
+	H.forceMove(SL)
+	SL.occupant = H
+	J.set_patient(H)
+	J.patient_scanned = TRUE
+	J.set_state(MED_STATE_SLEEPER)
+	var/thinks = 40
+	for(var/fire = 1 to thinks)
+		J.work()
+	TEST_ASSERT_EQUAL(SL.occupant, H, "the wait on a sleeper occupant is measured in time, not in thinks")
+
+	SL.occupant = null
+	qdel(H)
+	qdel(SL)
+	qdel(J.body)
+	npc_test_clear(T, 5)

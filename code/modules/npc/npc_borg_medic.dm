@@ -90,7 +90,8 @@
 	/// Earliest time a transfusion that found no drip or no blood is looked into again.
 	var/iv_backoff_until = 0
 	var/pipeline_tries = 0
-	var/sleeper_waits = 0
+	/// When the unit started waiting on a sleeper occupant it can give nothing more to (0: not waiting).
+	var/sleeper_wait_since = 0
 	var/patient_scanned = FALSE
 	var/patient_infected = FALSE
 	var/sleeper_crit_refused = FALSE
@@ -242,7 +243,7 @@
 	patient_scanned = FALSE
 	patient_infected = FALSE
 	sleeper_crit_refused = FALSE
-	sleeper_waits = 0
+	sleeper_wait_since = 0
 	pipeline_tries = 0
 	cryo_patient_start_time = 0
 	cryo_patient_last_dmg = -1
@@ -585,7 +586,7 @@
 		if(can_start_iv())
 			set_state(MED_STATE_IV)
 			return
-	if(sleeper && !sleeper.gcDestroyed && !(sleeper.stat & (NOPOWER|BROKEN|FORCEDISABLE)) && (!sleeper.occupant || sleeper.occupant == patient) && (!sleeper_crit_refused || patient.health >= NPC_MED_CRIT_HEALTH) && npc_med_total_damage(patient) >= NPC_MED_SLEEPER_DONE_DAMAGE && npc_med_patient_can_be_moved(patient))
+	if(sleeper && !sleeper.gcDestroyed && !(sleeper.stat & (NOPOWER|BROKEN|FORCEDISABLE)) && (!sleeper.occupant || sleeper.occupant == patient) && (!sleeper_crit_refused || patient.health >= NPC_MED_CRIT_HEALTH) && npc_med_total_damage(patient) >= NPC_MED_SLEEPER_DONE_DAMAGE && npc_med_patient_can_be_moved(patient) && (sleeper.occupant == patient || pick_sleeper_chem()))
 		set_state(MED_STATE_SLEEPER)
 		return
 	if(!cryo_refused_for_patient && cryo_cell && !cryo_cell.gcDestroyed && npc_med_cryo_is_cold(cryo_cell) && npc_med_cryo_mix_volume(cryo_cell) > 0 && (!cryo_cell.occupant || cryo_cell.occupant == patient) && npc_med_total_damage(patient) >= NPC_MED_TREAT_DAMAGE && npc_med_patient_can_be_moved(patient))
@@ -809,12 +810,12 @@
 /// Loads `patient` into the sleeper, injects needed available chems, and ejects when treated or crit-blocked.
 /datum/npc_borg_job/medic/proc/st_sleeper()
 	if(!validate_patient() || !sleeper || sleeper.gcDestroyed || (sleeper.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
-		sleeper_waits = 0
+		sleeper_wait_since = 0
 		set_state(MED_STATE_TRIAGE)
 		return
 
 	if(sleeper.occupant && sleeper.occupant != patient)
-		sleeper_waits = 0
+		sleeper_wait_since = 0
 		set_state(MED_STATE_TRIAGE)
 		return
 
@@ -823,7 +824,7 @@
 		if(!npc_med_patient_can_be_moved(patient))
 			if(body.pulling == patient)
 				brain.actor.api_release()
-			sleeper_waits = 0
+			sleeper_wait_since = 0
 			set_state(MED_STATE_TRIAGE)
 			return
 		// Move beside patient, take hold, bring beside sleeper, then drag in via async coroutine.
@@ -842,7 +843,7 @@
 			return
 		if(!brain.actor.api_drag_into(sleeper, patient))
 			pipeline_fail("could not place patient in sleeper")
-		sleeper_waits = 0
+		sleeper_wait_since = 0
 		return
 
 	if(!npc_in_reach(body, sleeper))
@@ -854,7 +855,7 @@
 	var/crit_blocked = (!sleeper.works_in_crit && patient.health < NPC_MED_CRIT_HEALTH)
 	if(done_dmg)
 		brain.actor.api_ui(sleeper, list("wakeup" = "1", "eject" = "1"))
-		sleeper_waits = 0
+		sleeper_wait_since = 0
 		release_patient()
 		set_state(MED_STATE_TRIAGE)
 		return
@@ -863,20 +864,23 @@
 	if(chem)
 		if(brain.actor.api_ui(sleeper, list("chemical" = chem, "amount" = "[NPC_MED_SLEEPER_DOSE]")))
 			pipeline_tries = 0
-			sleeper_waits = 0
+			sleeper_wait_since = 0
 			return
 
 	// Decision (§7.7): when below 0 HP and only non-crit chems remain, eject cleanly (not a failure).
 	if(crit_blocked)
 		sleeper_crit_refused = TRUE
 		brain.actor.api_ui(sleeper, list("eject" = "1"))
-		sleeper_waits = 0
+		sleeper_wait_since = 0
 		set_state(MED_STATE_TRIAGE)
 		return
 
-	if(++sleeper_waits >= NPC_MED_SLEEPER_WAIT_THINKS)
+	// Nothing more can be given right now: wait, in real time, for the chemicals to work.
+	if(!sleeper_wait_since)
+		sleeper_wait_since = world.time
+	if(world.time >= sleeper_wait_since + NPC_MED_SLEEPER_WAIT)
 		brain.actor.api_ui(sleeper, list("wakeup" = "1", "eject" = "1"))
-		sleeper_waits = 0
+		sleeper_wait_since = 0
 		set_state(MED_STATE_TRIAGE)
 
 /// Returns TRUE if IV transfusion has an accessible drip and a compatible virus-free blood pack.

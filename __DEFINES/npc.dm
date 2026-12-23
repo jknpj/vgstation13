@@ -493,8 +493,9 @@
 #define NPC_MED_SLEEPER_CHEM_CAP 15
 /// Standard dose injected via sleeper UI actions (`amounts = list(5, 10, 20)`).
 #define NPC_MED_SLEEPER_DOSE 10
-/// Thinks to wait for sleeper occupant healing before re-evaluating/ejecting.
-#define NPC_MED_SLEEPER_WAIT_THINKS 15
+/// Deciseconds to wait on a sleeper occupant who can be given nothing more before ejecting them.
+/// In time, not thinks: a think count changes meaning whenever NPC_THINK_WAIT does.
+#define NPC_MED_SLEEPER_WAIT 150
 /// Maximum damage threshold below which sleeper treatment is considered finished.
 #define NPC_MED_SLEEPER_DONE_DAMAGE 5
 /// Scan radius for finding compatible virus-free blood containers for IV drips.
