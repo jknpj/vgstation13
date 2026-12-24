@@ -1,21 +1,23 @@
 /*
- * Award ribbons: stick to a person and add a name prefix until the ribbon comes off.
+ * Award ribbons: stick to a mob or an object and add a name prefix until the ribbon comes off.
  * vg has no existing name-prefix system (only the label suffix in handlabeler.dm), so this is a small,
  * self-contained one: sticker_name_prefix is cut back out of name before being replaced or cleared, the
- * same way /atom/proc/remove_label() cuts its suffix back out in handlabeler.dm.
+ * same way /atom/proc/remove_label() cuts its suffix back out in handlabeler.dm. It lives on /atom (like
+ * labeled) rather than /mob/living, since a ribbon can stick to a plain object too; a prefix and a label
+ * suffix don't collide since one is glued to the front of name and the other to the back.
  */
 
-/mob/living/var/sticker_name_prefix = ""
-/mob/living/var/obj/item/weapon/sticker/ribbon/sticker_ribbon
+/atom/var/sticker_name_prefix = ""
+/atom/var/obj/item/weapon/sticker/ribbon/sticker_ribbon
 
-/mob/living/proc/set_sticker_name_prefix(prefix)
+/atom/proc/set_sticker_name_prefix(prefix)
 	if(sticker_name_prefix)
 		name = replacetext(name, sticker_name_prefix, "")
 	sticker_name_prefix = prefix
 	if(prefix)
 		name = "[prefix][name]"
 
-/mob/living/proc/clear_sticker_name_prefix()
+/atom/proc/clear_sticker_name_prefix()
 	if(sticker_name_prefix)
 		name = replacetext(name, sticker_name_prefix, "")
 		sticker_name_prefix = ""
@@ -30,25 +32,22 @@
 	. = ..()
 	if(.)
 		return
-	if(!isliving(target))
-		return "anything but a living creature"
+	if(!isliving(target) && !isobj(target))
+		return "anything but a living creature or an object"
 
 /obj/item/weapon/sticker/ribbon/stick_to(atom/target, mob/user, click_parameters)
 	..()
-	if(!stuck_to || !ismob(stuck_to))
+	if(!stuck_to)
 		return
-	var/mob/living/M = stuck_to
-	if(M.sticker_ribbon && M.sticker_ribbon != src)
-		M.sticker_ribbon.fall_off()
-	M.sticker_ribbon = src
-	M.set_sticker_name_prefix(prefix)
+	if(stuck_to.sticker_ribbon && stuck_to.sticker_ribbon != src)
+		stuck_to.sticker_ribbon.fall_off()
+	stuck_to.sticker_ribbon = src
+	stuck_to.set_sticker_name_prefix(prefix)
 
 /obj/item/weapon/sticker/ribbon/Destroy()
-	if(stuck_to && ismob(stuck_to))
-		var/mob/living/M = stuck_to
-		if(M.sticker_ribbon == src)
-			M.clear_sticker_name_prefix()
-			M.sticker_ribbon = null
+	if(stuck_to && stuck_to.sticker_ribbon == src)
+		stuck_to.clear_sticker_name_prefix()
+		stuck_to.sticker_ribbon = null
 	return ..()
 
 /obj/item/weapon/sticker/ribbon/first_place

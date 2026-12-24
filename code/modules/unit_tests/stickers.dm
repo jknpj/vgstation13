@@ -52,3 +52,15 @@
 	ribbon.fall_off()
 	TEST_ASSERT_EQUAL(subject.name, "Test Dummy", "Removing a ribbon did not restore the mob's original name.")
 	TEST_ASSERT_NULL(subject.sticker_ribbon, "Removing a ribbon did not clear the mob's active ribbon reference.")
+
+/datum/unit_test/stickers/ribbon_name_prefix_obj/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	var/obj/item/weapon/sticker/ribbon/first_place/ribbon = allocate(/obj/item/weapon/sticker/ribbon/first_place)
+	target.name = "crate"
+
+	ribbon.stick_to(target, null)
+	TEST_ASSERT_EQUAL(target.name, "1st-Place crate", "Sticking a 1st place ribbon onto an obj did not add its name prefix.")
+
+	ribbon.fall_off()
+	TEST_ASSERT_EQUAL(target.name, "crate", "Removing a ribbon did not restore the obj's original name.")
+	TEST_ASSERT_NULL(target.sticker_ribbon, "Removing a ribbon did not clear the obj's active ribbon reference.")
