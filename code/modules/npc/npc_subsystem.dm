@@ -200,6 +200,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 	/// A transient failure is one unit's, never the whole line's.
 	var/list/bad_endpoints = list()
 	var/list/deployed_positions = null
+	var/list/recalled_fillers = null
 	#if UNIT_TESTS_ENABLED
 	/// Test seam: lets a fixture line count without building map areas.
 	var/allow_any_line_area = FALSE
@@ -214,6 +215,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 	route_cache = null
 	bad_endpoints = null
 	deployed_positions = null
+	recalled_fillers = null
 	return ..()
 
 /datum/npc_dispatcher/proc/remember_component(var/list/reached)
@@ -487,12 +489,14 @@ var/datum/subsystem/npc_units/SSnpc_units
 		return
 	if(!deployed_positions)
 		deployed_positions = list()
+		recalled_fillers = list()
 	for(var/datum/job/J in job_master.occupations)
 		if(!istype(J, job_type))
 			continue
 		if(!isnull(deployed_positions[J.title]))
 			continue
 		deployed_positions[J.title] = J.current_positions
+		recalled_fillers[J.title] = 0
 
 /datum/npc_dispatcher/proc/think()
 	prune()
@@ -505,19 +509,19 @@ var/datum/subsystem/npc_units/SSnpc_units
 		var/baseline = deployed_positions[J.title]
 		if(isnull(baseline))
 			continue
-		var/joined = J.current_positions - baseline
-		deployed_positions[J.title] = J.current_positions
-		for(var/player = 1 to joined)
-			recall_filler(J)
+		// One filler per player the job has gained since deployment, however often players come and go.
+		while(J.current_positions - baseline > recalled_fillers[J.title] && recall_filler(J))
+			recalled_fillers[J.title]++
 
 /// One filler unit covering the job goes back to its dock. A unit the crew built is theirs and stays.
 /datum/npc_dispatcher/proc/recall_filler(var/datum/job/J)
 	for(var/mob/living/silicon/robot/npc_unit/U in npc_units)
 		var/datum/npc_borg_brain/B = U.npc_brain
-		if(!U.is_filler() || !B || !B.job || B.manual_recall || B.paused)
+		if(!U.is_filler() || !B || !B.job || B.manual_recall || B.paused || B.halted)
 			continue
 		var/job_type = B.job.station_job_type()
 		if(!job_type || !istype(J, job_type) || B.recall_to_dock())
 			continue
 		message_admins("[NPC_TRACE_PREFIX] a player joined as [J.title]; unit [U.name] was recalled to its dock.")
-		return
+		return TRUE
+	return FALSE

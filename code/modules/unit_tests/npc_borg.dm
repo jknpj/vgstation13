@@ -3371,6 +3371,90 @@
 	TEST_ASSERT_EQUAL(result[2], FALSE, "a unit the crew built is not recalled by a player taking the job")
 	npc_test_clear(T, 3)
 
+/// A miner with a dock that the dispatcher can recall, admin-deployed unless the crew built it.
+/proc/npc_test_recallable(var/turf/T, var/built_by_crew = FALSE)
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T)
+	var/mob/living/silicon/robot/npc_unit/U = J.body
+	if(built_by_crew)
+		U.automaton_core = new /obj/item/device/automaton_circuit(U)
+	U.npc_dock = npc_build_dock(get_step(T, EAST))
+	npc_units |= U
+	return U
+
+/proc/npc_test_recalled_count(var/list/units)
+	. = 0
+	for(var/mob/living/silicon/robot/npc_unit/U in units)
+		if(U.npc_brain.manual_recall)
+			.++
+
+#define NPC_TEST_RECALL_CLEAR 4
+#define NPC_TEST_RECALL_SPACING 2
+
+/datum/unit_test/npc_borg_recall
+	abstract_type = /datum/unit_test/npc_borg_recall
+	var/turf/T
+	var/datum/job/mining/mining
+	var/datum/npc_dispatcher/D
+	var/list/units = list()
+	var/positions_before
+
+/datum/unit_test/npc_borg_recall/proc/setup(var/fillers, var/crew_units = 0)
+	T = npc_test_spot(0, 0)
+	npc_test_clear(T, NPC_TEST_RECALL_CLEAR)
+	mining = locate() in job_master.occupations
+	positions_before = mining.current_positions
+	for(var/i = 1 to fillers + crew_units)
+		units += npc_test_recallable(locate(T.x, T.y + (i - 1) * NPC_TEST_RECALL_SPACING, T.z), i > fillers)
+	D = new
+	var/mob/living/silicon/robot/npc_unit/first = units[1]
+	D.note_deployment(first.npc_brain.job)
+
+/datum/unit_test/npc_borg_recall/proc/players(var/change)
+	mining.current_positions += change
+	D.next_latejoin_time = 0
+	D.think()
+
+/datum/unit_test/npc_borg_recall/proc/cleanup()
+	mining.current_positions = positions_before
+	qdel(D)
+	for(var/mob/living/silicon/robot/npc_unit/U in units)
+		npc_units -= U
+		qdel(U.npc_dock)
+		qdel(U)
+	npc_test_clear(T, NPC_TEST_RECALL_CLEAR)
+
+/datum/unit_test/npc_borg_recall/leave_then_rejoin_recalls_one/start()
+	setup(2)
+	players(1)
+	TEST_ASSERT_EQUAL(npc_test_recalled_count(units), 1, "one player joining recalls one filler")
+	players(-1)
+	players(1)
+	TEST_ASSERT_EQUAL(npc_test_recalled_count(units), 1, "a player leaving and another joining recalls no second filler")
+	players(1)
+	TEST_ASSERT_EQUAL(npc_test_recalled_count(units), 2, "a second player in the job at once recalls the second filler")
+	cleanup()
+
+/datum/unit_test/npc_borg_recall/more_players_than_fillers/start()
+	setup(1, 1)
+	players(3)
+	players(0)
+	var/mob/living/silicon/robot/npc_unit/crew_unit = units[2]
+	TEST_ASSERT_EQUAL(npc_test_recalled_count(units), 1, "three players recall the only filler")
+	TEST_ASSERT_EQUAL(crew_unit.npc_brain.manual_recall, FALSE, "and never the unit the crew built")
+	TEST_ASSERT_EQUAL(D.recalled_fillers[mining.title], 1, "only a filler that was recalled is counted")
+	cleanup()
+
+/datum/unit_test/npc_borg_recall/skips_halted_filler/start()
+	setup(1)
+	var/mob/living/silicon/robot/npc_unit/U = units[1]
+	U.npc_brain.halt("test halt")
+	players(1)
+	TEST_ASSERT_EQUAL(npc_test_recalled_count(units), 0, "a halted filler is not recalled")
+	cleanup()
+
+#undef NPC_TEST_RECALL_CLEAR
+#undef NPC_TEST_RECALL_SPACING
+
 /datum/unit_test/npc_borg_idle_subsystem/start()
 	var/list/saved = SSnpc_units.units.Copy()
 	SSnpc_units.units = list()
