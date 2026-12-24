@@ -30,7 +30,8 @@
 	. = shared_ui_interaction(src_object)
 	if(. <= UI_DISABLED)
 		return
-	return (get_dist(src, src_object) <= world.view) ? UI_INTERACTIVE : UI_DISABLED
+	var/list/view_size = getviewsize(world.view)
+	return (get_dist(src, src_object) <= min(view_size[1], view_size[2])) ? UI_INTERACTIVE : UI_DISABLED
 
 /// Deployed by an admin to fill a job, not built by the crew.
 /mob/living/silicon/robot/npc_unit/proc/is_filler()
