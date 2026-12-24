@@ -1,8 +1,5 @@
-// Regression tests for the Medic Automaton review findings: contaminated beakers, other people's
-// chemistry, open incisions, idle scans, the Topic allow-list, patient selection, the sleeper
-// loop, pill strength, the cryo timeout, console access, and medbay-only reach.
+// Regression tests for the Medic Automaton review findings.
 
-/// Helper: a chem dispenser and a ChemMaster either side of `T`, powered for an isolated fixture.
 /proc/npc_test_med_chemistry(var/turf/T, var/datum/npc_borg_job/medic/J)
 	var/obj/machinery/chem_dispenser/CD = new(locate(T.x + 1, T.y, T.z))
 	CD.stat = 0
@@ -13,8 +10,6 @@
 	J.chem_master = CM
 	return list(CD, CM)
 
-/// A beaker that already holds something is never used for a pill batch: not the one sitting in the
-/// dispenser, not a loose one. Nothing is dispensed on top of it and no pill carries its contents.
 /datum/unit_test/npc_med_pill_refuses_dirty_beaker/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -58,8 +53,6 @@
 	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
 
-/// A beaker holding cryoxadone and something else is never taken for the cryo cell, however much
-/// cryoxadone it shows.
 /datum/unit_test/npc_med_cryo_refuses_dirty_beaker/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -95,9 +88,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Somebody's chemistry in the ChemMaster buffer is never disposed of. The buffer lives only while
-/// their beaker is loaded (`detach()` clears it), so the medic never ejects that beaker either: it
-/// backs off, and the beaker, the buffer and the transfer mode stay as found.
 /datum/unit_test/npc_med_pill_leaves_foreign_buffer/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -137,8 +127,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// A loaded beaker somebody left in the dispenser is never ejected to make room: the dispenser is
-/// in use and stays exactly as found, even with a clean beaker to hand.
 /datum/unit_test/npc_med_pill_leaves_foreign_container/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -176,8 +164,6 @@
 	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
 
-/// A cryo cell whose beaker still holds somebody's cryomix keeps that beaker: the medic never
-/// ejects it to load its own.
 /datum/unit_test/npc_med_cryo_leaves_foreign_cell_beaker/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -210,8 +196,7 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Helper: a sleeping patient on an operating table beside `T` with the left leg already incised,
-/// claimed by `J` as its surgery patient.
+/// Helper: a sleeping patient on an operating table beside `T` with the left leg already incised, claimed by `J` as its surgery patient.
 /proc/npc_test_med_open_patient(var/turf/T, var/datum/npc_borg_job/medic/J)
 	var/turf/ot_turf = locate(T.x + 1, T.y, T.z)
 	var/obj/machinery/optable/OT = new(ot_turf)
@@ -229,8 +214,6 @@
 	J.set_state(MED_STATE_SURGERY_SETUP)
 	return list(OT, H, leg)
 
-/// A patient who wakes on the table with the incision open is never walked away from: the wound
-/// is closed, or the medic is still holding the claim on the patient.
 /datum/unit_test/npc_med_surgery_wake_keeps_open_incision/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -257,8 +240,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Repeated pipeline failures never send the medic to standby or drop the claim while the
-/// incision is open.
 /datum/unit_test/npc_med_surgery_pipeline_fail_keeps_open_incision/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -282,7 +263,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// A low cell does not pull the medic off a patient lying open; only the cell reserve does.
 /datum/unit_test/npc_med_surgery_recharge_waits_for_open_incision/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -314,8 +294,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// An idle medic that finds no pill to make and no cryomix to stock does not ask again on the next
-/// think: each "nothing to do" answer stands for a backoff, because the checks scan the room.
 /datum/unit_test/npc_med_idle_chore_checks_back_off/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -342,8 +320,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Re-checking an already resolved medbay pushes the next resolve out, so an idle medic does not
-/// re-enter RESOLVE every standby cycle once the first interval has passed.
 /datum/unit_test/npc_med_resolve_refreshes_retry_time/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -360,8 +336,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Choosing between several machines by walking distance is charged to the unit's per-think path
-/// budget, and a unit that has spent the budget takes the nearest candidate without a search.
 /datum/unit_test/npc_med_find_machine_respects_path_budget/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -394,7 +368,6 @@
 	npc_test_restore(rec, med_area)
 	npc_test_clear(T, 5)
 
-/// A machine built after the medics' shared machine index was made is found at once.
 /datum/unit_test/npc_med_machine_index_sees_new_machine/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -420,7 +393,6 @@
 	npc_test_restore(rec, med_area)
 	npc_test_clear(T, 5)
 
-/// A hauler with no crate at the outpost does not scan the whole block for one on every think.
 /datum/unit_test/npc_hauler_crate_scan_backs_off/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -448,8 +420,6 @@
 	qdel(J.body)
 	npc_test_clear(T, NPC_HAULER_CRATE_RADIUS)
 
-/// `api_ui` issues only the listed interface actions on the listed machines: it is not a way to
-/// send an arbitrary Topic. The ChemMaster bridge likewise knows its actions by name.
 /datum/unit_test/npc_api_ui_refuses_unlisted_actions/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -480,7 +450,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Helper: a powered sleeper north of `T` stocked with the usual chemicals, set as `J`'s sleeper.
 /proc/npc_test_med_sleeper(var/turf/T, var/datum/npc_borg_job/medic/J)
 	var/obj/machinery/sleeper/SL = new(locate(T.x, T.y + 1, T.z))
 	SL.stat = 0
@@ -489,8 +458,6 @@
 	J.sleeper = SL
 	return SL
 
-/// Somebody hurt but up and about is never pulled or put into a machine; once they lie down the
-/// sleeper is an option again.
 /datum/unit_test/npc_med_conscious_patient_not_hauled/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -529,8 +496,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// A patient whose useful sleeper chemicals are all at the dose cap is not put (back) into the
-/// sleeper, and one already inside is waited on in real time, not for a number of thinks.
 /datum/unit_test/npc_med_sleeper_no_readmit_loop/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -570,8 +535,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// The strength of the medic's pills does not depend on the number the last chemist typed into the
-/// ChemMaster: a batch is never pressed into one pill, and the chemist's number is left as found.
 /datum/unit_test/npc_med_pill_count_is_deliberate/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -607,8 +570,7 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Helper: a cold, running cryo cell east of `T` with `H` already inside as `J`'s patient, and no
-/// improvement for the whole cryo timeout. `mix_units` of cryomix are loaded when above zero.
+/// Helper: a cold, running cryo cell east of `T` with `H` already inside as `J`'s patient.
 /proc/npc_test_med_stalled_cryo(var/turf/T, var/datum/npc_borg_job/medic/J, var/mix_units)
 	var/obj/machinery/atmospherics/unary/cryo_cell/CRYO = new(locate(T.x + 1, T.y, T.z))
 	CRYO.stat = 0
@@ -633,8 +595,6 @@
 	J.cryo_patient_start_time = world.time - NPC_MED_CRYO_TIMEOUT - NPC_THINK_WAIT
 	return list(CRYO, H)
 
-/// A patient whose cryo care ran dry is not left inside: they are ejected, and not blacklisted,
-/// so that the cell can be restocked and the patient taken back.
 /datum/unit_test/npc_med_cryo_dry_cell_ejects_patient/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -657,7 +617,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Cryo care that stalls with cryomix still in the cell also ends with the patient outside.
 /datum/unit_test/npc_med_cryo_stalled_ejects_patient/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -679,8 +638,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// An emagged control console shows it (`emagged`), and a multitool in authorized hands restores
-/// the access lock; in anybody else's hands it does not.
 /datum/unit_test/npc_console_emag_is_visible_and_reversible/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -715,8 +672,6 @@
 	qdel(C)
 	npc_test_clear(T, 5)
 
-/// The console does not flatten and encode every unit's picture on every data refresh: the picture
-/// is kept until the unit's look changes.
 /datum/unit_test/npc_console_unit_picture_is_cached/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -740,8 +695,6 @@
 	qdel(U)
 	npc_test_clear(T, 5)
 
-/// A beaker or a blood pack outside Medbay is not the medic's to take, however near it lies: the
-/// search radius reaches through walls into other departments.
 /datum/unit_test/npc_med_supplies_only_from_medbay/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -781,7 +734,6 @@
 	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
 
-/// Helper: a human beside `T` holding an ID card with exactly `access`.
 /proc/npc_test_console_user(var/turf/T, var/list/access)
 	var/mob/living/carbon/human/H = new(T)
 	var/obj/item/weapon/card/id/id_card = new(H)
@@ -789,8 +741,6 @@
 	H.put_in_active_hand(id_card)
 	return H
 
-/// The control console answers to robotics, the RD, the QM and the Captain. A head of staff of
-/// another department, command access and all, is refused: at the door and on every action.
 /datum/unit_test/npc_console_access_roles/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -829,7 +779,6 @@
 	qdel(C)
 	npc_test_clear(T, 5)
 
-/// Helper: a cloning console and a stocked pod east of `T`, linked, set as `J`'s console.
 /proc/npc_test_med_cloning(var/turf/T, var/datum/npc_borg_job/medic/J)
 	var/obj/machinery/computer/cloning/CC = new(locate(T.x + 1, T.y, T.z))
 	CC.stat = 0
@@ -840,7 +789,6 @@
 	J.cloning_console = CC
 	return list(CC, POD)
 
-/// Helper: a stored cloning record for `H`, the way a scan of `H` leaves one in `CC`.
 /proc/npc_test_med_clone_record(var/obj/machinery/computer/cloning/CC, var/mob/living/carbon/human/H, var/record_ckey)
 	if(!H.mind)
 		H.mind = new /datum/mind()
@@ -853,9 +801,6 @@
 	CC.records += R
 	return R
 
-/// A record of a living crew member in the cloning console (a round-start pre-scan) is none of the
-/// medic's business: it does not try to clone it, does not touch the console screen, and goes on
-/// treating its patient.
 /datum/unit_test/npc_med_prescan_record_is_left_alone/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -909,9 +854,6 @@
 	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
 
-/// The unit asks for a clone only from the record of the corpse it is handling, and only when that
-/// record's mind is this corpse's and is not in a living body. Any other record sends the corpse
-/// to the morgue without the console being asked; no other person's record is ever used instead.
 /datum/unit_test/npc_med_clone_only_own_dead_record/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -954,7 +896,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Helper: puts a damaged clone into `POD` mid-cycle and has `J` wait on it.
 /proc/npc_test_med_growing_clone(var/obj/machinery/cloning/clonepod/POD, var/datum/npc_borg_job/medic/J)
 	var/mob/living/carbon/human/clone = new(POD)
 	clone.adjustCloneLoss(NPC_MED_CRYO_CLONE_DONE + NPC_MED_TREAT_DAMAGE)
@@ -966,8 +907,6 @@
 	J.set_state(MED_STATE_CLONE_WAIT)
 	return clone
 
-/// A patient in critical condition takes the unit away from a growing clone at once; the clone
-/// in the pod is not mistaken for a patient.
 /datum/unit_test/npc_med_crit_preempts_clone_wait/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1006,8 +945,6 @@
 	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
 
-/// After a wait at the pod times out the unit does not walk straight back to the same pod: it
-/// stays away, and the next wait it does start gets a clock of its own.
 /datum/unit_test/npc_med_clone_wait_timeout_no_pingpong/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1039,8 +976,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// A corpse the unit keeps failing to move (no route to the DNA scanner, say) is let go and left
-/// alone for a while: the claim is dropped and the corpse is not picked again straight away.
 /datum/unit_test/npc_med_failed_corpse_is_released/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1072,9 +1007,6 @@
 	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
 
-/// A corpse somebody is handling is not the unit's to take: one being pulled by a doctor, buckled,
-/// lying on an operating table, or with an incision open. A corpse taken out of the unit's hands
-/// mid-job is let go rather than pulled back.
 /datum/unit_test/npc_med_corpse_in_crew_hands_is_left/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1128,16 +1060,12 @@
 	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
 
-/// Helper: a closed morgue north-west of `T` whose tray slides out onto the tile north of `T`, set
-/// as `J`'s morgue. A unit on `T` reaches both the morgue and the tray.
 /proc/npc_test_med_morgue(var/turf/T, var/datum/npc_borg_job/medic/J)
 	var/obj/structure/morgue/MG = new(locate(T.x - 1, T.y + 1, T.z))
 	MG.dir = EAST
 	J.target_morgue = MG
 	return MG
 
-/// A corpse that will not go onto the tray (anchored here) is tried a few times and then given up:
-/// the claim is dropped, the corpse is left alone for a while and the empty tray is pushed back in.
 /datum/unit_test/npc_med_corpse_tray_drag_gives_up/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1173,8 +1101,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// A corpse the tray will not take in when it closes (anchored here) is not opened and shut on for
-/// good: after a few closes the unit gives it up.
 /datum/unit_test/npc_med_corpse_tray_close_gives_up/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1216,8 +1142,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// The tray is not shut on a corpse while somebody else is lying on it: closing takes in everything
-/// loose on the tile.
 /datum/unit_test/npc_med_tray_not_shut_on_bystander/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1256,8 +1180,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// The clone the unit tends after a pod empties is the mob it watched grow there. Somebody else
-/// standing by the pod who was cloned earlier in the round is not taken for it.
 /datum/unit_test/npc_med_post_clone_is_the_pods_clone/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1290,8 +1212,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// The unit scans a corpse without locking the DNA scanner: the scan does not need the lock, and
-/// a locked scanner keeps the corpse shut in.
 /datum/unit_test/npc_med_clone_scan_leaves_scanner_unlocked/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1332,8 +1252,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Triage looks round the room for patients and corpses at most once per
-/// `NPC_MED_SCAN_INTERVAL`, however often something sends the unit back to triage.
 /datum/unit_test/npc_med_triage_look_is_rate_limited/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1374,8 +1292,6 @@
 	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
 
-/// Helper: a unit on `T` set walking due east along a straight path of `tiles` tiles, the way a
-/// remembered long route hands it over. Returns the path.
 /proc/npc_test_walk_east(var/datum/npc_actor/A, var/turf/T, var/tiles)
 	var/list/route = list()
 	for(var/step = 1 to tiles)
@@ -1384,8 +1300,6 @@
 	A.begin_path(route.Copy()) // the actor eats its path as it walks
 	return route
 
-/// Somebody standing on the unit's route with room to pass is walked round after one obstacle
-/// wait: the unit does not stand there waiting for them to move, and does not shove them.
 /datum/unit_test/npc_actor_goes_round_standing_mob/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1416,8 +1330,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 8)
 
-/// With no way round, the unit walks into whoever is standing in its way, as a player would, and
-/// the game's own rule (swap places on help intent, or push) lets it through.
 /datum/unit_test/npc_actor_walks_into_standing_mob/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1455,8 +1367,6 @@
 	npc_test_restore(rec)
 	npc_test_clear(T, 8)
 
-/// A walk that keeps ending on somebody standing in the way is given up after
-/// `NPC_MED_WALK_BLOCKED_WAIT`, and the patient is left alone only briefly: the person will move.
 /datum/unit_test/npc_med_blocked_walk_gives_up_in_time/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1490,9 +1400,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Three failed steps in three thinks do not give a patient up: the step must also have been
-/// failing for `NPC_MED_PIPELINE_FAIL_TIME`. A corpse the unit holds is not given up over a
-/// patient's failure.
 /datum/unit_test/npc_med_pipeline_fail_needs_time/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1523,8 +1430,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// A patient who still counts as needing care, but for whom the unit has nothing left to do, does
-/// not hold up the chores or the next patient. Gone critical, they are seen to at once.
 /datum/unit_test/npc_med_unhelpable_patient_is_deferred/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1576,8 +1481,6 @@
 	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
 
-/// A pill batch is planned to come to a whole number of pills of `NPC_MED_PILL_UNITS`: the
-/// ChemMaster divides its buffer evenly, so 48u would make ten pills of 4.8u.
 /datum/unit_test/npc_med_pill_batch_is_whole_pills/start()
 	var/obj/machinery/chem_dispenser/CD = new(null)
 	var/list/disp = CD.dispensable_reagents.Copy()
@@ -1594,8 +1497,6 @@
 	var/list/bicaridine = npc_med_plan_recipe(BICARIDINE, disp, NPC_MED_PILL_BATCH_VOLUME, FALSE, NPC_MED_PILL_UNITS)
 	TEST_ASSERT_NOTNULL(bicaridine, "fixture: bicaridine comes out of the stock dispenser")
 
-/// While a clone grows the unit treats a non-critical patient instead of standing at the pod.
-/// When the clone comes out, tending it comes before going on with non-critical care.
 /datum/unit_test/npc_med_treats_patients_while_clone_grows/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1643,8 +1544,6 @@
 	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
 
-/// The whole clone start, through the real console and pod: the unit asks for a clone of the corpse
-/// in hand from that corpse's own record, the pod starts growing it, and the unit waits on it.
 /datum/unit_test/npc_med_clone_starts_for_own_corpse/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1686,8 +1585,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// A patient in critical condition takes the unit away from scanning a corpse, from starting a
-/// clone and from tending a fresh clone.
 /datum/unit_test/npc_med_crit_preempts_clone_work/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1727,8 +1624,6 @@
 	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
 
-/// The unit does not walk into somebody when that would shove them into something: here a
-/// recharging station, which takes in whoever is pushed against it.
 /datum/unit_test/npc_actor_does_not_shove_into_things/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)

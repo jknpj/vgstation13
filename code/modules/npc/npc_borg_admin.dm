@@ -1,18 +1,5 @@
-/*
-	NPC unit deployment: the admin verbs and the two procs behind them.
+// Phase 1 is admin-only on purpose: no auto-spawn, no config switch.
 
-	Phase 1 is admin-only on purpose: no auto-spawn, no config switch. A wrong deployment
-	is one verb away from being removed instead of being a balance surprise.
-
-	The unit is a normal cyborg with no MMI. The spawn proc:
-	- refuses (with a reason shown to the admin) when the map cannot run the job;
-	- installs the job's module;
-	- attaches a recharge dock (an existing one nearby, otherwise a new one beside the
-	  spawn turf, because map placement is out of scope for this PR);
-	- starts the brain.
-*/
-
-/// Deploys a unit. Returns null on success, or the refusal reason.
 /proc/npc_borg_spawn_unit(var/turf/T, var/job_type = /datum/npc_borg_job/miner, var/skip_deploy_check = FALSE)
 	if(!T)
 		T = npc_find_deploy_turf()
@@ -53,7 +40,6 @@
 		SSnpc_units.dispatcher.note_deployment(B.job)
 	return null
 
-/// Stops and removes a unit.
 /proc/npc_borg_despawn_unit(var/mob/living/silicon/robot/npc_unit/U)
 	if(!U || U.gcDestroyed)
 		return FALSE
@@ -64,9 +50,7 @@
 	qdel(U)
 	return TRUE
 
-/// Where a unit is deployed when no turf is given: the "Cyborg" roundstart landmark,
-/// otherwise the robotics floor. The cyborg job has no dedicated spawn type on every map,
-/// so both are tried.
+/// Where a unit is deployed when no turf is given: the "Cyborg" roundstart landmark, otherwise the robotics floor.
 /proc/npc_find_deploy_turf()
 	for(var/obj/effect/landmark/start/S in landmarks_list)
 		if(S.name == "Cyborg")
@@ -96,16 +80,11 @@
 			return npc_build_dock(spot)
 	return null
 
-/// Builds and prepares a dock on a free turf.
 /proc/npc_build_dock(var/turf/spot)
 	var/obj/machinery/recharge_station/npc_dock/D = new NPC_DOCK_TYPE(spot)
 	D.prepare()
 	D.spawned_by_npc = TRUE
 	return D
-
-/*
-	Admin verbs. Registered in code/modules/admin/admin_verbs.dm.
-*/
 
 /proc/npc_borg_admin_deploy(var/client/caller, var/job_type, var/label)
 	if(!caller || !check_rights(R_ADMIN))

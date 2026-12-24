@@ -1,13 +1,4 @@
-/*
-	Automaton control circuit: player-buildable autonomous borg core.
 
-	Inserted into a completed robot endoskeleton (/obj/item/robot_parts/robot_suit) in
-	place of an MMI or positronic brain, bringing the chassis online as an idle
-	Automaton (/mob/living/silicon/robot/npc_unit) ready for job assignment via the
-	Autonomous Unit Control console.
-*/
-
-/// Returns the number of live (non-deleted) NPC units currently in the world.
 /proc/npc_live_unit_count()
 	var/count = 0
 	for(var/mob/living/silicon/robot/npc_unit/U in npc_units)
@@ -30,7 +21,6 @@
 	install_into_frame(target, user)
 	return TRUE
 
-/// Installs the circuit into a completed `robot_suit`, converting it into an idle Automaton.
 /obj/item/device/automaton_circuit/proc/install_into_frame(var/obj/item/robot_parts/robot_suit/suit, var/mob/user)
 	if(!suit || suit.gcDestroyed)
 		return FALSE

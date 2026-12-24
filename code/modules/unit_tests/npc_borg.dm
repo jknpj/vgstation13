@@ -1,7 +1,3 @@
-// NPC unit tests: spawn/despawn, client-less module use and mining, satchel collection,
-// the recharge dock (and its upstream behaviour for non-NPC borgs), the login hand-over,
-// the deploy refusal, and the recharge threshold.
-
 /datum/unit_test/npc_borg_spawn_despawn/start()
 	var/turf/T = run_loc_bottom_left
 	if(!T)
@@ -153,8 +149,7 @@
 	D.go_out()
 	TEST_ASSERT_EQUAL(D.occupant, null, "")
 
-	// Upstream behaviour for everyone else: a client-less borg that is not an NPC unit is
-	// still ejected by the base station.
+	// Upstream behaviour for everyone else: a client-less borg that is not an NPC unit is still ejected by the base station.
 	var/obj/machinery/recharge_station/S = new(T2)
 	S.anchored = TRUE
 	S.mob_enter(U)
@@ -211,8 +206,6 @@
 	TEST_ASSERT_EQUAL(B.should_recharge(), FALSE, "")
 
 
-/// The first tick the cell needs charging drops a live job walk, so the recharge branch
-/// gets the body instead of the job finishing (and re-planning) its walk.
 /datum/unit_test/npc_borg_recharge_preempts_walk/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 4)
@@ -250,12 +243,8 @@
 	qdel(D)
 
 
-// ---------------------------------------------------------------------------
 // Review round: box drag, line switch, halt/despawn, sealed line.
-// ---------------------------------------------------------------------------
 
-/// Pull and drag are the player's inputs with the player's gates: take hold only beside
-/// the box and never toggle it off; drag only onto a tile beside the user, never stunned.
 /datum/unit_test/npc_borg_api_pull_and_drag/start()
 	var/turf/input = npc_test_spot(0, 0)
 	npc_test_clear(input, 3)
@@ -293,8 +282,6 @@
 	qdel(box)
 	qdel(U)
 
-/// The line switch must be the one that drives the conveyor at the unloader's output, and
-/// a reverse-positioned switch must end forward.
 /datum/unit_test/npc_borg_line_switch_forward/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 2)
@@ -338,7 +325,6 @@
 	qdel(M)
 	qdel(U)
 
-/// A sealed input is refused at the job level: a box could never be dragged in.
 /datum/unit_test/npc_borg_sealed_line_refused/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 3)
@@ -361,8 +347,7 @@
 	var/turf/open = get_step(input, NORTH)
 	if(open)
 		open.ChangeTurf(/turf/simulated/floor) // the box staging side (S)
-		// A standing tile adjacent to the input (the player side) and a second tile
-		// behind it, so the box-aware input check has S and U.
+		// A standing tile adjacent to the input (the player side) and a second tile behind it, so the box-aware input check has S and U.
 		var/turf/stand = get_step(input, WEST)
 		if(stand)
 			stand.ChangeTurf(/turf/simulated/floor)
@@ -373,7 +358,6 @@
 			fail("an opened input was refused as a box line")
 	qdel(M)
 
-/// Halting stops a walk at the next step; despawning mid-walk must not runtime.
 /datum/unit_test/npc_borg_halt_and_despawn_mid_walk/start()
 	var/turf/start = npc_test_spot(0, 0)
 	npc_test_clear(start, 10)
@@ -420,10 +404,7 @@
 	if(npc_units.Find(U2))
 		fail("the despawned unit is still registered")
 
-/// The NPC fixture block: a reserved patch of empty space away from the map's station
-/// (and the turret test). Not the exact map centre: tests here ChangeTurf and clear
-/// atoms, so they must stay in their own block. The bottom-left corner itself is a void
-/// border where a dragged box cannot step, hence the inset.
+/// Not the exact map centre: tests here ChangeTurf and clear atoms, so they must stay in their own block.
 /proc/npc_test_spot(var/dx = 0, var/dy = 0)
 	var/turf/base = locate(30, 30, 1)
 	if(!base)
@@ -432,8 +413,7 @@
 	npc_map_version++
 	return locate(base.x + dx, base.y + dy, base.z)
 
-/// Floors a square around `base` so the test has room to walk and drag. Only ever called
-/// with turfs from `npc_test_spot`, i.e. the reserved NPC fixture block.
+/// Floors a square around `base` so the test has room to walk and drag.
 /proc/npc_test_clear(var/turf/base, var/radius = 3)
 	if(!base)
 		return
@@ -443,8 +423,7 @@
 		for(var/atom/movable/AM in T)
 			qdel(AM)
 
-/// Changes a fixture turf and remembers its type+area (first touch only) so a test that
-/// needs a different turf can restore the block exactly.
+/// Changes a fixture turf and remembers its type+area so a test that needs a different turf can restore the block exactly.
 /proc/npc_test_make(var/turf/T, var/new_type, var/area/new_area, var/list/record)
 	if(!T || !record)
 		return
@@ -453,11 +432,9 @@
 	T.ChangeTurf(new_type)
 	if(new_area)
 		T.set_area(new_area)
-		// An area made in a test has no place in the world when it is created, so `/area/New` did not
-		// list it (`areas.dm:35`); `npc_test_restore` takes it off the list again.
+		// An area made in a test has no place in the world when it is created, so `/area/New` did not list it (`areas.dm:35`).
 		areas |= new_area
 
-/// Restores every turf recorded by `npc_test_make`.
 /proc/npc_test_restore(var/list/record, var/area/remove_area = null)
 	if(!record)
 		return
@@ -470,8 +447,6 @@
 	if(remove_area)
 		areas -= remove_area
 
-/// A box the unit cannot take hold of (anchored: the pull refuses it every time) is given
-/// up after the named cap, flagged to admins once, and another box is looked for.
 /datum/unit_test/npc_borg_blocked_haul_gives_up/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 4)
@@ -491,7 +466,6 @@
 	qdel(box)
 	qdel(J.body)
 
-/// Despawning during the real blocking dig (do_after inside attackby) must not runtime.
 /datum/unit_test/npc_borg_despawn_mid_dig/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 2)
@@ -523,8 +497,6 @@
 	qdel(A)
 	M.ChangeTurf(/turf/simulated/floor)
 
-/// A deleted dock is replaced by a surviving station dock; with none left, the brain halts
-/// with an admin message instead of looping or building a dock in the field.
 /datum/unit_test/npc_borg_dock_replaced_or_halt/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 3)
@@ -564,8 +536,6 @@
 		fail("the brain did not halt when no dock is left")
 	qdel(U)
 
-/// An airlock whose AI-control wire is cut still opens for a borg through the real walk
-/// bump; a bolted airlock is reported blocked and never forced.
 /datum/unit_test/npc_borg_airlock_bump_and_bolted/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 2)
@@ -582,8 +552,7 @@
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	U.robot_access = get_all_accesses()
 	var/datum/npc_actor/A = new /datum/npc_actor(U)
-	// living/Bump wraps door.Bumped() in spawn(0); invoke the door bump handler directly
-	// so the test stays synchronous without sleep().
+	// living/Bump wraps door.Bumped() in spawn(0); invoke the door bump handler directly so the test stays synchronous without sleep().
 	door.Bumped(U)
 	if(door.canAIControl())
 		fail("test setup: AI control is still enabled")
@@ -600,8 +569,6 @@
 	qdel(door)
 	qdel(U)
 
-/// Plastic flaps block every standing living mob (flaps.dm:69), players included. The local
-/// A* must route around them and never step into them.
 /datum/unit_test/npc_borg_flaps_detour/start()
 	var/turf/start = npc_test_spot(0, 0)
 	npc_test_clear(start, 4)
@@ -646,8 +613,6 @@
 	qdel(flaps)
 	qdel(U)
 
-/// An empty asteroid pocket bordered by space with no rock in reach is a mined-out area:
-/// the unit never steps into space, reports it once and stands by.
 /datum/unit_test/npc_borg_space_pocket_leaves/start()
 	var/turf/C = npc_test_spot(0, 0)
 	npc_test_clear(C, 3)
@@ -674,7 +639,6 @@
 	npc_test_restore(record, A)
 	qdel(J.body)
 
-/// A rock that touches space and a simulated floor seals the outpost and is never mined.
 /datum/unit_test/npc_borg_outpost_seal_not_mined/start()
 	var/turf/base = npc_test_spot(0, 0)
 	npc_test_clear(base, 2)
@@ -700,8 +664,6 @@
 		fail("the sealing rock was selected as a dig target")
 	qdel(U)
 
-/// The rock scan must skip blacklisted faces instead of returning the same nearest one,
-/// which made the unit declare the asteroid exhausted.
 /datum/unit_test/npc_borg_rock_scan_skips_blacklisted/start()
 	var/turf/base = npc_test_spot(0, 0)
 	npc_test_clear(base, 4)
@@ -727,7 +689,6 @@
 		fail("the scan returned the blacklisted face again")
 	qdel(mem)
 
-/// The subsystem ticks brains without a client; no per-unit spawn loop is needed.
 /datum/unit_test/npc_borg_ss_ticks_without_client/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 2)
@@ -750,7 +711,6 @@
 	if(SSnpc_units.units.Find(B))
 		fail("the subsystem kept a deleted brain")
 
-/// A walk progresses across several fires, one tile per fire, without sleeping, and glides.
 /datum/unit_test/npc_borg_incremental_walk/start()
 	var/turf/start_t = npc_test_spot(0, 0)
 	npc_test_clear(start_t, 8)
@@ -778,7 +738,6 @@
 		fail("the incremental walk did not finish")
 	qdel(U)
 
-/// Claims are shared, one owner per atom, released on request and on unit deletion.
 /datum/unit_test/npc_borg_claims_shared/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 2)
@@ -803,7 +762,6 @@
 	qdel(U1)
 	qdel(U2)
 
-/// The dispatcher's map cache is dropped when the cached atom is deleted.
 /datum/unit_test/npc_borg_cache_invalidates/start()
 	var/datum/npc_dispatcher/D = SSnpc_units.dispatcher
 	var/turf/T = npc_test_spot(0, 0)
@@ -816,7 +774,6 @@
 	if(D.cache_get("test_dock", 1))
 		fail("the cache kept a deleted dock")
 
-/// Two units never get the same box: the shared dispatcher hands it to one.
 /datum/unit_test/npc_borg_two_units_no_shared_box/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 3)
@@ -833,7 +790,6 @@
 	qdel(U1)
 	qdel(U2)
 
-/// A diagonal step across two blocked corners is refused: a pulled box cannot follow it.
 /datum/unit_test/npc_borg_no_blocked_corner_diagonal/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -856,7 +812,6 @@
 	east.ChangeTurf(/turf/simulated/floor)
 	qdel(U)
 
-/// A box diagonal across two rock corners is freed by digging one corner open.
 /datum/unit_test/npc_borg_box_corner_dug/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -901,7 +856,6 @@
 	qdel(box)
 	qdel(J.body)
 
-/// The empty box is pulled off the line input before the unit goes for a new one.
 /datum/unit_test/npc_borg_box_parked_off_input/start()
 	var/turf/input = npc_test_spot(0, 0)
 	if(!input)
@@ -934,7 +888,6 @@
 	qdel(J.body)
 	qdel(M)
 
-/// A box that cannot be walked off the input must not leave the unit stuck in DELIVER.
 /datum/unit_test/npc_borg_deliver_never_blocks_on_park/start()
 	var/turf/input = npc_test_spot(0, 0)
 	if(!input)
@@ -967,7 +920,6 @@
 	qdel(J.body)
 	qdel(M)
 
-/// Before a one-tile passage the box is parked on open ground and the satchel mines on.
 /datum/unit_test/npc_borg_box_parked_at_passage/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1013,7 +965,6 @@
 	qdel(box)
 	qdel(J.body)
 
-/// The satchel is emptied into the parked box, then the unit goes back to mining.
 /datum/unit_test/npc_borg_dump_into_parked_box/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1045,7 +996,6 @@
 	qdel(box)
 	qdel(J.body)
 
-/// A parked box holding a full load is taken in hand and hauled, not mined past.
 /datum/unit_test/npc_borg_full_parked_box_hauls/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1070,7 +1020,6 @@
 	qdel(box)
 	qdel(J.body)
 
-/// api_step refuses the diagonal a towed box could not follow.
 /datum/unit_test/npc_borg_api_step_refuses_blocked_diagonal/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1095,8 +1044,6 @@
 	north.ChangeTurf(/turf/simulated/floor)
 	qdel(U)
 
-/// A door that is still opening is a wait, not a failed step: bumping it must not consume the
-/// step retries that exclude the tile and abandon the goal.
 /datum/unit_test/npc_borg_opening_door_is_a_wait/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1141,7 +1088,6 @@
 	qdel(door)
 	qdel(U)
 
-/// Another unit standing on the next tile is a wait, not a failed step.
 /datum/unit_test/npc_borg_mob_in_way_is_a_wait/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1172,7 +1118,6 @@
 	qdel(C)
 	qdel(U)
 
-/// A box the unit is towing is never pushed: walking into it would break the pull.
 /datum/unit_test/npc_borg_own_towed_box_not_pushable/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1197,7 +1142,6 @@
 	qdel(box)
 	qdel(U)
 
-/// A walk that loses the box it was towing stops instead of hauling on without it.
 /datum/unit_test/npc_borg_walk_stops_when_tow_lost/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1226,7 +1170,6 @@
 	qdel(box)
 	qdel(U)
 
-/// In MINE, the tow is parked before the first narrow tile of the walk, not only before a dig.
 /datum/unit_test/npc_borg_box_parked_before_corridor/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1295,7 +1238,6 @@
 /datum/npc_borg_job/miner/return_estimate_test/return_time_ds()
 	return 1000
 
-/// A unit heading home on distance, not only at the 25% floor.
 /datum/unit_test/npc_borg_far_unit_returns_early/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1322,7 +1264,6 @@
 	qdel(U)
 	qdel(D)
 
-/// A unit in MINE heads back to where it was digging after a charge.
 /datum/unit_test/npc_borg_resumes_after_charge/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1356,7 +1297,6 @@
 	qdel(J.ore_box)
 	qdel(J.body)
 
-/// A unit never leaves its box on the outpost's one-tile mouth: it takes it to open ground.
 /datum/unit_test/npc_borg_box_never_parked_on_mouth/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1403,7 +1343,6 @@
 	qdel(J.ore_box)
 	qdel(J.body)
 
-/// From an open tile with the box on a narrow one behind, the unit steps aside so the box can follow.
 /datum/unit_test/npc_borg_park_steps_off_open_tile/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1439,15 +1378,13 @@
 	qdel(J.ore_box)
 	qdel(J.body)
 
-/// Walking never leaves the towed box on a one-tile mouth (uses only the pre-5703c762dbd API).
 /datum/unit_test/npc_borg_walk_never_parks_box_on_mouth/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
 		fail("no test turf")
 		return
 	npc_test_clear(T, 9)
-	// Open room at T; the one-tile mouth M east of it (walls on both sides); a one-tile corridor
-	// beyond M, closed with a wall at its far end (nothing to push the box into).
+	// Open room at T; the one-tile mouth M east of it; a one-tile corridor beyond M, closed with a wall at its far end.
 	var/turf/M = locate(T.x + 1, T.y, T.z)
 	var/turf/corridor1 = locate(T.x + 2, T.y, T.z)
 	var/turf/closed = locate(T.x + 3, T.y, T.z)
@@ -1459,8 +1396,7 @@
 	for(var/turf/W in walls)
 		if(W)
 			W.ChangeTurf(/turf/simulated/wall)
-	// The unit is on the open room tile beside the mouth and tows the box that sits on M; the
-	// walk goes through M into the corridor, so the narrow step comes with the box on M.
+	// The unit is on the open room tile beside the mouth and tows the box that sits on M.
 	var/datum/npc_borg_job/miner/J = npc_test_miner(T, M, MINER_STATE_MINE)
 	var/datum/npc_actor/A = J.brain.actor
 	J.set_state(MINER_STATE_MINE) // arms the walk's park-before-narrow rule
@@ -1491,7 +1427,6 @@
 	qdel(J.ore_box)
 	qdel(J.body)
 
-/// A box that can move is a wait, not a dead end: the goal is not abandoned.
 /datum/unit_test/npc_borg_box_block_does_not_abandon/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1523,7 +1458,6 @@
 	qdel(box)
 	qdel(U)
 
-/// An abandoned goal is re-checked with a fresh search and cleared when a route exists.
 /datum/unit_test/npc_borg_abandoned_goal_rechecked/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1551,7 +1485,6 @@
 	A.stop_walk()
 	qdel(U)
 
-/// A box nobody can stand beside is never chosen while a reachable one exists.
 /datum/unit_test/npc_borg_unreachable_box_not_chosen/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1582,7 +1515,6 @@
 	qdel(walled)
 	qdel(free_box)
 
-/// A claimed box that cannot be reached is given up like a failed pull.
 /datum/unit_test/npc_borg_unreachable_claimed_box_given_up/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1620,7 +1552,6 @@
 	qdel(box)
 	qdel(J.body)
 
-/// A port tile with a mob on it is skipped when a unit picks where to step off.
 /datum/unit_test/npc_borg_port_tile_skips_mob/start()
 	var/turf/base = npc_test_spot(0, 0)
 	if(!base)
@@ -1646,7 +1577,6 @@
 	qdel(port)
 	npc_test_clear(base, 6)
 
-/// A dock walk does not treat a mob in the corridor as a wall; the step waits instead.
 /datum/unit_test/npc_borg_dock_walk_through_mob_tile/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1692,7 +1622,6 @@
 	qdel(U1)
 	qdel(U2)
 
-/// The outpost dock spot is open ground in the outpost area, away from the line and the corridor.
 /datum/unit_test/npc_borg_outpost_dock_spot_rules/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1737,7 +1666,6 @@
 	npc_test_restore(record, OP)
 	npc_test_clear(T, 8)
 
-/// A unit whose dock is on the outpost z recharges there instead of riding the shuttle.
 /datum/unit_test/npc_borg_recharges_at_outpost_dock/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1778,7 +1706,6 @@
 	qdel(J.body)
 	qdel(D)
 
-/// With no valid outpost spot the unit keeps its station dock and warns once.
 /datum/unit_test/npc_borg_outpost_dock_fallback/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1792,8 +1719,7 @@
 	var/obj/machinery/recharge_station/npc_dock/D = new(dock_t)
 	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
 	J.body.npc_dock = D
-	// No outpost area exists in the fixture; a separate recorded outpost z keeps the
-	// "already on the outpost" shortcut out of the way of the placement attempt.
+	// A separate recorded outpost z keeps the "already on the outpost" shortcut out of the placement attempt.
 	J.outpost_turf = T
 	J.outpost_z = T.z + 1
 	J.ensure_outpost_dock()
@@ -1807,7 +1733,6 @@
 	qdel(J.body)
 	qdel(D)
 
-/// npc_pushable reads the tow link only on mobs: a non-mob mover must not runtime.
 /datum/unit_test/npc_borg_pushable_with_item_mover/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1826,7 +1751,6 @@
 		fail("an unanchored ore box with a free tile beyond was not pushable ([pushable])")
 	qdel(mover)
 	qdel(box)
-/// A dock is not placed among dense machinery just because the floor turfs are non-dense.
 /datum/unit_test/npc_borg_dock_spot_not_among_machines/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1848,7 +1772,6 @@
 		fail("no test turfs")
 		return
 	// Dense machinery on the ring around the line; the floor turfs underneath stay non-dense.
-	// `bad` is left free but its neighbours are covered; `gap` is a two-sided passage out.
 	for(var/dx = -2 to 2)
 		for(var/dy = -2 to 2)
 			if(abs(dx) <= 1 && abs(dy) <= 1)
@@ -1880,7 +1803,6 @@
 	npc_test_restore(record, OP)
 	npc_test_clear(T, 5)
 
-/// A tile pocketed away from the line is not chosen even though its own floor is free.
 /datum/unit_test/npc_borg_dock_spot_not_sealed_pocket/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1931,7 +1853,6 @@
 	npc_test_restore(record, OP)
 	npc_test_clear(T, 6)
 
-/// A second dock never takes the only entry tile of a dock already standing in the line.
 /datum/unit_test/npc_borg_second_dock_keeps_first_reachable/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1977,7 +1898,6 @@
 	npc_test_restore(record, OP)
 	npc_test_clear(T, 6)
 
-/// A dock is not placed where it would leave a stand tile with only one way out.
 /datum/unit_test/npc_borg_dock_spot_no_leaf_neighbour/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1998,8 +1918,7 @@
 	if(!base || !candidate || !leaf)
 		fail("no test turfs")
 		return
-	// The candidate's north stand tile keeps one way out once the dock is dense: walls to its
-	// west and east, open only to its north.
+	// The candidate's north stand tile keeps one way out once the dock is dense: walls to its west and east, open only to its north.
 	for(var/turf/W in list(locate(bx + 1, by + 1, bz), locate(bx + 3, by + 1, bz)))
 		if(W)
 			npc_test_make(W, /turf/simulated/wall, OP, record)
@@ -2024,7 +1943,6 @@
 	npc_test_restore(record, OP)
 	npc_test_clear(T, 5)
 
-/// The deliver step does not step into a pocket whose only way out the towed box would seal.
 /datum/unit_test/npc_borg_step_away_not_into_leaf/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -2040,8 +1958,7 @@
 	if(!here || !from || !leaf)
 		fail("no test turfs")
 		return
-	// The straight step-away tile keeps one way out once the box trails onto `here`: a wall
-	// beyond it and one to its north, open only to its south.
+	// The straight step-away tile keeps one way out once the box trails onto `here`.
 	for(var/turf/W in list(locate(bx + 2, by, bz), locate(bx + 1, by + 1, bz)))
 		if(W)
 			W.ChangeTurf(/turf/simulated/wall)
@@ -2056,7 +1973,6 @@
 	qdel(U)
 	npc_test_clear(T, 5)
 
-/// Parking never releases the box where the unit itself would be left without a way out.
 /datum/unit_test/npc_borg_park_box_keeps_unit_exit/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -2071,8 +1987,7 @@
 	if(!here || !box_t)
 		fail("no test turfs")
 		return
-	// The unit stands in a pocket: the box holds the south, walls north, east and west. There is
-	// no exit but the box's tile, so releasing here would strand it.
+	// The unit stands in a pocket: the box holds the south, walls north, east and west.
 	for(var/turf/W in list(locate(bx, by + 1, bz), locate(bx + 1, by, bz), locate(bx - 1, by, bz)))
 		if(W)
 			W.ChangeTurf(/turf/simulated/wall)
@@ -2093,7 +2008,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 4)
 
-/// A tunnel tile beside the towed box is still open ground to park on.
 /datum/unit_test/npc_borg_open_ground_with_tow/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -2133,7 +2047,6 @@
 			W.ChangeTurf(/turf/simulated/floor)
 	npc_test_clear(T, 4)
 
-/// A running conveyor carries the box off, so it is never a park spot.
 /datum/unit_test/npc_borg_park_box_on_belt/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -2169,7 +2082,6 @@
 	qdel(C)
 	npc_test_clear(T, 3)
 
-/// A stunned unit's walk still fails after the failure limit, and its cell decision still runs.
 /datum/unit_test/npc_borg_stunned_walk_times_out/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -2217,7 +2129,6 @@
 	qdel(D)
 	npc_test_clear(T, 5)
 
-/// A second walk request in the same think replaces the target instead of failing on budget.
 /datum/unit_test/npc_borg_walk_retarget_replaces_target/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -2256,7 +2167,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 6)
 
-/// After the area is mined out, standby finishes the walk it has and then walks to the dock.
 /datum/unit_test/npc_borg_standby_station_after_exhausted/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -2303,7 +2213,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 6)
 
-/// A fully charged unit inside its dock is released and its job continues.
 /datum/unit_test/npc_borg_docked_unit_is_released/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -2341,7 +2250,6 @@
 	qdel(D)
 	npc_test_clear(T, 3)
 
-/// The unit and its loose towed box never close a side of the tile beside them.
 /datum/unit_test/npc_borg_open_ground_ignores_tow/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -2375,7 +2283,6 @@
 		rock.ChangeTurf(/turf/simulated/floor)
 	npc_test_clear(T, 4)
 
-/// A pocket with windows on two sides is narrow: the box is parked before the unit enters.
 /datum/unit_test/npc_borg_park_before_window_pocket/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -2415,7 +2322,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 4)
 
-/// A box beside a machine and a window is releasable when the unit keeps a door to leave by.
 /datum/unit_test/npc_borg_park_box_beside_machine_and_window/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -2461,7 +2367,6 @@
 		wall.ChangeTurf(/turf/simulated/floor)
 	npc_test_clear(T, 4)
 
-/// Two full boxes, one line input: the second unit waits for the claim, then they deliver in turn.
 /datum/unit_test/npc_borg_line_input_claim_serialises/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -2511,7 +2416,6 @@
 	qdel(M)
 	npc_test_clear(T, 7)
 
-/// A despawned holder frees the shared line input.
 /datum/unit_test/npc_borg_line_input_claim_released_on_despawn/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -2536,8 +2440,6 @@
 	qdel(M)
 	npc_test_clear(T, 6)
 
-/// A box sealed behind three rocks is reached: the work route crosses the rock and the step digs it. The
-/// walk search alone never crosses it (walking is travel; digging is work).
 /datum/unit_test/npc_borg_digs_through_rock_to_box/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -2571,7 +2473,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 14)
 
-/// A station wall is not diggable: the unit never tunnels through the outpost hull.
 /datum/unit_test/npc_borg_never_digs_station_wall/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -2602,7 +2503,6 @@
 			W.ChangeTurf(/turf/simulated/floor)
 	npc_test_clear(T, 5)
 
-/// Gibtonite detonates: the unit never digs through it.
 /datum/unit_test/npc_borg_never_digs_gibtonite/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -2629,7 +2529,6 @@
 			R.ChangeTurf(/turf/simulated/floor)
 	npc_test_clear(T, 5)
 
-/// A dump box that cannot be reached even by digging is given up once, not retried forever.
 /datum/unit_test/npc_borg_dump_unreachable_box_gives_up/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -2649,8 +2548,7 @@
 	J.ore_box = box
 	J.brain.actor.in_tick = TRUE
 	J.st_dump() // the local search fails and the engine route is queued
-	// The give-up now waits for the queued route to fail (design-correction I3); the queue is served
-	// with the tick budget open, so the outcome does not depend on how busy the server tick is.
+	// The give-up now waits for the queued route to fail; the queue is served with the tick budget open.
 	npc_test_serve_queue()
 	J.st_dump() // the queued route failed: the box is given up
 	J.brain.actor.in_tick = FALSE
@@ -2664,7 +2562,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// A stand tile given up as unreachable is not re-picked with the next box beside it.
 /datum/unit_test/npc_borg_unreachable_stand_not_rechosen/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -2687,7 +2584,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 6)
 
-/// A far box is not given up while its long search is queued: the local miss is not definitive.
 /datum/unit_test/npc_borg_far_box_not_given_up/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -2719,7 +2615,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// A hostile in view, or low health, triggers the retreat decision; no fighting.
 /datum/unit_test/npc_borg_retreat_triggers/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 3)
@@ -2738,12 +2633,8 @@
 		fail("low health did not trigger the retreat")
 	qdel(U)
 
-// ---------------------------------------------------------------------------
-// Regressions found by the live specialist: long approach, box drag, queued
-// path validation, door step consumption.
-// ---------------------------------------------------------------------------
+// Regressions found by the live specialist: long approach, box drag, queued path validation, door step consumption.
 
-/// A long approach must not rely on the 250-node local A*: it goes through the queue.
 /datum/unit_test/npc_borg_long_approach_queues/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 4)
@@ -2765,8 +2656,6 @@
 	qdel(target)
 	qdel(U)
 
-/// The box ends on the input by the unit walking onto the input and out the other side:
-/// the game's pull-follow leaves it on the input tile.
 /datum/unit_test/npc_borg_box_two_tiles/start()
 	var/turf/input = npc_test_spot(0, 0)
 	npc_test_clear(input, 4)
@@ -2785,7 +2674,6 @@
 	qdel(J.body)
 	qdel(M)
 
-/// A walk into plastic flaps is refused and reports the flap, not an empty blocker.
 /datum/unit_test/npc_borg_flap_reported/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 2)
@@ -2802,8 +2690,6 @@
 	qdel(flaps)
 	qdel(U)
 
-/// Walking through a closed airlock: the path advances only when the body is on the tile,
-/// and the body gets through.
 /datum/unit_test/npc_borg_door_step/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 2)
@@ -2826,12 +2712,8 @@
 	qdel(door)
 	qdel(U)
 
-// ---------------------------------------------------------------------------
-// Delivery regressions: queue shape, local-then-engine, switch after release,
-// diagonal drag.
-// ---------------------------------------------------------------------------
+// Delivery regressions: queue shape, local-then-engine, switch after release, diagonal drag.
 
-/// A validation retry must append one well-formed entry, never three scalars.
 /datum/unit_test/npc_borg_queue_wellformed/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 1)
@@ -2851,7 +2733,6 @@
 	SSnpc_units.path_queue = list()
 	qdel(U)
 
-/// A 15-tile target behind a wall: the local A* fails and the engine path is queued.
 /datum/unit_test/npc_borg_travel_local_then_engine/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 10)
@@ -2877,8 +2758,6 @@
 	SSnpc_units.path_queue = list()
 	qdel(U)
 
-/// With the box on the input the unit lets go before it walks to the switch, so the box
-/// stays on the line (Metaclub's switch is 5 tiles from the input).
 /datum/unit_test/npc_borg_switch_after_release/start()
 	var/turf/input = npc_test_spot(0, 0)
 	npc_test_clear(input, 6)
@@ -2911,9 +2790,6 @@
 	qdel(box)
 	qdel(J.body)
 
-/// The Box dead-end alcove (window N, wall S, machine E, box W) has one free side: a box
-/// cannot be walked on and out, and no tile beside the input lets a player drag it in.
-/// The line picker must refuse it instead of letting the unit oscillate.
 /datum/unit_test/npc_borg_box_alcove/start()
 	var/turf/input = npc_test_spot(0, 0)
 	npc_test_clear(input, 3)
@@ -2927,10 +2803,6 @@
 		fail("the dead-end line was accepted for a box")
 	qdel(M)
 
-/// Two units, one box already on the input: the second empties its satchel into that box
-/// (the player action) and both loads end in the same ore box.
-/// A shared input is a wait, not a shared stash: the unit keeps its ore and marks the
-/// line bad after the named cap instead of filling another unit's box.
 /datum/unit_test/npc_borg_line_input_busy/start()
 	var/turf/input = npc_test_spot(0, 0)
 	npc_test_clear(input, 3)
@@ -2969,13 +2841,10 @@
 	qdel(line_box)
 	qdel(M)
 
-/// Among valid mining-line unloaders, the endpoint is chosen by the shortest walking route,
-/// not `machines` order; a failed endpoint is skipped for the round.
 /datum/unit_test/npc_borg_endpoint_choice_stable/start()
 	var/turf/base = npc_test_spot(0, 0)
 	npc_test_clear(base, 14)
-	// No area fixture: the dispatcher seam lets the fixture line count, so the shared test
-	// world is left exactly as found (reassigning turfs into a new area broke turretid).
+	// No area fixture: the dispatcher seam lets the fixture line count, so the shared test world is left exactly as found.
 	SSnpc_units.dispatcher.allow_any_line_area = TRUE
 	var/turf/u2_t = base
 	for(var/i = 1 to 9)
@@ -3007,8 +2876,6 @@
 	qdel(P1)
 	qdel(P2)
 
-/// The Box-shaped dead end has no staging+standing pair once the box is dense on the only
-/// side tile; an open input next to it is still valid.
 /datum/unit_test/npc_borg_input_usable_geometry/start()
 	var/turf/input = npc_test_spot(0, 0)
 	npc_test_clear(input, 3)
@@ -3025,7 +2892,6 @@
 	if(!npc_input_usable(open))
 		fail("an open input was rejected as a box input")
 
-/// A bad-endpoint mark expires instead of wedging the unit forever.
 /datum/unit_test/npc_borg_endpoint_expiry/start()
 	var/turf/base = npc_test_spot(0, 0)
 	npc_test_clear(base, 5)
@@ -3049,7 +2915,6 @@
 	qdel(M)
 	qdel(P)
 
-/// Raw asteroid floor inputs are not a built line; simulated floor inputs are.
 /datum/unit_test/npc_borg_input_simulated_only/start()
 	var/turf/input = npc_test_spot(0, 0)
 	npc_test_clear(input, 3)
@@ -3064,8 +2929,6 @@
 	if(!npc_input_usable(input))
 		fail("a simulated-floor input was rejected")
 
-/// A destroyed vital component suspends the brain with one admin message instead of
-/// spinning on 'not conscious'; a repair resumes it.
 /datum/unit_test/npc_borg_disabled_halts/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 2)
@@ -3093,7 +2956,6 @@
 		fail("a repaired unit did not resume")
 	qdel(U)
 
-/// Built airless walkways (Box 292,170) are valid inputs; raw asteroid is not.
 /datum/unit_test/npc_borg_airless_input_accepted/start()
 	var/turf/input = npc_test_spot(0, 0)
 	npc_test_clear(input, 3)
@@ -3108,7 +2970,6 @@
 	if(npc_input_usable(input))
 		fail("raw asteroid was accepted as a box input")
 
-/// A parked mob is routed around (mobs_block), never pushed.
 /datum/unit_test/npc_borg_mob_detour/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 6)
@@ -3128,8 +2989,6 @@
 	qdel(H)
 	qdel(U)
 
-/// With no line the unit does not start a dig it cannot deliver: it stands by and retries
-/// on the timer.
 /datum/unit_test/npc_borg_no_line_still_mines/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 2)
@@ -3144,7 +3003,6 @@
 	TEST_ASSERT_EQUAL(J.state, MINER_STATE_RESOLVE, "") // due: look again
 	qdel(J.body)
 
-/// A unit destroyed while holding a claim frees it (brain owner, halt releases).
 /datum/unit_test/npc_borg_claim_released_on_destroy/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 2)
@@ -3163,7 +3021,6 @@
 	qdel(box)
 	qdel(U2)
 
-/// The retreat actually moves the unit toward its retreat turf over several ticks.
 /datum/unit_test/npc_borg_retreat_moves/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 6)
@@ -3191,7 +3048,6 @@
 	qdel(U)
 	qdel(D)
 
-/// Damage retreat hysteresis: clears only above NPC_RETREAT_RECOVER.
 /datum/unit_test/npc_borg_retreat_hysteresis/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 1)
@@ -3211,7 +3067,6 @@
 		fail("the retreat did not clear above NPC_RETREAT_RECOVER")
 	qdel(U)
 
-/// Threat retreat clears after NPC_THREAT_CLEAR_TICKS with no hostile in view.
 /datum/unit_test/npc_borg_threat_hysteresis/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 1)
@@ -3228,7 +3083,6 @@
 		fail("the threat retreat did not clear after NPC_THREAT_CLEAR_TICKS")
 	qdel(U)
 
-/// Approaching a rock lands on the side nearest the unit.
 /datum/unit_test/npc_borg_approach_near_side/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 3)
@@ -3244,7 +3098,6 @@
 		fail("the unit stopped on the far side of the rock ([get_turf(U)] vs [get_step(rock_t, WEST)])")
 	qdel(U)
 
-/// Cancelling a dig aborts the spawned dig without a second walker.
 /datum/unit_test/npc_borg_dig_cancel/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 3)
@@ -3294,7 +3147,6 @@
 	qdel(U)
 	qdel(D)
 
-/// An unreachable retreat falls back to a standable turf and reports once.
 /datum/unit_test/npc_borg_retreat_unreachable/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 6)
@@ -3321,7 +3173,6 @@
 		W.ChangeTurf(/turf/simulated/floor)
 	qdel(U)
 
-/// A hostile on another z-level cannot reach the unit and must not trigger a retreat.
 /datum/unit_test/npc_borg_retreat_ignores_other_z/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -3332,15 +3183,12 @@
 	U.pick_module(SUPPLY_MODULE)
 	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/miner)
 	U.npc_brain = B
-	// test_tiny is single-z, so the only way to place a hostile off the unit's level is no
-	// loc at all (z 0). range() never crosses z, so this also holds without the guard: it
-	// documents that a hostile off-level cannot trigger a retreat.
+	// test_tiny is single-z, so the only way to place a hostile off the unit's level is no loc at all. range() never crosses z.
 	var/mob/living/simple_animal/hostile/H = new /mob/living/simple_animal/hostile/asteroid/goliath(null)
 	TEST_ASSERT_EQUAL(B.should_retreat(), FALSE, "")
 	qdel(H)
 	qdel(U)
 
-/// A retaliating animal is no threat until the unit is on its enemies list.
 /datum/unit_test/npc_borg_retreat_ignores_unprovoked_retaliate/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -3359,8 +3207,6 @@
 	qdel(G)
 	qdel(U)
 
-/// The retreat turf is on the unit's own z-level and belongs to the level it stands on: on
-/// the station z it is the station dock, never the outpost dock.
 /datum/unit_test/npc_borg_retreat_turf_same_z/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -3386,7 +3232,6 @@
 	TEST_ASSERT_EQUAL(R, station_dock, "")
 	qdel(U)
 
-/// The endpoint ranker never touches the engine path pool (no stoplag in the SS fire).
 /datum/unit_test/npc_borg_endpoint_no_engine_search/start()
 	var/turf/base = npc_test_spot(0, 0)
 	npc_test_clear(base, 6)
@@ -3404,7 +3249,6 @@
 	SSnpc_units.dispatcher.allow_any_line_area = FALSE
 	qdel(M)
 
-/// A rock face claim is per dig: released on an abort too, so another unit may take it.
 /datum/unit_test/npc_borg_rock_claim_released/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 2)
@@ -3440,7 +3284,6 @@
 		fail("the rock claim survived an aborted dig")
 	qdel(U)
 
-/// The dispatcher map cache drops a deleted endpoint.
 /datum/unit_test/npc_borg_cache_invalidated/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 2)
@@ -3454,8 +3297,6 @@
 	if(SSnpc_units.dispatcher.cache_get("line", T.z))
 		fail("the cache kept a deleted endpoint")
 
-/// A line that never empties the box is marked bad for this unit, and the unit resumes
-/// mining instead of waiting forever.
 /datum/unit_test/npc_borg_unload_timeout_resumes/start()
 	var/turf/input = npc_test_spot(0, 0)
 	npc_test_clear(input, 3)
@@ -3485,7 +3326,6 @@
 	qdel(U)
 	qdel(M)
 
-/// The belt switch is clicked with the module deactivated, the empty-hand player click.
 /datum/unit_test/npc_borg_belt_switch_with_drill/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 4)
@@ -3521,8 +3361,6 @@
 	qdel(C)
 	qdel(M)
 
-/// A hostile asteroid mob in range triggers the retreat (range, not view: a rockernaut
-/// can be inside an opaque rock face).
 /datum/unit_test/npc_borg_asteroid_threat_retreat/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 3)
@@ -3537,7 +3375,6 @@
 	qdel(G)
 	qdel(U)
 
-/// A dense mob is a transient obstacle: no sleep inside the fire.
 /datum/unit_test/npc_borg_obstacle_waits/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 2)
@@ -3550,7 +3387,6 @@
 	qdel(G)
 	qdel(U)
 
-/// The latejoin notice fires only after a unit deployed and the job then gains a player.
 /datum/unit_test/npc_borg_latejoin_after_deploy/start()
 	if(!job_master)
 		return // no job controller in this harness: nothing to observe
@@ -3591,7 +3427,6 @@
 	if(!D.latejoin_reported)
 		fail("a player joining after deployment was not reported")
 
-/// The subsystem stops being scheduled when no brain is registered.
 /datum/unit_test/npc_borg_idle_subsystem/start()
 	var/list/saved = SSnpc_units.units.Copy()
 	SSnpc_units.units = list()
@@ -3606,8 +3441,6 @@
 	if(length(saved) && !SSnpc_units.can_fire)
 		fail("the subsystem did not resume when a brain was registered")
 
-/// A unit standing on an airlock tile can still route to a target beyond it: the actor
-/// steps off the door before planning, and long local routes are tried before the engine.
 /datum/unit_test/npc_borg_door_tile_route/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 4)
@@ -3635,13 +3468,11 @@
 	qdel(key)
 	qdel(U)
 
-/// The engine queue gives up after a named retry cap instead of requeueing forever.
 /datum/unit_test/npc_borg_queue_retry_cap/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 3)
 	var/turf/goal = get_step(get_step(T, EAST), EAST)
-	// A three-tile pocket: the sliced search finishes in a few nodes even inside the single
-	// unit-test tick (the map beyond the fixture is walkable and would take thousands).
+	// A three-tile pocket: the sliced search finishes in a few nodes even inside the single unit-test tick.
 	for(var/turf/W in list(get_step(T, NORTH), get_step(T, SOUTH), get_step(T, WEST), get_step(get_step(T, EAST), NORTH), get_step(get_step(T, EAST), SOUTH), get_step(goal, EAST)))
 		if(W)
 			W.ChangeTurf(/turf/simulated/wall)
@@ -3666,7 +3497,6 @@
 	qdel(key)
 	qdel(U)
 
-/// A permanently blocked next step re-routes around it (or abandons the goal).
 /datum/unit_test/npc_borg_blocked_step_reroutes/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 4)
@@ -3688,8 +3518,6 @@
 		fail("the unit wandered without resolving the blocked step")
 	qdel(U)
 
-/// An ore face beside the unit is dug before any walk, and before a plain face beside it:
-/// from one standing tile the unit digs the ore around it first.
 /datum/unit_test/npc_borg_adjacent_face_chain/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 4)
@@ -3714,7 +3542,6 @@
 		fail("the miner stopped chaining adjacent ore faces ([next])")
 	qdel(J.body)
 
-/// The satchel auto-collects on the move and auto-fills a pulled box: no stash call.
 /datum/unit_test/npc_borg_pulled_box_autofill/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 3)
@@ -3757,7 +3584,6 @@
 	qdel(U)
 	qdel(box)
 
-/// The pulled box follows the unit into the tunnel.
 /datum/unit_test/npc_borg_box_follows_tunnel/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 3)
@@ -3780,7 +3606,6 @@
 	qdel(U)
 	qdel(box)
 
-/// A full load (satchel plus box) turns the next mining think into the haul to the line.
 /datum/unit_test/npc_borg_box_threshold_hauls/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 3)
@@ -3797,8 +3622,6 @@
 	qdel(J.ore_box)
 	qdel(J.body)
 
-/// No remote stash: the satchel only empties into a box the unit is next to (`api_use_with`
-/// is a click, and a click needs reach).
 /datum/unit_test/npc_borg_no_remote_stash/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 4)
@@ -3835,9 +3658,6 @@
 	qdel(J.body)
 	qdel(box)
 
-/// With two ore faces beside the unit, the first dig's ore is gathered with the satchel
-/// without moving; the last one is stepped onto, so the walk-over collects it and the box
-/// trails into the tile the unit left.
 /datum/unit_test/npc_borg_adjacent_dig_chain/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 4)
@@ -3880,7 +3700,6 @@
 	qdel(J.body)
 	qdel(box)
 
-/// A miner unit at `T` with the gear on, the outpost on its z-level and the job in `state`.
 /// With `box_t`, an ore box there is pulled (the unit must be beside it).
 /proc/npc_test_miner(var/turf/T, var/turf/box_t = null, var/state = MINER_STATE_MINE)
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
@@ -3902,8 +3721,7 @@
 /// Fires the subsystem would spend on one queued route before a test calls it stuck.
 #define NPC_TEST_QUEUE_FIRES 150
 
-/// Serves the engine path queue the way the subsystem does, with the tick budget wide open, so the
-/// outcome never depends on how busy the server tick is when the test runs (MC_TICK_CHECK).
+/// Serves the engine path queue the way the subsystem does, with the tick budget wide open.
 /proc/npc_test_serve_queue()
 	var/old_state = SSnpc_units.state
 	var/old_limit = CURRENT_TICKLIMIT
@@ -3919,9 +3737,7 @@
 	npc_search_slice_pct = old_slice
 	SSnpc_units.state = old_state
 
-/// Runs the brain's loop the way the subsystem does, without the MC: walk a live path,
-/// wait out a dig, otherwise work. Stops when `done` (a proc name on `J`) says so or after
-/// `fires` fires. Returns TRUE when it finished.
+/// Runs the brain's loop the way the subsystem does, without the MC: walk a live path, wait out a dig, otherwise work.
 /proc/npc_test_drive(var/datum/npc_borg_job/miner/J, var/fires, var/done)
 	var/datum/npc_actor/A = J.brain.actor
 	A.in_tick = TRUE
@@ -3947,14 +3763,8 @@
 	return U.pulling == box
 
 
-// ---------------------------------------------------------------------------
-// Rewrite round: behaviours the miner loop depends on. These use only game procs and the
-// actor's public movement, so they run against the code both before and after the rewrite.
-// ---------------------------------------------------------------------------
+// Rewrite round: behaviours the miner loop depends on.
 
-/// The per-think path budget must never starve a goal forever: a unit that asks for two
-/// different routes in the same think (an unreachable one first) still gets the second one
-/// planned within a few thinks.
 /datum/unit_test/npc_borg_path_budget_not_starved/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 5)
@@ -3980,8 +3790,6 @@
 		fail("the second route was never planned in 4 thinks: the budget starves it ([A.last_error])")
 	qdel(U)
 
-/// A dig aborted by a stun must not leave the rock `busy` (mine_turfs.dm:394): another dig
-/// has to be able to start afterwards.
 /datum/unit_test/npc_borg_stunned_dig_clears_busy/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 3)
@@ -4009,8 +3817,6 @@
 		fail("the stunned dig still broke the rock")
 	qdel(U)
 
-/// A walking puller drags the box one tile behind it, never onto its own tile, around
-/// turns too (living.dm:710-745).
 /datum/unit_test/npc_borg_pull_box_trails_one_behind/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 6)
@@ -4046,7 +3852,6 @@
 	qdel(U)
 	qdel(box)
 
-/// A door that records the `usr` its bump handler ran with.
 /obj/machinery/door/airlock/npc_usr_probe
 	var/probed = FALSE
 	var/probed_usr = null
@@ -4056,9 +3861,6 @@
 	probed_usr = usr
 	..()
 
-/// An electrified airlock shocks a bump only when `usr` is not a silicon (airlock.dm:378):
-/// a walking player borg is never shocked, because `usr` is the borg. The NPC unit has no
-/// client, so every action that bumps sets `usr` to the body; the probe door shows it.
 /datum/unit_test/npc_borg_electrified_airlock_no_shock/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 2)
@@ -4082,8 +3884,6 @@
 	qdel(door)
 	qdel(U)
 
-/// `Move_Pulled` needs Process_Spacemove (mob_movement.dm:584): it has to work on the
-/// asteroid surface the miner drags boxes over.
 /datum/unit_test/npc_borg_drag_works_on_asteroid/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 3)
@@ -4108,11 +3908,8 @@
 	npc_test_restore(record, zone)
 
 
-// ---------------------------------------------------------------------------
 // The NPC action API: each action with the gate it enforces and its success path.
-// ---------------------------------------------------------------------------
 
-/// An ore box that records the modified-input procs a player's ctrl-click and ctrl-drag reach.
 /obj/structure/ore_box/npc_input_probe
 	var/ctrl_clicks = 0
 	var/ctrl_drops = 0
@@ -4125,8 +3922,6 @@
 	ctrl_drops++
 	..()
 
-/// Pull and drag are the ctrl-click and ctrl-drag procs (`CtrlClick`, `CtrlMouseDropFrom`),
-/// called directly: a client-less borg can run both, so neither goes through `npc_act`.
 /datum/unit_test/npc_borg_api_modified_inputs/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 3)
@@ -4253,8 +4048,6 @@
 	far_rock.ChangeTurf(/turf/simulated/floor)
 	qdel(J.body)
 
-/// One `npc_act` is one click of a conveyor switch: the loop to "forward" is the job's, and
-/// it works through repeated `api_flip_switch` calls (`conveyor2.dm:519-545`).
 /datum/unit_test/npc_borg_act_switch/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 4)
@@ -4290,8 +4083,6 @@
 	qdel(S)
 	qdel(U)
 
-/// The console action is client-gated (tgui), so it goes through `npc_act` with the
-/// `ui_act` gates: reach, `allow_silicons`, access and a real docking port.
 /datum/unit_test/npc_borg_api_shuttle_send_gates/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 4)
@@ -4316,7 +4107,6 @@
 	qdel(P)
 	qdel(C)
 
-/// `npc_act` is declared only on the three client-gated types: not on doors or boxes.
 /datum/unit_test/npc_borg_npc_act_confined/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 2)
@@ -4347,9 +4137,7 @@
 	qdel(U)
 	qdel(D)
 
-// ---------------------------------------------------------------------------
 // The miner state machine: one test per transition.
-// ---------------------------------------------------------------------------
 
 /datum/unit_test/npc_borg_state_gear/start()
 	var/turf/T = npc_test_spot(0, 0)
@@ -4395,8 +4183,7 @@
 	if(!npc_test_drive(J, 30, "box_in_tow"))
 		fail("the unit did not get hold of the box (state=[J.state] err=[J.brain.actor.last_error])")
 	TEST_ASSERT_EQUAL(J.state, MINER_STATE_MINE, "")
-	// A box on the unit's own tile is not beside it: the unit lets go, steps off and takes
-	// hold again, so the box trails one tile behind.
+	// A box on the unit's own tile is not beside it: the unit lets go, steps off and takes hold again.
 	box.forceMove(get_turf(J.body))
 	J.state = MINER_STATE_MINE
 	J.work()
@@ -4441,8 +4228,6 @@
 	qdel(J.body)
 	qdel(M)
 
-/// A haul whose route bends away from the line before it comes back is not a stalled box:
-/// progress is the box moving, not the straight-line distance to the input.
 /datum/unit_test/npc_borg_haul_route_bends/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -4478,8 +4263,7 @@
 		cur = get_step(cur, SOUTH)
 		bend.Add(cur)
 
-	// One real step per think: the pulled box trails a tile behind, so its distance to the
-	// input does not shrink for longer than the stall cap while the route bends.
+	// The pulled box trails a tile behind, so its distance to the input stalls for longer than the cap while the route bends.
 	var/best = get_dist(J.ore_box, input)
 	var/flat = 0
 	var/longest_flat = 0
@@ -4516,8 +4300,6 @@
 	qdel(J.body)
 	qdel(M)
 
-/// A haul whose route is still waiting in the path queue is not a stalled box: the box
-/// cannot move until the queue serves the route.
 /datum/unit_test/npc_borg_haul_waits_for_queued_path/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -4563,9 +4345,6 @@
 	qdel(J.body)
 	qdel(M)
 
-/// The engine pathfinder ignores Cross() (plastic flaps), and its re-search can exclude only
-/// one turf: a route with two flaps cannot be fixed that way. npc_repair_path replaces each
-/// blocked stretch with a local detour that honours the body's own crossing.
 /datum/unit_test/npc_borg_path_repair_around_flaps/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -4584,8 +4363,7 @@
 	var/obj/structure/plasticflaps/F1 = new(flap1_t)
 	var/obj/structure/plasticflaps/F2 = new(flap2_t)
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
-	// Pre-change behaviour: the straight engine route is blocked, and excluding the one turf
-	// the old flow may exclude still leaves the other flap on the route.
+	// Pre-change behaviour: excluding the one turf the old flow may exclude still leaves the other flap on the route.
 	if(!npc_path_blocked_turf(U, route))
 		fail("test setup: the straight route is not blocked by the flaps")
 	var/list/one_excluded = route.Copy()
@@ -4634,8 +4412,6 @@
 	qdel(M)
 	qdel(J.body)
 
-/// A one-way reverse switch can never run the belt forward: that line is dropped for this
-/// unit and mining resumes (the box is kept).
 /datum/unit_test/npc_borg_state_deliver_one_way_line_dropped/start()
 	var/turf/input = npc_test_spot(0, 0)
 	npc_test_clear(input, 5)
@@ -4687,12 +4463,8 @@
 	TEST_ASSERT_EQUAL(J.state, MINER_STATE_GEAR, "")
 	qdel(J.body)
 
-// ---------------------------------------------------------------------------
 // Digging: failures, retries and the loop as a whole.
-// ---------------------------------------------------------------------------
 
-/// A stun-aborted dig leaves the rock free (mine_turfs.dm:394) and sends the unit to
-/// another face first.
 /datum/unit_test/npc_borg_failed_dig_tries_other_face/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 4)
@@ -4709,8 +4481,7 @@
 	var/datum/npc_borg_job/miner/J = npc_test_miner(T, get_step(T, WEST))
 	J.brain.actor.sync_dig = TRUE
 	var/turf/unsimulated/mineral/first = J.pick_face()
-	// Cooldown on the rock (mine_turfs.dm:336) makes Bumped() return with busy=FALSE and rock
-	// intact, so dig_run() records NPC_DIG_FAILED and dig_ended() increments dig_fails[first].
+	// Cooldown on the rock makes Bumped() return with busy=FALSE and rock intact.
 	first.last_act = world.time
 	if(!J.brain.actor.api_dig(first))
 		fail("test setup: the dig did not start")
@@ -4733,9 +4504,6 @@
 	qdel(J.ore_box)
 	qdel(J.body)
 
-/// The whole loop in one test: dig the ore, fill the box, walk it onto the input, run the
-/// belt, let the unloader empty it, take the box back. The unloader's process is called by
-/// the test (machines do not tick here).
 /datum/unit_test/npc_borg_full_loop/start()
 	var/turf/base = npc_test_spot(0, 0)
 	npc_test_clear(base, 9)
@@ -4807,7 +4575,6 @@
 			left++
 	return left
 
-/// Digging a cluster of ore faces runs at the pace of the drill, not of the thinks.
 /datum/unit_test/npc_borg_dig_throughput/start()
 	var/turf/base = npc_test_spot(0, 0)
 	npc_test_clear(base, 8)
@@ -4851,8 +4618,6 @@
 	qdel(J.ore_box)
 	qdel(J.body)
 
-/// A cached long route is reused: the unit joins it with a short local walk and does not ask
-/// the engine for a fresh route (no queued path), even with the think's local budget spent.
 /datum/unit_test/npc_borg_route_cache_reused/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -4887,7 +4652,6 @@
 	D.forget_route(G)
 	qdel(U)
 
-/// A cached route that a wall has cut is dropped, not served.
 /datum/unit_test/npc_borg_route_cache_dropped_when_blocked/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -4924,7 +4688,6 @@
 	qdel(D)
 	qdel(U)
 
-/// A box parked in a one-tile tunnel does not seal the way home: walking into it pushes it on.
 /datum/unit_test/npc_borg_pushes_box_out_of_tunnel/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -4964,8 +4727,7 @@
 		var/moved = 0
 		while(moved < 40 && get_turf(U) != goal)
 			A.step_path()
-			// living/Bump pushes movable atoms inside spawn(0) (living.dm:1422); advance that
-			// push synchronously whenever the unit steps up directly west of the box.
+			// living/Bump pushes movable atoms inside spawn(0); advance that push synchronously whenever the unit steps up directly west of the box.
 			if(get_step(get_turf(U), EAST) == get_turf(box))
 				step(box, EAST)
 			moved++
@@ -4979,7 +4741,6 @@
 	qdel(box)
 	qdel(U)
 
-/// A box with a wall right behind it is a block, not something to push.
 /datum/unit_test/npc_borg_box_against_wall_blocks/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -4999,7 +4760,6 @@
 	qdel(box)
 	qdel(U)
 
-/// The search datum can be advanced in slices and resumes where it stopped.
 /datum/unit_test/npc_borg_search_resumes_across_calls/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -5029,12 +4789,6 @@
 			fail("the search was not sliced ([S.slices] slices)")
 	qdel(U)
 
-/*
-	I6: every dig is issued with the drill held. The game strips the modules at low charge, on a tip
-	and when the module lock lifts, and a player presses the module key again; the unit does the
-	same. When the key cannot be pressed (a lock, no charge) the refusal is counted as a pathing
-	failure, so the walk fails inside its limit instead of hanging, and the next plan is walk-only.
-*/
 /datum/unit_test/npc_borg_drill_restripped/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -5086,10 +4840,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 4)
 
-/*
-	I5: a forced recharge never digs. With the dock sealed away by one rock the unit tries the walk,
-	the engine route fails, and it reports and stands by instead of tunnelling at low charge.
-*/
 /datum/unit_test/npc_borg_recharge_walk_only_reports/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -5123,7 +4873,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 14)
 
-/// `shuttle_control/proc/npc_act` enforces power/broken/pulselock gates and clears `procgen_target`.
 /datum/unit_test/npc_borg_shuttle_act_gates_and_procgen/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -5161,7 +4910,6 @@
 	qdel(U)
 	npc_test_clear(T, 3)
 
-/// Incremental walk deadlines use `world.time` (which freezes when an idle server sleeps), not `REALTIMEOFDAY`.
 /datum/unit_test/npc_borg_walk_deadline_uses_world_time/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -5179,10 +4927,6 @@
 	qdel(U)
 	npc_test_clear(T, 3)
 
-/*
-	I5: the unit heads home on the route cost, not the straight line. The dock is 4 tiles away and
-	30 tiles of walking; a charge that covers the first but not the second must send it home.
-*/
 /datum/unit_test/npc_borg_return_trigger_uses_route_cost/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -5210,7 +4954,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 14)
 
-/// `shuttle_control/proc/npc_act` enforces power/broken/pulselock gates and clears `procgen_target`.
 /datum/unit_test/npc_borg_shuttle_act_gates_and_procgen/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -5248,7 +4991,6 @@
 	qdel(U)
 	npc_test_clear(T, 3)
 
-/// Incremental walk deadlines use `world.time` (which freezes when an idle server sleeps), not `REALTIMEOFDAY`.
 /datum/unit_test/npc_borg_walk_deadline_uses_world_time/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -5266,7 +5008,6 @@
 	qdel(U)
 	npc_test_clear(T, 3)
 
-/// `computer/smelting/proc/npc_act` enforces NPC type, reach, power/broken, and link gates, and cleans `machine`.
 /datum/unit_test/npc_borg_smelter_act_gates/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -5320,7 +5061,6 @@
 	qdel(P)
 	npc_test_clear(T, 5)
 
-/// During delivery, the miner walks to the outpost smelting console, switches the furnace ON, and backs off cleanly if it breaks.
 /datum/unit_test/npc_borg_deliver_turns_smelter_on/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -5390,7 +5130,6 @@
 	qdel(M)
 	npc_test_clear(T, 8)
 
-/// The NPC control console exposes R&D/circuitboard buildability, health/location telemetry, and access gates.
 /datum/unit_test/npc_borg_console_telemetry_and_access/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -5450,8 +5189,7 @@
 			TEST_ASSERT_EQUAL(job_entry["required_module"], SUPPLY_MODULE, "")
 	TEST_ASSERT_EQUAL(found_miner, TRUE, "registered jobs list must include miner")
 
-	// ui_act checks the access of the window's own user: the same action through an interactive
-	// window pauses the unit for an operator and does nothing for an outsider.
+	// ui_act checks the access of the window's own user.
 	var/datum/tgui/outsider_ui = new(outsider, C, "NpcUnitConsole", C.name)
 	outsider_ui.status = UI_INTERACTIVE
 	C.ui_act("pause", list("ref" = ref(U)), outsider_ui, null)
@@ -5486,7 +5224,6 @@
 	qdel(C)
 	npc_test_clear(T, 5)
 
-/// The NPC control console enforces module rules on job assignment and drives pause, resume, and dock recall.
 /datum/unit_test/npc_borg_console_job_and_lifecycle/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -5575,8 +5312,6 @@
 	qdel(C)
 	npc_test_clear(T, 6)
 
-/// Assembling a cyborg endoskeleton with an Automaton control circuit creates an idle Automaton
-/// controllable from the console, links to newly built docks, and respects `NPC_MAX_PLAYER_UNITS`.
 /datum/unit_test/npc_borg_automaton_circuit_construction/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)

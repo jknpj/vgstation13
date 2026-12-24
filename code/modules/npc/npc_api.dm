@@ -1,47 +1,6 @@
-/*
-	NPC action API.
+// A job never touches the body, a module item or a machine directly: it calls an `api_*` proc here and reads the result.
 
-	One layer of actions that mirror what a player's input does to a borg, each enforcing
-	the gate the game applies to that input. A job never touches the body, a module item
-	or a machine directly: it calls an `api_*` proc here and reads the result.
-
-	Why `usr` is set: a client-driven click or step runs with `usr` = the player's mob, and
-	game code reads it (`airlock.dm:378` skips the shock for a silicon `usr`;
-	`ore_box.dm:27` hides the storage UI from `usr`). The subsystem has no `usr`, so each
-	action that reaches game code sets `usr = body` for its own call chain. That is the
-	value a real input would have; no game rule is bypassed.
-
-	Walking (`api_walk_to`, `api_walk_beside`, `api_step`) sits on the door-bump, flaps and
-	space-aware engine in npc_actor.dm and npc_path.dm. Gear (`activate_module`,
-	`select_module`) is in npc_actor.dm: it is the HUD-less equivalent of the module hotkeys.
-
-	Action -> the player input it mirrors -> the proc it calls -> the gate it enforces. Every
-	action first needs `api_can_act()` (`cyborg.dm:18`). A modified input goes to the proc that
-	input reaches in click.dm and drag_drop.dm; none of those procs needs a client, so they are
-	called directly. Only a client-gated path goes through `npc_act` (npc_act.dm).
-
-	api_step           move key               `Move`                    one tile away
-	api_walk_to        move keys              engine walk               door, flaps and space rules
-	api_walk_beside    move keys              engine walk               stops `Adjacent`
-	api_use            click, item in hand    preattack/attackby/after  active module, `Adjacent(MAX_ITEM_DEPTH)`
-	api_use_in_hand    click the held item    `attack_self`             item in a module slot
-	api_use_with       module key, click      `api_use`                 item in a slot, then `api_use`'s
-	api_dig            walk into rock         `Bumped` -> `attackby`    pickaxe active, rock `Adjacent`
-	api_click_empty    empty-hand click       `attack_robot`            target `Adjacent`, hand emptied
-	api_pull           ctrl-click             `CtrlClick`               `Adjacent`; never toggles off
-	api_release        stop pulling           `stop_pulling`            -
-	api_drag           ctrl-drag onto a turf  `CtrlMouseDropFrom`       destination `Adjacent`
-	api_flip_switch    empty-hand click on a  `npc_act` (switch)        `npc_act_gate`, hand empty
-	                   conveyor switch
-	api_send_shuttle   console "send" (tgui)  `npc_act` (console)       `npc_act_gate`, silicons, access
-	api_release_stacker stacker release link  `npc_act` (stacker)       `npc_act_gate`, link, typepath
-	api_dispatch_mulebot mulebot control/go   `npc_act` (mulebot)       `npc_act_gate`, panel, power, wires
-	api_load_mulebot   mousedrop crate->mule  `MouseDropTo`             `Adjacent`, unlocked/empty mulebot
-	api_enter          walk into a machine    `Move`, then `Bumped`     target `Adjacent`
-*/
-
-/// The gate every player input passes first: conscious, hands free of stuns and restraints
-/// (`incapacitated()`), no lockdown (`cyborg.dm:18`), and the actor's own guards.
+/// The gate every player input passes first: `incapacitated()`, lockdown (`cyborg.dm:18`) and the actor's own guards.
 /datum/npc_actor/proc/api_can_act()
 	if(!usable())
 		return FALSE
@@ -51,18 +10,11 @@
 		return FALSE
 	return TRUE
 
-/// Fails an action on one of its own gates, with the structured code tests read.
 /datum/npc_actor/proc/api_refuse(var/message)
 	last_error = message
 	last_error_code = NPC_FAIL_GATE
 	return FALSE
 
-/*
-	Movement.
-*/
-
-/// One step onto a neighbouring tile: the move key. A bump into a door or rock runs the
-/// engine's own bump handler.
 /datum/npc_actor/proc/api_step(var/turf/T)
 	clear_walk_error()
 	if(!api_can_act() || !isturf(T))
@@ -80,8 +32,6 @@
 	body.set_glide_size(DELAY2GLIDESIZE(NPC_WALK_DS_PER_TILE))
 	return body.Move(T) && get_turf(body) == T
 
-/// Walks onto a turf or up to a machine, at any distance (local A*, then the queued
-/// engine route). A dense target is approached from the tile beside it.
 /datum/npc_actor/proc/api_walk_to(var/atom/target, var/allow_engine = TRUE, var/mobs_block = TRUE, var/purpose = NPC_ROUTE_WALK)
 	clear_walk_error()
 	if(!api_can_act() || !target)
@@ -99,12 +49,7 @@
 	usr = body
 	return approach(target, null, purpose)
 
-/*
-	Using items.
-*/
-
-/// Uses the active module item on a target, the tail of `ClickOn` (`cyborg.dm:82-96`):
-/// preattack, then attackby, then afterattack.
+/// Uses the active module item on a target, the tail of `ClickOn` (`cyborg.dm:82-96`): preattack, then attackby, then afterattack.
 /datum/npc_actor/proc/api_use(var/atom/target)
 	if(!api_can_act() || !target)
 		return FALSE
@@ -123,8 +68,7 @@
 		I.afterattack(target, body, TRUE, null)
 	return TRUE
 
-/// Clicks a module item that is in a slot (`cyborg.dm:63`): `attack_self`, which for the
-/// ore satchel switches its auto-loader on and off, and for storage bags dumps contents.
+/// Clicks a module item that is in a slot (`cyborg.dm:63`).
 /datum/npc_actor/proc/api_use_in_hand(var/obj/item/I)
 	if(!api_can_act() || !I)
 		return FALSE
@@ -139,11 +83,7 @@
 	return TRUE
 
 
-/// Digs one rock face the way a player does: walk into it with a pickaxe active. The
-/// game's `Bumped` runs `attackby`, whose `do_after` sleeps for the dig, so the dig runs in
-/// its own coroutine and `digging` holds the body until it ends. The job learns the outcome
-/// from `api_dig_result()`. A server-side `Move` into rock does not reach `Bumped`, so the
-/// handler is called the way `perform_bump` would call it (`atoms_movable.dm:442`).
+/// The game's `Bumped` runs `attackby`, whose `do_after` sleeps for the dig.
 /datum/npc_actor/proc/api_dig(var/turf/unsimulated/mineral/rock, var/travel = FALSE)
 	clear_walk_error()
 	if(!api_can_act() || digging)
@@ -174,7 +114,6 @@
 			digging = FALSE
 	return TRUE
 
-/// The dig coroutine. Always releases the face claim and reports one result.
 /datum/npc_actor/proc/dig_run(var/turf/unsimulated/mineral/rock, var/travel = FALSE)
 	if(gcDestroyed || !body || body.gcDestroyed || !rock)
 		return
@@ -209,9 +148,7 @@
 	if(owner && owner.job)
 		owner.job.dig_ended(rock, dig_result == NPC_DIG_DONE, now, travel)
 
-/// Selects a module item and clicks a target with it, then selects the previous module
-/// again, like pressing the two module keys around a click. With the satchel on an adjacent
-/// turf this gathers everything on it (`storage.dm:739`); on a box it empties the satchel.
+/// With the satchel on an adjacent turf this gathers everything on it (`storage.dm:739`); on a box it empties the satchel.
 /datum/npc_actor/proc/api_use_with(var/obj/item/I, var/atom/target)
 	clear_walk_error()
 	if(!api_can_act() || !I || !target)
@@ -225,9 +162,7 @@
 		body.module_active = previous
 	return ok
 
-/// The empty-hand click on something a client-less borg can already reach through the game's
-/// own `attack_robot` (a door's `attack_ai` forwards to `attack_hand`, `door.dm:189`). The
-/// hand is emptied first: an active module sends the click to `attackby` (`cyborg.dm:87`).
+/// The empty-hand click, through the game's own `attack_robot` (a door's `attack_ai` forwards to `attack_hand`, `door.dm:189`).
 /datum/npc_actor/proc/api_click_empty(var/atom/target)
 	if(!api_can_act() || !target)
 		return FALSE
@@ -239,9 +174,7 @@
 	target.attack_robot(body)
 	return TRUE
 
-/// One click of a conveyor switch through its `npc_act` (npc_act.dm), hand emptied first like
-/// `api_click_empty`. Returns NPC_ACT_DONE or NPC_ACT_REFUSED; a refusal puts the reason in
-/// `last_error` and its code in `last_error_code`.
+/// One click of a conveyor switch through its `npc_act` (npc_act.dm), hand emptied first like `api_click_empty`.
 /datum/npc_actor/proc/api_flip_switch(var/obj/machinery/conveyor_switch/S)
 	if(!api_can_act() || !S)
 		return NPC_ACT_REFUSED
@@ -308,13 +241,7 @@
 		last_error_code = body.npc_act_code
 	return result
 
-/*
-	Pulling.
-*/
-
-/// Takes hold of something with the ctrl-click (`CtrlClick`, `click.dm:317`): `Adjacent`, then
-/// `start_pulling`. Pulling what is already pulled toggles it off for a client-less mob
-/// (`mob.dm:1027`), so a held thing is never pulled again.
+/// Takes hold of something with the ctrl-click (`CtrlClick`, `click.dm:317`): `Adjacent`, then `start_pulling`.
 /datum/npc_actor/proc/api_pull(var/atom/movable/AM)
 	clear_walk_error()
 	if(!api_can_act() || !AM)
@@ -341,10 +268,7 @@
 	body.stop_pulling()
 	return !body.pulling
 
-/// Ctrl-drags a movable onto a neighbouring turf: the proc the drag reaches
-/// (`CtrlMouseDropFrom`, `drag_drop.dm:54-83`), dropped on the middle of the tile. It needs
-/// the user able to act and `Adjacent` to the destination, then `Move_Pulled` applies its own
-/// checks. TRUE when the movable moved.
+/// Ctrl-drags a movable onto a neighbouring turf through the proc the drag reaches (`CtrlMouseDropFrom`, `drag_drop.dm:54-83`).
 /datum/npc_actor/proc/api_drag(var/atom/movable/AM, var/turf/dest)
 	clear_walk_error()
 	if(!api_can_act() || !AM || !isturf(dest))
@@ -356,13 +280,7 @@
 	AM.CtrlMouseDropFrom(dest, null, null, null, null, NPC_CTRL_DROP_PARAMS)
 	return get_turf(AM) != before
 
-/*
-	Docks.
-*/
-
-/// Walks into a machine, the way a player boards a dock: `Move` onto its turf. A server-side
-/// `Move` does not always deliver the bump (as with a rock, `api_dig`), so a step that did
-/// not board calls the machine's `Bumped` the way the engine would.
+/// A server-side `Move` does not always deliver the bump (as with a rock, `api_dig`).
 /datum/npc_actor/proc/api_enter(var/atom/A)
 	clear_walk_error()
 	if(!api_can_act() || !A)
@@ -380,11 +298,6 @@
 			A.Bumped(body)
 	return body.loc == A
 
-/*
-	Medical actions: zone selection, chemistry gripper, machine UIs, drags, IV drips, and sleeping treatments.
-*/
-
-/// Ensures `zone_sel` exists on a HUD-less unit and selects `zone_name` for surgical/medical tools.
 /datum/npc_actor/proc/api_set_zone(var/zone_name)
 	if(!usable() || !zone_name)
 		return FALSE
@@ -432,10 +345,7 @@
 
 var/global/list/npc_ui_action_table = null
 
-/// The only interface actions `api_ui` issues: machine type -> Topic key -> null (any value) or the
-/// values allowed. A machine or key that is not listed is refused, so `api_ui` is not a way to send
-/// an arbitrary Topic to an arbitrary machine. The ChemMaster is not here: it goes through its
-/// `npc_act` bridge (`api_npc_act`).
+/// The only interface actions `api_ui` issues: machine type -> Topic key -> null (any value) or the values allowed.
 /proc/npc_ui_actions()
 	if(!npc_ui_action_table)
 		npc_ui_action_table = list(
@@ -468,7 +378,6 @@ var/global/list/npc_ui_action_table = null
 	return null
 
 /// Issues a prompt-free NanoUI/HTML `Topic` action (`machinery.dm:565-592`) on an adjacent machine.
-/// Only the actions listed in `npc_ui_actions()`, behind the same gates as the `npc_act` bridges.
 /datum/npc_actor/proc/api_ui(var/obj/machinery/M, var/list/href_list)
 	clear_walk_error()
 	if(!api_can_act() || !istype(M) || !islist(href_list))
@@ -492,7 +401,6 @@ var/global/list/npc_ui_action_table = null
 	body.unset_machine()
 	return TRUE
 
-/// Drags `M` into a medical machine via `MouseDropTo(M, body)` (runs `sleeper` in an async coroutine).
 /datum/npc_actor/proc/api_drag_into(var/atom/container, var/atom/movable/M)
 	clear_walk_error()
 	if(!api_can_act() || busy || !container || !M)
@@ -536,7 +444,6 @@ var/global/list/npc_ui_action_table = null
 	container.MouseDropFrom(dest, get_turf(container), dest)
 	return TRUE
 
-/// Attaches `IV` (ensuring `IVDRIP_INJECTING`) to `patient`, or detaches when `patient` is null.
 /datum/npc_actor/proc/api_iv_attach(var/obj/machinery/iv_drip/IV, var/mob/living/carbon/human/patient = null)
 	clear_walk_error()
 	if(!api_can_act() || !istype(IV))
@@ -569,7 +476,6 @@ var/global/list/npc_ui_action_table = null
 	IV.MouseDropFrom(patient)
 	return (IV.attached == patient) ? TRUE : FALSE
 
-/// Runs an item interaction that may sleep (`do_mob` for splints/surgery) outside the subsystem tick.
 /datum/npc_actor/proc/api_use_async(var/obj/item/I, var/atom/target)
 	clear_walk_error()
 	if(!api_can_act() || busy || !I || !target)
@@ -623,8 +529,6 @@ var/global/list/npc_ui_action_table = null
 	bag.MouseDropFrom(target)
 	return TRUE
 
-/// Runs one `do_surgery` / `do_mob` step on an anesthetized `patient` lying on an optable or
-/// surgery roller, with explicit `zone_sel` targeting and `I_HELP` intent.
 /datum/npc_actor/proc/api_surgery_step(var/obj/item/tool, var/mob/living/carbon/human/patient, var/zone_name)
 	clear_walk_error()
 	if(!api_can_act() || busy || !istype(tool) || !istype(patient) || !zone_name)

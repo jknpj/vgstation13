@@ -1,20 +1,6 @@
-/*
-	NPC units subsystem and shared dispatcher.
+// One subsystem ticks every live unit brain with a time budget, so units scale to several jobs without one blocking `spawn()` loop per unit.
 
-	One subsystem ticks every live unit brain with a time budget (MC_TICK_CHECK), so units
-	scale to several jobs without one blocking `spawn()` loop per unit. Brains never sleep:
-	movement is incremental (NPC_STEPS_PER_TICK tiles per fire) and long engine path
-	searches are queued and served one per fire.
-
-	The dispatcher owns what all units share:
-	- claim/release of atoms (ore boxes, rock faces, docks, later patients/machines);
-	- a per-map cache (the outpost line, docks, shuttle ports) invalidated on qdel;
-	- a department-needs stub read from the job controller;
-	- one latejoin notice when a player joins the unit's job after a deployment.
-*/
-
-/// Bumped when the map changes everywhere at once (a rebuilt fixture in a test): every remembered walkable
-/// area older than it is stale. A dig retires only the areas it touches (dispatcher map_changed).
+/// Bumped when the map changes everywhere at once: every remembered walkable area older than it is stale.
 var/global/npc_map_version = 0
 /// The slice limit the searches use (a variable so a unit test can open it, like CURRENT_TICKLIMIT).
 var/global/npc_search_slice_pct = NPC_SEARCH_SLICE_TICK_PCT
@@ -22,11 +8,8 @@ var/global/npc_search_slice_pct = NPC_SEARCH_SLICE_TICK_PCT
 var/global/list/npc_units = list()
 /// Every recharge dock in the world, so a unit can be moved to a surviving one.
 var/global/list/npc_docks = list()
-/// Most recently deployed unit, for the spawn proc's callers and the unit tests.
 var/global/mob/living/silicon/robot/npc_unit/npc_last_spawned = null
 
-/// Claim helpers kept for the miner code, backed by the shared dispatcher (one claim table
-/// for every atom: boxes, rock faces, docks, later patients and machines).
 /proc/npc_box_taken(var/atom/A, var/datum/claimant)
 	if(!SSnpc_units || !SSnpc_units.dispatcher)
 		return FALSE
@@ -51,14 +34,10 @@ var/datum/subsystem/npc_units/SSnpc_units
 
 	var/list/units = list()
 	var/list/currentrun = list()
-	/// Pending engine path requests: list(list(actor, goal_turf, access_key)).
 	var/list/path_queue = list()
 	var/datum/npc_dispatcher/dispatcher = null
-	/// Wall time of the last fire, in milliseconds (status verb).
 	var/last_fire_ms = 0
-	/// Slowest unit tick in the last fire, for the status verb.
 	var/top_unit_ms = 0
-	/// Name of that unit.
 	var/top_unit_name = "-"
 
 /datum/subsystem/npc_units/New()
@@ -97,8 +76,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 /datum/subsystem/npc_units/proc/refresh_scheduling()
 	can_fire = length(units) ? TRUE : FALSE
 
-/// One pass over the registered brains. Split from `fire()` so a test can tick the loop
-/// without touching the MC pause/bookkeeping state.
+/// Split from `fire()` so a test can tick the loop without touching the MC pause/bookkeeping state.
 /datum/subsystem/npc_units/proc/tick_units()
 	for(var/datum/npc_borg_brain/B in units.Copy())
 		if(!B || B.halted)
@@ -106,9 +84,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 			continue
 		B.tick()
 
-/// Queues one engine path search for an actor. The queue serializes every unit's long
-/// routes; one sliced search per entry, resumed across fires. Returns FALSE when the actor
-/// has already given up on this goal.
+/// Returns FALSE when the actor has already given up on this goal.
 /datum/subsystem/npc_units/proc/queue_path(var/datum/npc_actor/A, var/turf/goal, var/obj/item/weapon/card/id/key)
 	if(!A || !goal || !key)
 		return FALSE
@@ -133,16 +109,12 @@ var/datum/subsystem/npc_units/SSnpc_units
 		return
 	path_queue.Add(list(list(A, goal, key, tries, null)))
 
-/// TRUE while this actor has a route waiting in the queue.
 /datum/subsystem/npc_units/proc/has_pending_path(var/datum/npc_actor/A)
 	for(var/list/entry in path_queue)
 		if(entry[1] == A)
 			return TRUE
 	return FALSE
 
-/// Serves up to `n` path requests this fire. Each entry carries its own sliced search, which
-/// resumes on the next fire when the node or tick budget runs out; a halted/deleted actor is
-/// dropped.
 /datum/subsystem/npc_units/proc/serve_path_queue(var/n = 1)
 	var/served = 0
 	while(path_queue.len && served < n)
@@ -193,8 +165,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 		if(!A || !A.body || A.body.gcDestroyed || (A.owner && A.owner.halted))
 			continue
 		if(islist(path) && length(path))
-			// A sliced search may cross tiles this body cannot: validate here, exactly as the
-			// non-tick branch does, and re-search with the blocking turf excluded.
+			// A sliced search may cross tiles this body cannot: validate here, exactly as the non-tick branch does.
 			var/turf/blocked = npc_path_blocked_turf(A.body, path)
 			if(blocked)
 				var/list/fixed = npc_repair_path(A.body, path, A.body)
@@ -222,9 +193,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 				dispatcher.remember_route(goal, path)
 			A.begin_path(path)
 		else
-			// A search that ran out of tiles, not of budget, has seen every tile the unit can walk to,
-			// unless a transient movable (such as an unpushable ore box) or the mover's own tow
-			// pinning it on the start tile severed the corridor.
+			// A search that ran out of tiles, not of budget, has seen every tile the unit can walk to.
 			var/mob/mover_mob = ismob(S.mover) ? S.mover : null
 			var/pinned_on_start = (S.expanded <= 1 && mover_mob && mover_mob.pulling)
 			if(dispatcher && isnull(S.result) && !S.exclude && !S.blocked_by_movable && !pinned_on_start && S.expanded < S.max_nodes)
@@ -234,36 +203,24 @@ var/datum/subsystem/npc_units/SSnpc_units
 			A.last_path_ms = 0
 			A.path_queue_failed(goal, S.blocked_by_movable)
 
-/*
-	Dispatcher.
-*/
-
 /datum/npc_dispatcher
-	/// atom -> owner datum
 	var/list/claims = list()
 	/// atom -> world.time after which a claim that was not renewed is dropped (line inputs).
 	var/list/claim_deadline = list()
-	/// key (string, includes z) -> list(value, world.time)
 	var/list/map_cache = list()
-	/// Walkable areas seen whole by exhaustive long searches: list(turfs reached, npc_map_version, world.time).
 	var/list/components = list()
-	/// Small sealed pockets found by reverse BFS from a missed goal: list(turfs, npc_map_version, world.time, min_x, max_x, min_y, max_y, z).
 	/// Retired only by digs touching the pocket itself, not by mining elsewhere on the main asteroid.
 	var/list/sealed_pockets = list()
-	/// goal turf -> validated route ending at it, shared by all units.
 	var/list/route_cache = list()
 	/// world.time before which the latejoin scan is not repeated.
 	var/next_latejoin_time = 0
 	/// world.time before which the claim table is not re-pruned.
 	var/next_prune_time = 0
-	/// owner -> list(endpoint -> world.time the mark expires). A transient failure is one
-	/// unit's, never the whole line's.
+	/// A transient failure is one unit's, never the whole line's.
 	var/list/bad_endpoints = list()
 	/// TRUE once a latejoin was reported this round.
 	var/latejoin_reported = FALSE
-	/// Job title -> current_positions at the time the first unit deployed.
 	var/list/deployed_positions = null
-	/// Station `/datum/job` types currently covered by deployed units.
 	var/list/deployed_job_types = list()
 	#if UNIT_TESTS_ENABLED
 	/// Test seam: let a fixture line be considered without building map areas.
@@ -282,7 +239,6 @@ var/datum/subsystem/npc_units/SSnpc_units
 	deployed_job_types = null
 	return ..()
 
-/// A walkable area from an exhaustive long-search miss: the turfs the search could reach.
 /datum/npc_dispatcher/proc/remember_component(var/list/reached)
 	if(!length(reached))
 		return
@@ -315,9 +271,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 			return turfs
 	return null
 
-/// Floods outward from an unreachable `goal` up to NPC_POCKET_FLOOD_NODES. If the pocket is
-/// bounded (sealed off from the main area), caches its turfs and tight bounding box so digging
-/// elsewhere on the asteroid does not force repeated full-map floods for every tile in the pocket.
+/// A bounded pocket is cached with its bounding box, so digging elsewhere does not force a fresh flood of it.
 /datum/npc_dispatcher/proc/remember_pocket(var/turf/goal, var/atom/movable/mover)
 	if(!goal || !mover)
 		return
@@ -349,7 +303,6 @@ var/datum/subsystem/npc_units/SSnpc_units
 	while(length(sealed_pockets) > NPC_POCKET_CACHE_MAX)
 		sealed_pockets.Cut(1, 2)
 
-/// The remembered sealed pocket holding `goal`, or null.
 /datum/npc_dispatcher/proc/pocket_of(var/turf/goal)
 	if(!goal)
 		return null
@@ -363,8 +316,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 			return turfs
 	return null
 
-/// A dig opened a rock here: a remembered walkable area or sealed pocket whose box (one tile wider)
-/// holds the turf is stale. Areas elsewhere are untouched, so one unit's digging does not blind the other.
+/// Areas elsewhere are untouched, so one unit's digging does not blind the other.
 /datum/npc_dispatcher/proc/map_changed(var/turf/T)
 	if(!T)
 		return
@@ -377,7 +329,6 @@ var/datum/subsystem/npc_units/SSnpc_units
 		if(T.z == entry[8] && T.x >= entry[4] - 1 && T.x <= entry[5] + 1 && T.y >= entry[6] - 1 && T.y <= entry[7] + 1)
 			sealed_pockets.Cut(i, i + 1)
 
-/// Forgets the remembered walkable area holding this turf (a box was moved on it).
 /datum/npc_dispatcher/proc/forget_component_at(var/turf/T)
 	for(var/i = length(components) to 1 step -1)
 		var/list/entry = components[i]
@@ -385,8 +336,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 		if(turfs[T])
 			components.Cut(i, i + 1)
 
-/// TRUE when the start lies in a remembered walkable area that does not hold the goal, OR when
-/// the goal lies in a remembered sealed pocket that does not hold the start.
+/// TRUE when a remembered walkable area or sealed pocket holds only one of `start` and `goal`.
 /datum/npc_dispatcher/proc/known_unreachable(var/turf/start, var/turf/goal)
 	if(!start || !goal)
 		return FALSE
@@ -404,8 +354,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 	if(current && current != owner)
 		return FALSE
 	claims[A] = owner
-	// A stale window makes the claim a lease: the holder renews it every think, so a stalled or
-	// dead holder is swept and cannot lock a shared line input forever.
+	// A stale window makes the claim a lease: the holder renews it every think.
 	if(stale)
 		claim_deadline[A] = world.time + stale
 	else
@@ -419,8 +368,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 		claims -= A
 		claim_deadline -= A
 
-/// Drops claims on deleted atoms or by deleted owners. Timed: claims are released
-/// explicitly when a dig or a halt ends, so a per-face sweep is wasted work.
+/// Timed: claims are released explicitly when a dig or a halt ends, so a per-face sweep is wasted work.
 /datum/npc_dispatcher/proc/prune()
 	if(world.time < next_prune_time)
 		return
@@ -444,20 +392,14 @@ var/datum/subsystem/npc_units/SSnpc_units
 			claims -= A
 			claim_deadline -= A
 
-/// The owner currently holding the atom, or null.
 /datum/npc_dispatcher/proc/claim_holder(var/atom/A)
 	prune()
 	return A ? claims[A] : null
 
-/// TRUE when another live owner holds the atom.
 /datum/npc_dispatcher/proc/taken(var/atom/A, var/datum/owner)
 	prune()
 	var/datum/current = claims[A]
 	return (current && current != owner) ? TRUE : FALSE
-
-/*
-	Shared map knowledge. One entry per z-level, invalidated when the cached atom is gone.
-*/
 
 /datum/npc_dispatcher/proc/cache_get(var/key, var/z)
 	var/list/entry = map_cache[key]
@@ -475,13 +417,6 @@ var/datum/subsystem/npc_units/SSnpc_units
 	else
 		map_cache -= key
 
-/*
-	Long route cache: the first long search per goal pays once, every unit and trip after it
-	reuses the validated route and joins it with a short local walk.
-*/
-
-/// A route to `goal` built from the cached one: a local walk to the nearest cached tile, then the
-/// cached tail. Re-validated with the mover's own crossing; repaired or dropped when it fails.
 /datum/npc_dispatcher/proc/cached_route_from(var/mob/living/mover, var/turf/goal, var/mob/opener = null)
 	var/list/route = route_cache[goal]
 	if(!length(route))
@@ -514,18 +449,12 @@ var/datum/subsystem/npc_units/SSnpc_units
 		out = fixed
 	return out
 
-/// Keeps a validated route for reuse when it really ends at its goal.
 /datum/npc_dispatcher/proc/remember_route(var/turf/goal, var/list/route)
 	if(goal && length(route) && route[length(route)] == goal)
 		route_cache[goal] = route.Copy()
 
-/// Forgets the cached route to a goal (it stopped working).
 /datum/npc_dispatcher/proc/forget_route(var/turf/goal)
 	route_cache -= goal
-
-/*
-	Per-unit endpoint failures.
-*/
 
 /// Marks an endpoint bad for one owner until `until` (or the named endpoint window).
 /datum/npc_dispatcher/proc/mark_endpoint_bad(var/atom/M, var/datum/owner, var/until = 0)
@@ -564,17 +493,11 @@ var/datum/subsystem/npc_units/SSnpc_units
 		return FALSE
 	return TRUE
 
-/// Forgets every endpoint mark for an owner (a fresh resolve).
 /datum/npc_dispatcher/proc/clear_endpoints(var/datum/owner)
 	if(!owner)
 		bad_endpoints = list()
 	else
 		bad_endpoints -= owner
-
-/*
-	Needs stub: unfilled jobs, from the job controller.
-	job_controller.dm:22 (job_master), :129 (current_positions vs get_total_positions()).
-*/
 
 /datum/npc_dispatcher/proc/department_needs()
 	var/list/out = list()
@@ -588,8 +511,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 			out[J.title] = total - J.current_positions
 	return out
 
-/// Records the staffing snapshot at deployment. A player who was already in the job when
-/// the unit deployed is not a "latejoin"; only a later increase is.
+/// A player who was already in the job when the unit deployed is not a "latejoin"; only a later increase is.
 /datum/npc_dispatcher/proc/note_deployment(var/datum/npc_borg_job/npc_job = null)
 	if(!job_master)
 		return
@@ -607,7 +529,6 @@ var/datum/subsystem/npc_units/SSnpc_units
 			continue
 		deployed_positions[J.title] = J.current_positions
 
-/// Player takeover notice: a real player joined a deployed unit's job after deployment.
 /datum/npc_dispatcher/proc/think()
 	prune()
 	if(world.time < next_latejoin_time)

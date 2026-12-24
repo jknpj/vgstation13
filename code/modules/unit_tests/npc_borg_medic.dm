@@ -1,21 +1,12 @@
-// NPC Medic Automaton Phase 1 unit tests: chemistry gripper click path, UI Topic actions,
-// explicit zone_sel targeting & basic trauma/burn/splint/hypospray care, Sleeper crit policy,
-// IV blood type + viral contamination guards, hard virology exclusion (pathing + targets),
-// and console/spawn lifecycle + patient claim exclusion.
-
 /// Deciseconds: far enough ahead that a fixture's next resolve never comes due during a test.
 #define NPC_TEST_MED_NEVER 10000
-/// Least reacted medicine a pill batch must yield: enough pills to bring an empty stock to its
-/// target. A batch is sized to whole pills, so it may be well under the beaker's volume.
+/// Least reacted medicine a pill batch must yield: enough pills to bring an empty stock to its target.
 #define NPC_TEST_MED_MIN_BATCH (NPC_MED_PILL_TARGET * NPC_MED_PILL_UNITS)
 
-/// Tiles around the test spot that `npc_test_med_ward` turns into Medbay: the fixtures stand
-/// within two tiles of it.
+/// Tiles around the test spot that `npc_test_med_ward` turns into Medbay: the fixtures stand within two tiles of it.
 #define NPC_TEST_MED_WARD_RADIUS 2
 
-/// Helper: turns the block of `radius` around `T` into Medbay floor, recorded in `rec` for
-/// `npc_test_restore(rec, area)`, and returns the area. Loose beakers and blood are the medic's
-/// to take only inside Medbay, so a fixture that leaves one lying about needs this.
+/// Loose beakers and blood are the medic's to take only inside Medbay, so a fixture that leaves one lying about needs this.
 /proc/npc_test_med_ward(var/turf/T, var/radius, var/list/rec)
 	var/area/medical/medbay/ward = new
 	for(var/turf/W in block(locate(T.x - radius, T.y - radius, T.z), locate(T.x + radius, T.y + radius, T.z)))
@@ -37,8 +28,6 @@
 	J.set_state(state)
 	return J
 
-/// Verifies `api_use_gripper` picks up a beaker with an empty chemistry gripper and inserts it
-/// into an adjacent `chem_dispenser` or `chem_master` via `GripperClickOn`.
 /datum/unit_test/npc_med_api_gripper_click/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -81,7 +70,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Verifies prompt-free NanoUI/HTML `Topic` execution via `api_ui` without a client.
 /datum/unit_test/npc_med_api_ui_topic/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -107,8 +95,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Verifies `zone_sel` creation, explicit limb selection, bandage/ointment/splint application,
-/// and Spaceacillin/Tricordrazine hypospray delivery.
 /datum/unit_test/npc_med_zone_sel_and_basic_care/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -154,8 +140,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Verifies Sleeper crit policy (§7.7 Decision): below 0 HP only Inaprovaline is allowed on
-/// a standard sleeper; refusal of non-crit chems ejects cleanly without incrementing pipeline_tries.
 /datum/unit_test/npc_med_sleeper_crit_policy/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -174,8 +158,7 @@
 	var/mob/living/carbon/human/H = new(locate(T.x + 1, T.y, T.z))
 	H.adjustBruteLoss(120)
 	H.updatehealth()
-	// Brute is spread over random limbs and what a limb cannot hold is lost: about one patient in a
-	// hundred is left above zero. Suffocation tops the damage up so the fixture is always critical.
+	// Brute is spread over random limbs and what a limb cannot hold is lost: about one patient in a hundred is left above zero.
 	if(H.health >= NPC_MED_CRIT_HEALTH)
 		H.adjustOxyLoss(H.health - NPC_MED_CRIT_HEALTH + NPC_MED_TREAT_DAMAGE)
 		H.updatehealth()
@@ -206,8 +189,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Verifies IV drip blood-type compatibility (`NPC_MED_UNIVERSAL_DONOR` "O-" + matching type)
-/// and blocks virus-contaminated blood and virus-positive patients from IV blood work.
 /datum/unit_test/npc_med_iv_blood_compatibility_and_virus_block/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -288,8 +269,6 @@
 	npc_test_restore(rec, med_area)
 	npc_test_clear(T, 5)
 
-/// Verifies hard virology exclusion in pathing (`npc_can_step` / `api_step`), area lookups,
-/// `disease2` machinery, virus dishes, vials, and antibody scanners.
 /datum/unit_test/npc_med_never_enters_virology_or_targets_viro/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -330,8 +309,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Verifies `medic` registers in console job catalog (`MEDICAL_MODULE`), deploys via console,
-/// names all chassis with `Automaton`, enforces `npc_manager` access, and claims patients cleanly.
 /datum/unit_test/npc_med_spawn_console_and_patient_claim/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -395,8 +372,6 @@
 	qdel(C)
 	npc_test_clear(T, 5)
 
-/// Verifies a Medic towing a standing patient sidesteps them via `api_drag` in a 2-wide hallway,
-/// and walks cleanly over a lying/crit towed patient in a 1-wide corridor without stalling.
 /datum/unit_test/npc_med_pull_patient_sidestep_and_walkover/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -463,8 +438,6 @@
 	qdel(J2.body)
 	npc_test_clear(T, 5)
 
-/// Verifies recursive recipe resolution for Bicaridine, Kelotane, Cryoxadone (with/without
-/// catalysts), and refusal of Virology / non-dispensable recipes (`VACCINE`, `VIRUSFOOD`).
 /datum/unit_test/npc_med_pill_inputs_from_recipes/start()
 	var/obj/machinery/chem_dispenser/CD = new(null)
 	var/list/disp = CD.dispensable_reagents.Copy()
@@ -486,8 +459,6 @@
 	TEST_ASSERT_EQUAL(npc_med_plan_recipe(VACCINE, disp, NPC_MED_PILL_BATCH_VOLUME, TRUE), null, "VACCINE must never resolve")
 	TEST_ASSERT_EQUAL(npc_med_plan_recipe(VIRUSFOOD, disp, NPC_MED_PILL_BATCH_VOLUME, TRUE), null, "VIRUSFOOD needs non-dispensable milk")
 
-/// Verifies `MED_STATE_PILL_PREP` -> `DISPENSE` -> `MIX` loads the beaker into `chem_master`
-/// and fills its buffer with reacted `BICARIDINE` without creating any pills yet.
 /datum/unit_test/npc_med_pill_buffer_ready/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -528,8 +499,6 @@
 	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
 
-/// Verifies `MED_STATE_PILL_MAKE` creates pills of `NPC_MED_PILL_UNITS` each with the
-/// client-less default name (`[master reagent] (5 units) pill`).
 /datum/unit_test/npc_med_pill_defaults_clientless/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -562,7 +531,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Verifies `chem_master/npc_act` enforces `npc_act_gate` and executes `eject` / `createpill_multiple`.
 /datum/unit_test/npc_med_npc_act_bridge/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -594,8 +562,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Verifies `MED_STATE_PILL_GATHER` -> `MED_STATE_PILL_DELIVER` sweeps pills into `bag/chem`
-/// and empties them onto `pill_table`.
 /datum/unit_test/npc_med_pill_collect_and_deliver/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -633,8 +599,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Verifies `npc_med_find_machine` discovers non-processing machines via `all_machines`
-/// (`PROCESS_KILL`ed `chem_master`) and skips non-medical subtypes (`condimaster`, `booze_dispenser`).
 /datum/unit_test/npc_med_discovers_nonprocessing_chemmaster/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -668,8 +632,6 @@
 	npc_test_restore(rec, chem_area)
 	npc_test_clear(T, 5)
 
-/// Verifies Cryomix recipes (`DEXALIN`, `CRYOXADONE`, `CLONEXADONE`), plasma catalyst
-/// requirement (0 Dexalin without plasma), and real beaker reactions.
 /datum/unit_test/npc_med_cryomix_recipe/start()
 	var/obj/machinery/chem_dispenser/CD = new(null)
 	var/list/disp = CD.dispensable_reagents.Copy()
@@ -706,8 +668,6 @@
 	TEST_ASSERT_EQUAL(B.reagents.get_reagent_amount(CLONEXADONE), 20, "Cryoxadone + sodium + plasma catalyst must yield Clonexadone")
 	qdel(B)
 
-/// Verifies `MED_STATE_CRYO_PREP` -> `GRIND` -> `DISPENSE` -> `MIX` -> `LOAD` grinds a plasma
-/// sheet, synthesizes pure `CRYOXADONE` (0 `PLASMA`), loads `cryo_cell`, and turns it on.
 /datum/unit_test/npc_med_cryo_stock_from_plasma_sheet/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -768,7 +728,6 @@
 	npc_test_restore(rec, med_area)
 	npc_test_clear(T, 5)
 
-/// Verifies `MED_STATE_CRYO_ON` refuses to start a warm cryo cell (`air_contents.temperature > T0C`).
 /datum/unit_test/npc_med_cryo_refuses_warm_cell/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -802,7 +761,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Verifies `MED_STATE_CRYO_ON` never ejects an unhealed patient and never loops eject while `ejecting == 1`.
 /datum/unit_test/npc_med_cryo_never_early_ejects/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -844,7 +802,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Verifies `MED_STATE_CRYO_ON` ejects a healed patient with a single `ejectOccupant` call.
 /datum/unit_test/npc_med_cryo_eject_when_healed/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -878,8 +835,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Verifies surgery surface rule (§7.5 Decision): only `/obj/machinery/optable` and
-/// `/obj/structure/bed/roller/surgery` are accepted; plain floor, plain table, and plain roller are refused.
 /datum/unit_test/npc_med_surgery_requires_surface/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -918,8 +873,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Verifies the data-driven surgery planner selects `internal/fix_organ` with advanced bruise
-/// pack on an incised chest, repairs the organ, and closes/cauterizes; also repairs a broken arm.
 /datum/unit_test/npc_med_surgery_step_from_data/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -964,7 +917,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Verifies moving the patient off the optable mid-step aborts `do_mob` with no `end_step` effect.
 /datum/unit_test/npc_med_surgery_aborts_on_move/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1010,8 +962,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Verifies `body.zone_sel.selecting` targets the injured limb (`LIMB_LEFT_LEG`) and leaves
-/// healthy limbs (`LIMB_CHEST`) untouched.
 /datum/unit_test/npc_med_surgery_zone/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1052,7 +1002,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Verifies `scan_mob` and `npc_med_corpse_clonable_state` refuse a corpse with no mind.
 /datum/unit_test/npc_med_clone_refuses_no_mind/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1073,7 +1022,6 @@
 	qdel(CC)
 	npc_test_clear(T, 5)
 
-/// Verifies `scan_mob` refuses a corpse with a mind but no client (`computer/cloning.dm:455`).
 /datum/unit_test/npc_med_clone_refuses_no_client/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1095,8 +1043,6 @@
 	qdel(CC)
 	npc_test_clear(T, 5)
 
-/// Verifies `MED_STATE_CLONE_START` refuses to clone when pod `biomass < NPC_MED_CLONE_BIOMASS`,
-/// warns once, never feeds meat, and routes the corpse to `MED_STATE_MORGUE`.
 /datum/unit_test/npc_med_clone_needs_biomass/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1144,8 +1090,6 @@
 	npc_test_restore(rec, gen_area)
 	npc_test_clear(T, 5)
 
-/// Verifies `MED_STATE_CLONE_SCAN` retries `NPC_MED_CLONE_RETRY_LIMIT` times for a clientless
-/// corpse with a mind, warns once, then ejects and stores the corpse in a morgue tray.
 /datum/unit_test/npc_med_clone_retry_then_morgue/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1203,9 +1147,6 @@
 	npc_test_restore(rec, med_area)
 	npc_test_clear(T, 5)
 
-/// Verifies `npc_med_morgue_stand_turf` never returns the tile the tray slides onto (a unit there
-/// makes `open_up()` delete the tray), prefers a straight side, and falls back to a diagonal in a
-/// stacked morgue column where the tray tile is the only cardinal neighbour.
 /datum/unit_test/npc_med_morgue_stand_avoids_tray/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1252,8 +1193,6 @@
 	npc_test_restore(rec)
 	npc_test_clear(T, 5)
 
-/// Verifies `MED_STATE_CLONE_WAIT` never early-ejects a locked/working pod, and transitions
-/// to `MED_STATE_POST_CLONE` + prods the newly ejected clone with `revivalprod`.
 /datum/unit_test/npc_med_clone_never_early_ejects/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)

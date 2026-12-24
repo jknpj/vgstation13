@@ -1,6 +1,3 @@
-/// One cardinal A* search that can be advanced across subsystem fires: a binary heap with
-/// a position index, a per-search crossing cache, and ties broken toward the node that has
-/// travelled further.
 /datum/npc_search
 	var/atom/movable/mover
 	var/mob/opener
@@ -9,28 +6,19 @@
 	var/mobs_block = FALSE
 	var/turf/exclude
 	var/max_nodes = NPC_PATH_NODE_LIMIT
-	/// Heuristic weight; above 1 trades a slightly longer route for far fewer nodes.
 	var/weight = 1
-	/// Rock tiles a route may dig; 0 is walk-only (every long search). Set only for a mover that holds a
-	/// drill, and then the search is confined to the padded box around start and goal (design 2.4).
-	/// The dig count is label-setting: a cheaper path with more digs can shadow one with fewer. The cap
-	/// is a safety bound, not an optimisation target, and walking first (plan_route) covers the common case.
+	/// Rock tiles a route may dig; 0 is walk-only (every long search).
 	var/dig_cap = 0
 	var/obj/item/weapon/pickaxe/drill = null
 	var/min_x = 0
 	var/max_x = 0
 	var/min_y = 0
 	var/max_y = 0
-	/// Rock tiles dug on the best path to each turf.
 	var/list/dug = list()
 	var/expanded = 0
-	/// advance() calls that did work (for the long-search log line).
 	var/slices = 0
-	/// TRUE when at least one unvisited statically-walkable tile sat behind a transient movable
-	/// (loose box or mob) on the search frontier. A miss that hit a frontier movable does not
-	/// prove a static disconnected component.
+	/// A miss that hit a frontier movable does not prove a static disconnected component.
 	var/blocked_by_movable = FALSE
-	/// Candidate turfs blocked by a transient movable during this search, checked on miss.
 	var/list/movable_blocks = null
 	var/done = FALSE
 	/// The route (excluding the start), or null when there is none.
@@ -149,9 +137,7 @@
 	closed[top] = TRUE
 	return top
 
-/// Cardinal crossing class, cached per destination: NPC_STEP_BLOCKED, NPC_STEP_WALK, or
-/// NPC_STEP_DIG (rock the drill opens, only in a dig search). A tile holding an ore box is
-/// not cached: whether it can be pushed depends on the direction of the step.
+/// Cardinal crossing class, cached per destination: NPC_STEP_BLOCKED, NPC_STEP_WALK, or NPC_STEP_DIG.
 /datum/npc_search/proc/can_pass(var/turf/cur, var/turf/next)
 	var/cached = pass[next]
 	if(!isnull(cached))
@@ -178,14 +164,11 @@
 	if(!(locate(/obj/structure/ore_box) in next))
 		pass[next] = .
 
-/// Extra search cost, in walked tiles, of digging one rock: the drill's dig (a floor of the rock's own
-/// minimum, `mine_turfs.dm:347`), the settle after the bump and the think the walk waits to resume.
+/// Extra search cost, in walked tiles, of digging one rock.
 /datum/npc_search/proc/dig_step_cost(var/turf/unsimulated/mineral/rock)
 	var/ds = max(MINE_DURATION * drill.toolspeed, rock.minimum_mine_time) + NPC_OBSTACLE_SETTLE * world.tick_lag + NPC_THINK_WAIT
 	return ceil(ds / NPC_WALK_DS_PER_TILE)
 
-/// Expands up to `budget` nodes. TRUE when finished (`result` holds the route or null),
-/// FALSE when it needs another call. With `check_tick`, it also stops when the tick is full.
 /datum/npc_search/proc/advance(var/budget, var/check_tick = FALSE)
 	if(done)
 		return TRUE
@@ -250,7 +233,6 @@
 /proc/npc_new_long_search(var/atom/movable/mover, var/turf/goal, var/mob/opener = null, var/turf/exclude = null)
 	return new /datum/npc_search(mover, goal, NPC_LONG_SEARCH_NODES, opener, FALSE, exclude, null, NPC_LONG_SEARCH_WEIGHT)
 
-/// Runs a long search to completion outside a subsystem tick, yielding between slices.
 /proc/npc_search_path_blocking(var/atom/movable/mover, var/turf/goal, var/mob/opener = null, var/turf/exclude = null)
 	var/datum/npc_search/S = npc_new_long_search(mover, goal, opener, exclude)
 	while(!S.advance(NPC_SEARCH_NODES_PER_FIRE, TRUE))

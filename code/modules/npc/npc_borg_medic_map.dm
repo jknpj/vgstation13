@@ -1,11 +1,4 @@
-/*
-	Medic Automaton map discovery and hard virology exclusion.
-
-	Pure type-based lookups over areas, machines, blood containers, and patients; never
-	hardcodes coordinates or map names. Virology is excluded everywhere through one shared
-	denylist (`/area/medical/virology*`, `/obj/machinery/disease2`, virus dishes, vials,
-	antibody scanners, `VACCINE`, and infected blood).
-*/
+// Pure type-based lookups over areas, machines, blood containers, and patients; never hardcodes coordinates or map names.
 
 // `NPC_MED_CLONE_BIOMASS` is the game's `CLONE_BIOMASS`, a define of `code/modules/medical/cloning.dm`.
 #ifndef CLONE_BIOMASS
@@ -16,11 +9,9 @@
 /proc/npc_med_forbidden_areas()
 	return list(/area/medical/virology, /area/medical/virology_break)
 
-/// TRUE when `A` is a forbidden virology area.
 /proc/npc_med_is_forbidden_area(var/area/A)
 	return A && is_type_in_list(A, npc_med_forbidden_areas()) ? TRUE : FALSE
 
-/// TRUE when a reagent holder carries a vaccine or virus-bearing blood.
 /proc/npc_med_reagents_have_virus(var/datum/reagents/R)
 	if(!R || !length(R.reagent_list))
 		return FALSE
@@ -33,7 +24,6 @@
 			return TRUE
 	return FALSE
 
-/// Hard target denylist: returns TRUE if `A` belongs to virology or carries viral material.
 /proc/npc_med_is_forbidden_atom(var/atom/A)
 	if(!A || A.gcDestroyed)
 		return TRUE
@@ -51,11 +41,9 @@
 		return TRUE
 	return FALSE
 
-/// TRUE when `A` is a non-virology medbay area.
 /proc/npc_med_is_medbay_area(var/area/A)
 	return A && istype(A, /area/medical) && !npc_med_is_forbidden_area(A) ? TRUE : FALSE
 
-/// Blood compatibility check using the recipient's type and `NPC_MED_UNIVERSAL_DONOR` ("O-").
 /proc/npc_med_blood_compatible(var/donor_type, var/recipient_type)
 	if(!istext(donor_type) || !length(donor_type) || !istext(recipient_type) || !length(recipient_type))
 		return FALSE
@@ -78,7 +66,6 @@
 			return FALSE
 	return TRUE
 
-/// Nearest open walkable non-door floor turf inside non-virology Medbay on `z` (falling back to first free floor).
 /proc/npc_med_find_home_turf(var/z)
 	if(!z)
 		return null
@@ -97,7 +84,6 @@
 					fallback = T
 	return fallback
 
-/// Nearest walkable, non-forbidden `Adjacent()` tile to interact with `target` (preferring same area).
 /proc/npc_med_standable_for(var/atom/target, var/atom/from = null)
 	if(!target)
 		return null
@@ -126,12 +112,7 @@ var/global/list/npc_med_machine_index = null
 var/global/npc_med_machine_index_stamp = null
 var/global/npc_med_machine_index_time = 0
 
-/// Every machine of a type a medic uses that stands in non-virology Medbay. `all_machines` holds
-/// every pipe on the station: walking it once per machine type, per unit, per resolve is what made
-/// a resolve cost hundreds of milliseconds. Only the Medbay areas are walked, once for all medics,
-/// and again when `all_machines` changes (machines are appended on creation, `machinery.dm:174`,
-/// so its length and newest entry tell) or after `NPC_MED_MACHINE_CACHE_TIME`, which is also when
-/// a machine wheeled into Medbay is noticed. Entries can be stale; the finders check each one.
+/// `all_machines` holds every pipe on the station, so it is walked once for all machine types, not once for each.
 /proc/npc_med_machines()
 	var/count = length(all_machines)
 	var/stamp = count ? "[count]/\ref[all_machines[count]]" : "0"
@@ -168,7 +149,6 @@ var/global/npc_med_machine_index_time = 0
 	npc_med_machine_index_time = world.time
 	return found
 
-/// Nearest powered, non-forbidden, reachable machine of `machine_type` inside non-virology Medbay on `z`.
 /proc/npc_med_find_machine(var/machine_type, var/z, var/turf/from_turf = null, var/datum/npc_borg_brain/B = null, var/skip_mancrowave = TRUE)
 	if(!machine_type || !z)
 		return null
@@ -216,9 +196,7 @@ var/global/npc_med_machine_index_time = 0
 				break
 		if(!inserted)
 			ranked.Add(C)
-	// Walking distance refines the straight-line order only inside the unit's per-think path
-	// budget: a resolve asks for several machine types, and a search per candidate per type in
-	// one think is what the budget exists to prevent. Out of budget, the nearest candidate stands.
+	// Walking distance refines the straight-line order only inside the unit's per-think path budget.
 	var/obj/machinery/best = null
 	var/best_len = NPC_UNREACHABLE_DISTANCE
 	var/limit = min(length(ranked), NPC_MED_ENDPOINT_CANDIDATES)
@@ -234,7 +212,6 @@ var/global/npc_med_machine_index_time = 0
 			best = M
 	return best || ranked[1]
 
-/// Nearest non-forbidden, unclaimed IV drip in non-virology Medbay on `z`.
 /proc/npc_med_find_iv_drip(var/z, var/turf/near = null, var/datum/npc_borg_brain/B = null, var/mob/living/carbon/human/patient = null)
 	if(!z)
 		return null
@@ -257,8 +234,6 @@ var/global/npc_med_machine_index_time = 0
 			best = IV
 	return best
 
-/// Nearest reachable, compatible, virus-free blood pack or beaker in non-virology Medbay within
-/// `NPC_MED_BLOOD_SCAN_RADIUS`. The radius alone reaches through walls into other departments.
 /proc/npc_med_find_blood_container(var/mob/living/carbon/human/H, var/turf/near, var/z, var/datum/npc_borg_brain/B = null)
 	if(!istype(H) || !near || !z)
 		return null
@@ -291,7 +266,6 @@ var/global/npc_med_machine_index_time = 0
 		return FALSE
 	return TRUE
 
-/// First external limb on `H` with an unbandaged brute/cut wound.
 /proc/npc_med_find_bandagable_limb(var/mob/living/carbon/human/H)
 	if(!istype(H) || !length(H.organs))
 		return null
@@ -303,7 +277,6 @@ var/global/npc_med_machine_index_time = 0
 				return O
 	return null
 
-/// First external limb on `H` with an unsalved burn wound.
 /proc/npc_med_find_salvable_limb(var/mob/living/carbon/human/H)
 	if(!istype(H) || !length(H.organs))
 		return null
@@ -315,7 +288,6 @@ var/global/npc_med_machine_index_time = 0
 				return O
 	return null
 
-/// First broken, unsplinted external limb on `H`.
 /proc/npc_med_find_splintable_limb(var/mob/living/carbon/human/H)
 	if(!istype(H) || !length(H.organs))
 		return null
@@ -326,7 +298,6 @@ var/global/npc_med_machine_index_time = 0
 			return O
 	return null
 
-/// Total treatable damage across brute, burn, toxin, and oxygen.
 /proc/npc_med_total_damage(var/mob/living/carbon/human/H)
 	if(!istype(H))
 		return 0
@@ -354,9 +325,7 @@ var/global/npc_med_machine_index_time = 0
 		return TRUE
 	return FALSE
 
-/// TRUE when `H` may be taken to and put into a machine (sleeper, cryo cell): unconscious, in
-/// critical condition, lying down, or already inside one. Somebody up and about in Medbay, a doctor with a scratch included,
-/// is treated where they stand and never grabbed.
+/// TRUE when `H` may be taken to and put into a machine: unconscious, in critical condition, lying down, or already inside one.
 /proc/npc_med_patient_can_be_moved(var/mob/living/carbon/human/H)
 	if(!istype(H))
 		return FALSE
@@ -364,7 +333,6 @@ var/global/npc_med_machine_index_time = 0
 		return TRUE
 	return istype(H.loc, /obj/machinery) ? TRUE : FALSE
 
-/// Highest-priority unclaimed alive patient in non-virology Medbay on `z` (CRIT first, then total damage).
 /proc/npc_med_find_patient(var/z, var/datum/npc_borg_brain/B = null, var/mob/living/carbon/human/current = null, var/list/deferred = null)
 	if(!z)
 		return null
@@ -399,18 +367,12 @@ var/global/npc_med_machine_index_time = 0
 			best_dmg = dmg
 	return best
 
-/*
-	Phase 2: Recipe walker, beaker/table discovery, and pill stock counting.
-*/
-
-/// Standard pill medicines stocked by the Medic Automaton (`design.md` §7.4).
 /proc/npc_med_pill_targets()
 	return list(BICARIDINE, KELOTANE, ANTI_TOXIN, TRICORDRAZINE)
 
 var/global/list/npc_med_reactions_by_result = null
 
-/// Lazily indexes `/datum/chemical_reaction` by `result`, excluding heated, container-locked,
-/// cold-only, or virology-related reactions.
+/// Lazily indexes `/datum/chemical_reaction` by `result`, excluding heated, container-locked, cold-only, or virology-related reactions.
 /proc/npc_med_get_reactions_for(var/reagent_id)
 	if(!reagent_id || reagent_id == VACCINE)
 		return null
@@ -429,7 +391,6 @@ var/global/list/npc_med_reactions_by_result = null
 					npc_med_reactions_by_result[D.result] += D
 	return npc_med_reactions_by_result[reagent_id]
 
-/// Recursively resolves `units` of `reagent_id` into `dispensable` inputs and `catalysts_out`.
 /proc/_npc_med_resolve_steps(var/reagent_id, var/units, var/list/dispensable, var/depth, var/list/visited, var/list/steps_out, var/list/catalysts_out, var/allow_catalysts = FALSE)
 	if(!reagent_id || reagent_id == VACCINE || depth > NPC_MED_RECIPE_DEPTH || (reagent_id in visited))
 		return FALSE
@@ -486,9 +447,7 @@ var/global/list/npc_med_reactions_by_result = null
 			return TRUE
 	return FALSE
 
-/// Plans a clean integer-scaled dispenser sequence for `target_id` up to `max_volume`, or null.
-/// With `yield_unit` the batch is the largest whose yield is a whole number of that unit (the pill
-/// size), so that the ChemMaster, which divides its buffer evenly, makes pills of exactly that size.
+/// With `yield_unit` the batch is the largest whose yield is a whole number of that unit, so that the ChemMaster.
 /proc/npc_med_plan_recipe(var/target_id, var/list/dispensable, var/max_volume = NPC_MED_PILL_BATCH_VOLUME, var/allow_catalysts = FALSE, var/yield_unit = 0)
 	if(!target_id || !islist(dispensable) || !length(dispensable))
 		return null
@@ -538,7 +497,6 @@ var/global/list/npc_med_reactions_by_result = null
 			total -= chunk
 	return list("target" = target_id, "steps" = steps, "inputs" = inputs, "catalysts" = catalysts, "yield" = base_yield * mult)
 
-/// TRUE when `B` is a non-vial, open, small-or-smaller glass beaker outside Virology.
 /proc/npc_med_beaker_usable(var/obj/item/weapon/reagent_containers/glass/beaker/B)
 	if(!istype(B) || B.gcDestroyed || B.w_class > NPC_MED_PILL_CONTAINER_W || !B.is_open_container())
 		return FALSE
@@ -547,8 +505,6 @@ var/global/list/npc_med_reactions_by_result = null
 	return TRUE
 
 /// TRUE when `B` is usable and verified empty: the only state in which a batch may start in it.
-/// A beaker with anything in it is somebody's chemistry, and whatever it holds would end up in
-/// the pills or the cryo cell.
 /proc/npc_med_beaker_empty(var/obj/item/weapon/reagent_containers/glass/beaker/B)
 	if(!npc_med_beaker_usable(B))
 		return FALSE
@@ -563,9 +519,7 @@ var/global/list/npc_med_reactions_by_result = null
 			return FALSE
 	return TRUE
 
-/// Nearest reachable, unclaimed, verified-empty usable beaker in non-virology Medbay on `z`
-/// (largest volume first). The radius alone reaches through walls: the nearest empty beaker may be
-/// in the R&D lab next door, and that one is not the medic's to take.
+/// The radius alone reaches through walls: the nearest empty beaker may be in the R&D lab next door.
 /proc/npc_med_find_beaker(var/z, var/turf/near, var/datum/npc_borg_brain/B = null)
 	if(!z || !near)
 		return null
@@ -587,7 +541,6 @@ var/global/list/npc_med_reactions_by_result = null
 			best_vol = BK.volume
 	return best
 
-/// Nearest reachable `/obj/structure/table` in non-virology Medbay on `z`.
 /proc/npc_med_find_pill_table(var/z, var/turf/near = null, var/datum/npc_borg_brain/B = null)
 	if(!z)
 		return null
@@ -604,7 +557,6 @@ var/global/list/npc_med_reactions_by_result = null
 			best = TB
 	return best
 
-/// Adds one to `counts[id]` for every id in `counts` that pill `P` contains.
 /proc/_npc_med_tally_pill(var/obj/item/weapon/reagent_containers/pill/P, var/list/counts)
 	if(!P || P.gcDestroyed || !P.reagents)
 		return
@@ -612,9 +564,7 @@ var/global/list/npc_med_reactions_by_result = null
 		if(P.reagents.has_reagent(id))
 			counts[id]++
 
-/// Counts, for every reagent in `reagent_ids` at once, the pills containing it near `anchor`, in
-/// `bag`, and in `CM?.loaded_pill_bottle`. One pass over the area for all reagents: the stock check
-/// used to scan the same block twice per reagent.
+/// Counts, for every reagent in `reagent_ids` at once, the pills containing it near `anchor`, in `bag`.
 /proc/npc_med_count_pills_by_reagent(var/list/reagent_ids, var/z, var/turf/anchor, var/obj/item/weapon/storage/bag/chem/bag = null, var/obj/machinery/chem_master/CM = null)
 	var/list/counts = list()
 	for(var/id in reagent_ids)
@@ -638,18 +588,12 @@ var/global/list/npc_med_reactions_by_result = null
 			_npc_med_tally_pill(P, counts)
 	return counts
 
-/// Counts pills containing `reagent_id` near `anchor`, in `bag`, and in `CM?.loaded_pill_bottle`.
 /proc/npc_med_count_pills(var/reagent_id, var/z, var/turf/anchor, var/obj/item/weapon/storage/bag/chem/bag = null, var/obj/machinery/chem_master/CM = null)
 	if(!reagent_id)
 		return 0
 	var/list/counts = npc_med_count_pills_by_reagent(list(reagent_id), z, anchor, bag, CM)
 	return counts[reagent_id]
 
-/*
-	Phase 3: Cryo cell and plasma catalyst discovery.
-*/
-
-/// TRUE when `C` is powered, plumbed, has enough gas moles, and is cold (`<= T0C`).
 /proc/npc_med_cryo_is_cold(var/obj/machinery/atmospherics/unary/cryo_cell/C)
 	if(!C || C.gcDestroyed || (C.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
 		return FALSE
@@ -661,19 +605,16 @@ var/global/list/npc_med_reactions_by_result = null
 		return FALSE
 	return TRUE
 
-/// Total cryomix (`CRYOXADONE` + `CLONEXADONE`) currently inside `C.beaker`.
 /proc/npc_med_cryo_mix_volume(var/obj/machinery/atmospherics/unary/cryo_cell/C)
 	if(!C || C.gcDestroyed || !C.beaker || C.beaker.gcDestroyed || !C.beaker.reagents)
 		return 0
 	return C.beaker.reagents.get_reagent_amount(CRYOXADONE) + C.beaker.reagents.get_reagent_amount(CLONEXADONE)
 
-/// TRUE when `C` is powered, plumbed, and its beaker is missing or below `NPC_MED_CRYO_LOW_VOLUME`.
 /proc/npc_med_cryo_needs_stock(var/obj/machinery/atmospherics/unary/cryo_cell/C)
 	if(!C || C.gcDestroyed || (C.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || !C.node1)
 		return FALSE
 	return (npc_med_cryo_mix_volume(C) < NPC_MED_CRYO_LOW_VOLUME) ? TRUE : FALSE
 
-/// Nearest powered, non-forbidden, reachable cryo cell in non-virology Medbay on `z`.
 /proc/npc_med_find_cryo_cell(var/z, var/turf/from_turf = null, var/datum/npc_borg_brain/B = null, var/mob/living/carbon/human/patient = null)
 	if(!z)
 		return null
@@ -726,7 +667,6 @@ var/global/list/npc_med_reactions_by_result = null
 			best_stocked = is_stocked
 	return best
 
-/// Nearest unclaimed, reachable plasma sheet stack in non-virology Medbay within `NPC_MED_BEAKER_SCAN_RADIUS`.
 /proc/npc_med_find_plasma_sheet(var/z, var/turf/near, var/datum/npc_borg_brain/B = null)
 	if(!z || !near)
 		return null
@@ -746,8 +686,7 @@ var/global/list/npc_med_reactions_by_result = null
 			best = P
 	return best
 
-/// Nearest unclaimed, reachable usable beaker holding at least `NPC_MED_CRYO_PLASMA_CATALYST` units of
-/// plasma and nothing else (a catalyst source whose whole contents are verified).
+/// Nearest unclaimed, reachable usable beaker holding at least `NPC_MED_CRYO_PLASMA_CATALYST` units of plasma and nothing else.
 /proc/npc_med_find_plasma_beaker(var/z, var/turf/near, var/datum/npc_borg_brain/B = null)
 	if(!z || !near)
 		return null
@@ -771,12 +710,7 @@ var/global/list/npc_med_reactions_by_result = null
 			best = BK
 	return best
 
-/*
-	Phase 4: Surgery surface discovery and data-driven step planner.
-*/
-
-/// TRUE when `H` is lying on `/obj/machinery/optable` or `/obj/structure/bed/roller/surgery`
-/// (100% surface rule, never plain tables or plain rollers).
+/// TRUE when `H` is lying on `/obj/machinery/optable` or `/obj/structure/bed/roller/surgery`.
 /proc/npc_med_on_surgery_surface(var/mob/living/carbon/human/H)
 	if(!istype(H) || H.gcDestroyed || !H.lying || !isturf(H.loc))
 		return FALSE
@@ -792,8 +726,7 @@ var/global/list/npc_med_reactions_by_result = null
 		return FALSE
 	return (H.stat != CONSCIOUS || H.sleeping > 0 || !H.feels_pain()) ? TRUE : FALSE
 
-/// Nearest reachable `/obj/machinery/optable` (preferring `/area/medical/surgery`, never morgue
-/// first) or `/obj/structure/bed/roller/surgery` fallback in non-virology Medbay on `z`.
+/// Prefers a table in `/area/medical/surgery`, never one in the morgue first; a surgery roller is the fallback.
 /proc/npc_med_find_optable(var/z, var/turf/from_turf = null, var/datum/npc_borg_brain/B = null, var/mob/living/carbon/human/patient = null)
 	if(!z)
 		return null
@@ -850,7 +783,6 @@ var/global/list/npc_med_reactions_by_result = null
 			best_bed = SB
 	return best_bed
 
-/// TRUE when external limb `O` contains at least one damaged organic internal organ.
 /proc/npc_med_limb_has_damaged_organ(var/datum/organ/external/O)
 	if(!istype(O) || !length(O.internal_organs))
 		return FALSE
@@ -866,7 +798,6 @@ var/global/list/npc_med_reactions_by_result = null
 					return TRUE
 	return FALSE
 
-/// TRUE when external limb `O` has an internal bleeding wound.
 /proc/npc_med_limb_has_internal_bleed(var/datum/organ/external/O)
 	if(!istype(O) || !length(O.wounds))
 		return FALSE
@@ -875,7 +806,6 @@ var/global/list/npc_med_reactions_by_result = null
 			return TRUE
 	return FALSE
 
-/// TRUE when external limb `O` holds an embedded/hidden foreign object (non-implant).
 /proc/npc_med_limb_has_embedded(var/datum/organ/external/O)
 	if(!istype(O))
 		return FALSE
@@ -886,7 +816,6 @@ var/global/list/npc_med_reactions_by_result = null
 			return TRUE
 	return FALSE
 
-/// TRUE when external limb `O` is surgically accessible (ignoring `O.open`) and needs surgery.
 /proc/npc_med_limb_needs_surgery(var/mob/living/carbon/human/H, var/datum/organ/external/O)
 	if(!istype(H) || !istype(O) || (O.status & (ORGAN_ROBOT | ORGAN_PEG | ORGAN_DESTROYED)))
 		return FALSE
@@ -901,8 +830,6 @@ var/global/list/npc_med_reactions_by_result = null
 		return TRUE
 	return FALSE
 
-/// Highest-priority operable external limb on `H` (open incisions first, then internal bleed,
-/// damaged internal organ, broken bone, embedded foreign object).
 /proc/npc_med_find_surgery_limb(var/mob/living/carbon/human/H)
 	if(!istype(H) || !length(H.organs))
 		return null
@@ -925,7 +852,6 @@ var/global/list/npc_med_reactions_by_result = null
 			best_prio = prio
 	return best
 
-/// Compact deterministic state signature for `zone_name` to detect whether a surgical step changed state.
 /proc/npc_med_limb_surgery_sig(var/mob/living/carbon/human/H, var/zone_name)
 	if(!istype(H) || !zone_name)
 		return ""
@@ -942,15 +868,13 @@ var/global/list/npc_med_reactions_by_result = null
 		emb++
 	return "[O.open]|[O.stage]|[!!(O.status & ORGAN_BROKEN)]|[has_int_dmg]|[int_wounds]|[emb]|[O.cavity]"
 
-/// TRUE when `zone_name` on `H` has `ORGAN_BLEEDING` set.
 /proc/npc_med_limb_is_bleeding(var/mob/living/carbon/human/H, var/zone_name)
 	if(!istype(H) || !zone_name)
 		return FALSE
 	var/datum/organ/external/O = H.get_organ(zone_name)
 	return (O && (O.status & ORGAN_BLEEDING)) ? TRUE : FALSE
 
-/// Returns the first non-prompting `/datum/surgery_step` in `surgery_steps` that `do_surgery()`
-/// would select for `(tool, zone_name)` on `H`, or null if none / prompting.
+/// The step `do_surgery()` would select for `(tool, zone_name)` on `H`; null when there is none or it would prompt.
 /proc/npc_med_first_safe_step(var/mob/living/silicon/robot/U, var/mob/living/carbon/human/H, var/zone_name, var/obj/item/tool)
 	if(!U || !H || !zone_name || !tool)
 		return null
@@ -963,8 +887,6 @@ var/global/list/npc_med_reactions_by_result = null
 			return S
 	return null
 
-/// Walks `surgery_steps` in priority order for `allowed_types` and picks the highest-quality
-/// available module tool on `U` that `do_surgery()` will dispatch to that exact step.
 /proc/_npc_med_pick_step_in_types(var/mob/living/silicon/robot/U, var/mob/living/carbon/human/H, var/zone_name, var/list/allowed_types)
 	if(!U || !U.module || !length(U.module.modules) || !H || !zone_name || !length(allowed_types))
 		return null
@@ -995,8 +917,6 @@ var/global/list/npc_med_reactions_by_result = null
 			return list("step" = S, "tool" = best_tool, "zone" = zone_name)
 	return null
 
-/// Data-driven surgical step planner (`design.md` §7.5): queries `surgery_steps` + `can_use()`
-/// + `tool_quality()` to choose the next safe restorative step for `zone_name`, or null.
 /proc/npc_med_plan_surgery_step(var/mob/living/silicon/robot/U, var/mob/living/carbon/human/H, var/zone_name, var/closing_only = FALSE)
 	if(!istype(U) || !istype(H) || !zone_name)
 		return null
@@ -1057,10 +977,6 @@ var/global/list/npc_med_reactions_by_result = null
 
 	return null
 
-/*
-	Phase 5: Cloning and morgue discovery + read-only eligibility checks.
-*/
-
 /// Read-only mirror of `computer/cloning.dm:415-462` eligibility checks (never decides or forces).
 /proc/npc_med_corpse_clonable_state(var/mob/living/carbon/human/H)
 	if(!istype(H) || H.gcDestroyed || H.stat != DEAD || !H.dna || ismanifested(H))
@@ -1071,10 +987,7 @@ var/global/list/npc_med_reactions_by_result = null
 		return NPC_MED_CORPSE_NO_CLIENT
 	return NPC_MED_CORPSE_READY
 
-/// Read-only mirror of the first refusals of `growclone` (`cloning.dm:196-204`), for the record of
-/// a corpse the unit is handling: the record's mind exists, it is that corpse's mind, and it is not
-/// in a living body. The pod still decides; this only keeps the unit from asking for a clone the
-/// game is certain to refuse.
+/// Read-only mirror of the first refusals of `growclone` (`cloning.dm:196-204`), for the record of a corpse the unit is handling.
 /proc/npc_med_record_clonable(var/datum/dna2/record/R, var/mob/living/carbon/human/corpse)
 	if(!istype(R) || !R.ckey || !istype(corpse) || corpse.gcDestroyed || corpse.stat != DEAD)
 		return FALSE
@@ -1085,7 +998,6 @@ var/global/list/npc_med_reactions_by_result = null
 		return FALSE
 	return TRUE
 
-/// Nearest powered, reachable `/obj/machinery/computer/cloning` in non-virology Medbay on `z`.
 /proc/npc_med_find_cloning_console(var/z, var/turf/from_turf = null, var/datum/npc_borg_brain/B = null)
 	if(!z)
 		return null
@@ -1121,7 +1033,6 @@ var/global/list/npc_med_reactions_by_result = null
 			best_linked = linked
 	return best
 
-/// First powered, non-forbidden, standable `/obj/machinery/dna_scannernew` linked to `C`.
 /proc/npc_med_find_clone_scanner(var/obj/machinery/computer/cloning/C, var/mob/living/carbon/human/corpse = null)
 	if(!istype(C) || C.gcDestroyed)
 		return null
@@ -1139,7 +1050,6 @@ var/global/list/npc_med_reactions_by_result = null
 		return S
 	return null
 
-/// First powered, non-forbidden `/obj/machinery/cloning/clonepod` linked to `C`.
 /proc/npc_med_find_clone_pod(var/obj/machinery/computer/cloning/C, var/require_biomass = FALSE, var/require_empty = FALSE)
 	if(!istype(C) || C.gcDestroyed)
 		return null
@@ -1157,7 +1067,6 @@ var/global/list/npc_med_reactions_by_result = null
 		return P
 	return null
 
-/// First non-forbidden `/obj/machinery/cloning/clonepod` linked to `C` with an active cycle.
 /proc/npc_med_find_active_clone_pod(var/obj/machinery/computer/cloning/C)
 	if(!istype(C) || C.gcDestroyed)
 		return null
@@ -1168,11 +1077,7 @@ var/global/list/npc_med_reactions_by_result = null
 			return P
 	return null
 
-/// Where a unit stands to open morgue `M`: an `Adjacent()` walkable tile around it that is NOT
-/// the tile its tray slides onto. `open_up()` (`morgue.dm:127-140`) steps the dense tray out and
-/// deletes it when the step is blocked, so a unit on that tile can never open the morgue.
-/// Diagonals count because in a stacked morgue column every free neighbour is a diagonal.
-/// Preference: same area as the morgue, then a straight (cardinal) side, then nearest to `from`.
+/// Where a unit stands to open morgue `M`: an `Adjacent()` walkable tile around it that is NOT the tile its tray slides onto.
 /proc/npc_med_morgue_stand_turf(var/obj/structure/morgue/M, var/atom/from = null)
 	if(!istype(M) || M.gcDestroyed)
 		return null
@@ -1207,7 +1112,6 @@ var/global/list/npc_med_reactions_by_result = null
 			best_straight = straight
 	return best
 
-/// Nearest empty, reachable `/obj/structure/morgue` outside Virology on `z`.
 /proc/npc_med_find_morgue(var/z, var/turf/from_turf = null, var/datum/npc_borg_brain/B = null, var/mob/living/carbon/human/corpse = null)
 	if(!z)
 		return null
@@ -1247,10 +1151,7 @@ var/global/list/npc_med_reactions_by_result = null
 			best_in_morgue = in_morgue
 	return best
 
-/// TRUE when somebody else is visibly dealing with corpse `H`, and the unit keeps its hands off:
-/// it is being pulled by anybody but `own_body`, is buckled to something, lies on an operating
-/// table or a surgery roller bed, or has an incision open. A doctor dragging a fresh corpse to the
-/// defibrillator, or taking the brain out of a husk, is not to be robbed of it.
+/// TRUE when somebody else is visibly dealing with corpse `H`, and the unit keeps its hands off.
 /proc/npc_med_corpse_in_use(var/mob/living/carbon/human/H, var/mob/own_body = null)
 	if(!istype(H))
 		return FALSE
@@ -1265,8 +1166,7 @@ var/global/list/npc_med_reactions_by_result = null
 			return TRUE
 	return FALSE
 
-/// Highest-priority unclaimed corpse outside Virology (not already in a morgue):
-/// `NPC_MED_CORPSE_READY` -> `NPC_MED_CORPSE_NO_CLIENT` -> `NPC_MED_CORPSE_INELIGIBLE`.
+/// Highest-priority unclaimed corpse outside Virology: `NPC_MED_CORPSE_READY` -> `NPC_MED_CORPSE_NO_CLIENT` -> `NPC_MED_CORPSE_INELIGIBLE`.
 /proc/npc_med_find_corpse(var/z, var/datum/npc_borg_brain/B = null, var/mob/living/carbon/human/current = null, var/obj/machinery/dna_scannernew/scanner = null)
 	if(!z)
 		return null

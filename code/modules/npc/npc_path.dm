@@ -1,24 +1,6 @@
-/*
-	NPC pathfinding.
+// One cardinal A* (`datum/npc_search`) for both layers: whole for local movement, sliced across subsystem fires for a long route.
 
-	One A* for both layers:
-
-	- `npc_find_path` is our own cardinal A* over turfs, bounded by a node budget and paid
-	  by us, for local movement and the short joins/repairs of a long route.
-	- The same search (`datum/npc_search`) runs the one long route a unit needs (robotics to
-	  the mining dock) sliced across subsystem fires: the queue keeps the search object and
-	  expands NPC_SEARCH_NODES_PER_FIRE nodes per fire (or until the tick is full).
-
-	Doors count as passable when the unit may open them, because walking opens them; the
-	per-search crossing cache keeps that check cheap.
-
-	The old engine pathfinder is gone: it ignored Cross() (plastic flaps) and supported a
-	single excluded turf, so a route with more than one such obstacle could never be fixed.
-*/
-
-/// First step of a route that the body cannot actually cross (its own Cross rules),
-/// or null when the whole path is walkable. A search ignores `Cross`, so a route
-/// through plastic flaps has to be rejected and re-searched with the tile excluded.
+/// First step of a route that the body cannot actually cross (its own Cross rules), or null when the whole path is walkable.
 /proc/npc_path_blocked_turf(var/atom/movable/mover, var/list/path)
 	if(!mover || !length(path))
 		return null
@@ -29,8 +11,6 @@
 		prev = step
 	return null
 
-/// Cardinal A* from the mover's turf to the goal turf. Returns a list of turfs (excluding
-/// the start) or null.
 /proc/npc_find_path(var/atom/movable/mover, var/turf/goal, var/max_nodes = NPC_PATH_NODE_LIMIT, var/mob/opener = null, var/mobs_block = FALSE, var/turf/exclude = null, var/turf/from = null)
 	if(!mover || !goal || (!from && !isturf(mover.loc)))
 		return null
@@ -46,8 +26,7 @@
 /proc/npc_heuristic(var/turf/a, var/turf/b)
 	return abs(a.x - b.x) + abs(a.y - b.y)
 
-/// A turf a unit could stand on: not dense, not space, no dense atom except a door it can
-/// open and other mobs.
+/// A turf a unit could stand on: not dense, not space, no dense atom except a door it can open and other mobs.
 /proc/npc_turf_walkable(var/turf/T)
 	if(!T || T.density)
 		return FALSE
@@ -63,8 +42,7 @@
 		return FALSE
 	return TRUE
 
-/// Nearest standable turf to a goal that is itself blocked (a wall sign, a poster, a
-/// machine): the unit walks next to it instead of into it.
+/// Nearest standable turf to a goal that is itself blocked: the unit walks next to it instead of into it.
 /proc/npc_standable_near(var/turf/goal)
 	if(npc_turf_walkable(goal))
 		return goal
@@ -74,7 +52,6 @@
 			return T
 	return null
 
-/// Nearest walkable cardinal neighbour of a goal, by distance to `from`.
 /proc/npc_nearest_standable(var/turf/goal, var/atom/from)
 	if(!goal)
 		return null
@@ -98,7 +75,6 @@
 			return FALSE
 	return TRUE
 
-/// TRUE when the mover has a drill it can use on asteroid rock (a mining unit's module).
 /proc/npc_can_dig(var/atom/movable/mover)
 	if(!istype(mover, /mob/living/silicon/robot/npc_unit))
 		return FALSE
@@ -109,15 +85,11 @@
 		return TRUE
 	return FALSE
 
-/// TRUE when a unit with a drill can open this turf: asteroid mineral the drill's attackby can
-/// break. Dangerous deposits (gibtonite detonates), the space-like and jungle variants, and the
-/// rock that seals the outpost into space are never diggable. Only a work route may cross it, at a
-/// search cost derived from the drill (npc_search `dig_step_cost`), so open routes stay preferred.
+/// Dangerous deposits, the space-like and jungle variants, and the rock that seals the outpost into space are never diggable.
 /proc/npc_turf_diggable(var/atom/movable/mover, var/turf/T)
 	return npc_rock_diggable(T) && npc_can_dig(mover)
 
-/// The rock half of `npc_turf_diggable`: a drill could open this tile. The dig search checks the
-/// mover's drill once, up front, and asks this per tile.
+/// The dig search checks the mover's drill once, up front, and asks this per tile.
 /proc/npc_rock_diggable(var/turf/T)
 	if(!T || !T.density || !istype(T, /turf/unsimulated/mineral))
 		return FALSE
@@ -125,9 +97,7 @@
 		return FALSE
 	return !npc_rock_seals_outpost(T)
 
-/// The crossing class of one step: NPC_STEP_BLOCKED, NPC_STEP_WALK, or NPC_STEP_DIG. Only the
-/// dig search uses NPC_STEP_DIG; every BFS helper, validator, repair, dock and line-approach
-/// check stays walk-only through npc_can_step. The mover must be able to drill for NPC_STEP_DIG.
+/// Only the dig search uses NPC_STEP_DIG; every BFS helper, validator, repair, dock and line-approach check stays walk-only through npc_can_step.
 /proc/npc_step_class(var/atom/movable/mover, var/turf/from, var/turf/dest)
 	if(!dest)
 		return NPC_STEP_BLOCKED
@@ -135,7 +105,6 @@
 		return NPC_STEP_DIG
 	return npc_can_step(mover, from, dest, mover, FALSE) ? NPC_STEP_WALK : NPC_STEP_BLOCKED
 
-/// Can the mover walk from one turf to the adjacent one?
 /proc/npc_can_step(var/atom/movable/mover, var/turf/origin, var/turf/dest, var/mob/opener = null, var/mobs_block = FALSE, var/turf/exclude = null)
 	if(!dest || dest == exclude)
 		return FALSE
@@ -151,8 +120,7 @@
 		var/mob/living/silicon/robot/npc_unit/U = mover
 		if(U.area_is_forbidden(dest))
 			return FALSE
-	// A diagonal step needs one of its two corner tiles open: the same corner rule that lets
-	// a pulled object follow (`/turf/Adjacent`, adjacent.dm:36-72; living.dm:691).
+	// A diagonal step needs one of its two corner tiles open.
 	var/sdir = get_dir(origin, dest)
 	if(sdir & (sdir - 1))
 		var/turf/c1 = get_step(origin, sdir & (NORTH|SOUTH))
@@ -162,9 +130,7 @@
 
 	for(var/atom/A in dest)
 		if(!A.density)
-			// A non-dense atom can still refuse the crossing through its own Cross()
-			// (plastic flaps: `flaps.dm:69` refuses any standing living mob, players
-			// included; windows and shields use the same hook).
+			// A non-dense atom can still refuse the crossing through its own Cross() (plastic flaps.
 			if(!ismob(A) && !A.Cross(mover, dest))
 				return FALSE
 			continue
@@ -176,8 +142,7 @@
 			continue
 		if(istype(A, /obj/machinery/door))
 			var/obj/machinery/door/D = A
-			// A door with no access requirement opens for anyone; one that asks for an ID
-			// has to accept this unit before it can be part of a route.
+			// A door with no access requirement opens for anyone; one that asks for an ID has to accept this unit before it can be part of a route.
 			if(!D.requiresID() || D.allowed(mover) || (opener && D.allowed(opener)))
 				continue
 			return FALSE
@@ -185,12 +150,10 @@
 
 	return TRUE
 
-/// A corner tile a diagonal move or a trailing pull can cut through.
 /proc/npc_corner_open(var/turf/T)
 	return T && !T.density && npc_turf_free(T)
 
-/// An ore box a step from `origin` into `dest` would push one tile further (living.dm:1429-1446):
-/// unanchored, and the tile beyond it is free.
+/// An ore box a step from `origin` into `dest` would push one tile further: unanchored, and the tile beyond it is free.
 /proc/npc_pushable(var/atom/movable/A, var/turf/origin, var/turf/dest, var/atom/movable/mover = null)
 	if(!istype(A, /obj/structure/ore_box) || A.anchored || !origin || !dest)
 		return FALSE
@@ -211,10 +174,7 @@
 		return FALSE
 	return TRUE
 
-/// Repairs an engine route around tiles the body cannot cross (plastic flaps and other
-/// Cross() refusals the engine ignores): each blocked stretch becomes a short local detour
-/// that honours the body's own crossing, rejoining the route further on. Null if a stretch
-/// cannot be bypassed within the total node/tick budget (falling back to the sliced queue).
+/// Repairs an engine route around tiles the body cannot cross (plastic flaps and other Cross() refusals the engine ignores).
 /proc/npc_repair_path(var/mob/living/mover, var/list/path, var/mob/opener = null)
 	if(!mover || !length(path))
 		return null
@@ -246,8 +206,7 @@
 			if(length(S.result))
 				detour = S.result
 				break
-			// Exhausting the open set without hitting the node cap proves `prev` is sealed off
-			// from this stretch; trying further rejoin tiles will fail the same way.
+			// Exhausting the open set without hitting the node cap proves `prev` is sealed off from this stretch.
 			if(S.expanded < budget_before)
 				return null
 			if(TICK_CHECK || world.tick_usage < usage_at_start || world.tick_usage - usage_at_start > npc_search_slice_pct)

@@ -1,12 +1,4 @@
-/*
-	Medic Automaton job (Phase 1): skeleton, hard virology exclusion, medbay resolution,
-	triage, diagnosis, basic trauma/burn/splint/hypospray care, sleeper, and IV blood
-	transfusion with compatibility and viral checks.
-
-	Every action runs strictly through `npc_api.dm` player-equivalent procs (no client
-	shortcuts, no map coordinates). Virology areas, machines, dishes, vials, vaccines, and
-	virus-bearing blood are excluded everywhere.
-*/
+// Every action runs strictly through `npc_api.dm` player-equivalent procs (no client shortcuts, no map coordinates).
 
 /datum/npc_borg_job/medic
 	job_id = "medic"
@@ -14,7 +6,6 @@
 	job_desc = "Triages and treats injured crew in Medbay with medical kits, hypospray, sleepers, and IV drips (strictly excluding Virology)."
 	required_module_name = MEDICAL_MODULE
 
-	/// Resolved medbay anchor turf and treatment/chemistry machines on the unit's home z-level.
 	var/turf/home_turf = null
 	var/obj/machinery/sleeper/sleeper = null
 	var/obj/machinery/bodyscanner/bodyscanner = null
@@ -30,17 +21,14 @@
 	var/obj/machinery/cloning/clonepod/clone_pod = null
 	var/obj/structure/morgue/target_morgue = null
 
-	/// Claimed patient, corpse, and active blood transfusion container.
 	var/mob/living/carbon/human/patient = null
 	var/mob/living/carbon/human/corpse = null
 	var/mob/living/carbon/human/post_clone_patient = null
 	var/obj/item/weapon/reagent_containers/blood_container = null
 
-	/// Pill synthesis batch state (Phase 2).
 	var/obj/item/weapon/reagent_containers/glass/beaker/pill_beaker = null
 	var/pill_target = null
 	var/list/pill_steps = null
-	/// Units of medicine the planned batch should come to.
 	var/pill_yield = 0
 	var/pill_step_idx = 0
 	var/energy_wait_ticks = 0
@@ -48,7 +36,6 @@
 	var/turf/pill_made_turf = null
 	var/pill_backoff_until = 0
 
-	/// Cryomix synthesis and cryo treatment state (Phase 3).
 	var/obj/item/weapon/reagent_containers/glass/beaker/cryo_beaker = null
 	var/obj/item/stack/sheet/mineral/plasma/cryo_plasma_sheet = null
 	var/cryo_stage = null
@@ -61,7 +48,6 @@
 	var/cryo_eject_pending = FALSE
 	var/cryo_refused_for_patient = FALSE
 
-	/// Surgery state (Phase 4).
 	var/surgery_zone = null
 	var/surgery_steps_done = 0
 	var/surgery_fails = 0
@@ -70,39 +56,30 @@
 	var/surgery_step_is_clamp = FALSE
 	var/surgery_prev_sig = null
 	var/surgery_refused_for_patient = FALSE
-	/// Earliest time a stalled attempt to close an open incision is retried.
 	var/surgery_retry_time = 0
 
-	/// Cloning and morgue state (Phase 5).
 	var/clone_scan_tries = 0
 	var/clone_next_scan_time = 0
 	var/clone_scan_waiting = FALSE
 	var/clone_wait_start = 0
-	/// The clone seen growing in `clone_pod`: the mob the pod will put out.
 	var/mob/living/carbon/human/clone_growing = null
-	/// The corpse-handling action being attempted (text, see `corpse_step_spent`), and how often.
 	var/corpse_step = null
 	var/corpse_step_tries = 0
-	/// Earliest time the unit goes back to stand by a pod it stopped waiting on.
 	var/clone_rejoin_time = 0
 	var/clone_target_ckey = null
 	var/clone_target_name = null
 
-	/// State machine, retry/backoff timers, and per-patient diagnostic flags.
 	var/state = MED_STATE_RESOLVE
 	var/resolved = FALSE
 	var/next_resolve_time = 0
 	var/standby_until = 0
-	/// Earliest time the next look for patients, corpses and clone pods runs while the unit is
-	/// idle or busy with a chore. Those looks walk mob lists; they do not need to run every think.
+	/// Those looks walk mob lists; they do not need to run every think.
 	var/next_patient_scan = 0
 	/// Earliest time a transfusion that found no drip or no blood is looked into again.
 	var/iv_backoff_until = 0
 	var/pipeline_tries = 0
-	/// When the first of the failures counted in `pipeline_tries` happened.
 	var/pipeline_first_fail = 0
-	/// When the current run of walks stopped by somebody standing in the way began (0: none), and
-	/// the time of the last such stop this job has taken note of.
+	/// When the current run of walks stopped by somebody standing in the way began.
 	var/walk_blocked_since = 0
 	var/walk_block_last = 0
 	/// When the unit started waiting on a sleeper occupant it can give nothing more to (0: not waiting).
@@ -110,17 +87,14 @@
 	var/patient_scanned = FALSE
 	var/patient_infected = FALSE
 	var/sleeper_crit_refused = FALSE
-	/// What the machines offered, and the patient's health, when one of them was last refused.
 	var/care_refused_sig = null
 	var/care_refused_health = 0
 	var/list/warned = list()
-	/// Beakers this unit put into service itself (adopted while verified empty). Only these may be
-	/// taken back out of a machine with something in them; anything else is somebody's chemistry.
+	/// Only these may be taken back out of a machine with something in them; anything else is somebody's chemistry.
 	var/list/own_beakers = list()
 	/// patient -> world.time until which the unit has nothing more to give them (see `defer_patient`).
 	var/list/deferred = list()
 
-	/// Cached home-route measurement for brain recharge preemption.
 	var/return_route_len = 0
 	var/return_route_time = 0
 	var/obj/machinery/recharge_station/npc_dock/return_route_dock = null
@@ -189,7 +163,6 @@
 	warned[key] = TRUE
 	message_admins("[NPC_TRACE_PREFIX] unit [body ? body.name : "?"] [message]")
 
-/// Takes a beaker into service for a batch and remembers it as the unit's own.
 /datum/npc_borg_job/medic/proc/adopt_beaker(var/obj/item/weapon/reagent_containers/B)
 	if(!B)
 		return
@@ -197,18 +170,13 @@
 		own_beakers += B
 	npc_claim_box(B, brain)
 
-/// TRUE when `container` sits in a machine holding chemistry that is not this unit's: the machine
-/// is in use, and the unit leaves it exactly as found. An empty container is machine stock, and
-/// the unit's own beakers (`mine`, `own_beakers`) are its own business.
+/// TRUE when `container` sits in a machine holding chemistry that is not this unit's.
 /datum/npc_borg_job/medic/proc/container_in_use(var/obj/item/weapon/reagent_containers/container, var/obj/item/mine = null)
 	if(!container || container == mine || (container in own_beakers))
 		return FALSE
 	return (container.reagents && container.reagents.total_volume) ? TRUE : FALSE
 
-/// TRUE when the dispenser or the ChemMaster holds somebody else's work: a loaded container that is
-/// not the unit's, or anything in the ChemMaster buffer. The buffer only lives while a container is
-/// loaded (`chem_master.dm:537-543`, `detach()` clears it), so ejecting even an empty beaker from a
-/// ChemMaster with a filled buffer destroys the mix.
+/// TRUE when the dispenser or the ChemMaster holds somebody else's work.
 /datum/npc_borg_job/medic/proc/chemistry_in_use(var/obj/item/mine = null)
 	if(chem_dispenser && container_in_use(chem_dispenser.container, mine))
 		return TRUE
@@ -230,17 +198,14 @@
 		return brain.actor.api_walk_to(stand, TRUE, TRUE, NPC_ROUTE_WALK)
 	return brain.actor.api_walk_beside(target, NPC_ROUTE_WALK)
 
-/// The limb of the claimed, living patient that this unit is operating on and that is still open,
-/// or null. While it returns a limb the unit has exactly two exits: close it, or stay with the
-/// patient and say so loudly.
+/// The limb of the claimed, living patient that this unit is operating on and that is still open, or null.
 /datum/npc_borg_job/medic/proc/open_incision()
 	if(!patient || patient.gcDestroyed || patient.stat == DEAD || !surgery_zone)
 		return null
 	var/datum/organ/external/O = patient.get_organ(surgery_zone)
 	return (O && O.open > 0) ? O : null
 
-/// Reports once that an open incision cannot be closed right now, keeps the patient claimed, and
-/// spaces out the next attempt so a failing close does not hurt the patient every think.
+/// Reports once that an open incision cannot be closed right now, keeps the patient claimed.
 /datum/npc_borg_job/medic/proc/hold_open_incision(var/reason)
 	warn_once("surg_open_[ref(patient)]", "CANNOT CLOSE the open [surgery_zone] incision on [patient ? patient.name : "its patient"] ([reason]); staying with the patient. A surgeon is needed.")
 	surgery_retry_time = world.time + NPC_MED_SURGERY_RETRY
@@ -292,8 +257,7 @@
 	var/mob/living/carbon/human/crit = npc_med_find_patient(body.z, brain, null, deferred)
 	return (crit && crit.health <= NPC_MED_CRIT_HEALTH) ? crit : null
 
-/// TRUE when the cryo cell should be restocked now. A "no" stands for `NPC_MED_CHORE_RECHECK`:
-/// the check plans a recipe and can scan the room twice for a plasma source.
+/// A "no" stands for `NPC_MED_CHORE_RECHECK`: the check plans a recipe and can scan the room twice for a plasma source.
 /datum/npc_borg_job/medic/proc/cryo_stock_due()
 	if(world.time < cryo_backoff_until)
 		return FALSE
@@ -302,8 +266,6 @@
 	cryo_backoff_until = world.time + NPC_MED_CHORE_RECHECK
 	return FALSE
 
-/// The next medicine to make pills of, or null. A "nothing to make" stands for
-/// `NPC_MED_CHORE_RECHECK`: the check plans every recipe and counts the pill stock of the room.
 /datum/npc_borg_job/medic/proc/pill_batch_due()
 	if(world.time < pill_backoff_until)
 		return null
@@ -320,13 +282,7 @@
 	if(patient)
 		npc_claim_box(patient, brain)
 
-/// Counts a failed step of the job in hand. The job is given up, and TRUE returned, when the step
-/// has failed `NPC_MED_MAX_PIPELINE_TRIES` times AND has been failing for `NPC_MED_PIPELINE_FAIL_TIME`:
-/// three failures take three thinks, and somebody pausing in a doorway for a second must not cost
-/// a patient the unit's help. `blocked_by_mover` gives up at once: the caller has already waited.
-///
-/// What was given up is left alone for `NPC_BLACKLIST_TIME`, or only `NPC_MED_MOVER_BLACKLIST_TIME`
-/// when the cause was somebody or something movable standing in the way, which will pass.
+/// Gives the job up only after `NPC_MED_MAX_PIPELINE_TRIES` failures AND `NPC_MED_PIPELINE_FAIL_TIME`: three thinks alone are no wait at all.
 /datum/npc_borg_job/medic/proc/pipeline_fail(var/reason, var/blocked_by_mover = FALSE)
 	if(!pipeline_tries)
 		pipeline_first_fail = world.time
@@ -347,19 +303,14 @@
 			brain.memory.note_unreachable(patient, leave_alone)
 		release_patient()
 	else
-		// Only a job that was about the corpse gives the corpse up: one waiting in the scanner
-		// while a patient is cared for is not lost to that patient's route failure.
+		// Only a job that was about the corpse gives the corpse up.
 		give_up_corpse(leave_alone)
 	pipeline_tries = 0
 	standby_until = world.time + NPC_MED_STANDBY_TIME
 	set_state(MED_STATE_STANDBY)
 	return TRUE
 
-/// TRUE once the unit's walks have kept ending on somebody standing in the way for
-/// `NPC_MED_WALK_BLOCKED_WAIT`. The actor ends such a walk with `NPC_FAIL_BLOCKED` and notes the
-/// time (`mover_block_time`); the job issues the walk again on its next think, so each of those
-/// endings is one more link in the same wait as long as they follow each other within the wait.
-/// In time, not thinks.
+/// TRUE once the unit's walks have kept ending on somebody standing in the way for `NPC_MED_WALK_BLOCKED_WAIT`.
 /datum/npc_borg_job/medic/proc/route_blocked_too_long()
 	var/datum/npc_actor/A = brain ? brain.actor : null
 	if(!A || A.mover_block_time <= walk_block_last)
@@ -470,8 +421,7 @@
 			set_patient(crit)
 			set_state(MED_STATE_TRIAGE)
 			return
-	// Standing by a growing clone is for when nobody needs the unit: any patient takes it away,
-	// and it keeps an eye on the pod from wherever it is (`clone_came_out`).
+	// Standing by a growing clone is for when nobody needs the unit.
 	if(state == MED_STATE_CLONE_WAIT)
 		if(clone_came_out())
 			end_clone_wait()
@@ -579,9 +529,7 @@
 			return FALSE
 	return TRUE
 
-/// Evaluates patient priority and routes to stabilization, manual care, IV transfusion, or sleeper.
-/// The corpse the unit holds a claim on, when it is still one to deal with; otherwise the claim is
-/// dropped. Lets triage carry on with a corpse between its looks round the room.
+/// The corpse the unit holds a claim on, when it is still one to deal with; otherwise the claim is dropped.
 /datum/npc_borg_job/medic/proc/held_corpse()
 	if(!corpse)
 		return null
@@ -620,10 +568,7 @@
 			set_state(MED_STATE_SURGERY_SETUP)
 			return
 
-	// Looking round the room walks every living and every dead mob in the world, so triage does it
-	// at most once per `NPC_MED_SCAN_INTERVAL`, like standby and the chore states. Between looks it
-	// carries on with the patient or corpse it already has: whatever sends the unit back to triage
-	// think after think can no longer bring those walks back with it.
+	// Looking round the room walks every living and every dead mob in the world.
 	var/fresh_look = (world.time >= next_patient_scan) ? TRUE : FALSE
 	if(fresh_look)
 		next_patient_scan = world.time + NPC_MED_SCAN_INTERVAL
@@ -632,16 +577,14 @@
 		if(!patient || best != patient)
 			set_patient(best)
 	else
-		// A clone that has just come out of the pod comes before non-critical care; a clone still
-		// growing does not, and neither does a record in the console.
+		// A clone that has just come out of the pod comes before non-critical care.
 		if(clone_came_out())
 			release_patient()
 			set_state(MED_STATE_POST_CLONE)
 			return
 		// A clonable corpse beats non-critical treatment.
 		if(cloning_console && !cloning_console.gcDestroyed && !(cloning_console.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
-			// Records already in the console are not a reason to act: a clone is only ever started
-			// for a corpse this unit brought to the scanner (see `st_clone_start`).
+			// Records already in the console are not a reason to act.
 			if(clone_scanner && !clone_scanner.gcDestroyed)
 				var/mob/living/carbon/human/cand_corpse = fresh_look ? npc_med_find_corpse(body.z, brain, corpse, clone_scanner) : held_corpse()
 				if(cand_corpse && npc_med_corpse_clonable_state(cand_corpse) != NPC_MED_CORPSE_INELIGIBLE)
@@ -653,8 +596,7 @@
 	if(!best)
 		release_patient()
 		if(!fresh_look)
-			// Nobody in hand is not nobody in the room. A chore is only started after a look that
-			// found no patient; otherwise one chore would follow another while somebody waits.
+			// Nobody in hand is not nobody in the room.
 			if(held_corpse())
 				set_state(MED_STATE_MORGUE)
 			else
@@ -699,7 +641,6 @@
 			return
 		else if(!cryo_cell.occupant && npc_med_cryo_mix_volume(cryo_cell) <= 0 && cryo_stock_due())
 			// Cryo is the care this patient needs and the cell is dry: restocking it comes first.
-			// Without this a patient waiting for cryo kept the unit from ever restocking the cell.
 			release_patient()
 			set_state(MED_STATE_CRYO_PREP)
 			return
@@ -733,11 +674,7 @@
 	release_patient()
 	set_state(MED_STATE_STANDBY)
 
-/// Triage found nothing it can do for `H` right now, though `H` still counts as needing care (awake
-/// with a fracture, medicine already at its dose, no blood to give). `H` is passed over by the
-/// unit's looks for `NPC_MED_CHORE_RECHECK`, so the next patient down and the chores get their turn.
-/// A critical patient is never passed over (`npc_med_find_patient`), which is why this is not the
-/// memory blacklist.
+/// Triage found nothing it can do for `H` right now, though `H` still counts as needing care.
 /datum/npc_borg_job/medic/proc/defer_patient(var/mob/living/carbon/human/H)
 	if(!H)
 		return
@@ -770,7 +707,6 @@
 		return TRUE
 	return FALSE
 
-/// Selects `reagent_id` on the cyborg hypospray and injects `target`, or FALSE if empty/unavailable.
 /datum/npc_borg_job/medic/proc/use_hypospray(var/reagent_id, var/mob/living/carbon/human/target)
 	if(!target || !reagent_id)
 		return FALSE
@@ -791,7 +727,6 @@
 		return FALSE
 	return brain.actor.api_use_with(H, target)
 
-/// Stabilizes a critical patient: Inaprovaline hypospray first, then bleeding bandages, then Sleeper handoff.
 /datum/npc_borg_job/medic/proc/st_stabilize()
 	if(!validate_patient())
 		set_state(MED_STATE_TRIAGE)
@@ -829,8 +764,7 @@
 		return
 
 	retry_refused_care()
-	// Sleeper crit handoff (only Inaprovaline unless high-tier `works_in_crit`), and only when
-	// the sleeper has something to give: a pass that gives nothing is a pass in and out again.
+	// Sleeper crit handoff (only Inaprovaline unless high-tier `works_in_crit`), and only when the sleeper has something to give.
 	if(!sleeper_crit_refused && sleeper && !sleeper.gcDestroyed && !(sleeper.stat & (NOPOWER|BROKEN|FORCEDISABLE)) && (sleeper.occupant == patient || (!sleeper.occupant && pick_sleeper_chem())) && npc_med_patient_can_be_moved(patient))
 		set_state(MED_STATE_SLEEPER)
 		return
@@ -852,9 +786,7 @@
 
 	set_state(MED_STATE_TRIAGE)
 
-/// A machine that did nothing for a critical patient is tried again only when something changed:
-/// the sleeper's chemicals, the cryo cell's cold or beaker, or the patient's health by
-/// `NPC_MED_CRIT_RETRY_HEALTH`. Until then the unit stays by the patient.
+/// A machine that did nothing for a critical patient is tried again only when something changed.
 /datum/npc_borg_job/medic/proc/retry_refused_care()
 	if(!sleeper_crit_refused && !cryo_refused_for_patient)
 		care_refused_sig = null
@@ -870,7 +802,6 @@
 	cryo_refused_for_patient = FALSE
 	care_refused_sig = null
 
-/// Applies trauma kits, burn kits, splints, Spaceacillin, and Tricordrazine directly on `patient`.
 /datum/npc_borg_job/medic/proc/st_manual()
 	if(!validate_patient())
 		set_state(MED_STATE_TRIAGE)
@@ -922,7 +853,6 @@
 
 	set_state(MED_STATE_TRIAGE)
 
-/// Handles bodyscanner loading, occupant diagnosis, and safe ejection.
 /datum/npc_borg_job/medic/proc/st_scan()
 	if(!bodyscanner || bodyscanner.gcDestroyed || (bodyscanner.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
 		set_state(MED_STATE_TRIAGE)
@@ -944,7 +874,6 @@
 		return
 	set_state(MED_STATE_TRIAGE)
 
-/// Picks the best available chemical in `sleeper.available_options` respecting overdose cap and crit policy.
 /datum/npc_borg_job/medic/proc/pick_sleeper_chem()
 	if(!sleeper || !patient)
 		return null
@@ -972,7 +901,6 @@
 		return chem
 	return null
 
-/// Loads `patient` into the sleeper, injects needed available chems, and ejects when treated or crit-blocked.
 /datum/npc_borg_job/medic/proc/st_sleeper()
 	if(!validate_patient() || !sleeper || sleeper.gcDestroyed || (sleeper.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
 		sleeper_wait_since = 0
@@ -1052,7 +980,6 @@
 		sleeper_wait_since = 0
 		set_state(MED_STATE_TRIAGE)
 
-/// Returns TRUE if IV transfusion has an accessible drip and a compatible virus-free blood pack.
 /datum/npc_borg_job/medic/proc/can_start_iv()
 	if(!patient || patient_infected)
 		return FALSE
@@ -1079,7 +1006,6 @@
 		return FALSE
 	return TRUE
 
-/// Loads a compatible virus-free blood container, ensures `IVDRIP_INJECTING`, and transfuses `patient`.
 /datum/npc_borg_job/medic/proc/st_iv()
 	if(!validate_patient() || patient_infected || !patient.vessel || patient.vessel.get_reagent_amount(BLOOD) >= BLOOD_VOLUME_SAFE)
 		release_patient()
@@ -1202,10 +1128,6 @@
 	if(home_turf && get_dist(body, home_turf) > NPC_RESUME_RADIUS && !npc_med_is_forbidden_area(get_area(home_turf)))
 		brain.actor.api_walk_to(home_turf, TRUE, TRUE, NPC_ROUTE_WALK)
 
-/*
-	Phase 2: Pill synthesis pipeline (Chem dispenser -> ChemMaster -> Pill Collector -> Table).
-*/
-
 /datum/npc_borg_job/medic/proc/reset_pill_batch()
 	if(pill_beaker)
 		npc_release_box(pill_beaker, brain)
@@ -1224,7 +1146,6 @@
 	pill_backoff_until = world.time + NPC_MED_PILL_BACKOFF_TIME
 	set_state(MED_STATE_TRIAGE)
 
-/// Returns the first target medicine below `NPC_MED_PILL_TARGET` whose recipe can be dispensed.
 /datum/npc_borg_job/medic/proc/next_pill_target()
 	if(!chem_dispenser || chem_dispenser.gcDestroyed || (chem_dispenser.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
 		return null
@@ -1246,7 +1167,6 @@
 			return chem_id
 	return null
 
-/// Acquires an empty usable beaker, plans the recipe, and loads it into `chem_dispenser`.
 /datum/npc_borg_job/medic/proc/st_pill_prep()
 	if(!chem_dispenser || chem_dispenser.gcDestroyed || (chem_dispenser.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || !chem_master || chem_master.gcDestroyed || (chem_master.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
 		abort_pill_batch("chemistry machines unavailable")
@@ -1266,8 +1186,7 @@
 	if(chemistry_in_use(pill_beaker))
 		abort_pill_batch("chemistry machines are in use")
 		return
-	// A batch only ever starts in a verified-empty beaker: whatever a beaker already holds would
-	// end up in the pills.
+	// A batch only ever starts in a verified-empty beaker: whatever a beaker already holds would end up in the pills.
 	if(pill_beaker && (pill_beaker.gcDestroyed || !npc_med_beaker_empty(pill_beaker)))
 		npc_release_box(pill_beaker, brain)
 		pill_beaker = null
@@ -1328,7 +1247,6 @@
 	energy_timeouts = 0
 	set_state(MED_STATE_PILL_DISPENSE)
 
-/// Dispenses one planned reagent step per think, waiting cleanly on dispenser energy.
 /datum/npc_borg_job/medic/proc/st_pill_dispense()
 	if(!chem_dispenser || chem_dispenser.gcDestroyed || (chem_dispenser.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || !pill_beaker || chem_dispenser.container != pill_beaker)
 		abort_pill_batch("dispenser or beaker lost during dispense")
@@ -1357,7 +1275,6 @@
 	if(brain.actor.api_ui(chem_dispenser, list("dispense" = step["id"])))
 		pill_step_idx++
 
-/// Ejects the reacted beaker, carries it to `chem_master`, clears any foreign buffer chems, and transfers all.
 /datum/npc_borg_job/medic/proc/st_pill_mix()
 	if(!chem_master || chem_master.gcDestroyed || (chem_master.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || !pill_beaker)
 		abort_pill_batch("ChemMaster or beaker unavailable")
@@ -1420,7 +1337,6 @@
 		return
 	set_state(MED_STATE_PILL_MAKE)
 
-/// Runs the gated `createpill_multiple` bridge (`chem_master/npc_act`) with a pill count of the unit's own.
 /datum/npc_borg_job/medic/proc/st_pill_make()
 	if(!chem_master || chem_master.gcDestroyed || (chem_master.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
 		abort_pill_batch("ChemMaster lost before creating pills")
@@ -1445,7 +1361,6 @@
 	pill_made_turf = get_turf(chem_master)
 	set_state(MED_STATE_PILL_GATHER)
 
-/// Ejects the empty beaker and gathers loose pills from the ChemMaster tile with the pill collector.
 /datum/npc_borg_job/medic/proc/st_pill_gather()
 	if(pill_beaker && chem_master && !chem_master.gcDestroyed && chem_master.container == pill_beaker)
 		if(!npc_in_reach(body, chem_master))
@@ -1467,7 +1382,6 @@
 				brain.actor.api_use_with(bag, T)
 	set_state(MED_STATE_PILL_DELIVER)
 
-/// Empties gathered pills onto the designated Medbay table, or leaves them on the ChemMaster tile.
 /datum/npc_borg_job/medic/proc/st_pill_deliver()
 	var/obj/item/weapon/storage/bag/chem/bag = brain.actor.module_item(/obj/item/weapon/storage/bag/chem)
 	if(bag && length(bag.contents) && pill_table && !pill_table.gcDestroyed)
@@ -1479,10 +1393,6 @@
 		brain.actor.api_empty_bag_to(bag, pill_table)
 	reset_pill_batch()
 	set_state(MED_STATE_TRIAGE)
-
-/*
-	Phase 3: Cryomix synthesis (plasma grinder -> Dexalin -> ChemMaster strip -> Cryoxadone) and cryo care.
-*/
 
 /datum/npc_borg_job/medic/proc/reset_cryo_batch()
 	if(cryo_beaker)
@@ -1503,7 +1413,6 @@
 	cryo_backoff_until = world.time + NPC_MED_CRYO_BACKOFF_TIME
 	set_state(MED_STATE_TRIAGE)
 
-/// Returns TRUE when `cryo_cell` needs restocking and chemistry + a plasma catalyst source are available.
 /datum/npc_borg_job/medic/proc/can_stock_cryo()
 	if(!npc_med_cryo_needs_stock(cryo_cell))
 		return FALSE
@@ -1538,7 +1447,6 @@
 			return TRUE
 	return FALSE
 
-/// Helper: builds chunked dispense steps for `reagent_id` up to `total_units`.
 /datum/npc_borg_job/medic/proc/build_cryo_dispense_steps(var/list/requests)
 	var/list/steps = list()
 	for(var/reagent_id in requests)
@@ -1549,7 +1457,6 @@
 			rem -= chunk
 	return steps
 
-/// Acquires a usable beaker, ensures plasma catalyst for Dexalin (or Cryoxadone stage), and loads `chem_dispenser`.
 /datum/npc_borg_job/medic/proc/st_cryo_prep()
 	if(!cryo_cell || cryo_cell.gcDestroyed || !chem_dispenser || chem_dispenser.gcDestroyed || (chem_dispenser.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || !chem_master || chem_master.gcDestroyed || (chem_master.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
 		abort_cryo_batch("cryo or chemistry machines unavailable")
@@ -1669,7 +1576,6 @@
 	energy_timeouts = 0
 	set_state(MED_STATE_CRYO_DISPENSE)
 
-/// Grinds a plasma sheet in `reagent_grinder` to obtain `PLASMA` catalyst in `cryo_beaker`.
 /datum/npc_borg_job/medic/proc/st_cryo_grind()
 	if(!reagent_grinder || reagent_grinder.gcDestroyed || (reagent_grinder.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || !cryo_beaker)
 		abort_cryo_batch("reagent grinder unavailable")
@@ -1769,7 +1675,6 @@
 		return
 	brain.actor.api_ui(reagent_grinder, list("action" = "grind"))
 
-/// Dispenses one planned cryomix reagent chunk per think, waiting cleanly on dispenser energy.
 /datum/npc_borg_job/medic/proc/st_cryo_dispense()
 	if(!chem_dispenser || chem_dispenser.gcDestroyed || (chem_dispenser.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || !cryo_beaker || chem_dispenser.container != cryo_beaker)
 		abort_cryo_batch("dispenser or beaker lost during cryomix dispense")
@@ -1802,7 +1707,6 @@
 	if(brain.actor.api_ui(chem_dispenser, list("dispense" = step["id"])))
 		cryo_step_idx++
 
-/// Uses `chem_master` to trim/pull `PLASMA` catalyst or strip `PLASMA` out after `DEXALIN` synthesis.
 /datum/npc_borg_job/medic/proc/st_cryo_mix()
 	if(!chem_master || chem_master.gcDestroyed || (chem_master.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || !cryo_beaker)
 		abort_cryo_batch("ChemMaster or beaker unavailable")
@@ -1854,8 +1758,7 @@
 			abort_cryo_batch("no route to ChemMaster")
 		return
 
-	// The buffer was empty when the unit's beaker went in, and ejecting the beaker clears it again
-	// (`chem_master.dm:537-543`): the plasma moved into it below is the unit's own, thrown away.
+	// The buffer was empty when the unit's beaker went in, and ejecting the beaker clears it again (`chem_master.dm:537-543`).
 	if(cryo_stage == NPC_MED_CRYO_STAGE_TRIM_PLASMA)
 		var/excess = cryo_beaker.reagents.get_reagent_amount(PLASMA) - NPC_MED_CRYO_PLASMA_CATALYST
 		if(excess > 0)
@@ -1872,7 +1775,6 @@
 	cryo_stage = NPC_MED_CRYO_STAGE_CRYOXADONE
 	set_state(MED_STATE_CRYO_PREP)
 
-/// Loads the finished `cryo_beaker` into `cryo_cell` and turns it on when cold.
 /datum/npc_borg_job/medic/proc/st_cryo_load()
 	if(!cryo_cell || cryo_cell.gcDestroyed || (cryo_cell.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || !cryo_beaker)
 		abort_cryo_batch("cryo cell or beaker unavailable")
@@ -2019,9 +1921,7 @@
 			set_state(MED_STATE_TRIAGE)
 		return
 
-	// No improvement for the whole timeout. The patient is never left inside for somebody else to
-	// find: on a quiet shift nobody would. They are ejected; a cell that ran dry is restocked and
-	// the patient taken back, and care that stalled with mix still in the cell is not retried.
+	// No improvement for the whole timeout.
 	if(cryo_patient_start_time && world.time >= cryo_patient_start_time + NPC_MED_CRYO_TIMEOUT)
 		if(npc_med_cryo_mix_volume(cryo_cell) <= 0)
 			warn_once("cryo_dry_[ref(patient)]", "cryo cell [cryo_cell.name] ran out of cryomix with [patient.name] inside; ejecting the patient to restock.")
@@ -2038,9 +1938,7 @@
 				release_patient()
 			set_state(MED_STATE_TRIAGE)
 
-/// Asks the cryo cell to eject the patient. TRUE once the patient is out. FALSE while they are
-/// still inside: the eject is under way, or it failed and is tried again next think. After
-/// `NPC_MED_EJECT_TRIES` failures the unit says loudly that somebody must let them out, and lets go.
+/// TRUE once the patient is out.
 /datum/npc_borg_job/medic/proc/cryo_eject(var/why)
 	if(cryo_eject_tries >= NPC_MED_EJECT_TRIES)
 		warn_once("cryo_eject_[ref(patient)]", "COULD NOT EJECT [patient.name] from cryo cell [cryo_cell.name] ([why]); the patient is still inside and somebody must let them out.")
@@ -2057,12 +1955,6 @@
 		cryo_eject_pending = TRUE
 	return FALSE
 
-/*
-	Phase 4: Surgery pipeline (optable/surgery roller only, explicit zone_sel, data-driven steps).
-*/
-
-/// Moves `patient` onto `optable`, selects the next surgical step from `surgery_steps`, and
-/// launches `api_surgery_step` in its own coroutine.
 /datum/npc_borg_job/medic/proc/st_surgery_setup()
 	if(!validate_patient())
 		set_state(MED_STATE_TRIAGE)
@@ -2090,8 +1982,7 @@
 			surgery_refused_for_patient = TRUE
 			set_state(MED_STATE_TRIAGE)
 			return
-		// The patient woke on the table with the incision open: nothing new is started, but the
-		// wound is closed. Walking away from an open chest is worse than closing it awake.
+		// The patient woke on the table with the incision open: nothing new is started, but the wound is closed.
 		warn_once("surg_woke_[ref(patient)]", "[patient.name] woke with the [surgery_zone] incision open; closing it without anaesthesia.")
 		surgery_closing_only = TRUE
 
@@ -2184,10 +2075,6 @@
 			surgery_closing_only = TRUE
 	set_state(MED_STATE_SURGERY_SETUP)
 
-/*
-	Phase 5: Cloning and morgue pipelines (read-only eligibility, never forces, never feeds biomass).
-*/
-
 /datum/npc_borg_job/medic/proc/release_corpse()
 	if(body && !body.gcDestroyed && corpse && body.pulling == corpse && brain && brain.actor)
 		brain.actor.api_release()
@@ -2212,11 +2099,7 @@
 		pipeline_tries = 0
 		npc_claim_box(corpse, brain)
 
-/// Counts one attempt at `step`, a corpse-handling action whose effect only shows on the next
-/// think (a drag into the scanner or onto the tray, a tray click). Returns TRUE when the action has
-/// had `NPC_MED_CORPSE_STEP_TRIES` attempts without getting anywhere: the corpse is then given up
-/// and the unit stands by. The game refuses these actions silently, for an anchored or buckled
-/// corpse for one, so without the count the unit would repeat them for good.
+/// Counts one attempt at `step`, a corpse-handling action whose effect only shows on the next think.
 /datum/npc_borg_job/medic/proc/corpse_step_spent(var/step)
 	if(corpse_step != step)
 		corpse_step = step
@@ -2231,9 +2114,7 @@
 	set_state(MED_STATE_STANDBY)
 	return TRUE
 
-/// Pushes back in the morgue tray the unit pulled out, when it is within reach and no living-type
-/// mob, the corpse included, lies on it: an open tray is dense and blocks the way. One click, no
-/// walking. A tray still holding the given-up corpse therefore stays out.
+/// A tray with any mob on it, the given-up corpse included, stays out; an empty one is pushed back, since it blocks the way.
 /datum/npc_borg_job/medic/proc/leave_tray()
 	if(!target_morgue || target_morgue.gcDestroyed || !target_morgue.connected)
 		return
@@ -2242,8 +2123,7 @@
 		return
 	brain.actor.api_click_empty(tray)
 
-/// Lets go of a corpse the unit cannot deal with and leaves it alone for `NPC_BLACKLIST_TIME`, so
-/// that the same failure is not walked into again at once and another unit or the crew may take it.
+/// Lets go of a corpse the unit cannot deal with and leaves it alone for `NPC_BLACKLIST_TIME`.
 /datum/npc_borg_job/medic/proc/give_up_corpse(var/leave_alone = NPC_BLACKLIST_TIME)
 	if(!corpse)
 		return
@@ -2251,8 +2131,6 @@
 		brain.memory.note_unreachable(corpse, leave_alone)
 	release_corpse()
 
-/// Loads an eligible corpse into `clone_scanner` and scans via `cloning_console`, retrying
-/// up to `NPC_MED_CLONE_RETRY_LIMIT` times if no client is inside before routing to morgue.
 /datum/npc_borg_job/medic/proc/st_clone_scan()
 	if(!corpse || corpse.gcDestroyed || corpse.stat != DEAD || npc_med_is_forbidden_atom(corpse) || npc_med_corpse_in_use(corpse, body))
 		release_corpse()
@@ -2321,18 +2199,11 @@
 	if(world.time < clone_next_scan_time)
 		return
 
-	// The scan does not need the scanner locked (`computer/cloning.dm:255-267`), and a locked
-	// scanner would keep the corpse shut in for the whole of the clone's growth.
+	// The scan does not need the scanner locked (`computer/cloning.dm:255-267`).
 	if(brain.actor.api_ui(cloning_console, list("scan" = "\ref[clone_scanner]")))
 		clone_scan_waiting = TRUE
 
-/// Starts a clone cycle for the corpse this unit is handling, from that corpse's own record;
-/// reports once and never feeds biomass if empty.
-///
-/// Decision: the unit clones only corpses it brought to the scanner itself. A record somebody else
-/// stored is theirs to use. A pre-scan of a living crew member is such a record: the game refuses
-/// to clone it (`cloning.dm:202-204`), and cloning that person the moment they die somewhere would
-/// be acting on a record nobody asked the unit to use. So there is no "first record in the list".
+/// Starts a clone cycle for the corpse this unit is handling, from that corpse's own record.
 /datum/npc_borg_job/medic/proc/st_clone_start()
 	if(!corpse || corpse.gcDestroyed || corpse.stat != DEAD)
 		release_corpse()
@@ -2364,8 +2235,7 @@
 		set_state(MED_STATE_MORGUE)
 		return
 
-	// The "clone" link carries the record itself (`computer/cloning.dm:348-349`): the record is not
-	// opened first, which would change the screen under anybody using the console.
+	// The "clone" link carries the record itself (`computer/cloning.dm:348-349`).
 	clone_target_name = R.dna ? R.dna.real_name : clone_target_name
 	brain.actor.api_ui(cloning_console, list("clone" = "\ref[R]"))
 
@@ -2383,9 +2253,7 @@
 	warn_once("clone_start_[ref(R)]", "cloning console refused to start clone for [clone_target_name ? clone_target_name : "record"].")
 	set_state(MED_STATE_MORGUE)
 
-/// Ends a stand at the clone pod; a later one starts its own clock. The pod stays watched
-/// (`clone_came_out`). With `leave_pod_alone` the unit does not stand there again for another
-/// `NPC_MED_CLONE_TIMEOUT`.
+/// With `leave_pod_alone` the unit does not stand there again for another `NPC_MED_CLONE_TIMEOUT`.
 /datum/npc_borg_job/medic/proc/end_clone_wait(var/leave_pod_alone = FALSE)
 	clone_wait_start = 0
 	if(leave_pod_alone)
@@ -2395,10 +2263,7 @@
 	clone_pod = null
 	clone_growing = null
 
-/// Looks at the console's pods from wherever the unit is; no walking, no mob list. Remembers the
-/// pod that is growing a clone and the clone in it. TRUE when that clone has come out and is there
-/// to be tended: it is then `post_clone_patient`. The clone is the very mob seen in the pod; nobody
-/// else is taken for it, whatever their name or however often they were cloned.
+/// Looks at the console's pods from wherever the unit is; no walking, no mob list.
 /datum/npc_borg_job/medic/proc/clone_came_out()
 	if(!cloning_console || cloning_console.gcDestroyed || (clone_pod && clone_pod.gcDestroyed))
 		forget_clone_pod()
@@ -2421,15 +2286,13 @@
 	post_clone_patient = found_clone
 	return TRUE
 
-/// The pod with a clone growing in it, when the unit may go and stand by it: nothing else to do
-/// (the caller's business) and not within `clone_rejoin_time` of a stand that timed out.
+/// The pod with a clone growing in it, when the unit may go and stand by it.
 /datum/npc_borg_job/medic/proc/clone_pod_to_wait_at()
 	if(world.time < clone_rejoin_time || !clone_pod || clone_pod.gcDestroyed)
 		return null
 	return (length(clone_pod.occupants) || clone_pod.working) ? clone_pod : null
 
-/// Stands by `clone_pod` until it auto-ejects; NEVER early-ejects a locked/working pod. Any
-/// patient takes the unit away from here (`work`).
+/// Stands by `clone_pod` until it auto-ejects; NEVER early-ejects a locked/working pod.
 /datum/npc_borg_job/medic/proc/st_clone_wait()
 	if(clone_came_out())
 		end_clone_wait()
@@ -2451,7 +2314,6 @@
 		end_clone_wait(TRUE)
 		set_state(MED_STATE_TRIAGE)
 
-/// Prods a freshly ejected clone to wake them and hands them into standard care (Cryo/Sleeper).
 /datum/npc_borg_job/medic/proc/st_post_clone()
 	if(!post_clone_patient || post_clone_patient.gcDestroyed)
 		post_clone_patient = null
@@ -2482,7 +2344,6 @@
 	clone_pod = null
 	set_state(MED_STATE_TRIAGE)
 
-/// Stores an un-clonable or scan-exhausted corpse into an empty `/obj/structure/morgue` tray.
 /datum/npc_borg_job/medic/proc/st_morgue()
 	if(!corpse || corpse.gcDestroyed || corpse.stat != DEAD || npc_med_is_forbidden_atom(corpse) || npc_med_corpse_in_use(corpse, body))
 		release_corpse()
@@ -2525,8 +2386,7 @@
 		return
 
 	if(!target_morgue.connected)
-		// The tray slides onto `get_step(morgue, dir)`; a unit standing there blocks it and the
-		// morgue deletes the tray (`morgue.dm:127-140`). Open it from any other adjacent tile.
+		// The tray slides onto `get_step(morgue, dir)`; a unit standing there blocks it and the morgue deletes the tray (`morgue.dm:127-140`).
 		var/turf/tray_turf = get_step(target_morgue, target_morgue.dir)
 		if(get_turf(body) == tray_turf || !npc_in_reach(body, target_morgue))
 			var/turf/stand = npc_med_morgue_stand_turf(target_morgue, body)
@@ -2569,8 +2429,7 @@
 			pipeline_fail("no route to close morgue tray")
 		return
 
-	// Closing takes in everything loose on the tray's tile (`morgue.dm:144-150`), and leaves out a
-	// corpse that is anchored. Both are counted, so the tray is not opened and shut for good.
+	// Closing takes in everything loose on the tray's tile (`morgue.dm:144-150`), and leaves out a corpse that is anchored.
 	if(corpse_step_spent("close the morgue tray on the corpse"))
 		return
 	for(var/mob/living/other in target_morgue.connected.loc)
@@ -2580,10 +2439,6 @@
 	if(corpse.loc == target_morgue)
 		release_corpse()
 		set_state(MED_STATE_TRIAGE)
-
-/*
-	Recharge and retreat routing.
-*/
 
 /datum/npc_borg_job/medic/at_recharge_area()
 	return body && home_z() && body.z == home_z()
@@ -2611,8 +2466,7 @@
 		return tiles * NPC_RETURN_DS_PER_TILE
 	return 0
 
-/// A unit with a patient lying open finishes closing before it leaves to recharge; the brain still
-/// sends it at the cell reserve.
+/// A unit with a patient lying open finishes closing before it leaves to recharge; the brain still sends it at the cell reserve.
 /datum/npc_borg_job/medic/defers_recharge()
 	return open_incision() ? TRUE : FALSE
 

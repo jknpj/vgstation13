@@ -1,14 +1,6 @@
-/*
-	npc_act exists only on the types below, each bridging a client gate that a client-less
-	unit cannot pass. Anything a client-less mob can do through the game's own procs is called
-	directly by the API (npc_api.dm), never from here. Add a type only when its client gate is
-	proven and cited, and never add behaviour: gates, then the exact proc the player path ends in.
-	Not verbs, no other Topics; only `api_flip_switch`, `api_send_shuttle`, `api_toggle_smelter`,
-	`api_release_stacker`, `api_dispatch_mulebot`, and `api_npc_act` call them.
-*/
+// npc_act exists only on the types below, each bridging a client gate that a client-less unit cannot pass.
 
-/// Bridges the robot empty-hand click, which reaches `attack_hand` only with a client
-/// (`machinery.dm:599-603`).
+/// Bridges the robot empty-hand click, which reaches `attack_hand` only with a client (`machinery.dm:599-603`).
 /obj/machinery/conveyor_switch/proc/npc_act(var/mob/living/silicon/robot/npc_unit/U)
 	if(!istype(U)) // only NPC units, never a player's mob
 		return NPC_ACT_REFUSED
@@ -26,8 +18,7 @@
 	attack_hand(U)
 	return NPC_ACT_DONE
 
-/// Bridges tgui's `ui_act`, which needs an open window (`tgui/external.dm:95`,
-/// `shuttle_computers.dm:561-605`): the "select" and "send" actions with their own gates.
+/// Bridges tgui's `ui_act`, which needs an open window (`tgui/external.dm:95`, `shuttle_computers.dm:561-605`).
 /obj/machinery/computer/shuttle_control/proc/npc_act(var/mob/living/silicon/robot/npc_unit/U, var/obj/docking_port/destination/port)
 	if(!istype(U)) // only NPC units, never a player's mob
 		return NPC_ACT_REFUSED
@@ -53,8 +44,7 @@
 	try_move(U) // shuttle_computers.dm:603
 	return NPC_ACT_DONE
 
-/// Bridges nano/browser HTML Topic links on the ore processing console (`machine_processing.dm:68,158-161`,
-/// `machinery.dm:569-596`), which have no client window on an autonomous unit.
+/// The ore processing console's Topic links need a client window (`machine_processing.dm:68,158-161`).
 /obj/machinery/computer/smelting/proc/npc_act(var/mob/living/silicon/robot/npc_unit/U)
 	if(!istype(U)) // only NPC units, never a player's mob
 		return NPC_ACT_REFUSED
@@ -78,8 +68,7 @@
 	usr = old_usr
 	return NPC_ACT_DONE
 
-/// Bridges nano/browser HTML Topic links on the stacking machine console (`machine_stacking.dm:43,64-69`,
-/// `machinery.dm:569-596`), which require an open browser window on a client-less unit.
+/// The stacking machine console's Topic links need a client window (`machine_stacking.dm:43,64-69`).
 /obj/machinery/computer/stacking_unit/proc/npc_act(var/mob/living/silicon/robot/npc_unit/U, var/typepath)
 	if(!istype(U)) // only NPC units, never a player's mob
 		return NPC_ACT_REFUSED
@@ -106,8 +95,7 @@
 	usr = old_usr
 	return NPC_ACT_DONE
 
-/// Bridges MULEbot HTML Topic controls and interactive `input()` destination selection
-/// (`mulebot.dm:373-496`), letting a client-less unit power on, dispatch to a navbeacon, or unload.
+/// MULEbot controls are Topic links and an `input()` prompt, both client-only (`mulebot.dm:373-496`).
 /obj/machinery/bot/mulebot/proc/npc_act(var/mob/living/silicon/robot/npc_unit/U, var/action = NPC_MULE_ACT_DISPATCH, var/dest_location = null)
 	if(!istype(U)) // only NPC units, never a player's mob
 		return NPC_ACT_REFUSED
@@ -164,15 +152,11 @@
 	U.npc_act_code = NPC_FAIL_UNSUPPORTED
 	return NPC_ACT_REFUSED
 
-/// The ChemMaster Topic keys a unit may send: move a reagent from the beaker to the buffer
-/// ("add" with "amount" or "percent"), make pills, eject. Nothing else: not "remove" (which with
-/// the transfer mode off destroys reagents), not "toggle", not bottles.
+/// Nothing else: not "remove" (which with the transfer mode off destroys reagents), not "toggle", not bottles.
 /proc/npc_chem_master_actions()
 	return list("add", "amount", "percent", "createpill_multiple", "eject")
 
-/// Bridges ChemMaster browser Topic actions (`chem_master.dm:192-463`), allowing a client-less
-/// NPC unit to move a reagent to the buffer, eject containers or trigger `createpill_multiple`
-/// with the client-less defaults. Only the keys in `npc_chem_master_actions()`.
+/// ChemMaster actions are browser Topic links, client-only (`chem_master.dm:192-463`).
 /obj/machinery/chem_master/proc/npc_act(var/mob/living/silicon/robot/npc_unit/U, var/list/href_list)
 	if(!istype(U)) // only NPC units, never a player's mob
 		return NPC_ACT_REFUSED
@@ -192,8 +176,7 @@
 				reason = "\"[key]\" is not an action a unit performs on [src]"
 				code = NPC_FAIL_UNSUPPORTED
 				break
-	// The value of "createpill_multiple" is the number of pills: what a player types into the prompt
-	// (chem_master.dm:411). A unit always says how many; it never inherits the last chemist's number.
+	// The value of "createpill_multiple" is the number of pills: what a player types into the prompt (chem_master.dm:411).
 	var/pill_count = 0
 	if(!reason && href_list["createpill_multiple"])
 		pill_count = text2num(href_list["createpill_multiple"])
@@ -211,8 +194,7 @@
 		return NPC_ACT_REFUSED
 	var/mob/old_usr = usr
 	usr = U
-	// The client-less branch reads the count from the prompt's default (chem_master.dm:413); the
-	// default the next chemist sees is put back afterwards.
+	// The client-less branch reads the count from the prompt's default; the default the next chemist sees is put back afterwards.
 	var/prompt_default = last_pill_amt
 	if(pill_count)
 		last_pill_amt = pill_count

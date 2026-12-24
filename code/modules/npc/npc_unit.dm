@@ -1,32 +1,20 @@
-/*
-	The NPC unit body: a regular cyborg chassis with no client and no MMI.
-
-	Everything about it is a normal borg: laws, AI link, module, components, damage,
-	robotics console, emag. The only additions are the brain reference, the recharge dock
-	it was assigned, and one examine line that says what it is.
-*/
+// The NPC unit body: a regular cyborg chassis with no client and no MMI.
 
 /mob/living/silicon/robot/npc_unit
-	/// Brain driving this chassis.
 	var/datum/npc_borg_brain/npc_brain = null
-	/// Recharge dock assigned at spawn.
 	var/obj/machinery/recharge_station/npc_dock/npc_dock = null
-	/// Automaton control circuit installed during player robotics assembly, if any.
 	var/obj/item/device/automaton_circuit/automaton_core = null
-	/// Why the last `npc_act` on an object was refused, and its structured code.
 	var/npc_act_reason = null
 	var/npc_act_code = null
 	/// Area types this unit may never enter (e.g. virology for a Medic Automaton).
 	var/list/forbidden_areas = null
 
-/// TRUE when `T` lies inside an area type listed in `forbidden_areas`.
 /mob/living/silicon/robot/npc_unit/proc/area_is_forbidden(var/turf/T)
 	if(!T || !length(forbidden_areas))
 		return FALSE
 	var/area/A = get_area(T)
 	return A && is_type_in_list(A, forbidden_areas) ? TRUE : FALSE
 
-/// The gates a client-gated interaction would have checked. Returns a refusal reason, or null.
 /mob/living/silicon/robot/npc_unit/proc/npc_act_gate(var/atom/A)
 	if(client)
 		return "a client controls this unit"

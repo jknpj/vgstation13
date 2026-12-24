@@ -1,24 +1,8 @@
-/*
-	Autonomous Unit Control console, circuitboard, and R&D design.
-
-	Shows live NPC units (health, damaged components, cell charge, location, current job,
-	and phase) and lets authorized operators assign or clear jobs, pause or resume units, and
-	recall them to their docks. Authorized means robotics, the RD, the QM or the Captain
-	(`req_one_access` below): the departments the units are built by and work for, and the
-	station's command. The other heads of staff have no say over them. Kept inside
-	code/modules/npc/ without modifying base robotics or station maps.
-
-	Access is checked three times: to open the window (`attack_hand`), on every action
-	(`ui_act`, `perform_action`), and in the data (`can_control`), which turns the window
-	read-only for an operator who loses access while it is open.
-*/
+// The other heads of staff have no say over them.
 
 var/global/list/npc_console_icon_cache = list()
 
-/// The flat south-facing picture of `U` for the console, as base64. Flattening and encoding the
-/// icon is by far the most expensive part of the telemetry, and the data is rebuilt for every open
-/// window on every UI tick: the picture is made again only when the unit's look changes, or after
-/// `NPC_CONSOLE_ICON_TTL`.
+/// Flattening and encoding the icon is by far the most expensive part of the telemetry.
 /proc/npc_console_unit_icon(var/mob/living/silicon/robot/npc_unit/U)
 	var/key = ref(U)
 	var/look = "[U.icon]/[U.icon_state]/[length(U.overlays)]/[U.stat]"
@@ -38,7 +22,6 @@ var/global/list/npc_console_icon_cache = list()
 	circuit = /obj/item/weapon/circuitboard/npc_manager
 	light_color = LIGHT_COLOR_PINK
 
-	/// Last feedback line shown inside the UI banner.
 	var/last_notice = null
 	var/last_notice_is_error = FALSE
 
@@ -53,8 +36,7 @@ var/global/list/npc_console_icon_cache = list()
 		return
 	tgui_interact(user)
 
-/// An emag shorts the access lock: `emagged` is set, which shows on examine, and the access lists
-/// themselves are kept so that the lock can be restored.
+/// An emag shorts the access lock: `emagged` is set, which shows on examine.
 /obj/machinery/computer/npc_manager/emag_act(mob/user)
 	..()
 	emagged = TRUE
@@ -71,7 +53,6 @@ var/global/list/npc_console_icon_cache = list()
 	if(emagged)
 		to_chat(user, "<span class='warning'>Its access lock has been shorted out. A multitool in authorized hands would reset it.</span>")
 
-/// A multitool resets a shorted access lock, for somebody the restored lock lets in.
 /obj/machinery/computer/npc_manager/attackby(var/obj/item/I, var/mob/user)
 	if(emagged && ismultitool(I))
 		emagged = FALSE
@@ -89,7 +70,6 @@ var/global/list/npc_console_icon_cache = list()
 		ui = new(user, src, "NpcUnitConsole", name)
 		ui.open()
 
-/// Resolves a `\ref` string to a live autonomous unit, or returns null.
 /obj/machinery/computer/npc_manager/proc/find_unit(var/ref_str)
 	if(!istext(ref_str))
 		return null
@@ -98,7 +78,6 @@ var/global/list/npc_console_icon_cache = list()
 		return null
 	return U
 
-/// Formats damaged, broken, or disabled robot components for console display.
 /obj/machinery/computer/npc_manager/proc/unit_damaged_components(var/mob/living/silicon/robot/npc_unit/U)
 	var/list/out = list()
 	for(var/datum/robot_component/C in U.get_damaged_components(TRUE, TRUE, TRUE))
@@ -110,7 +89,6 @@ var/global/list/npc_console_icon_cache = list()
 			out.Add("[C.name] (disabled)")
 	return out
 
-/// Builds the TGUI payload entry for a single autonomous unit.
 /obj/machinery/computer/npc_manager/proc/serialize_unit(var/mob/living/silicon/robot/npc_unit/U)
 	var/datum/npc_borg_brain/B = U.npc_brain
 	var/turf/A = get_turf(U)
@@ -159,7 +137,6 @@ var/global/list/npc_console_icon_cache = list()
 		"borgimage" = npc_console_unit_icon(U),
 	)
 
-/// Serializes all registered job definitions for the assignment selector.
 /obj/machinery/computer/npc_manager/proc/build_jobs_list()
 	var/list/jobs_data = list()
 	var/list/jobs = npc_registered_jobs()
@@ -173,7 +150,6 @@ var/global/list/npc_console_icon_cache = list()
 		)))
 	return jobs_data
 
-/// Serializes unfilled station crew positions from the shared dispatcher.
 /obj/machinery/computer/npc_manager/proc/build_needs_list()
 	var/list/needs_data = list()
 	if(!SSnpc_units || !SSnpc_units.dispatcher)
@@ -208,14 +184,12 @@ var/global/list/npc_console_icon_cache = list()
 	data["units"] = units_data
 	return data
 
-/// Records a notice banner message and notifies the acting user in chat.
 /obj/machinery/computer/npc_manager/proc/set_notice(var/mob/user, var/message, var/is_error = FALSE)
 	last_notice = message
 	last_notice_is_error = is_error
 	if(user)
 		to_chat(user, "<span class='[is_error ? "warning" : "notice"]'>[message]</span>")
 
-/// Executes an operator console command against an NPC unit, enforcing access and machine state.
 /obj/machinery/computer/npc_manager/proc/perform_action(var/mob/user, var/action, var/list/params, var/skip_deploy_check = FALSE)
 	if(!user || (stat & (NOPOWER|BROKEN|FORCEDISABLE)))
 		return FALSE

@@ -1,26 +1,4 @@
-/*
-	NPC material hauler job: a state machine over the NPC action API (npc_api.dm).
-
-	Moves smelted mineral sheets from the mining outpost's stacking machine to the
-	station (Cargo / Mining Dock), using an idle MULEbot when one and a delivery
-	navbeacon are available, or unloading cleanly onto the Cargo/Mining Dock floor
-	and bringing the empty crate back to the outpost.
-
-	Uses the Supply module because only it has `MODULE_CAN_CLOSE_CLOSETS` (closets.dm:411)
-	to pack/close crates legitimately and `Sheet Snatcher 9000` to sweep loose sheets
-	and fall back cleanly when no outpost crate is available.
-
-	  RESOLVE      find ports, outpost stacker, and station Cargo/Dock floor -> GEAR | STANDBY
-	  GEAR         activate Sheet Snatcher and route to next active stage     -> TO_OUTPOST | COLLECT | DELIVER
-	  TO_OUTPOST   ride mining shuttle to outpost (bringing empty crate)      -> COLLECT
-	  COLLECT      sweep stacker output / release partial stacker buffers     -> PACK | TO_STATION
-	  PACK         open crate, dump Sheet Snatcher, step off, close crate     -> COLLECT | TO_STATION
-	  TO_STATION   ride shuttle back to station keeping crate on board        -> DELIVER
-	  DELIVER      load & dispatch MULEbot if available, else unload + return -> MULE_VERIFY | TO_OUTPOST
-	  MULE_VERIFY  confirm MULEbot departed; unload & fall back on NOROUTE    -> DELIVER | TO_OUTPOST
-	  RECHARGE     owned by brain: ride home to dock and recharge             -> GEAR
-	  STANDBY      missing stacker or shuttle infrastructure; retry on timer  -> RESOLVE
-*/
+// NPC material hauler job: a state machine over the NPC action API (npc_api.dm).
 
 /datum/npc_borg_job/hauler
 	job_id = "hauler"
@@ -28,18 +6,15 @@
 	job_desc = "Collects smelted material sheets from the mining outpost, packs crates, and delivers them to the station (using MULEbots when available)."
 	required_module_name = SUPPLY_MODULE
 
-	/// Station-side and outpost-side mining ports, and their z-levels.
 	var/obj/docking_port/destination/station_port = null
 	var/obj/docking_port/destination/outpost_port = null
 	var/station_z = 0
 	var/outpost_z = 0
-	/// Walkable floor turfs beside the ports, inside the outpost, and at station Cargo/Mining Dock.
 	var/turf/outpost_turf = null
 	var/turf/station_dock_turf = null
 	var/turf/outpost_dock_turf = null
 	var/turf/delivery_turf = null
 
-	/// Outpost processing/stacking machinery and output conveyor switch.
 	var/obj/machinery/mineral/unloading_machine/endpoint = null
 	var/obj/machinery/mineral/processing_unit/line_smelter = null
 	var/obj/machinery/mineral/stacking_machine/stacker = null
@@ -47,7 +22,6 @@
 	var/turf/output_turf = null
 	var/obj/machinery/conveyor_switch/line_switch_cache = null
 
-	/// Claimed shipping crate and MULEbot delivery tracking.
 	var/obj/structure/closet/crate/crate = null
 	var/obj/machinery/bot/mulebot/target_mule = null
 	var/obj/machinery/navbeacon/target_mule_beacon = null
@@ -55,14 +29,12 @@
 	var/mule_dest_index = 1
 	var/mule_verify_thinks = 0
 
-	/// Shuttle console cache and boarding/backoff state.
 	var/list/consoles = null
 	var/turf/shuttle_board_turf = null
 	var/shuttle_board_z = 0
 	var/shuttle_failures = 0
 	var/shuttle_backoff_until = 0
 
-	/// Resolution, collection batching, and error-throttling state.
 	var/state = HAULER_STATE_RESOLVE
 	var/resolved = FALSE
 	var/next_resolve_time = 0
@@ -73,15 +45,12 @@
 	var/pull_failures = 0
 	var/list/warned = list()
 	var/recharge_unblocks = 0
-	/// Thinks spent stuck entering or leaving an open crate tile.
 	var/pack_stalls = 0
 
-	/// Cached home-route measurement for brain recharge preemption.
 	var/return_route_len = 0
 	var/return_route_time = 0
 	var/obj/machinery/recharge_station/npc_dock/return_route_dock = null
 
-	/// Telemetry counters for tests and status checks.
 	var/deliveries = 0
 	var/mule_deliveries = 0
 
@@ -163,10 +132,6 @@
 		if(HAULER_STATE_STANDBY)
 			st_standby()
 
-/*
-	Resolution and deploy checks.
-*/
-
 /datum/npc_borg_job/hauler/proc/find_ports()
 	var/datum/shuttle/mining/S = mining_shuttle
 	if(!S)
@@ -231,10 +196,6 @@
 	if(!npc_turf_near_port(station_port))
 		return "no walkable turf beside the station mining dock"
 	return null
-
-/*
-	Gear and load inspection.
-*/
 
 /datum/npc_borg_job/hauler/proc/snatcher()
 	var/obj/item/weapon/storage/bag/sheetsnatcher/B = brain.actor.module_item(/obj/item/weapon/storage/bag/sheetsnatcher)
@@ -312,13 +273,11 @@
 /datum/npc_borg_job/hauler/proc/walk_has_no_route()
 	return brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE
 
-/// Drops the crate claim and goes back to collecting.
 /datum/npc_borg_job/hauler/proc/abandon_crate_and_collect()
 	give_up_crate()
 	set_state(HAULER_STATE_COLLECT)
 
-/// If towing `crate` has sealed our own exit (e.g. a dead-end corner), drag the crate onto a
-/// shared adjacent free tile so the next think can route out without blacklisting the destination.
+/// If towing `crate` sealed our own exit, drags it onto a free tile so the next think can route out.
 /datum/npc_borg_job/hauler/proc/try_untrap_crate()
 	if(!body || !crate || crate.gcDestroyed || body.pulling != crate)
 		return FALSE
@@ -351,10 +310,6 @@
 		brain.memory.note_unreachable(stand)
 	brain.memory.note_unreachable(crate)
 	release_crate_claim()
-
-/*
-	States.
-*/
 
 /datum/npc_borg_job/hauler/proc/st_resolve()
 	set_state(resolve() ? HAULER_STATE_GEAR : HAULER_STATE_STANDBY)
@@ -783,8 +738,7 @@
 			return
 		brain.actor.api_use_in_hand(snatcher())
 
-	// Step 3: pull the open crate onto a sheet-free adjacent tile BEFORE closing it, so delivered
-	// sheets stay on the station floor while the empty crate returns to the outpost.
+	// Step 3: pull the open crate onto a sheet-free adjacent tile BEFORE closing it.
 	CT = get_turf(crate)
 	if(crate.opened && npc_turf_has_sheets(CT))
 		if(body.pulling != crate)
@@ -838,8 +792,7 @@
 	log_game("[NPC_TRACE_PREFIX] delivery: unit=[body.name] mode=crate_direct at=([CT.x],[CT.y],[CT.z]) sheets=[dropped_count]")
 	set_state(HAULER_STATE_TO_OUTPOST)
 
-/// The sheets are already delivered but the unit cannot get clear of the crate to close it: log it,
-/// leave the crate where it is and go back for more.
+/// The sheets are already delivered but the unit cannot get clear of the crate to close it.
 /datum/npc_borg_job/hauler/proc/finish_unload_blocked(var/turf/CT, var/dropped_count)
 	deliveries++
 	log_game("[NPC_TRACE_PREFIX] delivery: unit=[body.name] mode=crate_exit_blocked at=([CT.x],[CT.y],[CT.z]) sheets=[dropped_count]")
@@ -849,10 +802,6 @@
 /datum/npc_borg_job/hauler/proc/st_standby()
 	if(world.time >= next_resolve_time)
 		set_state(HAULER_STATE_RESOLVE)
-
-/*
-	Sheet scanning, stacker control, and geometry helpers.
-*/
 
 /datum/npc_borg_job/hauler/proc/find_loose_sheet()
 	var/obj/item/weapon/storage/bag/sheetsnatcher/B = snatcher()
@@ -976,10 +925,6 @@
 		if(get_dist(N, MT) <= 1 && body.pulling != M)
 			return N
 	return npc_step_away_from(body, MT)
-
-/*
-	Shuttle riding (carries a claimed crate across z-levels when `cargo` is supplied).
-*/
 
 /datum/npc_borg_job/hauler/proc/crew_on_shuttle()
 	return mining_shuttle && mining_shuttle.has_area(get_area(body))
@@ -1140,10 +1085,6 @@
 	if(!brain.actor.api_walk_to(board, FALSE, FALSE, NPC_ROUTE_SHUTTLE) && brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
 		shuttle_board_turf = null
 	return FALSE
-
-/*
-	Recharge and retreat routing.
-*/
 
 /datum/npc_borg_job/hauler/at_recharge_area()
 	if(body && body.npc_dock && body.npc_dock.z == station_z)

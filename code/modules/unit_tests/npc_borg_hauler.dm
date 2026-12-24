@@ -1,7 +1,3 @@
-// NPC Material Hauler unit tests: stacker release gates, MULEbot gates & dispatch,
-// crate packing with Sheet Snatcher 9000, direct unload & empty crate return, MULEbot
-// fallback on NOROUTE, snatcher-only fallback, console assignment, and crate filtering.
-
 /// Creates a Material Hauler chassis wired to an isolated test fixture without touching shuttles.
 /proc/npc_test_hauler(var/turf/T, var/turf/delivery = null, var/state = HAULER_STATE_COLLECT)
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
@@ -38,7 +34,6 @@
 	A.in_tick = FALSE
 	return call(J, done)() ? TRUE : FALSE
 
-/// Predicates used by `npc_test_drive_hauler`.
 /datum/npc_borg_job/hauler/proc/test_packed_crate()
 	return crate && !crate.gcDestroyed && !crate.opened && crate_sheet_count() > 0 && snatcher_sheet_count() == 0
 
@@ -51,8 +46,6 @@
 /datum/npc_borg_job/hauler/proc/test_mule_verified()
 	return state == HAULER_STATE_MULE_VERIFY
 
-/// Verifies `/obj/machinery/computer/stacking_unit/proc/npc_act` and `api_release_stacker`
-/// enforce reach, machine power, tag linkage, and stack selection before ejecting sheets.
 /datum/unit_test/npc_borg_hauler_stacker_release_and_gates/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -118,8 +111,6 @@
 	qdel(S)
 	npc_test_clear(T, 6)
 
-/// Verifies `/obj/machinery/bot/mulebot/proc/npc_act`, `api_load_mulebot`, and `api_dispatch_mulebot`
-/// enforce hatch/power/wire/beacon gates, load crates via MouseDropTo, and unload cleanly.
 /datum/unit_test/npc_borg_hauler_mulebot_gates_and_dispatch/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -194,8 +185,6 @@
 	qdel(NB)
 	npc_test_clear(T, 6)
 
-/// Verifies the Supply hauler sweeps loose sheets into Sheet Snatcher 9000, opens a crate,
-/// dumps sheets, steps off, and closes the crate (`MODULE_CAN_CLOSE_CLOSETS`) with all sheets inside.
 /datum/unit_test/npc_borg_hauler_collect_and_pack_crate/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -239,8 +228,6 @@
 	qdel(S)
 	npc_test_clear(T, 6)
 
-/// Verifies direct station delivery opens the packed crate, drops overflow snatcher sheets,
-/// pulls the open crate off the pile BEFORE closing it empty, and returns with an empty crate.
 /datum/unit_test/npc_borg_hauler_direct_deliver_and_return_crate/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -278,8 +265,6 @@
 	qdel(CR)
 	npc_test_clear(T, 6)
 
-/// Verifies MULEbot delivery (load + dispatch -> MODE_MOVING completion) and NOROUTE fallback
-/// (blacklist beacon, unload crate from MULEbot, fall back to direct floor delivery).
 /datum/unit_test/npc_borg_hauler_mulebot_delivery_and_fallback/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -357,8 +342,6 @@
 	qdel(NB)
 	npc_test_clear(T, 6)
 
-/// Verifies that when no usable crate exists anywhere nearby, the hauler falls back to
-/// carrying sheets directly inside its Sheet Snatcher 9000 and dumps them on delivery_turf.
 /datum/unit_test/npc_borg_hauler_snatcher_only_fallback/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -404,8 +387,6 @@
 	qdel(S)
 	npc_test_clear(T, 6)
 
-/// Verifies `hauler` registers in the console catalog with `SUPPLY_MODULE` and supports live
-/// console assignment and reassignment between `miner` and `hauler` without leaving stale claims.
 /datum/unit_test/npc_borg_hauler_console_and_reassignment/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -463,8 +444,6 @@
 	qdel(C)
 	npc_test_clear(T, 5)
 
-/// Verifies `npc_crate_usable` and `npc_find_crate_near` ignore secure crates, welded crates,
-/// crates holding non-sheet items, and crates currently locked to a MULEbot.
 /datum/unit_test/npc_borg_hauler_skips_non_empty_and_secure_crates/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -500,12 +479,9 @@
 	qdel(clean)
 	npc_test_clear(T, 5)
 
-/// Predicate: the hauler dropped its crate and went back to collecting.
 /datum/npc_borg_job/hauler/proc/test_gave_up_crate()
 	return !crate && state == HAULER_STATE_COLLECT
 
-/// A hauler standing on an open crate with every neighbouring tile walled in cannot step off to close
-/// it: it must give the crate up after the stall limit instead of standing there forever.
 /datum/unit_test/npc_borg_hauler_walled_in_open_crate_gives_up/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -529,8 +505,6 @@
 	qdel(CR)
 	npc_test_clear(T, 4)
 
-/// An open crate with a dense blocker on its tile is not a usable crate: the hauler drops the claim
-/// at once rather than trying to step onto it.
 /datum/unit_test/npc_borg_hauler_blocked_open_crate_recovers/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -556,8 +530,6 @@
 	qdel(CR)
 	npc_test_clear(T, 4)
 
-/// Corner-trapped hauler drags its pulled crate onto a shared adjacent open tile to free its exit,
-/// and `npc_find_station_delivery_turf` skips inactive conveyors and plastic-flap chutes.
 /datum/unit_test/npc_borg_hauler_untrap_and_delivery_turf/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)

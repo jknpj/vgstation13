@@ -1,10 +1,3 @@
-/*
-	NPC towing traps: every trap the acceptance gates found, rebuilt as a small synthetic layout
-	so the decision that keeps units out of it stays pinned. One datum per trap.
-*/
-
-/// Trap 1: the Bagel line leaf. A dock beside the console left a tile with one exit; neither the
-/// deliver step-away nor the dock rule may enter or create it.
 /datum/unit_test/npc_borg_trap_line_leaf/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -57,7 +50,6 @@
 	npc_test_restore(record, OP)
 	npc_test_clear(T, 5)
 
-/// Trap 2: a 1-wide tunnel with the box behind the unit is still a valid release spot.
 /datum/unit_test/npc_borg_trap_tunnel_tow/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -88,8 +80,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 4)
 
-/// Trap 3: the Metaclub port pocket (windows north and south, an airlock east) is narrow, so the
-/// box is parked before the unit enters.
 /datum/unit_test/npc_borg_trap_port_pocket/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -129,7 +119,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 4)
 
-/// Trap 4: a box beside a machine and a window, with a door as the unit's exit, is releasable.
 /datum/unit_test/npc_borg_trap_machine_window_tile/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -162,7 +151,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 4)
 
-/// Trap 5: a running conveyor is never a release spot.
 /datum/unit_test/npc_borg_trap_running_belt/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -190,7 +178,6 @@
 	qdel(C)
 	npc_test_clear(T, 3)
 
-/// Trap 6: a unit whose own tile has no exit but the box's tile is never released there.
 /datum/unit_test/npc_borg_trap_no_unit_exit/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -223,10 +210,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 3)
 
-/*
-	Case 7: shared line input contention. Two full boxes reach one input; the second unit holds
-	off outside the approach and takes its turn, with no blocked-input failure and no abandon.
-*/
 /datum/unit_test/npc_borg_trap_shared_input/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -266,9 +249,6 @@
 	qdel(M)
 	npc_test_clear(T, 7)
 
-/*
-	Case 8: a box left far behind is not fetched by MINE: the fetch belongs to the dump step.
-*/
 /datum/unit_test/npc_borg_trap_box_left_far_behind/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -286,8 +266,7 @@
 	J.st_mine()
 	if(J.state == MINER_STATE_GET_BOX)
 		fail("mining fetched a far box: the fetch belongs to the dump step, not to MINE")
-	// The fetch is the dump's: with the satchel emptied and the work farther than the radius from the
-	// box, the box is towed to the open ground nearest the work and left there.
+	// The fetch is the dump's: the box is towed to the open ground nearest the work and left there.
 	var/turf/face_t = locate(T.x + 1, T.y, T.z)
 	face_t.ChangeTurf(/turf/unsimulated/mineral)
 	var/turf/unsimulated/mineral/face = face_t
@@ -312,9 +291,6 @@
 	face_t.ChangeTurf(/turf/simulated/floor)
 	npc_test_clear(T, 9)
 
-/*
-	Case 9: a spare box with no route even by digging is not chosen twice.
-*/
 /datum/unit_test/npc_borg_trap_spare_box_no_route/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -342,10 +318,7 @@
 	qdel(J.body)
 	npc_test_clear(T, 6)
 
-/// A sealed rig for the route tests: a left room holding the unit at base, a column `gap` tiles thick
-/// with one rock row through its middle, and a right room holding the goal. Everything is ringed by
-/// wall, so the rock row is the only way across, unless `loop`: then the column is open at its top
-/// and a walk of about 2 * half_height + gap + 1 tiles joins the rooms. Returns the goal turf.
+/// Everything is ringed by wall, so the rock row is the only way across, unless `loop`.
 /proc/npc_test_rock_rig(var/turf/base, var/gap, var/half_height = 2, var/loop = FALSE, var/open = FALSE)
 	var/bx = base.x
 	var/by = base.y
@@ -373,7 +346,6 @@
 				F.ChangeTurf(/turf/simulated/floor)
 	return locate(bx + gap + 1, by, bz)
 
-/// Rock tiles in a route.
 /proc/npc_test_rock_count(var/list/route)
 	var/n = 0
 	for(var/turf/T in route)
@@ -381,9 +353,6 @@
 			n++
 	return n
 
-/*
-	Case 10: a box behind rock: the unit digs to it.
-*/
 /datum/unit_test/npc_borg_trap_box_behind_rock/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -412,10 +381,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 14)
 
-/*
-	Case 12 (I2): a walk within the detour allowance beats a cheaper dig. The rooms join by a walk of
-	10 tiles or by one rock; the straight line is 2, so the allowance is 11 and the unit walks.
-*/
 /datum/unit_test/npc_borg_trap_dig_vs_detour/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -431,9 +396,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 14)
 
-/*
-	Case 13 (I2): a rock field wider than the dig cap is no route; one exactly at the cap is.
-*/
 /datum/unit_test/npc_borg_trap_rock_field/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -454,10 +416,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 14)
 
-/*
-	Case 11: the walk crossing is walk-only. A step-aside or a parking BFS never treats asteroid
-	rock as open; only the dig search's class may dig it.
-*/
 /datum/unit_test/npc_borg_trap_park_never_into_rock/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -493,10 +451,6 @@
 	rock.ChangeTurf(/turf/simulated/floor)
 	npc_test_clear(T, 4)
 
-/*
-	I1 / I10: only the work purpose digs. The rooms join by a 30-tile walk or by 3 rock tiles:
-	haul, recharge, shuttle and line walk it; the long search never carries a dig cap.
-*/
 /datum/unit_test/npc_borg_route_purpose_walk_only/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -534,7 +488,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 14)
 
-/// I10: the long search is walk-only, so it can never flood the asteroid.
 /datum/unit_test/npc_borg_long_search_never_digs/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -552,8 +505,7 @@
 	qdel(J.body)
 	npc_test_clear(T, 14)
 
-/// Drives a miner in DUMP the way the subsystem does, without the MC or a sleep: step a live walk,
-/// otherwise work. TRUE once the job leaves DUMP for MINE. Counts the GET_BOX entries on the way.
+/// Drives a miner in DUMP the way the subsystem does, without the MC or a sleep: step a live walk, otherwise work.
 /proc/npc_test_drive_dump(var/datum/npc_borg_job/miner/J, var/fires = 60)
 	var/datum/npc_actor/A = J.brain.actor
 	A.in_tick = TRUE
@@ -570,11 +522,6 @@
 	A.in_tick = FALSE
 	return FALSE
 
-/*
-	Case 14 (RC2, I9): a tunnel deeper than the work radius is a re-park at the dump, never a fetch loop.
-	The box waits in the open room; the work is the end of a 10-tile one-wide tunnel. The dump tows the
-	box to the open ground at the tunnel mouth once, and the next dump leaves it where it is.
-*/
 /datum/unit_test/npc_borg_trap_deep_tunnel_no_fetch_loop/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -591,8 +538,7 @@
 	var/turf/unsimulated/mineral/face = face_t
 	face.busy = FALSE
 	face.mineral = null
-	// Wall the far side of the face, so the only tile beside it is the tunnel's end: the walk to the work
-	// is the tunnel's, not a way round the outside.
+	// Wall the far side of the face, so the only tile beside it is the tunnel's end.
 	locate(face_t.x + 1, T.y, T.z).ChangeTurf(/turf/simulated/wall)
 	var/turf/mouth = locate(mouth_x, T.y, T.z)
 	var/obj/structure/ore_box/box = new(locate(T.x - 2, T.y, T.z))
@@ -625,11 +571,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 16)
 
-/*
-	Case 15 (RC4, I7): a unit idle in a one-wide passage steps off it when another unit's walk needs the tile.
-	One unit stands in the middle of a five-tile corridor; the other hauls through it. The idle unit yields
-	inside the other's obstacle wait, and the haul reaches the far room.
-*/
 /datum/unit_test/npc_borg_trap_corridor_yield/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -677,9 +618,7 @@
 	qdel(hauler.body)
 	npc_test_clear(T, 14)
 
-/// Two sealed rooms side by side and one more beyond: the unit's room (x -3..0, a rock face at its west
-/// end), a pocket of rock faces next to it behind a wall (x 2..4), nothing joins them. Returns the
-/// pocket's stand turf. The unit's room is closed, so a long search from it is exhaustive and cheap.
+/// The unit's room is closed, so a long search from it is exhaustive and cheap.
 /proc/npc_test_pocket_rig(var/turf/base)
 	var/bx = base.x
 	var/by = base.y
@@ -700,11 +639,6 @@
 		M.mineral = null
 	return locate(bx + 2, by, bz)
 
-/*
-	Case 16 (fix 1): after an exhaustive long-search miss the unit knows the area it can walk, and
-	explore does not pick a face whose stand tile lies outside it. The pocket's face is nearer than the
-	face in the unit's own room; the unit must take the reachable one and queue no search.
-*/
 /datum/unit_test/npc_borg_explore_skips_unreachable_pocket/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -728,8 +662,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 8)
 
-/// Fix 1: a goal outside the remembered walkable area is refused without a search, and a dig of our own
-/// (the map version) makes the unit look again.
 /datum/unit_test/npc_borg_reach_cache_rejects_without_search/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -759,10 +691,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 8)
 
-/*
-	Fix 2: a unit in the way is a wait, not a dead end. A step blocked by another unit does not abandon the
-	goal, and a haul that stalls behind it is not held against the line.
-*/
 /datum/unit_test/npc_borg_mob_block_is_not_a_bad_line/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -791,7 +719,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 4)
 
-/// Fix 2: with no other line to use, a bad mark expires after the claim timeout, not the endpoint window.
 /datum/unit_test/npc_borg_single_line_bad_mark_expires/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -813,11 +740,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 4)
 
-/*
-	Case 12 (fix 3): never park across the line corridor. A one-wide corridor runs to the line input with a
-	bay beside it; a box released in the corridor's middle, with the unit on the side away from the
-	input, shuts the corridor. A box in the bay beside it is fine.
-*/
 /datum/unit_test/npc_borg_trap_box_across_line_corridor/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -843,10 +765,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 12)
 
-/*
-	Fix 4: planning is cheap. A walk search that missed is not repeated for the same goal from the same tile
-	until its time is up or the map changes, and a goal beyond the padded box gets no dig search.
-*/
 /datum/unit_test/npc_borg_plan_route_caches_misses/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -866,7 +784,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 14)
 
-/// Fix 4: a goal whose padded box is larger than the dig search can cover gets no dig search.
 /datum/unit_test/npc_borg_plan_route_skips_far_dig/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -880,11 +797,6 @@
 		fail("a dig search ran for a goal beyond its padded box ([A.dig_searches])")
 	qdel(J.body)
 	npc_test_clear(T, 20)
-/*
-	Case 13 (fix 1): never park across the line corridor, whichever side the unit is on. The box on the
-	corridor tile shuts the far side off from the line input as well as the near side, so it is refused even
-	with the unit on the input's side.
-*/
 /datum/unit_test/npc_borg_trap_park_never_seals_line_lane/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -911,10 +823,6 @@
 		fail("a box in the bay beside the corridor was refused")
 	qdel(J.body)
 	npc_test_clear(T, 12)
-/*
-	Fix 2: a haul that finds no walking route at all is not retried forever. The first definitive miss takes
-	the box to open ground on the unit's side and retries once; the second gives the box up.
-*/
 /datum/unit_test/npc_borg_haul_repark_when_box_cuts_lane/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -956,10 +864,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 14)
 
-/*
-	Fix 2: a recharge that finds no walking route because the unit's own box pins it in a dead end lets go of
-	the box and looks again, instead of reporting and standing by until the cell is flat.
-*/
 /datum/unit_test/npc_borg_recharge_after_box_block/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1000,7 +904,6 @@
 	qdel(D)
 	qdel(J.body)
 	npc_test_clear(T, 12)
-/// Fix 3: a dig far from a remembered walkable area leaves it alone; one beside it retires it.
 /datum/unit_test/npc_reach_cache_survives_far_dig/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1024,12 +927,9 @@
 		fail("a dig at the edge of the walkable area did not retire it")
 	qdel(J.body)
 	npc_test_clear(T, 8)
-/// Tiles one search slice may expand in a fire: about 3 ms of search, and what the node cap alone can
-/// promise (the wall-clock slice check cannot be made deterministic in a test).
+/// Tiles one search slice may expand in a fire: about 3 ms of search, and what the node cap alone can promise.
 #define NPC_TEST_SLICE_MAX_NODES 500
 
-/// Fix 4: one fire of the queued long search expands a bounded number of nodes, so one flood cannot
-/// take a whole tick.
 /datum/unit_test/npc_long_search_slice_bounded/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1063,7 +963,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 14)
 
-/// Fix 4: explore scans for rock faces once, not once per face it has to skip.
 /datum/unit_test/npc_explore_scan_bounded/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1092,11 +991,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 8)
 
-/*
-	Case 14 (RC4, I7): the line input is a choke too. A unit idling on the input tile (no progress) gives it up
-	when another unit's haul needs that very tile, although the input sits in open ground and is no one-wide
-	passage: two units frozen at the line (one waiting to leave it, one waiting to enter) was a 300 s stall.
-*/
 /datum/unit_test/npc_borg_trap_line_input_yield/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1143,7 +1037,6 @@
 	qdel(hauler.body)
 	npc_test_clear(T, 8)
 
-/// A rock tile carrying iron ore, like the vein a player sees as an overlay on the face.
 /proc/npc_test_ore_rock(var/turf/R)
 	R.ChangeTurf(/turf/unsimulated/mineral)
 	var/turf/unsimulated/mineral/M = R
@@ -1151,10 +1044,6 @@
 	M.mineral = new /mineral/iron
 	return M
 
-/*
-	Ore finding 1: a vein in view is taken over plain rock that happens to be nearer. Fourteen plain faces
-	crowd the unit; the iron face five tiles away is in view and has open floor beside it.
-*/
 /datum/unit_test/npc_borg_prefers_near_ore_face/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1176,10 +1065,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 8)
 
-/*
-	Ore finding 2: the tunnel aim is ore the unit has seen, not ore it can only know about through rock. A vein
-	twenty tiles away is outside the view: there is no aim. Once the unit has had it in view it remembers it.
-*/
 /datum/unit_test/npc_borg_aim_is_only_ore_seen/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1202,10 +1087,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 22)
 
-/*
-	Ore finding 3: the explore list is not trusted blindly. A face on it that another unit has since claimed is
-	skipped; the next one is taken.
-*/
 /datum/unit_test/npc_borg_face_list_refreshes/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1235,10 +1116,6 @@
 	qdel(J.body)
 	qdel(other.body)
 	npc_test_clear(T, 8)
-/*
-	Retreat 1: a mob that can do no harm is no reason to run. A goldgrub has no melee damage and no ranged
-	attack and wanders to ore; it sent two mining units back to the dock again and again. A goliath still does.
-*/
 /datum/unit_test/npc_borg_harmless_mob_is_no_threat/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1258,10 +1135,6 @@
 	qdel(G2)
 	qdel(J.body)
 	npc_test_clear(T, 8)
-/*
-	Retreat 2: a retreat turf another unit already stands on is not the end of the retreat. The unit goes to the
-	nearest free tile beside it instead of standing by where it is.
-*/
 /datum/unit_test/npc_borg_retreat_spreads_when_turf_taken/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1288,10 +1161,6 @@
 	qdel(second.body)
 	npc_test_clear(T, 8)
 
-/*
-	Regression 1: a two-side (L-corner) processing line input stays valid when a unit stands on one
-	open side and a loose ore box sits on the other (static geometry, no self-disqualification).
-*/
 /datum/unit_test/npc_borg_trap_two_side_input_stays_valid_with_unit/start()
 	var/turf/input = npc_test_spot(0, 0)
 	if(!input)
@@ -1312,10 +1181,6 @@
 	qdel(M)
 	npc_test_clear(input, 3)
 
-/*
-	Regression 2: walk-time auto-park never drops a box inside a line input's approach, and
-	npc_pushable never shoves a loose box onto a line input.
-*/
 /datum/unit_test/npc_borg_trap_walk_park_never_drops_in_line_approach/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1349,11 +1214,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/*
-	Regression 3: a mob blocking the only exit of a line input triggers NPC_FAIL_BLOCKED and sets
-	mover_block_turf instead of condemning the line; a standby unit whose endpoint was cleared
-	still recognises the cached approach as a choke.
-*/
 /datum/unit_test/npc_borg_trap_input_exit_blocked_by_mob_yields/start()
 	var/turf/input = npc_test_spot(0, 0)
 	if(!input)
@@ -1388,10 +1248,6 @@
 	qdel(M)
 	npc_test_clear(input, 4)
 
-/*
-	Regression 4: a long search blocked by a transient movable (such as a loose ore box sealing a
-	1-wide corridor) must not cache a poisoned reachability component in the dispatcher.
-*/
 /datum/unit_test/npc_borg_trap_movable_block_no_component_cache/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1418,10 +1274,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 12)
 
-/*
-	Regression 5: pick_face ranks plain rock across the whole viewport and prefers a solid rock
-	wall over an isolated 1-tile pillar; give_up_box resets box_parked.
-*/
 /datum/unit_test/npc_borg_trap_plain_face_prefers_solid_wall/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1456,12 +1308,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 6)
 
-/*
-	Regression 6: head-on doorway collision. A hauler towing a box inside a 1-wide doorway is
-	blocked by an unencumbered unit standing on the open room tile directly outside. The
-	unencumbered unit yields sideways (even though its own tile is open ground) and holds off
-	the doorway during NPC_YIELD_HOLD_DS; the towing hauler keeps right-of-way.
-*/
 /datum/unit_test/npc_borg_trap_doorway_headon_yield/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1512,10 +1358,6 @@
 	qdel(walker.body)
 	npc_test_clear(T, 5)
 
-/*
-	Regression 7: a haul whose route miss hit a transient movable blocker does not abandon a
-	full ore box, and st_haul steps off a box that ended up under the unit even while reparking.
-*/
 /datum/unit_test/npc_borg_trap_haul_keeps_box_on_movable_block/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1543,12 +1385,6 @@
 	qdel(M)
 	npc_test_clear(T, 4)
 
-/*
-	Regression 8: a sealed pocket discovered by a missed long search stays known-unreachable even
-	when another unit digs on the main asteroid (wiping the main component cache), and retires
-	only when a dig touches the pocket itself. Also verifies api_step refuses to step onto the
-	unit's own towed box.
-*/
 /datum/unit_test/npc_borg_trap_sealed_pocket_survives_main_dig/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1585,11 +1421,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 8)
 
-/*
-	Regression 9: never park a second ore box directly beside an existing box inside a two-wide
-	corridor (creating an unpushable two-box wall). In wide open floor, parking beside another
-	box remains allowed.
-*/
 /datum/unit_test/npc_borg_trap_adjacent_boxes_never_seal_corridor/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
