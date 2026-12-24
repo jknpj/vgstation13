@@ -522,6 +522,9 @@
 		if(L.mode)
 			return
 
+	if(istype(W, /obj/item/weapon/sticker))
+		return
+
 	if(!can_be_inserted(W))
 		if(istype(W, /obj/item/weapon/glue))
 			return

@@ -298,11 +298,17 @@
 		if ("wet paint" in C.blood_DNA)
 			qdel(C)
 
+	for(var/obj/item/weapon/sticker/S in T)
+		S.fall_off()
+
 	T.remove_paint_overlay(TRUE)
 
 /datum/reagent/acetone/reaction_obj(var/obj/O, var/volume)
 	if(..())
 		return TRUE
+
+	for(var/obj/item/weapon/sticker/S in O)
+		S.fall_off()
 
 	if ("wet paint" in O.blood_DNA)
 		O.clean_blood()
@@ -316,6 +322,8 @@
 /datum/reagent/acetone/reaction_mob(var/mob/living/M, var/method = TOUCH, var/volume, var/list/zone_sels = ALL_LIMBS)
 	if(..())
 		return TRUE
+
+	M.clear_stuck_stickers()
 
 	if(iscarbon(M))
 		var/mob/living/carbon/carbon = M
