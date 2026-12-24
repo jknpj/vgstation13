@@ -32,6 +32,10 @@
 		return
 	return (get_dist(src, src_object) <= world.view) ? UI_INTERACTIVE : UI_DISABLED
 
+/// Deployed by an admin to fill a job, not built by the crew.
+/mob/living/silicon/robot/npc_unit/proc/is_filler()
+	return !automaton_core
+
 /mob/living/silicon/robot/npc_unit/examine(mob/user)
 	. = ..()
 	to_chat(user, "<span class='notice'>Its chassis carries an [NPC_UNIT_SERVICE_TAG] service tag. No crewmember is wired in.</span>")

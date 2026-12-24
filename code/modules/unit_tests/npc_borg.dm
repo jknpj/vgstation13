@@ -3325,45 +3325,51 @@
 	qdel(G)
 	qdel(U)
 
-/datum/unit_test/npc_borg_latejoin_after_deploy/start()
-	if(!job_master)
-		return // no job controller in this harness: nothing to observe
-	var/turf/T = npc_test_spot(0, 0)
-	npc_test_clear(T, 1)
-	var/mob/living/silicon/robot/npc_unit/U = new(T)
-	if(!(U in npc_units))
-		npc_units.Add(U)
-	var/datum/npc_dispatcher/D = new /datum/npc_dispatcher()
+/// A miner with a dock, a dispatcher that noted its deployment, and one player joining as a miner afterwards.
+/proc/npc_test_player_joins(var/turf/T, var/built_by_crew)
+	var/datum/job/mining/mining = locate() in job_master.occupations
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T)
+	var/mob/living/silicon/robot/npc_unit/U = J.body
+	if(built_by_crew)
+		U.automaton_core = new /obj/item/device/automaton_circuit(U)
+	U.npc_dock = npc_build_dock(get_step(T, EAST))
+	npc_units |= U
+	var/datum/npc_dispatcher/D = new
+	D.note_deployment(J)
 	D.think()
-	if(D.latejoin_reported)
-		npc_units -= U
-		qdel(U)
-		fail("a latejoin was reported before any deployment")
-		return
-	D.note_deployment()
-	if(!length(D.deployed_positions))
-		npc_units -= U
-		qdel(U)
-		return // this map has no mining job
-	var/datum/job/J
-	for(var/datum/job/candidate in job_master.occupations)
-		if(istype(candidate, /datum/job/mining))
-			J = candidate
-			break
-	if(!J)
-		npc_units -= U
-		qdel(U)
-		return
-	var/baseline = D.deployed_positions[J.title]
-	var/old = J.current_positions
-	J.current_positions = (isnull(baseline) ? 0 : baseline) + 1
+	var/recalled_early = U.npc_brain.manual_recall
+	var/before = mining.current_positions
+	mining.current_positions++
 	D.next_latejoin_time = 0
 	D.think()
-	J.current_positions = old
+	mining.current_positions = before
+	var/list/result = list(recalled_early, U.npc_brain.manual_recall)
 	npc_units -= U
+	qdel(D)
+	qdel(U.npc_dock)
 	qdel(U)
-	if(!D.latejoin_reported)
-		fail("a player joining after deployment was not reported")
+	return result
+
+/datum/unit_test/npc_borg_player_join_recalls_filler/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T || !job_master || !(locate(/datum/job/mining) in job_master.occupations))
+		fail("no test turf or no mining job")
+		return
+	npc_test_clear(T, 3)
+	var/list/result = npc_test_player_joins(T, FALSE)
+	TEST_ASSERT_EQUAL(result[1], FALSE, "nobody joined yet: the unit keeps working")
+	TEST_ASSERT_EQUAL(result[2], TRUE, "a player taking the job recalls the admin-deployed unit that covers it")
+	npc_test_clear(T, 3)
+
+/datum/unit_test/npc_borg_player_join_keeps_crew_unit/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T || !job_master || !(locate(/datum/job/mining) in job_master.occupations))
+		fail("no test turf or no mining job")
+		return
+	npc_test_clear(T, 3)
+	var/list/result = npc_test_player_joins(T, TRUE)
+	TEST_ASSERT_EQUAL(result[2], FALSE, "a unit the crew built is not recalled by a player taking the job")
+	npc_test_clear(T, 3)
 
 /datum/unit_test/npc_borg_idle_subsystem/start()
 	var/list/saved = SSnpc_units.units.Copy()

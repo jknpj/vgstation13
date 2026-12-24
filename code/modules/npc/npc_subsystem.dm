@@ -199,9 +199,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 	var/next_prune_time = 0
 	/// A transient failure is one unit's, never the whole line's.
 	var/list/bad_endpoints = list()
-	var/latejoin_reported = FALSE
 	var/list/deployed_positions = null
-	var/list/deployed_job_types = list()
 	#if UNIT_TESTS_ENABLED
 	/// Test seam: lets a fixture line count without building map areas.
 	var/allow_any_line_area = FALSE
@@ -216,7 +214,6 @@ var/datum/subsystem/npc_units/SSnpc_units
 	route_cache = null
 	bad_endpoints = null
 	deployed_positions = null
-	deployed_job_types = null
 	return ..()
 
 /datum/npc_dispatcher/proc/remember_component(var/list/reached)
@@ -488,8 +485,6 @@ var/datum/subsystem/npc_units/SSnpc_units
 	var/job_type = npc_job ? npc_job.station_job_type() : /datum/job/mining
 	if(!job_type)
 		return
-	if(!(job_type in deployed_job_types))
-		deployed_job_types.Add(job_type)
 	if(!deployed_positions)
 		deployed_positions = list()
 	for(var/datum/job/J in job_master.occupations)
@@ -504,19 +499,25 @@ var/datum/subsystem/npc_units/SSnpc_units
 	if(world.time < next_latejoin_time)
 		return
 	next_latejoin_time = world.time + NPC_LATEJOIN_CHECK
-	if(latejoin_reported || !job_master || !deployed_positions || !length(deployed_job_types))
+	if(!job_master || !deployed_positions)
 		return
 	for(var/datum/job/J in job_master.occupations)
-		var/matched = FALSE
-		for(var/job_type in deployed_job_types)
-			if(istype(J, job_type))
-				matched = TRUE
-				break
-		if(!matched)
-			continue
 		var/baseline = deployed_positions[J.title]
-		if(isnull(baseline) || J.current_positions <= baseline)
+		if(isnull(baseline))
 			continue
-		if(length(npc_units))
-			latejoin_reported = TRUE
-			message_admins("[NPC_TRACE_PREFIX] a player joined as [J.title]; NPC units keep working until an admin despawns them.")
+		var/joined = J.current_positions - baseline
+		deployed_positions[J.title] = J.current_positions
+		for(var/player = 1 to joined)
+			recall_filler(J)
+
+/// One filler unit covering the job goes back to its dock. A unit the crew built is theirs and stays.
+/datum/npc_dispatcher/proc/recall_filler(var/datum/job/J)
+	for(var/mob/living/silicon/robot/npc_unit/U in npc_units)
+		var/datum/npc_borg_brain/B = U.npc_brain
+		if(!U.is_filler() || !B || !B.job || B.manual_recall || B.paused)
+			continue
+		var/job_type = B.job.station_job_type()
+		if(!job_type || !istype(J, job_type) || B.recall_to_dock())
+			continue
+		message_admins("[NPC_TRACE_PREFIX] a player joined as [J.title]; unit [U.name] was recalled to its dock.")
+		return
