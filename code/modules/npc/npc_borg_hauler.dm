@@ -1,5 +1,3 @@
-// NPC material hauler job: a state machine over the NPC action API (npc_api.dm).
-
 /datum/npc_borg_job/hauler
 	job_id = "hauler"
 	job_name = "Material Hauler"
@@ -40,7 +38,6 @@
 	var/next_resolve_time = 0
 	var/last_collected_at = 0
 	var/stacker_release_retry_at = 0
-	/// Earliest time the outpost is scanned for a crate again after a scan found none.
 	var/crate_scan_retry_at = 0
 	var/pull_failures = 0
 	var/list/warned = list()
@@ -269,7 +266,6 @@
 	pull_failures = 0
 	pack_stalls = 0
 
-/// TRUE when the last walk call failed for good (no route), not merely still moving.
 /datum/npc_borg_job/hauler/proc/walk_has_no_route()
 	return brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE
 
@@ -398,7 +394,6 @@
 			ensure_stacker_belt_on()
 			return
 
-	// No reachable loose sheets at the moment: check if we should trigger partial stacker release.
 	if(!target_sheet && !snatcher_is_full() && stacker && length(stacker.stacks) && stacker_console && !(stacker_console.stat & (NOPOWER|BROKEN|FORCEDISABLE)) && world.time >= stacker_release_retry_at)
 		var/release_type = next_releasable_stack_type()
 		if(release_type)
@@ -413,7 +408,6 @@
 			stacker_release_retry_at = world.time + NPC_STACKER_RELEASE_COOLDOWN
 			return
 
-	// Pack any loose snatcher sheets into our crate before deciding to leave.
 	if(crate && snatcher_sheet_count() > 0 && crate_has_room())
 		set_state(HAULER_STATE_PACK)
 		return
@@ -455,7 +449,6 @@
 			return
 		brain.actor.api_release()
 
-	// Step 1: open the crate and dump Sheet Snatcher contents onto the crate tile.
 	if(snatcher_sheet_count() > 0 && crate_has_room())
 		if(!crate.opened)
 			if(body.pulling == crate)
@@ -492,7 +485,6 @@
 			last_collected_at = world.time
 			pack_stalls = 0
 
-	// Step 2: step off the crate tile and close it so dumped sheets are packed inside.
 	if(crate.opened)
 		if(get_turf(body) == CT)
 			var/turf/side = find_step_aside_turf(CT)
@@ -542,7 +534,6 @@
 		return
 	validate_crate()
 
-	// Try dispatching an available MULEbot first when hauling a closed sheet crate.
 	if(crate && !crate.opened && crate_sheet_count() > 0)
 		if(try_mulebot_delivery())
 			return
@@ -565,7 +556,6 @@
 		target_mule_beacon = dest_B
 		target_mule_dest = dest_B.location
 
-	// Keep towing the crate while approaching the MULEbot.
 	if(body.pulling != crate)
 		if(!npc_in_reach(body, crate))
 			if(!brain.actor.api_walk_beside(crate, NPC_ROUTE_HAUL) && brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
@@ -594,7 +584,7 @@
 			release_target_mule()
 			return FALSE
 
-	// Ensure the crate is adjacent to the MULEbot before loading via MouseDropTo.
+	// The crate must be adjacent to the MULEbot to be loaded.
 	if(get_dist(target_mule, crate) > 1)
 		var/turf/swap = find_shared_adjacent_turf(target_mule, crate)
 		if(swap && brain.actor.api_drag(crate, swap))
@@ -660,7 +650,6 @@
 	if(snatcher_sheet_count() > 0)
 		set_state(HAULER_STATE_DELIVER)
 		return
-	// Pick up a nearby empty spare crate on station to bring back to the outpost if one is handy.
 	var/obj/structure/closet/crate/spare = npc_find_crate_near(delivery_turf || get_turf(body), station_z, NPC_HAULER_CRATE_RADIUS, brain, FALSE, TRUE)
 	if(spare)
 		crate = spare
@@ -686,7 +675,6 @@
 		return
 
 	var/turf/CT = get_turf(crate)
-	// Walk the crate near the Cargo/Mining Dock drop zone (off conveyors).
 	if(!crate.opened && (get_dist(crate, target_spot) > NPC_HAULER_DELIVER_DIST || npc_turf_moves_objects(CT)))
 		if(body.pulling != crate)
 			if(!npc_in_reach(body, crate))
@@ -714,7 +702,6 @@
 
 	var/dropped_count = crate_sheet_count() + snatcher_sheet_count()
 
-	// Step 1: open the crate so contents spill onto `CT`.
 	if(!crate.opened && length(crate.contents))
 		if(body.pulling == crate)
 			brain.actor.api_release()
@@ -728,7 +715,6 @@
 			give_up_crate()
 			return
 
-	// Step 2: if overflow sheets sit in Sheet Snatcher, drop them on the delivery pile too.
 	if(snatcher_sheet_count() > 0)
 		var/turf/dump_at = crate.opened ? CT : target_spot
 		if(get_turf(body) != dump_at)
@@ -738,7 +724,7 @@
 			return
 		brain.actor.api_use_in_hand(snatcher())
 
-	// Step 3: pull the open crate onto a sheet-free adjacent tile BEFORE closing it.
+	// Pull the open crate onto a sheet-free tile BEFORE closing it.
 	CT = get_turf(crate)
 	if(crate.opened && npc_turf_has_sheets(CT))
 		if(body.pulling != crate)
@@ -753,14 +739,13 @@
 		var/turf/away = npc_step_away_from(body, CT)
 		if(away && brain.actor.api_step(away))
 			return
-		// Last resort: leave crate open there rather than sucking sheets back inside it.
+		// Last resort: leave the crate open rather than suck the sheets back inside it.
 		deliveries++
 		log_game("[NPC_TRACE_PREFIX] delivery: unit=[body.name] mode=crate_left_open at=([CT.x],[CT.y],[CT.z]) sheets=[dropped_count]")
 		release_crate_claim()
 		set_state(HAULER_STATE_TO_OUTPOST)
 		return
 
-	// Step 4: step off if standing on the empty open crate tile and close it empty.
 	CT = get_turf(crate)
 	if(crate.opened)
 		if(get_turf(body) == CT)
@@ -785,14 +770,12 @@
 			set_state(HAULER_STATE_TO_OUTPOST)
 			return
 
-	// Re-pull the closed empty crate so we carry it straight onto the shuttle back to the outpost.
 	if(body.pulling != crate && npc_in_reach(body, crate))
 		brain.actor.api_pull(crate)
 	deliveries++
 	log_game("[NPC_TRACE_PREFIX] delivery: unit=[body.name] mode=crate_direct at=([CT.x],[CT.y],[CT.z]) sheets=[dropped_count]")
 	set_state(HAULER_STATE_TO_OUTPOST)
 
-/// The sheets are already delivered but the unit cannot get clear of the crate to close it.
 /datum/npc_borg_job/hauler/proc/finish_unload_blocked(var/turf/CT, var/dropped_count)
 	deliveries++
 	log_game("[NPC_TRACE_PREFIX] delivery: unit=[body.name] mode=crate_exit_blocked at=([CT.x],[CT.y],[CT.z]) sheets=[dropped_count]")
@@ -1026,7 +1009,7 @@
 				if(!brain.actor.api_walk_to(disembark, FALSE, FALSE, NPC_ROUTE_SHUTTLE) && walk_has_no_route())
 					try_untrap_crate()
 			return !crew_on_shuttle() && (!cargo || !crate_on_shuttle(cargo)) && body.z == goal_z
-		// Pull cargo fully into the shuttle before dispatching so it rides across z-levels.
+		// The cargo must be fully inside the shuttle to ride across z-levels.
 		if(cargo && !crate_on_shuttle(cargo))
 			if(body.pulling != cargo)
 				if(!npc_in_reach(body, cargo))

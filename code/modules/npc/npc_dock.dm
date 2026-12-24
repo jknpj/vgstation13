@@ -1,10 +1,9 @@
-// The station's recharge station deliberately ejects a cyborg with no client (`process_occupant()`.
+// The base recharge station deliberately ejects a cyborg with no client.
 
 /obj/machinery/recharge_station/npc_dock
 	name = "autonomous unit dock"
 	desc = "A recharging cradle with a service port for autonomous units. It will charge a unit with no crewmember wired in."
 	icon_state = "borgcharger0"
-	/// TRUE when the dock was created by the NPC spawn proc rather than placed by an admin.
 	var/spawned_by_npc = FALSE
 
 /obj/machinery/recharge_station/npc_dock/New()

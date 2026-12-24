@@ -1,5 +1,3 @@
-// It never moves the body itself; it asks the actor.
-
 /datum/npc_borg_job
 	var/datum/npc_borg_brain/brain
 	var/mob/living/silicon/robot/npc_unit/body
@@ -41,18 +39,16 @@
 /datum/npc_borg_job/proc/is_choke(var/turf/T)
 	return npc_turf_one_wide_passage(T)
 
-/// Called by the brain when the walk to the dock has no route.
 /datum/npc_borg_job/proc/on_recharge_blocked()
 	return FALSE
 
-/// TRUE while the job is in the middle of something it must not walk away from to recharge.
 /datum/npc_borg_job/proc/defers_recharge()
 	return FALSE
 
 /datum/npc_borg_job/proc/on_recharged()
 	return
 
-/// Human-readable reason the job cannot run here, or null when it can.
+/// The reason the job cannot run here, or null.
 /datum/npc_borg_job/proc/deploy_check(var/turf/T)
 	return "no job configured"
 
@@ -78,7 +74,6 @@
 /datum/npc_borg_job/proc/station_job_type()
 	return null
 
-/// Called once right after the unit is deployed and its brain starts.
 /datum/npc_borg_job/proc/on_deployed()
 	return
 

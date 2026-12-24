@@ -1,11 +1,8 @@
-// Pure type-based lookups over areas, machines, blood containers, and patients; never hardcodes coordinates or map names.
-
 // `NPC_MED_CLONE_BIOMASS` is the game's `CLONE_BIOMASS`, a define of `code/modules/medical/cloning.dm`.
 #ifndef CLONE_BIOMASS
 #error NPC medic: CLONE_BIOMASS is not defined here (cloning.dm must be compiled first and must not undef it)
 #endif
 
-/// Area types a Medic Automaton may never enter, path through, or resolve targets inside.
 /proc/npc_med_forbidden_areas()
 	return list(/area/medical/virology, /area/medical/virology_break)
 
@@ -49,7 +46,6 @@
 		return FALSE
 	return (donor_type == recipient_type || donor_type == NPC_MED_UNIVERSAL_DONOR) ? TRUE : FALSE
 
-/// TRUE when `R` fits an IV drip, holds only blood, carries no virus, and is blood-type compatible with `H`.
 /proc/npc_med_container_compatible_blood(var/obj/item/weapon/reagent_containers/R, var/mob/living/carbon/human/H)
 	if(!istype(R) || !istype(H) || !H.dna || npc_med_is_forbidden_atom(R))
 		return FALSE
@@ -124,7 +120,6 @@ var/global/npc_med_machine_index_time = 0
 			continue
 		for(var/obj/machinery/M in A)
 			in_medbay += M
-	// One typed loop per machine type a medic looks for: the engine does the filtering.
 	var/list/found = list()
 	for(var/obj/machinery/sleeper/M in in_medbay)
 		found += M
@@ -182,7 +177,6 @@ var/global/npc_med_machine_index_time = 0
 		return null
 	if(!from_turf || !B || !B.body)
 		return candidates[1]
-	// Deterministic distance order before walking-path measurement of top candidates.
 	var/list/ranked = list()
 	for(var/obj/machinery/C in candidates)
 		var/inserted = FALSE
@@ -255,7 +249,7 @@ var/global/npc_med_machine_index_time = 0
 			best = R
 	return best
 
-/// Checks whether external limb `O` is accessible under spacesuit coverage rules (`stacks/medical.dm:33-48`).
+/// Mirrors the spacesuit coverage rule of the medical stacks.
 /proc/npc_med_limb_accessible(var/mob/living/carbon/human/H, var/datum/organ/external/O)
 	if(!istype(H) || !istype(O) || (O.status & (ORGAN_ROBOT | ORGAN_PEG | ORGAN_DESTROYED)) || O.open)
 		return FALSE
@@ -303,7 +297,6 @@ var/global/npc_med_machine_index_time = 0
 		return 0
 	return H.getBruteLoss() + H.getFireLoss() + H.getToxLoss() + H.getOxyLoss()
 
-/// TRUE when `H` is alive inside non-virology Medbay (or already claimed in a machine) and needs Phase 1 care.
 /proc/npc_med_human_needs_care(var/mob/living/carbon/human/H)
 	if(!istype(H) || H.gcDestroyed || H.stat == DEAD)
 		return FALSE
@@ -325,7 +318,7 @@ var/global/npc_med_machine_index_time = 0
 		return TRUE
 	return FALSE
 
-/// TRUE when `H` may be taken to and put into a machine: unconscious, in critical condition, lying down, or already inside one.
+/// Somebody up and about is never put into a machine.
 /proc/npc_med_patient_can_be_moved(var/mob/living/carbon/human/H)
 	if(!istype(H))
 		return FALSE
@@ -372,7 +365,7 @@ var/global/npc_med_machine_index_time = 0
 
 var/global/list/npc_med_reactions_by_result = null
 
-/// Lazily indexes `/datum/chemical_reaction` by `result`, excluding heated, container-locked, cold-only, or virology-related reactions.
+/// Excludes heated, container-locked, cold-only and virology-related reactions.
 /proc/npc_med_get_reactions_for(var/reagent_id)
 	if(!reagent_id || reagent_id == VACCINE)
 		return null
@@ -447,7 +440,7 @@ var/global/list/npc_med_reactions_by_result = null
 			return TRUE
 	return FALSE
 
-/// With `yield_unit` the batch is the largest whose yield is a whole number of that unit, so that the ChemMaster.
+/// With `yield_unit` the batch is the largest whose yield is a whole number of that unit.
 /proc/npc_med_plan_recipe(var/target_id, var/list/dispensable, var/max_volume = NPC_MED_PILL_BATCH_VOLUME, var/allow_catalysts = FALSE, var/yield_unit = 0)
 	if(!target_id || !islist(dispensable) || !length(dispensable))
 		return null
@@ -504,13 +497,11 @@ var/global/list/npc_med_reactions_by_result = null
 		return FALSE
 	return TRUE
 
-/// TRUE when `B` is usable and verified empty: the only state in which a batch may start in it.
 /proc/npc_med_beaker_empty(var/obj/item/weapon/reagent_containers/glass/beaker/B)
 	if(!npc_med_beaker_usable(B))
 		return FALSE
 	return (!B.reagents || !B.reagents.total_volume) ? TRUE : FALSE
 
-/// TRUE when holder `R` is not empty and holds nothing outside `allowed` (reagent ids).
 /proc/npc_med_holder_only(var/datum/reagents/R, var/list/allowed)
 	if(!R || !R.total_volume || !length(allowed))
 		return FALSE
@@ -564,7 +555,6 @@ var/global/list/npc_med_reactions_by_result = null
 		if(P.reagents.has_reagent(id))
 			counts[id]++
 
-/// Counts, for every reagent in `reagent_ids` at once, the pills containing it near `anchor`, in `bag`.
 /proc/npc_med_count_pills_by_reagent(var/list/reagent_ids, var/z, var/turf/anchor, var/obj/item/weapon/storage/bag/chem/bag = null, var/obj/machinery/chem_master/CM = null)
 	var/list/counts = list()
 	for(var/id in reagent_ids)
@@ -680,7 +670,6 @@ var/global/list/npc_med_reactions_by_result = null
 			best = P
 	return best
 
-/// Nearest unclaimed, reachable usable beaker holding at least `NPC_MED_CRYO_PLASMA_CATALYST` units of plasma and nothing else.
 /proc/npc_med_find_plasma_beaker(var/z, var/turf/near, var/datum/npc_borg_brain/B = null)
 	if(!z || !near)
 		return null
@@ -704,7 +693,6 @@ var/global/list/npc_med_reactions_by_result = null
 			best = BK
 	return best
 
-/// TRUE when `H` is lying on `/obj/machinery/optable` or `/obj/structure/bed/roller/surgery`.
 /proc/npc_med_on_surgery_surface(var/mob/living/carbon/human/H)
 	if(!istype(H) || H.gcDestroyed || !H.lying || !isturf(H.loc))
 		return FALSE
@@ -714,7 +702,7 @@ var/global/list/npc_med_reactions_by_result = null
 		return TRUE
 	return FALSE
 
-/// TRUE when `H` is unconscious, sleeping, or cannot feel pain (`surgery.dm:37-44`).
+/// Mirrors the game's own check before surgery: unconscious, sleeping, or cannot feel pain.
 /proc/npc_med_patient_anesthetized(var/mob/living/carbon/human/H)
 	if(!istype(H) || H.gcDestroyed)
 		return FALSE
@@ -971,7 +959,7 @@ var/global/list/npc_med_reactions_by_result = null
 
 	return null
 
-/// Read-only mirror of `computer/cloning.dm:415-462` eligibility checks (never decides or forces).
+/// Read-only mirror of the cloning console's scan checks.
 /proc/npc_med_corpse_clonable_state(var/mob/living/carbon/human/H)
 	if(!istype(H) || H.gcDestroyed || H.stat != DEAD || !H.dna || ismanifested(H))
 		return NPC_MED_CORPSE_INELIGIBLE
@@ -981,7 +969,7 @@ var/global/list/npc_med_reactions_by_result = null
 		return NPC_MED_CORPSE_NO_CLIENT
 	return NPC_MED_CORPSE_READY
 
-/// Read-only mirror of the first refusals of `growclone` (`cloning.dm:196-204`), for the record of a corpse the unit is handling.
+/// Read-only mirror of the first refusals of `clonepod/growclone`.
 /proc/npc_med_record_clonable(var/datum/dna2/record/R, var/mob/living/carbon/human/corpse)
 	if(!istype(R) || !R.ckey || !istype(corpse) || corpse.gcDestroyed || corpse.stat != DEAD)
 		return FALSE
@@ -1071,7 +1059,7 @@ var/global/list/npc_med_reactions_by_result = null
 			return P
 	return null
 
-/// Where a unit stands to open morgue `M`: an `Adjacent()` walkable tile around it that is NOT the tile its tray slides onto.
+/// A tile beside the morgue that is NOT the one its tray slides onto.
 /proc/npc_med_morgue_stand_turf(var/obj/structure/morgue/M, var/atom/from = null)
 	if(!istype(M) || M.gcDestroyed)
 		return null
@@ -1145,7 +1133,6 @@ var/global/list/npc_med_reactions_by_result = null
 			best_in_morgue = in_morgue
 	return best
 
-/// TRUE when somebody else is visibly dealing with corpse `H`, and the unit keeps its hands off.
 /proc/npc_med_corpse_in_use(var/mob/living/carbon/human/H, var/mob/own_body = null)
 	if(!istype(H))
 		return FALSE
@@ -1160,7 +1147,6 @@ var/global/list/npc_med_reactions_by_result = null
 			return TRUE
 	return FALSE
 
-/// Highest-priority unclaimed corpse outside Virology: `NPC_MED_CORPSE_READY` -> `NPC_MED_CORPSE_NO_CLIENT` -> `NPC_MED_CORPSE_INELIGIBLE`.
 /proc/npc_med_find_corpse(var/z, var/datum/npc_borg_brain/B = null, var/mob/living/carbon/human/current = null, var/obj/machinery/dna_scannernew/scanner = null)
 	if(!z)
 		return null

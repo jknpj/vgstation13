@@ -24,7 +24,6 @@
 	else if(step == leaf)
 		fail("the deliver step-away entered the one-exit leaf")
 	qdel(U)
-	// The dock rule refuses a pad whose stand tile would keep one exit once the dock is dense.
 	var/area/mine/production/OP = new()
 	var/list/record = list()
 	for(var/dx = -5 to 5)
@@ -266,7 +265,6 @@
 	J.st_mine()
 	if(J.state == MINER_STATE_GET_BOX)
 		fail("mining fetched a far box: the fetch belongs to the dump step, not to MINE")
-	// The fetch is the dump's: the box is towed to the open ground nearest the work and left there.
 	var/turf/face_t = locate(T.x + 1, T.y, T.z)
 	face_t.ChangeTurf(/turf/unsimulated/mineral)
 	var/turf/unsimulated/mineral/face = face_t
@@ -476,7 +474,6 @@
 	A.in_tick = FALSE
 	qdel(J.body)
 	npc_test_clear(T, 14)
-	// With no walk at all, only work may cross, and a recharge reports instead of tunnelling.
 	goal = npc_test_rock_rig(T, 3)
 	J = npc_test_miner(T, null, MINER_STATE_MINE)
 	A = J.brain.actor
@@ -505,7 +502,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 14)
 
-/// Drives a miner in DUMP the way the subsystem does, without the MC or a sleep: step a live walk, otherwise work.
 /proc/npc_test_drive_dump(var/datum/npc_borg_job/miner/J, var/fires = 60)
 	var/datum/npc_actor/A = J.brain.actor
 	A.in_tick = TRUE
@@ -546,7 +542,6 @@
 	J.ore_box = box
 	J.box_parked = TRUE
 	J.work_turf = face_t
-	// MINE never fetches the box.
 	J.st_mine()
 	if(J.state == MINER_STATE_GET_BOX)
 		fail("mining fetched the box")
@@ -560,7 +555,6 @@
 		fail("the box was left far from a tunnel that is deeper than the work radius")
 	else if(get_dist(box, mouth) > 1)
 		fail("the box was not left at the tunnel mouth (box at [box.x],[box.y], mouth at [mouth.x],[mouth.y])")
-	// The next dump finds the box at the mouth already: no second tow, no fetch loop.
 	var/turf/parked = get_turf(box)
 	J.set_state(MINER_STATE_DUMP)
 	if(!npc_test_drive_dump(J))
@@ -607,7 +601,6 @@
 		fail("the haul never got through the corridor the idle unit held (at [hauler.body.x],[hauler.body.y] after [fires] fires)")
 	else if(fires > 6 * NPC_YIELD_THINKS)
 		fail("the haul took [fires] fires")
-	// The idle unit kept off the haul's way: it is neither in the corridor nor on the goal tile.
 	if(get_turf(idle.body) == goal || npc_turf_one_wide_passage(get_turf(idle.body)))
 		fail("the unit that yielded stopped on the passage or the haul's goal")
 	IA.in_tick = FALSE
@@ -759,7 +752,6 @@
 	J.endpoint_turf = locate(bx + 10, by, T.z)
 	if(npc_can_release_box(J.body, west, box_t))
 		fail("a box was released across the corridor that leads to the line input")
-	// A box in the bay beside the corridor shuts nothing, so it is fine to leave there.
 	if(!npc_can_release_box(J.body, box_t, locate(bx + 4, by + 1, T.z)))
 		fail("a box in the bay beside the corridor was refused")
 	qdel(J.body)
@@ -817,7 +809,6 @@
 	J.endpoint_turf = locate(bx + 10, by, T.z)
 	if(npc_can_release_box(J.body, east, box_t))
 		fail("a box was left in the corridor with the unit on the input's side: the far side lost the way to the line input")
-	// A box in the bay beside the corridor shuts nothing.
 	var/turf/lane = locate(bx + 4, by, T.z)
 	if(!npc_can_release_box(J.body, lane, bay))
 		fail("a box in the bay beside the corridor was refused")
@@ -927,7 +918,7 @@
 		fail("a dig at the edge of the walkable area did not retire it")
 	qdel(J.body)
 	npc_test_clear(T, 8)
-/// Tiles one search slice may expand in a fire: about 3 ms of search, and what the node cap alone can promise.
+/// About 3 ms of search, and what the node cap alone can promise.
 #define NPC_TEST_SLICE_MAX_NODES 500
 
 /datum/unit_test/npc_long_search_slice_bounded/start()
@@ -1075,7 +1066,6 @@
 	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
 	if(J.scan_aim())
 		fail("the unit aims at ore twenty tiles away that it has never seen")
-	// Walk it into view of the vein, then away again: it remembers.
 	J.body.forceMove(locate(T.x + 15, T.y, T.z))
 	J.pick_face()
 	J.body.forceMove(T)
@@ -1204,7 +1194,6 @@
 	A.in_tick = FALSE
 	if(J.body.pulling != J.ore_box || !A.tow_needs_parking)
 		fail("walk-time auto-park dropped the box inside the line approach (pulling=[J.body.pulling] needs_park=[A.tow_needs_parking])")
-	// Pushing a loose box north from `box_t` toward `input` must be refused.
 	var/obj/structure/ore_box/loose = new(box_t)
 	var/turf/south = get_step(box_t, SOUTH)
 	if(npc_pushable(loose, south, box_t, J.body))
@@ -1256,7 +1245,6 @@
 	var/turf/goal = npc_test_rock_rig(T, 3, 2, FALSE, TRUE)
 	var/turf/choke1 = locate(T.x + 1, T.y, T.z)
 	var/turf/choke2 = locate(T.x + 2, T.y, T.z)
-	// Two boxes back-to-back in a 1-wide corridor cannot be pushed.
 	var/obj/structure/ore_box/b1 = new(choke1)
 	var/obj/structure/ore_box/b2 = new(choke2)
 	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
@@ -1297,7 +1285,6 @@
 	var/turf/picked = J.pick_face()
 	if(picked != wall_face_t)
 		fail("pick_face chose [picked] at ([picked ? picked.x : 0],[picked ? picked.y : 0]) instead of the solid rock wall at ([wall_face_t.x],[wall_face_t.y])")
-	// give_up_box resets box_parked.
 	var/obj/structure/ore_box/box = new(get_step(T, NORTH))
 	J.ore_box = box
 	J.box_parked = TRUE
@@ -1326,7 +1313,6 @@
 		SSnpc_units.units.Add(hauler.brain)
 	if(!(walker.brain in SSnpc_units.units))
 		SSnpc_units.units.Add(walker.brain)
-	// Simulate mutual head-on block at the doorway.
 	hauler.brain.actor.mover_block_turf = outside
 	hauler.brain.actor.mover_block_time = world.time
 	walker.brain.actor.mover_block_turf = door_t
@@ -1346,7 +1332,6 @@
 		fail("the yielding unit did not leave the tile in front of the doorway")
 	else if(get_dir(outside, stepped) == SOUTH)
 		fail("the yielding unit backed straight down the doorway exit axis instead of stepping sideways")
-	// Once arrived at the yield spot, maybe_yield must hold until yield_until passes.
 	if(!walker.brain.maybe_yield())
 		fail("the yielding unit did not hold off the doorway after stepping onto the yield spot")
 	hauler.brain.actor.in_tick = FALSE
@@ -1371,7 +1356,6 @@
 	J.haul_no_route()
 	if(!J.ore_box)
 		fail("haul_no_route gave up a box on a transient movable block")
-	// Box under unit during haul_reparking: st_haul must release and step aside.
 	J.ore_box.forceMove(T)
 	J.haul_reparking = TRUE
 	var/obj/machinery/mineral/unloading_machine/M = new(locate(T.x + 4, T.y, T.z))
@@ -1397,7 +1381,6 @@
 	A.in_tick = TRUE
 	A.api_walk_to(pocket, TRUE, TRUE, NPC_ROUTE_WORK)
 	npc_test_serve_queue()
-	// Digging on the unit's own side retires the main component cache, but the sealed pocket stays cached.
 	SSnpc_units.dispatcher.map_changed(locate(T.x - 4, T.y, T.z))
 	if(SSnpc_units.dispatcher.component_of(T))
 		fail("test setup: main component was not retired by the dig")
@@ -1406,11 +1389,9 @@
 	var/turf/other_pocket_tile = locate(pocket.x + 2, pocket.y, pocket.z)
 	if(A.goal_reachable(other_pocket_tile, TRUE))
 		fail("another tile inside the sealed pocket was still considered reachable after main dig")
-	// Digging at the pocket's own wall retires the pocket cache.
 	SSnpc_units.dispatcher.map_changed(locate(pocket.x - 1, pocket.y, pocket.z))
 	if(SSnpc_units.dispatcher.pocket_of(pocket))
 		fail("a dig touching the sealed pocket did not retire its cache")
-	// api_step must refuse stepping onto the unit's own towed box.
 	var/turf/box_t = get_step(T, WEST)
 	var/obj/structure/ore_box/box = new(box_t)
 	J.body.start_pulling(box)
@@ -1444,7 +1425,6 @@
 	qdel(first_box)
 	qdel(J.ore_box)
 	qdel(J.body)
-	// In wide open ground (no walls), parking beside another box still keeps >= NPC_OPEN_GROUND_SIDES free sides.
 	npc_test_clear(T, 6)
 	var/obj/structure/ore_box/open_first = new(first_t)
 	var/datum/npc_borg_job/miner/J2 = npc_test_miner(here, second_t, MINER_STATE_MINE)

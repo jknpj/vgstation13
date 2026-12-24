@@ -1,5 +1,3 @@
-// NPC miner job: a state machine over the NPC action API (npc_api.dm).
-
 /datum/npc_borg_job/miner
 	job_id = "miner"
 	job_name = "Shaft Miner"
@@ -14,19 +12,15 @@
 	var/turf/outpost_dock_turf = null
 	var/obj/machinery/mineral/unloading_machine/endpoint = null
 	var/turf/endpoint_turf = null
-	/// The conveyor switch that drives the line, once matched by id.
 	var/obj/machinery/conveyor_switch/line_switch_cache = null
 	var/obj/machinery/mineral/processing_unit/line_smelter_cache = null
 	var/obj/machinery/computer/smelting/line_smelter_console_cache = null
 	var/smelter_retry_at = 0
-	/// Cached mining consoles (there are a handful, and they do not move).
 	var/list/consoles = null
 	var/obj/structure/ore_box/ore_box = null
 	var/state = MINER_STATE_RESOLVE
-	/// Resolved once, then retried on a timer.
 	var/resolved = FALSE
 	var/next_resolve_time = 0
-	/// Admin messages already sent, so a stuck unit says each thing once.
 	var/list/warned = list()
 	var/turf/input_claim = null
 	var/line_wait_since = 0
@@ -51,30 +45,23 @@
 	var/haul_stall = 0
 	var/haul_failures = 0
 	var/pull_failures = 0
-	/// Waiting counters at the line: foreign box on the input, box not emptying.
 	var/busy_waits = 0
 	var/unload_wait = 0
 	var/unload_timeouts = 0
-	/// TRUE once no reachable rock is left around the unit.
 	var/area_exhausted = FALSE
-	/// Confirmation scans when rock still exists in range but none was currently selectable.
 	var/exhausted_retries = 0
 	var/exhausted_retry_at = 0
 	var/box_parked = FALSE
 	var/turf/resume_turf = null
-	/// Where the unit last dug, the open ground the dump is towing the box to, thinks spent on that tow.
 	var/turf/work_turf = null
 	var/turf/repark_spot = null
 	var/repark_thinks = 0
 	var/box_repark_done = FALSE
-	/// Re-parks a haul has spent on a route that does not exist, and the one in progress.
 	var/haul_reparks = 0
 	var/haul_reparking = FALSE
 	var/haul_repark_thinks = 0
 	var/recharge_unblocks = 0
-	/// Re-parks and give-ups since the unit started (the smoke report reads it).
 	var/reparks = 0
-	/// GET_BOX entries since the last count reset (a fetch loop is visible here).
 	var/get_box_entries = 0
 	var/return_route_len = 0
 	var/return_route_time = 0
@@ -132,7 +119,6 @@
 	if(brain && brain.actor)
 		brain.actor.park_before_narrow = (new_state == MINER_STATE_MINE)
 
-/// Tells admins something once per key.
 /datum/npc_borg_job/miner/proc/warn_once(var/key, var/message)
 	if(warned[key])
 		return
@@ -209,7 +195,7 @@
 		ensure_outpost_dock()
 	return ok
 
-/// Gives this unit a recharge dock at the outpost, so charging no longer costs a shuttle round trip.
+/// So charging no longer costs a shuttle round trip.
 /datum/npc_borg_job/miner/proc/ensure_outpost_dock()
 	if(!outpost_z || !outpost_turf || !body)
 		return
@@ -232,7 +218,6 @@
 		reuse = D
 		break
 	if(!reuse)
-		// The dock is built beside the line: start the reachability search at the line input.
 		var/turf/reach_from = (endpoint_turf && npc_standable_near(endpoint_turf)) || outpost_turf
 		var/list/avoid = list()
 		if(outpost_dock_turf)
@@ -318,7 +303,7 @@
 		else
 			set_state(MINER_STATE_MINE)
 		return
-	// The box is diagonal across two rock corners: dig one corner open, the way a player clears it, instead of walking off and leaving the box.
+	// The box is diagonal across two rock corners: dig one corner open instead of leaving the box.
 	if(!npc_in_reach(body, ore_box) && get_dist(body, ore_box) == 1)
 		var/bdir = get_dir(body, ore_box)
 		if(bdir & (bdir - 1))
@@ -346,7 +331,6 @@
 		else
 			set_state(MINER_STATE_MINE)
 		return
-	// A box that cannot be taken hold of (anchored, say) is given up for another.
 	if(++pull_failures >= NPC_PULL_FAIL_LIMIT)
 		give_up_box("nopull")
 
@@ -365,7 +349,6 @@
 	ore_box = null
 	box_parked = FALSE
 
-/// A free neighbouring tile, so a box that ended up on the unit's tile is left behind.
 /datum/npc_borg_job/miner/proc/step_aside()
 	for(var/dir in cardinal)
 		var/turf/N = get_step(body, dir)
@@ -373,7 +356,7 @@
 			return TRUE
 	return FALSE
 
-/// Leaves the towed box on open ground, never on a chokepoint such as a one-tile passage or the outpost mouth.
+/// Never on a chokepoint such as a one-tile passage or the outpost mouth.
 /datum/npc_borg_job/miner/proc/park_box()
 	if(!ore_box || body.pulling != ore_box)
 		return FALSE
@@ -384,7 +367,6 @@
 		brain.actor.api_release()
 		box_parked = TRUE
 		return TRUE
-	// The box follows onto `here`: step aside where the same release rule holds for the new tile.
 	for(var/dir in cardinal)
 		var/turf/N = get_step(here, dir)
 		if(!N || N == box_turf || !npc_can_step(body, here, N, body))
@@ -457,7 +439,6 @@
 	brain.set_intent(new /datum/npc_intent("mine", face, "mine rock at ([face.x],[face.y])"))
 	brain.actor.api_dig(face)
 
-/// Walks back to the parked box, empties the satchel into it the way a player clicks the box with the satchel.
 /datum/npc_borg_job/miner/proc/st_dump()
 	if(body.z != outpost_z)
 		set_state(MINER_STATE_TO_OUTPOST)
@@ -492,11 +473,9 @@
 		return
 	set_state(MINER_STATE_MINE)
 
-/// Where the unit works: the point it resumes to after a charge, else the face it dug last.
 /datum/npc_borg_job/miner/proc/work_point()
 	return resume_turf ? resume_turf : work_turf
 
-/// Walking tiles from `from` to the tile beside the work point, null when the walk cannot get there.
 /datum/npc_borg_job/miner/proc/walk_len_to_work(var/turf/from, var/turf/work)
 	var/turf/stand = npc_standable_near(work)
 	if(!stand || !from)
@@ -504,7 +483,7 @@
 	var/list/route = npc_find_path(body, stand, NPC_PATH_NODE_LIMIT, null, FALSE, null, from)
 	return isnull(route) ? null : length(route)
 
-/// DUMP, once the satchel is emptied: the box belongs near the work (RC2, I9).
+/// Once the satchel is emptied, the box belongs near the work.
 /datum/npc_borg_job/miner/proc/box_near_work()
 	var/turf/work = work_point()
 	if(box_repark_done || !work || work.z != body.z || !ore_box || ore_box.gcDestroyed)
@@ -543,7 +522,6 @@
 /datum/npc_borg_job/miner/proc/box_on_input()
 	return ore_box && endpoint_turf && get_turf(ore_box) == endpoint_turf
 
-/// The box is held, beside the unit and not on its tile.
 /datum/npc_borg_job/miner/proc/box_in_tow()
 	if(!ore_box || ore_box.gcDestroyed || body.pulling != ore_box)
 		return FALSE
@@ -557,7 +535,7 @@
 		var/turf/unsimulated/mineral/M = now
 		if(istype(M) && M.busy)
 			return // someone else is digging it
-		// A stun or a drill cooldown: try another face first (mine_turfs.dm:394 clears busy).
+		// A stun or a drill cooldown: try another face first.
 		dig_fails[rock] = (dig_fails[rock] || 0) + 1
 		dig_skip[rock] = world.time + NPC_DIG_SKIP_TIME
 		if(dig_fails[rock] >= NPC_DIG_RETRIES)
@@ -587,7 +565,6 @@
 /datum/npc_borg_job/miner/proc/load_amount()
 	return satchel_amount() + box_amount()
 
-/// A rock face the unit may dig: not busy, a dead end, another unit's, gibtonite, or the rock that seals the outpost.
 /datum/npc_borg_job/miner/proc/face_ok(var/turf/unsimulated/mineral/M)
 	if(M.busy || brain.memory.is_blacklisted(M) || dig_skip[M] > world.time)
 		return FALSE
@@ -637,13 +614,11 @@
 		if(istype(N, /turf/unsimulated/mineral) && N.density)
 			.++
 
-/// An ore face beside the unit wins; then the nearest visible ore face.
 /datum/npc_borg_job/miner/proc/pick_face()
 	var/list/veins = list()
 	var/list/plain = list()
 	var/list/plain_scores = list()
 	var/turf/target = scan_aim()
-	// One pass over what is in view: every vein is seen and remembered.
 	for(var/turf/unsimulated/mineral/M in view(NPC_VIEW_RANGE, body))
 		if(M.GetScanState())
 			if(!istype(M, /turf/unsimulated/mineral/gibtonite))
@@ -662,7 +637,6 @@
 			if(length(plain) > NPC_ROCK_FACES_PER_THINK)
 				plain.len = NPC_ROCK_FACES_PER_THINK
 				plain_scores.len = NPC_ROCK_FACES_PER_THINK
-	// The nearest vein that can be reached is taken, nearest first.
 	var/looked = 0
 	while(length(veins) && ++looked <= NPC_ROCK_FACES_PER_THINK)
 		var/turf/unsimulated/mineral/closest = veins[1]
@@ -679,7 +653,6 @@
 			return M
 	return null
 
-/// No face in view: leave the outpost, or walk to the nearest reachable rock; with none left, the area is mined out.
 /datum/npc_borg_job/miner/proc/explore()
 	if(npc_turf_in_outpost(get_turf(body)))
 		var/turf/outside = npc_find_asteroid_exit(outpost_turf, NPC_ASTEROID_RADIUS)
@@ -694,7 +667,6 @@
 	exhausted_retry_at = 0
 	var/had_candidates = FALSE
 	if(!istype(explore_face, /turf/unsimulated/mineral) || explore_face.gcDestroyed || world.time - explore_time > NPC_ROCK_CACHE_TICKS)
-		// The nearest faces are scanned once and kept for a while.
 		if(!length(explore_faces) || world.time - explore_scan_time > NPC_ROCK_CACHE_TICKS)
 			face_scans++
 			explore_faces = npc_find_rock_faces_near(get_turf(body), NPC_ROCK_SCAN_RADIUS, brain.memory, NPC_EXPLORE_FACE_LIST)
@@ -719,7 +691,7 @@
 			}
 			explore_face = candidate
 	if(!explore_face)
-		// If rock still existed in range and every candidate was filtered out, confirm with a fresh scan before permanently halting.
+		// Rock in range but every candidate filtered out: confirm with a fresh scan before halting for good.
 		if(had_candidates && exhausted_retries < NPC_EXHAUSTED_RETRIES)
 			exhausted_retries++
 			exhausted_retry_at = world.time + NPC_EXHAUSTED_RETRY_DS
@@ -795,7 +767,6 @@
 	line_approach_cache = out
 	return out
 
-/// Walks the unit out of the input approach, preferring a tile the release rule accepts so its box does not end up blocking the corridor.
 /datum/npc_borg_job/miner/proc/leave_line_approach()
 	var/turf/here = get_turf(body)
 	if(!here)
@@ -850,13 +821,11 @@
 	if(holds_line_claim())
 		take_line_claim() // renew the lease
 		return TRUE
-	// Free: take it wherever we are (a lone unit may already stand at the input).
 	if(take_line_claim())
 	{
 		line_wait_since = 0
 		return TRUE
 	}
-	// Held by another unit: keep the box out of the approach, at the nearest tile outside it.
 	var/turf/here = get_turf(body)
 	if(here && (here in line_approach_tiles()))
 		leave_line_approach()
@@ -914,13 +883,13 @@
 		return
 	haul_step()
 
-/// The unit walks onto the input and out the other side; the box trails one tile behind and ends on the input (`living.dm:710-745`).
+/// The unit walks onto the input and out the other side; the box trails one tile behind and ends on the input.
 /datum/npc_borg_job/miner/proc/haul_step()
 	var/turf/here = get_turf(body)
 	if(here == endpoint_turf)
 		var/turf/exit = npc_input_exit_turf(endpoint_turf)
 		if(!exit)
-			// Check whether a movable blocks the only exit so maybe_yield() receives the block signal instead of condemning the line.
+			// A movable blocking the only exit is a wait for `maybe_yield()`, not a bad line.
 			var/turf/blocked_tile = null
 			var/atom/blocker = null
 			for(var/dir in cardinal)
@@ -952,13 +921,11 @@
 			haul_failed("the unit cannot leave the line input")
 		return
 	if(get_dist(ore_box, endpoint_turf) == 1 && (get_dir(ore_box, endpoint_turf) in cardinal) && npc_in_reach(body, ore_box) && body.Adjacent(endpoint_turf))
-		// The box lands on the input, never on the unit's own tile.
 		if(!brain.actor.api_pull(ore_box) || brain.actor.api_drag(ore_box, endpoint_turf))
 			return
 	if(!brain.actor.api_walk_to(endpoint_turf, TRUE, TRUE, NPC_ROUTE_HAUL) && brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
 		haul_no_route()
 
-/// The haul has no walking route to the line, definitively.
 /datum/npc_borg_job/miner/proc/haul_no_route()
 	if(!ore_box || ore_box.gcDestroyed)
 		return
@@ -979,7 +946,7 @@
 	haul_repark_thinks = 0
 	log_game("[NPC_TRACE_PREFIX] repark: unit=[body.name] re-parks the box at ([ore_box.x],[ore_box.y]): no route to the line")
 
-/// One think of the haul's re-park; stale queue backoffs are cleared so the retry actually searches again.
+/// Stale queue backoffs are cleared so the retry actually searches again.
 /datum/npc_borg_job/miner/proc/haul_repark_step()
 	if(++haul_repark_thinks > NPC_REPARK_THINKS)
 		haul_reparking = FALSE // the next haul finds no route again and gives the box up
@@ -1006,7 +973,6 @@
 	if(++haul_failures >= NPC_PULL_FAIL_LIMIT)
 		mark_line_bad(message)
 
-/// Marks the line bad for this unit, tells admins once, and resumes mining while `resolve()` looks for another.
 /datum/npc_borg_job/miner/proc/mark_line_bad(var/reason)
 	if(endpoint && SSnpc_units && SSnpc_units.dispatcher)
 		SSnpc_units.dispatcher.mark_endpoint_bad(endpoint, brain)
@@ -1034,7 +1000,6 @@
 	if(!endpoint || !ore_box || ore_box.gcDestroyed)
 		set_state(MINER_STATE_GET_BOX)
 		return
-	// The input is shared: only its holder delivers onto it.
 	if(!line_claim_allows())
 		return
 	// Never stand on the input alone: the box belongs there, the unit on a free side.
@@ -1055,7 +1020,6 @@
 	if(!ensure_smelter_on())
 		return
 	if(satchel_amount() > 0)
-		// What the last move left in the satchel goes into the box, the way a player clicks the box with it.
 		if(!npc_in_reach(body, ore_box))
 			brain.actor.api_walk_beside(ore_box, NPC_ROUTE_LINE)
 			return
@@ -1071,7 +1035,7 @@
 	unload_wait = 0
 	unload_timeouts = 0
 	haul_failures = 0
-	// Free the input for other units: pull the empty box off it the way a player walks it out, then take it on.
+	// Free the input for other units: the empty box is walked off it.
 	if(box_on_input())
 		if(!npc_in_reach(body, ore_box))
 			brain.actor.api_walk_beside(ore_box, NPC_ROUTE_LINE)
@@ -1091,7 +1055,6 @@
 	line_switch_cache = npc_find_line_switch(endpoint)
 	return line_switch_cache
 
-/// Makes the belt run forward with the empty-hand click a player gives the switch (`conveyor2.dm:519-545`.
 /datum/npc_borg_job/miner/proc/ensure_line_on()
 	var/obj/machinery/conveyor_switch/S = line_switch()
 	if(!S)
@@ -1127,7 +1090,7 @@
 	line_smelter_console_cache = npc_find_smelter_console(P)
 	return line_smelter_console_cache
 
-/// Ensures the outpost ore processor is switched ON via its processing console so unloaded ore is smelted instead of sitting in the buffer.
+/// So unloaded ore is smelted instead of sitting in the buffer.
 /datum/npc_borg_job/miner/proc/ensure_smelter_on()
 	if(world.time < smelter_retry_at)
 		return TRUE
@@ -1186,7 +1149,6 @@
 	var/obj/item/weapon/pickaxe/P = brain.actor.module_item(/obj/item/weapon/pickaxe)
 	return P
 
-/// Holds the ore satchel and the drill without touching the HUD, turns the satchel's auto-loader on and ends with the drill selected.
 /datum/npc_borg_job/miner/proc/ensure_gear()
 	var/obj/item/weapon/storage/bag/ore/auto/B = bag()
 	var/obj/item/weapon/pickaxe/P = drill()
@@ -1220,7 +1182,6 @@
 /datum/npc_borg_job/miner/proc/crew_on_shuttle()
 	return mining_shuttle && mining_shuttle.has_area(get_area(body))
 
-/// Cached per z until the body leaves that z (the shuttle does not move between two thinks of the same boarding step).
 /datum/npc_borg_job/miner/proc/shuttle_turf()
 	if(!mining_shuttle)
 		return null
@@ -1282,7 +1243,6 @@
 	shuttle_failures = 0
 	return TRUE
 
-/// Returns TRUE once the body stands on that end's z-level, off the shuttle.
 /datum/npc_borg_job/miner/proc/ride(var/to_outpost)
 	var/obj/docking_port/destination/goal_port = to_outpost ? outpost_port : station_port
 	var/obj/docking_port/destination/start_port = to_outpost ? station_port : outpost_port
@@ -1318,7 +1278,7 @@
 		brain.actor.fail("no free turf inside the shuttle")
 		return FALSE
 	brain.actor.api_release()
-	// mobs_block=FALSE: another unit walking through the shuttle airlock is a brief wait in step_path(), not a dead end.
+	// Another unit in the shuttle airlock is a brief wait, not a dead end.
 	if(!brain.actor.api_walk_to(board, FALSE, FALSE, NPC_ROUTE_SHUTTLE) && brain.actor.last_walk_result == NPC_WALK_FAILED && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
 		shuttle_board_turf = null
 	return FALSE
@@ -1327,13 +1287,11 @@
 	return station_dock_turf && npc_in_reach(body, station_dock_turf)
 
 /datum/npc_borg_job/miner/at_recharge_area()
-	// A dock at the outpost is on this unit's working z: stand on it and the walk is done.
 	if(body && body.npc_dock && body.npc_dock.z == outpost_z)
 		return body.z == outpost_z && !crew_on_shuttle()
 	// Aboard the docked shuttle the unit is not "at the station" for pathing purposes.
 	return body && station_z && body.z == station_z && !crew_on_shuttle()
 
-/// The z-level to look for a replacement dock on: the unit's dock z, else its station z.
 /datum/npc_borg_job/miner/home_z()
 	if(body && body.npc_dock && !body.npc_dock.gcDestroyed)
 		return body.npc_dock.z
@@ -1346,7 +1304,6 @@
 		return station_dock_turf
 	return null
 
-/// Deciseconds to walk to a dock on the unit's own z-level.
 /datum/npc_borg_job/miner/proc/walk_home_ds()
 	var/obj/machinery/recharge_station/npc_dock/dock = body.npc_dock
 	if(return_route_dock != dock || world.time >= return_route_time + NPC_RETURN_ROUTE_REFRESH)
@@ -1361,7 +1318,6 @@
 /datum/npc_borg_job/miner/return_time_ds()
 	if(!body || !body.npc_dock)
 		return 0
-	// A dock on the unit's own z-level: the walking route only, no shuttle hop.
 	if(body.z == body.npc_dock.z)
 		return walk_home_ds()
 	if(body.z == station_z)
@@ -1377,7 +1333,6 @@
 	if(!resume_turf && body && body.z == outpost_z && !npc_turf_in_outpost(get_turf(body)))
 		resume_turf = get_turf(body)
 	set_state(MINER_STATE_RECHARGE)
-	// A dock on the outpost z needs no ride: from the outpost do_recharge walks there; from the station it is the outpost ride.
 	if(body && body.npc_dock && body.npc_dock.z == outpost_z)
 		if(body.z == outpost_z)
 			return
@@ -1393,7 +1348,6 @@
 		outpost_dock_turf = npc_turf_near_port(outpost_port)
 	ride(FALSE)
 
-/// A walk to the dock with no route while the unit tows its box.
 /datum/npc_borg_job/miner/is_choke(var/turf/T)
 	var/list/approach = endpoint_turf ? line_approach_tiles() : line_approach_cache
 	return ..() || (length(approach) && (T in approach))

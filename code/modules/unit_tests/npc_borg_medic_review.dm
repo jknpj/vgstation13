@@ -1,5 +1,3 @@
-// Regression tests for the Medic Automaton review findings.
-
 /proc/npc_test_med_chemistry(var/turf/T, var/datum/npc_borg_job/medic/J)
 	var/obj/machinery/chem_dispenser/CD = new(locate(T.x + 1, T.y, T.z))
 	CD.stat = 0
@@ -104,7 +102,6 @@
 	CM.container = theirs
 	CM.reagents.add_reagent(CHLORALHYDRATE, theirs_units)
 	var/mode_before = CM.mode
-	// The medic's own reacted beaker, ready to go into the ChemMaster.
 	var/obj/item/weapon/reagent_containers/glass/beaker/B = new(locate(T.x, T.y + 1, T.z))
 	B.reagents.add_reagent(BICARIDINE, NPC_MED_PILL_BATCH_VOLUME)
 	J.pill_beaker = B
@@ -196,7 +193,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Helper: a sleeping patient on an operating table beside `T` with the left leg already incised, claimed by `J` as its surgery patient.
 /proc/npc_test_med_open_patient(var/turf/T, var/datum/npc_borg_job/medic/J)
 	var/turf/ot_turf = locate(T.x + 1, T.y, T.z)
 	var/obj/machinery/optable/OT = new(ot_turf)
@@ -407,7 +403,6 @@
 	TEST_ASSERT_EQUAL(J.crate, null, "fixture: there is no crate to find")
 	TEST_ASSERT_EQUAL(J.crate_scan_retry_at > world.time, TRUE, "a crate scan that found nothing must back off")
 
-	// A crate that turns up is picked up once the backoff has run out, not before.
 	var/obj/structure/closet/crate/C = new(locate(T.x + 1, T.y, T.z))
 	J.work()
 	TEST_ASSERT_EQUAL(J.crate, null, "no new scan may run inside the backoff")
@@ -570,7 +565,6 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-/// Helper: a cold, running cryo cell east of `T` with `H` already inside as `J`'s patient.
 /proc/npc_test_med_stalled_cryo(var/turf/T, var/datum/npc_borg_job/medic/J, var/mix_units)
 	var/obj/machinery/atmospherics/unary/cryo_cell/CRYO = new(locate(T.x + 1, T.y, T.z))
 	CRYO.stat = 0
@@ -1379,7 +1373,6 @@
 	var/mob/living/carbon/human/hurt = new(locate(T.x + 3, T.y, T.z))
 	J.set_patient(hurt)
 	var/turf/blocked = locate(T.x + 1, T.y, T.z)
-	// Each of the actor's walks ends blocked on the same tile; the times are the actor's own notes.
 	var/first_block = world.time + NPC_THINK_WAIT
 
 	A.mover_block_turf = blocked
@@ -1698,7 +1691,6 @@
 	TEST_ASSERT_EQUAL(length(J.deferred), 0, "the critical patient is not deferred")
 	TEST_ASSERT_EQUAL(H.reagents.get_reagent_amount(INAPROVALINE) > 0, TRUE, "the unit keeps the patient stable meanwhile")
 
-	// The cryo cell is made ready: that is a change, and the care it offers is taken.
 	CRYO.air_contents.temperature = T0C - NPC_MED_CRYO_MIN_BODYTEMP
 	var/obj/item/weapon/reagent_containers/glass/beaker/mix = new(CRYO)
 	mix.reagents.add_reagent(CRYOXADONE, NPC_MED_CRYO_VOLUME)
@@ -1750,7 +1742,6 @@
 	TEST_ASSERT_EQUAL(back_in, FALSE, "with nothing changed the patient is not put back into the cell")
 	TEST_ASSERT_EQUAL(J.patient, H, "the unit stays with the patient")
 
-	// Still critical, but their health has moved by the retry threshold.
 	H.adjustCloneLoss(-NPC_MED_CRIT_RETRY_HEALTH)
 	H.updatehealth()
 	TEST_ASSERT_EQUAL(H.health <= NPC_MED_CRIT_HEALTH, TRUE, "fixture: the patient is still critical")

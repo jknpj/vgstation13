@@ -1,6 +1,5 @@
 // One cardinal A* (`datum/npc_search`) for both layers: whole for local movement, sliced across subsystem fires for a long route.
 
-/// First step of a route that the body cannot actually cross (its own Cross rules), or null when the whole path is walkable.
 /proc/npc_path_blocked_turf(var/atom/movable/mover, var/list/path)
 	if(!mover || !length(path))
 		return null
@@ -22,11 +21,9 @@
 #endif
 	return S.result
 
-/// Manhattan distance: cardinal steps only.
 /proc/npc_heuristic(var/turf/a, var/turf/b)
 	return abs(a.x - b.x) + abs(a.y - b.y)
 
-/// A turf a unit could stand on: not dense, not space, no dense atom except a door it can open and other mobs.
 /proc/npc_turf_walkable(var/turf/T)
 	if(!T || T.density)
 		return FALSE
@@ -42,7 +39,6 @@
 		return FALSE
 	return TRUE
 
-/// Nearest standable turf to a goal that is itself blocked: the unit walks next to it instead of into it.
 /proc/npc_standable_near(var/turf/goal)
 	if(npc_turf_walkable(goal))
 		return goal
@@ -89,7 +85,6 @@
 /proc/npc_turf_diggable(var/atom/movable/mover, var/turf/T)
 	return npc_rock_diggable(T) && npc_can_dig(mover)
 
-/// The dig search checks the mover's drill once, up front, and asks this per tile.
 /proc/npc_rock_diggable(var/turf/T)
 	if(!T || !T.density || !istype(T, /turf/unsimulated/mineral))
 		return FALSE
@@ -122,7 +117,7 @@
 
 	for(var/atom/A in dest)
 		if(!A.density)
-			// A non-dense atom can still refuse the crossing through its own Cross() (plastic flaps.
+			// A non-dense atom can still refuse the crossing through its own Cross() (plastic flaps).
 			if(!ismob(A) && !A.Cross(mover, dest))
 				return FALSE
 			continue
@@ -134,7 +129,7 @@
 			continue
 		if(istype(A, /obj/machinery/door))
 			var/obj/machinery/door/D = A
-			// A door with no access requirement opens for anyone; one that asks for an ID has to accept this unit before it can be part of a route.
+			// A door that asks for an ID has to accept this unit before it can be part of a route.
 			if(!D.requiresID() || D.allowed(mover) || (opener && D.allowed(opener)))
 				continue
 			return FALSE
@@ -145,7 +140,6 @@
 /proc/npc_corner_open(var/turf/T)
 	return T && !T.density && npc_turf_free(T)
 
-/// An ore box a step from `origin` into `dest` would push one tile further: unanchored, and the tile beyond it is free.
 /proc/npc_pushable(var/atom/movable/A, var/turf/origin, var/turf/dest, var/atom/movable/mover = null)
 	if(!istype(A, /obj/structure/ore_box) || A.anchored || !origin || !dest)
 		return FALSE
@@ -166,7 +160,7 @@
 		return FALSE
 	return TRUE
 
-/// Repairs an engine route around tiles the body cannot cross (plastic flaps and other Cross() refusals the engine ignores).
+/// The engine ignores Cross() refusals such as plastic flaps.
 /proc/npc_repair_path(var/mob/living/mover, var/list/path, var/mob/opener = null)
 	if(!mover || !length(path))
 		return null

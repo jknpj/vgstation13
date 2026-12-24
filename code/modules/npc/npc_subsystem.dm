@@ -1,12 +1,8 @@
-// One subsystem ticks every live unit brain with a time budget, so units scale to several jobs without one blocking `spawn()` loop per unit.
-
 /// Bumped when the map changes everywhere at once: every remembered walkable area older than it is stale.
 var/global/npc_map_version = 0
-/// The slice limit the searches use (a variable so a unit test can open it, like CURRENT_TICKLIMIT).
+/// A variable so a unit test can open it.
 var/global/npc_search_slice_pct = NPC_SEARCH_SLICE_TICK_PCT
-/// Every live unit, so spawn/despawn and the lowpop policy have one registry.
 var/global/list/npc_units = list()
-/// Every recharge dock in the world, so a unit can be moved to a surviving one.
 var/global/list/npc_docks = list()
 var/global/mob/living/silicon/robot/npc_unit/npc_last_spawned = null
 
@@ -72,11 +68,9 @@ var/datum/subsystem/npc_units/SSnpc_units
 	last_fire_ms = (REALTIMEOFDAY - t0) * NPC_TICK_TO_MS
 	refresh_scheduling()
 
-/// Only schedule the subsystem while a brain is registered.
 /datum/subsystem/npc_units/proc/refresh_scheduling()
 	can_fire = length(units) ? TRUE : FALSE
 
-/// Returns FALSE when the actor has already given up on this goal.
 /datum/subsystem/npc_units/proc/queue_path(var/datum/npc_actor/A, var/turf/goal, var/obj/item/weapon/card/id/key)
 	if(!A || !goal || !key)
 		return FALSE
@@ -95,7 +89,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 	path_queue.Add(list(list(A, goal, key, 0, null)))
 	return TRUE
 
-/// Appends one well-formed queue entry: list(A, goal, key, tries, search). Never append scalars.
+/// Queue entries are list(A, goal, key, tries, search).
 /datum/subsystem/npc_units/proc/requeue_path(var/datum/npc_actor/A, var/turf/goal, var/obj/item/weapon/card/id/key, var/tries = 0)
 	if(!A || !goal || !key)
 		return
@@ -112,7 +106,6 @@ var/datum/subsystem/npc_units/SSnpc_units
 	while(path_queue.len && served < n)
 		var/list/entry = path_queue[1]
 		var/datum/npc_actor/A = entry[1]
-		// Drop entries whose owner stopped while they waited.
 		if(!A || !A.body || A.body.gcDestroyed || (A.owner && A.owner.halted))
 			path_queue.Cut(1, 2)
 			continue
@@ -153,7 +146,6 @@ var/datum/subsystem/npc_units/SSnpc_units
 		if(length(path) && get_turf(A.body) != S.start)
 			var/list/join = npc_find_path(A.body, S.start, NPC_PATH_NODE_LIMIT, A.body)
 			path = join ? join + path : null
-		// The unit may have stopped while the search ran.
 		if(!A || !A.body || A.body.gcDestroyed || (A.owner && A.owner.halted))
 			continue
 		if(islist(path) && length(path))
@@ -197,25 +189,21 @@ var/datum/subsystem/npc_units/SSnpc_units
 
 /datum/npc_dispatcher
 	var/list/claims = list()
-	/// atom -> world.time after which a claim that was not renewed is dropped (line inputs).
 	var/list/claim_deadline = list()
 	var/list/map_cache = list()
 	var/list/components = list()
 	/// Retired only by digs touching the pocket itself, not by mining elsewhere on the main asteroid.
 	var/list/sealed_pockets = list()
 	var/list/route_cache = list()
-	/// world.time before which the latejoin scan is not repeated.
 	var/next_latejoin_time = 0
-	/// world.time before which the claim table is not re-pruned.
 	var/next_prune_time = 0
 	/// A transient failure is one unit's, never the whole line's.
 	var/list/bad_endpoints = list()
-	/// TRUE once a latejoin was reported this round.
 	var/latejoin_reported = FALSE
 	var/list/deployed_positions = null
 	var/list/deployed_job_types = list()
 	#if UNIT_TESTS_ENABLED
-	/// Test seam: let a fixture line be considered without building map areas.
+	/// Test seam: lets a fixture line count without building map areas.
 	var/allow_any_line_area = FALSE
 	#endif
 
@@ -249,7 +237,6 @@ var/datum/subsystem/npc_units/SSnpc_units
 	while(length(components) > NPC_REACH_CACHE_MAX)
 		components.Cut(1, 2)
 
-/// The remembered walkable area holding this turf, or null. Stale ones (a dig since, or too old) are dropped.
 /datum/npc_dispatcher/proc/component_of(var/turf/T)
 	if(!T)
 		return null
@@ -328,7 +315,6 @@ var/datum/subsystem/npc_units/SSnpc_units
 		if(turfs[T])
 			components.Cut(i, i + 1)
 
-/// TRUE when a remembered walkable area or sealed pocket holds only one of `start` and `goal`.
 /datum/npc_dispatcher/proc/known_unreachable(var/turf/start, var/turf/goal)
 	if(!start || !goal)
 		return FALSE
@@ -448,7 +434,6 @@ var/datum/subsystem/npc_units/SSnpc_units
 /datum/npc_dispatcher/proc/forget_route(var/turf/goal)
 	route_cache -= goal
 
-/// Marks an endpoint bad for one owner until `until` (or the named endpoint window).
 /datum/npc_dispatcher/proc/mark_endpoint_bad(var/atom/M, var/datum/owner, var/until = 0)
 	if(!M)
 		return
@@ -462,7 +447,6 @@ var/datum/subsystem/npc_units/SSnpc_units
 		bad_endpoints[owner] = owned
 	owned[M] = until || (world.time + NPC_ENDPOINT_BAD_TIME)
 
-/// TRUE when this endpoint is still excluded for this owner.
 /datum/npc_dispatcher/proc/endpoint_is_bad(var/atom/M, var/datum/owner)
 	if(!M)
 		return FALSE

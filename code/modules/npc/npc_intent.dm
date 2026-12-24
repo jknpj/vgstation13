@@ -1,5 +1,3 @@
-// A unit picks an intent when it has none and works the current one one step per think.
-
 /datum/npc_intent
 	var/kind
 	var/atom/target

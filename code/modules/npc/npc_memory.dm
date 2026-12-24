@@ -1,5 +1,3 @@
-// NPC memory: the little that changes later behaviour.  - Objects that could not be reached are blacklisted for a while.
-
 /datum/npc_memory
 	var/list/blacklist = list()
 

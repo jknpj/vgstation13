@@ -1,5 +1,3 @@
-// Type-based lookups for the mining outpost: where the processing line is, which turf a box must reach.
-
 /proc/npc_find_walkable_turf_in_areas(var/list/area_types, var/z)
 	for(var/area_type in area_types)
 		for(var/area/A in areas)
@@ -79,7 +77,7 @@
 				continue
 			if(D && D.endpoint_is_bad(M, claimant))
 				continue
-			// The box goes on the side the machine loads from, and a player must be able to drag a box onto that tile (the box-aware `npc_input_usable`).
+			// The box goes on the side the machine loads from.
 			var/turf/input_turf = get_step(M, opposite_dirs[M.dir])
 			if(!input_turf || istype(input_turf, /turf/space) || !npc_input_haulable(input_turf))
 				continue
@@ -89,7 +87,6 @@
 	if(!length(candidates))
 		return null
 
-	// Straight-line distance first, coordinates as the stable tie-break.
 	for(var/i = 1 to length(candidates) - 1)
 		var/best_i = i
 		for(var/j = i + 1 to length(candidates))
@@ -100,7 +97,6 @@
 			candidates[i] = candidates[best_i]
 			candidates[best_i] = tmp
 
-	// Only the nearest few get the non-sleeping walking-route measurement.
 	var/datum/npc_borg_brain/claimant_brain = istype(claimant, /datum/npc_borg_brain) ? claimant : null
 	var/atom/opener = claimant_brain ? claimant_brain.body : null
 	var/obj/machinery/mineral/unloading_machine/best = null
@@ -137,7 +133,6 @@
 		return A.x < B.x
 	return A.y < B.y
 
-/// Length of the walking route between two turfs, using the unit as mover when available.
 /proc/npc_endpoint_path_length(var/turf/from, var/turf/goal, var/atom/opener = null)
 	if(!from || !goal)
 		return NPC_UNREACHABLE_DISTANCE
@@ -154,7 +149,7 @@
 /proc/npc_raw_asteroid(var/turf/T)
 	return istype(T, /turf/unsimulated/floor/asteroid) || istype(T, /turf/unsimulated/mineral)
 
-/// TRUE when a door occupies the turf (a borg starting on one cannot be routed from it).
+/// A borg starting on a door cannot be routed from it.
 /proc/npc_turf_has_door(var/turf/T)
 	if(!T)
 		return FALSE
@@ -165,7 +160,6 @@
 /proc/npc_in_reach(var/mob/body, var/atom/A)
 	return body && A && body.Adjacent(A)
 
-/// Static walkable turf: open floor or door (not space, wall, or anchored dense object).
 /proc/npc_turf_static_walkable(var/turf/T)
 	if(!T || T.density || istype(T, /turf/space) || istype(T, /turf/unsimulated/wall))
 		return FALSE
@@ -179,13 +173,11 @@
 		return FALSE
 	return TRUE
 
-/// Static free floor for geometry checks (processing-line inputs): open turf, not space, and no pinned/anchored dense object.
 /proc/npc_turf_static_free(var/turf/T)
 	if(!T || T.density || istype(T, /turf/space))
 		return FALSE
 	return !npc_turf_pinned(T)
 
-/// TRUE when a box can legally be delivered to this input.
 /proc/npc_input_usable(var/turf/input)
 	if(!input || npc_raw_asteroid(input))
 		return FALSE
@@ -216,7 +208,6 @@
 		return null
 	return get_step(M, opposite_dirs[M.dir])
 
-/// Nearest ore box within reach of the outpost floor that no other unit has claimed.
 /proc/npc_find_ore_box_near(var/turf/around, var/z, var/datum/claimant = null)
 	if(!around)
 		return null
@@ -242,7 +233,7 @@
 			best = B
 	return best
 
-/// A walkable turf beside a docking port, outside the shuttle, never the asteroid surface.
+/// Outside the shuttle, never the asteroid surface.
 /proc/npc_turf_near_port(var/obj/docking_port/destination/D, var/skip_mobs = FALSE)
 	if(!D)
 		return null
@@ -298,7 +289,6 @@
 		return null
 	return input
 
-/// Cardinal neighbours a unit could actually stand on: no dense turf and no dense object.
 /proc/npc_free_sides(var/turf/T, var/turf/exclude = null)
 	. = 0
 	for(var/dir in cardinal)
@@ -318,7 +308,6 @@
 			out.Add(N)
 	return out
 
-/// TRUE when a unit at `reach_from` can reach the free neighbour `N` of a turf `T` that is about to become dense.
 /proc/npc_dock_neighbour_reachable(var/mob/living/mover, var/turf/N, var/turf/T, var/turf/reach_from)
 	if(!mover || !N || !T || !reach_from)
 		return FALSE
@@ -351,7 +340,6 @@
 				break
 		if(blocked)
 			continue
-		// A new dock must not wall off a dock already standing in the line.
 		for(var/obj/machinery/recharge_station/npc_dock/D in range(NPC_OUTPOST_DOCK_RADIUS, near))
 			if(D.z != near.z)
 				continue
@@ -411,7 +399,6 @@
 			faces.len = limit
 	return faces
 
-/// Simple, named, and never map-specific.
 /proc/npc_rock_seals_outpost(var/turf/unsimulated/mineral/M)
 	if(!M)
 		return FALSE
@@ -479,7 +466,7 @@
 		return fallback
 	return null
 
-/// A dense object that pins a tile for towing: walls are turfs, so this catches windows, machines, doors and anchored structures.
+/// Walls are turfs, so this catches windows, machines, doors and anchored structures.
 /proc/npc_turf_pinned(var/turf/T)
 	if(!T)
 		return FALSE
@@ -495,7 +482,6 @@
 		return TRUE
 	return FALSE
 
-/// A side is closed by a wall or by a dense fixed object.
 /proc/npc_open_ground(var/turf/T)
 	if(!T)
 		return FALSE
@@ -509,7 +495,6 @@
 		n++
 	return n >= NPC_OPEN_GROUND_SIDES
 
-/// TRUE when a conveyor on the turf can carry an ore box away right now: running, not broken and not unpowered (conveyor2.dm.
 /proc/npc_turf_moves_objects(var/turf/T)
 	if(!T)
 		return FALSE
@@ -553,7 +538,6 @@
 		return FALSE
 	return U.npc_brain.job.in_delivery_approach(T)
 
-/// Cardinal neighbours of `T` (other than `exclude`) that have no dense turf and no dense atom other than `ignore_mob`.
 /proc/npc_free_sides_ignoring(var/turf/T, var/turf/exclude = null, var/atom/ignore_atom = null)
 	. = 0
 	for(var/dir in cardinal)
@@ -568,7 +552,6 @@
 		if(!blocked)
 			.++
 
-/// TRUE when releasing a box on `box_turf` puts it cardinally beside another ore box in a tight space.
 /proc/npc_box_pinches_other(var/atom/movable/mover, var/turf/box_turf)
 	if(!box_turf)
 		return FALSE
@@ -585,19 +568,16 @@
 			return TRUE
 	return FALSE
 
-/// TRUE when the unit standing on `here` may let go of the box on `box_turf`.
 /proc/npc_can_release_box(var/mob/living/mover, var/turf/here, var/turf/box_turf)
 	if(!mover || !here || !box_turf)
 		return FALSE
 	if(npc_turf_moves_objects(box_turf))
 		return FALSE
-	// Never park a box on the processing line input or its approach tiles.
 	if(npc_in_line_approach(mover, box_turf))
 		return FALSE
-	// Never park a second box right beside an existing box where it turns a corridor into a wall.
 	if(npc_box_pinches_other(mover, box_turf))
 		return FALSE
-	// Never park across the corridor to the line input or the unit's dock (scoped to those two; the general passage check is later).
+	// Scoped to the line input and the dock; the general passage check is later.
 	if(npc_box_cuts_lane(mover, here, box_turf))
 		return FALSE
 	if(npc_open_exits(here, box_turf) < NPC_MIN_RELEASE_EXITS)
@@ -635,7 +615,6 @@
 		return null
 	return npc_standable_near(get_turf(U.npc_dock))
 
-/// TRUE when a box left on `box_turf` shuts a side off from the line input or the unit's dock.
 /proc/npc_box_cuts_lane(var/atom/movable/mover, var/turf/here, var/turf/box_turf)
 	var/list/targets = list()
 	var/turf/input = npc_line_input_of(mover)
@@ -669,11 +648,9 @@
 				return TRUE
 	return FALSE
 
-/// TRUE when the ore satchel has no free slot left (`storage_slots`, bags.dm:132).
 /proc/npc_satchel_full(var/obj/item/weapon/storage/bag/ore/B)
 	return B && length(B.contents) >= B.storage_slots
 
-/// Null when none is in budget.
 /proc/npc_nearest_open_ground(var/atom/movable/mover, var/turf/from, var/turf/avoid, var/max_nodes = NPC_PARK_SEARCH_NODES)
 	if(!mover || !from)
 		return null
@@ -810,7 +787,6 @@
 		return TRUE
 	return FALSE
 
-/// TRUE when a crate is empty or holds only `/obj/item/stack/sheet` stacks.
 /proc/npc_crate_has_only_sheets(var/obj/structure/closet/crate/C)
 	if(!C || C.gcDestroyed)
 		return FALSE

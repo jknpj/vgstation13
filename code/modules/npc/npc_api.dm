@@ -1,6 +1,6 @@
 // A job never touches the body, a module item or a machine directly: it calls an `api_*` proc here and reads the result.
 
-/// The gate every player input passes first: `incapacitated()`, lockdown (`cyborg.dm:18`) and the actor's own guards.
+/// The gate every player input passes first: `incapacitated()`, lockdown and the actor's own guards.
 /datum/npc_actor/proc/api_can_act()
 	if(!usable())
 		return FALSE
@@ -41,7 +41,6 @@
 		return walk_to_turf(target, null, FALSE, mobs_block, TRUE, purpose)
 	return travel_to(target, owner ? owner:access_key : null, purpose)
 
-/// Walks until `Adjacent` to the target, the place a player stands to use it.
 /datum/npc_actor/proc/api_walk_beside(var/atom/target, var/purpose = NPC_ROUTE_WALK)
 	clear_walk_error()
 	if(!api_can_act() || !target)
@@ -49,7 +48,7 @@
 	usr = body
 	return approach(target, null, purpose)
 
-/// Uses the active module item on a target, the tail of `ClickOn` (`cyborg.dm:82-96`): preattack, then attackby, then afterattack.
+/// The tail of `ClickOn`: preattack, then attackby, then afterattack.
 /datum/npc_actor/proc/api_use(var/atom/target)
 	if(!api_can_act() || !target)
 		return FALSE
@@ -68,7 +67,6 @@
 		I.afterattack(target, body, TRUE, null)
 	return TRUE
 
-/// Clicks a module item that is in a slot (`cyborg.dm:63`).
 /datum/npc_actor/proc/api_use_in_hand(var/obj/item/I)
 	if(!api_can_act() || !I)
 		return FALSE
@@ -92,7 +90,7 @@
 		return api_refuse("not a rock: [rock]")
 	if(!body.Adjacent(rock))
 		return api_refuse("not next to the rock")
-	// The drill is held first, the module key before the click (I6): without it there is no dig.
+	// The drill is held before the click: without it there is no dig.
 	var/obj/item/weapon/pickaxe/drill = module_item(/obj/item/weapon/pickaxe)
 	if(!drill)
 		return fail("this module has no drill", NPC_FAIL_NO_TOOL)
@@ -140,7 +138,7 @@
 	var/turf/now = locate(rock.x, rock.y, rock.z)
 	dig_result = (istype(now, /turf/unsimulated/mineral) && now.density) ? NPC_DIG_FAILED : NPC_DIG_DONE
 	if(dig_result == NPC_DIG_DONE)
-		// An opened rock can join walkable areas: the ones it touches are stale, the rest are not.
+		// An opened rock can join walkable areas: the ones it touches are stale.
 		if(SSnpc_units && SSnpc_units.dispatcher)
 			SSnpc_units.dispatcher.map_changed(rock)
 		forget_plans()
@@ -148,7 +146,7 @@
 	if(owner && owner.job)
 		owner.job.dig_ended(rock, dig_result == NPC_DIG_DONE, now, travel)
 
-/// With the satchel on an adjacent turf this gathers everything on it (`storage.dm:739`); on a box it empties the satchel.
+/// With the satchel on an adjacent turf this gathers everything on it; on a box it empties the satchel.
 /datum/npc_actor/proc/api_use_with(var/obj/item/I, var/atom/target)
 	clear_walk_error()
 	if(!api_can_act() || !I || !target)
@@ -162,7 +160,7 @@
 		body.module_active = previous
 	return ok
 
-/// The empty-hand click, through the game's own `attack_robot` (a door's `attack_ai` forwards to `attack_hand`, `door.dm:189`).
+/// Through the game's own `attack_robot` (a door's `attack_ai` forwards to `attack_hand`).
 /datum/npc_actor/proc/api_click_empty(var/atom/target)
 	if(!api_can_act() || !target)
 		return FALSE
@@ -174,7 +172,6 @@
 	target.attack_robot(body)
 	return TRUE
 
-/// One click of a conveyor switch through its `npc_act` (npc_act.dm), hand emptied first like `api_click_empty`.
 /datum/npc_actor/proc/api_flip_switch(var/obj/machinery/conveyor_switch/S)
 	if(!api_can_act() || !S)
 		return NPC_ACT_REFUSED
@@ -182,7 +179,6 @@
 	body.module_active = null
 	return act_result(S.npc_act(body))
 
-/// The console's "send" through its `npc_act` (npc_act.dm), hand emptied first. Same results.
 /datum/npc_actor/proc/api_send_shuttle(var/obj/machinery/computer/shuttle_control/C, var/obj/docking_port/destination/port)
 	if(!api_can_act() || !C)
 		return NPC_ACT_REFUSED
@@ -190,7 +186,6 @@
 	body.module_active = null
 	return act_result(C.npc_act(body, port))
 
-/// Toggles an ore processing console's smelter power through its `npc_act` (npc_act.dm), hand emptied first.
 /datum/npc_actor/proc/api_toggle_smelter(var/obj/machinery/computer/smelting/C)
 	if(!api_can_act() || !C)
 		return NPC_ACT_REFUSED
@@ -198,7 +193,6 @@
 	body.module_active = null
 	return act_result(C.npc_act(body))
 
-/// Releases a material stack type from a stacking machine console through its `npc_act` (npc_act.dm).
 /datum/npc_actor/proc/api_release_stacker(var/obj/machinery/computer/stacking_unit/C, var/typepath)
 	if(!api_can_act() || !C)
 		return NPC_ACT_REFUSED
@@ -206,7 +200,6 @@
 	body.module_active = null
 	return act_result(C.npc_act(body, typepath))
 
-/// Controls a MULEbot (power on, set destination + start, or unload) through its `npc_act` (npc_act.dm).
 /datum/npc_actor/proc/api_dispatch_mulebot(var/obj/machinery/bot/mulebot/M, var/action = NPC_MULE_ACT_DISPATCH, var/dest_location = null)
 	if(!api_can_act() || !M)
 		return NPC_ACT_REFUSED
@@ -214,7 +207,6 @@
 	body.module_active = null
 	return act_result(M.npc_act(body, action, dest_location))
 
-/// Loads a crate or movable onto a MULEbot via `MouseDropTo` (`mulebot.dm:542-570`).
 /datum/npc_actor/proc/api_load_mulebot(var/obj/machinery/bot/mulebot/M, var/atom/movable/C)
 	clear_walk_error()
 	if(!api_can_act() || !M || !C)
@@ -241,7 +233,7 @@
 		last_error_code = body.npc_act_code
 	return result
 
-/// Takes hold of something with the ctrl-click (`CtrlClick`, `click.dm:317`): `Adjacent`, then `start_pulling`.
+/// The ctrl-click: `Adjacent`, then `start_pulling`.
 /datum/npc_actor/proc/api_pull(var/atom/movable/AM)
 	clear_walk_error()
 	if(!api_can_act() || !AM)
@@ -258,7 +250,6 @@
 		SSnpc_units.dispatcher.forget_component_at(get_turf(body))
 	return body.pulling == AM
 
-/// Lets go of whatever is pulled.
 /datum/npc_actor/proc/api_release()
 	if(!body || !body.pulling)
 		return TRUE
@@ -268,7 +259,7 @@
 	body.stop_pulling()
 	return !body.pulling
 
-/// Ctrl-drags a movable onto a neighbouring turf through the proc the drag reaches (`CtrlMouseDropFrom`, `drag_drop.dm:54-83`).
+/// Through the proc a ctrl-drag reaches, `CtrlMouseDropFrom`.
 /datum/npc_actor/proc/api_drag(var/atom/movable/AM, var/turf/dest)
 	clear_walk_error()
 	if(!api_can_act() || !AM || !isturf(dest))
@@ -306,7 +297,6 @@
 	body.zone_sel.selecting = zone_name
 	return TRUE
 
-/// Clicks `target` with the held gripper (`cyborg.dm:105-127` when wrapping an item; `api_use` to pick up when empty).
 /datum/npc_actor/proc/api_use_gripper(var/atom/target)
 	clear_walk_error()
 	if(!api_can_act() || !target)
@@ -326,7 +316,6 @@
 		return TRUE
 	return api_use(target)
 
-/// Drops whatever the chemistry gripper currently holds onto `target` (or `body`'s turf).
 /datum/npc_actor/proc/api_gripper_drop(var/atom/target = null)
 	clear_walk_error()
 	if(!api_can_act())
@@ -357,7 +346,6 @@ var/global/list/npc_ui_action_table = null
 		)
 	return npc_ui_action_table
 
-/// The reason `href_list` is not an interface action a unit may issue on `M`, or null when it is.
 /proc/npc_ui_action_refusal(var/obj/machinery/M, var/list/href_list)
 	var/list/table = npc_ui_actions()
 	var/list/allowed = null
@@ -377,7 +365,6 @@ var/global/list/npc_ui_action_table = null
 			return "\"[key]=[href_list[key]]\" is not an action a unit performs on [M]"
 	return null
 
-/// Issues a prompt-free NanoUI/HTML `Topic` action (`machinery.dm:565-592`) on an adjacent machine.
 /datum/npc_actor/proc/api_ui(var/obj/machinery/M, var/list/href_list)
 	clear_walk_error()
 	if(!api_can_act() || !istype(M) || !islist(href_list))
@@ -394,7 +381,7 @@ var/global/list/npc_ui_action_table = null
 		return api_refuse(gate)
 	if(M.stat & (NOPOWER|BROKEN|FORCEDISABLE))
 		return api_refuse("[M] is unpowered or broken")
-	if(M.is_pulselocked(body)) // machinery.dm:597
+	if(M.is_pulselocked(body))
 		return api_refuse("[M] is locked against silicons")
 	usr = body
 	M.Topic(null, href_list)
@@ -431,7 +418,6 @@ var/global/list/npc_ui_action_table = null
 	container.MouseDropTo(M, body)
 	return TRUE
 
-/// Ejects an occupant from a medical machine onto `dest` via `MouseDropFrom` (`adv_med.dm:109`).
 /datum/npc_actor/proc/api_drag_out(var/atom/container, var/turf/dest)
 	clear_walk_error()
 	if(!api_can_act() || !container || !isturf(dest))
@@ -502,7 +488,6 @@ var/global/list/npc_ui_action_table = null
 			busy = FALSE
 	return TRUE
 
-/// Invokes a client-gated ChemMaster Topic action through `npc_act` (`npc_act.dm`).
 /datum/npc_actor/proc/api_npc_act(var/obj/machinery/chem_master/CM, var/list/href_list)
 	clear_walk_error()
 	if(!api_can_act() || !istype(CM) || !islist(href_list))
@@ -514,7 +499,6 @@ var/global/list/npc_ui_action_table = null
 	usr = body
 	return act_result(CM.npc_act(body, href_list))
 
-/// Empties a storage bag onto an adjacent table via `storage/MouseDropFrom` (`storage.dm:48-58`).
 /datum/npc_actor/proc/api_empty_bag_to(var/obj/item/weapon/storage/bag, var/obj/structure/table/target)
 	clear_walk_error()
 	if(!api_can_act() || !istype(bag) || !istype(target))

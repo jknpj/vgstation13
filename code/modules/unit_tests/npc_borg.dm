@@ -69,7 +69,6 @@
 		return
 	P.toolspeed = 0
 
-	// The whole point: no client, and the module is activated without the HUD path.
 	TEST_ASSERT_EQUAL(A.activate_module(P), TRUE, "")
 	TEST_ASSERT_EQUAL(A.activate_module(B), TRUE, "")
 	U.module_active = P
@@ -233,7 +232,6 @@
 	C.charge = C.maxcharge * (NPC_RECHARGE_FRACTION - 0.05)
 	B.tick()
 	TEST_ASSERT_EQUAL(B.recharge_mode, TRUE, "")
-	// The job walk is gone; a live walk may only be the one toward the dock.
 	if(A.walking && A.path_goal == job_goal)
 		fail("the job walk survived the recharge preempt")
 	if(D.occupant == U)
@@ -242,7 +240,6 @@
 	qdel(D)
 
 
-// Review round: box drag, line switch, halt/despawn, sealed line.
 
 /datum/unit_test/npc_borg_api_pull_and_drag/start()
 	var/turf/input = npc_test_spot(0, 0)
@@ -259,18 +256,16 @@
 	U.forceMove(here)
 	TEST_ASSERT_EQUAL(A.api_pull(box), TRUE, "")
 	TEST_ASSERT_EQUAL(U.pulling, box, "")
-	TEST_ASSERT_EQUAL(A.api_pull(box), TRUE, "") // pulling it again must not toggle it off (mob.dm:1027)
+	TEST_ASSERT_EQUAL(A.api_pull(box), TRUE, "") // pulling it again must not toggle it off
 	TEST_ASSERT_EQUAL(U.pulling, box, "")
-	// Drag: the destination is beside the unit, the box is beside the unit.
 	TEST_ASSERT_EQUAL(A.api_drag(box, input), TRUE, "")
 	TEST_ASSERT_EQUAL(get_turf(box), input, "")
-	// A destination that is not beside the user is refused, like CtrlMouseDropFrom (drag_drop.dm:80).
+	// A destination that is not beside the user is refused, like `CtrlMouseDropFrom`.
 	U.forceMove(far)
 	var/turf/away = get_step(input, WEST)
 	TEST_ASSERT_EQUAL(A.api_drag(box, away), FALSE, "")
 	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_GATE, "")
 	TEST_ASSERT_EQUAL(get_turf(box), input, "")
-	// So is an incapacitated user.
 	U.forceMove(here)
 	U.paralysis = 1
 	TEST_ASSERT_EQUAL(A.api_drag(box, stage), FALSE, "")
@@ -346,7 +341,6 @@
 	var/turf/open = get_step(input, NORTH)
 	if(open)
 		open.ChangeTurf(/turf/simulated/floor) // the box staging side (S)
-		// A standing tile adjacent to the input (the player side) and a second tile behind it, so the box-aware input check has S and U.
 		var/turf/stand = get_step(input, WEST)
 		if(stand)
 			stand.ChangeTurf(/turf/simulated/floor)
@@ -412,7 +406,6 @@
 	npc_map_version++
 	return locate(base.x + dx, base.y + dy, base.z)
 
-/// Floors a square around `base` so the test has room to walk and drag.
 /proc/npc_test_clear(var/turf/base, var/radius = 3)
 	if(!base)
 		return
@@ -422,7 +415,6 @@
 		for(var/atom/movable/AM in T)
 			qdel(AM)
 
-/// Changes a fixture turf and remembers its type+area so a test that needs a different turf can restore the block exactly.
 /proc/npc_test_make(var/turf/T, var/new_type, var/area/new_area, var/list/record)
 	if(!T || !record)
 		return
@@ -431,7 +423,7 @@
 	T.ChangeTurf(new_type)
 	if(new_area)
 		T.set_area(new_area)
-		// An area made in a test has no place in the world when it is created, so `/area/New` did not list it (`areas.dm:35`).
+		// An area made in a test has no place in the world, so `/area/New` did not list it.
 		areas |= new_area
 
 /proc/npc_test_restore(var/list/record, var/area/remove_area = null)
@@ -551,7 +543,7 @@
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	U.robot_access = get_all_accesses()
 	var/datum/npc_actor/A = new /datum/npc_actor(U)
-	// living/Bump wraps door.Bumped() in spawn(0); invoke the door bump handler directly so the test stays synchronous without sleep().
+	// living/Bump wraps door.Bumped() in spawn(0); calling it directly keeps the test synchronous.
 	door.Bumped(U)
 	if(door.canAIControl())
 		fail("test setup: AI control is still enabled")
@@ -597,7 +589,6 @@
 	for(var/turf/T in path)
 		if(T == direct)
 			fail("path repeats the flap tile")
-	// The unit must be able to walk the detour without standing on the flap.
 	A.in_tick = TRUE
 	A.walk_to_turf(goal)
 	for(var/i = 1 to 20)
@@ -913,7 +904,6 @@
 		M.last_act = 0
 		M.minimum_mine_time = 0
 		M.mineral = null // plain rock: only the east face below is an ore face
-	// The only ore face the unit may pick, and it is the mouth of a one-tile passage.
 	var/turf/unsimulated/mineral/face = face_t
 	face.mineral = new /mineral/iron
 	face.mineral.spread = FALSE
@@ -1031,7 +1021,6 @@
 	if(!door_t || !far_t || !side_n || !side_s)
 		fail("no test turfs")
 		return
-	// Walls on both sides: the doorway is the only way through.
 	side_n.ChangeTurf(/turf/simulated/wall)
 	side_s.ChangeTurf(/turf/simulated/wall)
 	var/obj/machinery/door/airlock/door = new(door_t)
@@ -1051,7 +1040,6 @@
 	A.step_path()
 	TEST_ASSERT_EQUAL(A.failed_step_tries, 0, "")
 	TEST_ASSERT_EQUAL(A.walking, TRUE, "")
-	// Let it finish opening, then the same walk goes through.
 	door.operating = 0
 	door.density = 0
 	A.step_path()
@@ -1207,7 +1195,6 @@
 	qdel(J.ore_box)
 	qdel(J.body)
 
-/// Test-only job: a fixed, long estimated trip home.
 /datum/npc_borg_job/miner/return_estimate_test
 /datum/npc_borg_job/miner/return_estimate_test/return_time_ds()
 	return 1000
@@ -1262,7 +1249,6 @@
 		if(get_dist(last, goal) > 1)
 			fail("the resume walk ends at [last], not at the resume point ([goal])")
 	A.stop_walk()
-	// Close enough: the resume point is dropped (the box is parked, as after a recharge).
 	J.body.forceMove(get_step(goal, WEST))
 	J.box_parked = TRUE
 	J.st_mine()
@@ -1333,7 +1319,6 @@
 			W.ChangeTurf(/turf/simulated/wall)
 	var/datum/npc_borg_job/miner/J = npc_test_miner(T, box_t, MINER_STATE_MINE)
 	if(!J.park_box())
-		// expected: steps aside first
 	else
 		fail("park_box released the box from a chokepoint")
 	if(get_turf(J.body) == T)
@@ -1370,7 +1355,6 @@
 	for(var/turf/W in walls)
 		if(W)
 			W.ChangeTurf(/turf/simulated/wall)
-	// The unit is on the open room tile beside the mouth and tows the box that sits on M.
 	var/datum/npc_borg_job/miner/J = npc_test_miner(T, M, MINER_STATE_MINE)
 	var/datum/npc_actor/A = J.brain.actor
 	J.set_state(MINER_STATE_MINE) // arms the walk's park-before-narrow rule
@@ -1537,7 +1521,6 @@
 	if(!near_t || !far_t)
 		fail("no test turfs")
 		return
-	// Only the two candidate tiles stay open in the port's search radius.
 	for(var/turf/T in range(4, base))
 		if(T == base || T == near_t || T == far_t)
 			continue
@@ -1576,7 +1559,7 @@
 		if(endcap)
 			endcap.ChangeTurf(/turf/simulated/wall)
 	var/mob/living/simple_animal/corgi/C = new(mid_t)
-	// Old call: the mob is a wall, and a one-tile corridor has no detour.
+	// With mobs blocking the plan, a one-tile corridor has no detour.
 	var/mob/living/silicon/robot/npc_unit/U1 = new(T)
 	var/datum/npc_actor/A1 = new /datum/npc_actor(U1)
 	A1.in_tick = TRUE
@@ -1584,7 +1567,7 @@
 		fail("test setup: the mob did not block the old walk")
 	if(A1.last_error_code != NPC_FAIL_NO_ROUTE)
 		fail("the old walk did not fail with no route (code=[A1.last_error_code] err=[A1.last_error])")
-	// New call: mobs do not block the plan; the step waits when it reaches the mob.
+	// Mobs do not block the plan; the step waits when it reaches the mob.
 	var/mob/living/silicon/robot/npc_unit/U2 = new(T)
 	var/datum/npc_actor/A2 = new /datum/npc_actor(U2)
 	A2.in_tick = TRUE
@@ -1609,7 +1592,6 @@
 	if(!input || !boarding || !corridor1 || !corridor2)
 		fail("no test turfs")
 		return
-	// The room (and the corridor) are outpost area; the corridor is one tile wide.
 	var/area/mine/production/OP = new()
 	var/list/record = list()
 	for(var/turf/A in range(5, T))
@@ -1656,7 +1638,6 @@
 	var/obj/item/weapon/cell/C = J.body.get_cell()
 	if(C)
 		C.charge = round(C.maxcharge * NPC_RECHARGE_FRACTION)
-	// The dock is on this unit's working z: this is its recharge area, no dock at the station.
 	if(!J.at_recharge_area())
 		fail("an outpost dock on the unit's own z is not its recharge area: the unit would ride the shuttle to the station dock")
 		qdel(J.body)
@@ -1853,7 +1834,6 @@
 			npc_test_make(W, /turf/simulated/wall, OP, record)
 	var/obj/machinery/recharge_station/npc_dock/D = new(dock_t)
 	var/mob/living/silicon/robot/npc_unit/U = new(base)
-	// Everything nearer than the alcove entry is taken by the line, so `entry` is the nearest.
 	var/list/avoid = list()
 	for(var/dx = -3 to 3)
 		for(var/dy = -3 to 3)
@@ -1892,12 +1872,11 @@
 	if(!base || !candidate || !leaf)
 		fail("no test turfs")
 		return
-	// The candidate's north stand tile keeps one way out once the dock is dense: walls to its west and east, open only to its north.
+	// The candidate's north stand tile keeps only one way out once the dock is dense.
 	for(var/turf/W in list(locate(bx + 1, by + 1, bz), locate(bx + 3, by + 1, bz)))
 		if(W)
 			npc_test_make(W, /turf/simulated/wall, OP, record)
 	var/mob/living/silicon/robot/npc_unit/U = new(base)
-	// Everything nearer than distance three is taken by the line, so `candidate` is the nearest.
 	var/list/avoid = list()
 	for(var/dx = -2 to 2)
 		for(var/dy = -2 to 2)
@@ -1932,7 +1911,6 @@
 	if(!here || !from || !leaf)
 		fail("no test turfs")
 		return
-	// The straight step-away tile keeps one way out once the box trails onto `here`.
 	for(var/turf/W in list(locate(bx + 2, by, bz), locate(bx + 1, by + 1, bz)))
 		if(W)
 			W.ChangeTurf(/turf/simulated/wall)
@@ -2081,7 +2059,6 @@
 		fail("the walk was still queued after [NPC_MAX_PATHING_FAILURES] frozen thinks")
 	else if(findtext(A.last_error, "thinks without a step") == 0)
 		fail("the frozen walk did not fail with a named failure ([A.last_error])")
-	// A landed step resets the counter.
 	J.body.SetStunned(0)
 	if(!J.body.canmove)
 		fail("test setup: the unit did not recover from the stun")
@@ -2092,7 +2069,6 @@
 	J.brain.tick()
 	if(A.pathing_failures)
 		fail("a landed step did not reset the pathing failures ([A.pathing_failures])")
-	// The low-cell decision still fires while the unit cannot move.
 	J.body.Stun(300)
 	var/obj/item/weapon/cell/C = J.body.get_cell()
 	C.charge = round(C.maxcharge * NPC_RECHARGE_FRACTION)
@@ -2130,7 +2106,6 @@
 		fail("the second walk did not replace the target")
 	else if(A.walking)
 		fail("the replaced walk was not stopped")
-	// The next think plans the replaced target within its budget.
 	A.in_tick = TRUE
 	A.paths_this_think = 0
 	A.apply_retarget()
@@ -2157,7 +2132,6 @@
 	J.station_z = T.z
 	J.station_dock_turf = dock
 	J.area_exhausted = TRUE
-	// The think the disembark walk was issued in: a walk is live and the budget is spent.
 	A.in_tick = TRUE
 	A.begin_path(list(disembark))
 	A.paths_this_think = NPC_PATHS_PER_THINK
@@ -2165,7 +2139,6 @@
 	A.in_tick = FALSE
 	if(findtext(A.last_error, "path budget") != 0)
 		fail("standby refused the dock walk for budget ([A.last_error])")
-	// The disembark finishes; the next think walks to the dock.
 	A.stop_walk()
 	A.paths_this_think = 0
 	A.in_tick = TRUE
@@ -2350,7 +2323,6 @@
 	var/turf/input = locate(T.x + 3, T.y, T.z)
 	var/obj/machinery/mineral/unloading_machine/M = new(get_step(input, SOUTH))
 	M.dir = SOUTH
-	// Both units start outside the input approach (the input plus its nearest three tiles).
 	var/turf/a_here = locate(T.x - 2, T.y, T.z)
 	var/turf/b_here = locate(T.x - 2, T.y + 1, T.z)
 	var/datum/npc_borg_job/miner/A = npc_test_miner(a_here, locate(T.x - 3, T.y, T.z), MINER_STATE_HAUL)
@@ -2373,7 +2345,6 @@
 		fail("the waiting unit reported a blocked input ([B.brain.actor.last_error])")
 	if(B.brain.actor.goal_abandoned(input))
 		fail("the waiting unit abandoned the line input")
-	// The first delivers and leaves HAUL: the claim goes with the state.
 	A.ore_box.forceMove(input)
 	A.set_state(MINER_STATE_GET_BOX)
 	if(A.holds_line_claim())
@@ -2522,7 +2493,6 @@
 	J.ore_box = box
 	J.brain.actor.in_tick = TRUE
 	J.st_dump() // the local search fails and the engine route is queued
-	// The give-up now waits for the queued route to fail; the queue is served with the tick budget open.
 	npc_test_serve_queue()
 	J.st_dump() // the queued route failed: the box is given up
 	J.brain.actor.in_tick = FALSE
@@ -2607,7 +2577,6 @@
 		fail("low health did not trigger the retreat")
 	qdel(U)
 
-// Regressions found by the live specialist: long approach, box drag, queued path validation, door step consumption.
 
 /datum/unit_test/npc_borg_long_approach_queues/start()
 	var/turf/T = npc_test_spot(0, 0)
@@ -2624,7 +2593,6 @@
 	var/datum/npc_actor/A = B.actor
 	A.in_tick = TRUE
 	A.approach(target)
-	// The local search is tried first even for a long route; a clear 30-tile line walks.
 	if(!A.walking && !length(SSnpc_units.path_queue))
 		fail("a long approach neither walked nor queued (last_error=[A.last_error])")
 	qdel(target)
@@ -2686,7 +2654,6 @@
 	qdel(door)
 	qdel(U)
 
-// Delivery regressions: queue shape, local-then-engine, switch after release, diagonal drag.
 
 /datum/unit_test/npc_borg_queue_wellformed/start()
 	var/turf/T = npc_test_spot(0, 0)
@@ -2818,7 +2785,7 @@
 /datum/unit_test/npc_borg_endpoint_choice_stable/start()
 	var/turf/base = npc_test_spot(0, 0)
 	npc_test_clear(base, 14)
-	// No area fixture: the dispatcher seam lets the fixture line count, so the shared test world is left exactly as found.
+	// The dispatcher seam lets the fixture line count without an area fixture.
 	SSnpc_units.dispatcher.allow_any_line_area = TRUE
 	var/turf/u2_t = base
 	for(var/i = 1 to 9)
@@ -2922,7 +2889,6 @@
 		fail("a destroyed power cell halted the brain instead of suspending it")
 	if(!B.disabled_warned)
 		fail("the disabled state was not reported to admins")
-	// Repair it: the same docked check must clear the suspension without a respawn.
 	C.installed = COMPONENT_INSTALLED
 	C.powered = TRUE
 	B.tick()
@@ -3104,7 +3070,6 @@
 	// Simulate a live dig in progress (rock busy, actor digging) so the retreat interrupts it.
 	A.digging = TRUE
 	M.busy = TRUE
-	// A retreat interrupts the dig: the brain cancels it and steps off the rock.
 	B.tick() // cancel + plan the retreat
 	B.tick() // step the retreat path (the single walker moves the body)
 	if(get_turf(U) == T)
@@ -3248,7 +3213,6 @@
 		fail("test setup: the claim was not taken")
 		qdel(U)
 		return
-	// Abort the same way a retreat does: move the body off the rock and cancel the dig.
 	M.busy = TRUE
 	step(U, WEST)
 	A.dig_cancel = TRUE
@@ -3418,7 +3382,6 @@
 /datum/unit_test/npc_borg_door_tile_route/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 4)
-	// A long clear corridor, so a local walk must start from the door tile and succeed.
 	var/turf/far = T
 	for(var/i = 1 to 28)
 		far = get_step(far, EAST)
@@ -3454,7 +3417,6 @@
 	var/obj/item/weapon/card/id/key = new(null)
 	key.access = get_all_accesses()
 	var/datum/npc_actor/A = new /datum/npc_actor(U)
-	// Deterministic test seam: every search result is treated as rejected by the body.
 	A.force_path_reject = TRUE
 	SSnpc_units.path_queue = list()
 	SSnpc_units.queue_path(A, goal, key)
@@ -3620,7 +3582,6 @@
 		fail("a distant box received a remote stash")
 	if(!length(Bag.contents))
 		fail("the distant stash consumed the bag's ore")
-	// Beside the box the same click empties the satchel, and the previous module is back.
 	box.forceMove(get_step(T, EAST))
 	var/obj/item/previous = J.body.module_active
 	TEST_ASSERT_EQUAL(A.api_use_with(Bag, box), TRUE, "")
@@ -3674,7 +3635,6 @@
 	qdel(J.body)
 	qdel(box)
 
-/// With `box_t`, an ore box there is pulled (the unit must be beside it).
 /proc/npc_test_miner(var/turf/T, var/turf/box_t = null, var/state = MINER_STATE_MINE)
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	U.pick_module(SUPPLY_MODULE)
@@ -3690,12 +3650,10 @@
 		body_start_pull(U, box)
 	return J
 
-/// Tick budget that never trips: the percent of the tick a test may use before the queue pauses.
+/// A tick budget that never trips.
 #define NPC_TEST_TICK_OPEN 10000
-/// Fires the subsystem would spend on one queued route before a test calls it stuck.
 #define NPC_TEST_QUEUE_FIRES 150
 
-/// Serves the engine path queue the way the subsystem does, with the tick budget wide open.
 /proc/npc_test_serve_queue()
 	var/old_state = SSnpc_units.state
 	var/old_limit = CURRENT_TICKLIMIT
@@ -3711,7 +3669,6 @@
 	npc_search_slice_pct = old_slice
 	SSnpc_units.state = old_state
 
-/// Runs the brain's loop the way the subsystem does, without the MC: walk a live path, wait out a dig, otherwise work.
 /proc/npc_test_drive(var/datum/npc_borg_job/miner/J, var/fires, var/done)
 	var/datum/npc_actor/A = J.brain.actor
 	A.in_tick = TRUE
@@ -3727,7 +3684,6 @@
 	A.in_tick = FALSE
 	return call(J, done)() ? TRUE : FALSE
 
-/// Starts a pull only when the unit is beside the box (helper for the box tests).
 /proc/body_start_pull(var/mob/living/silicon/robot/npc_unit/U, var/obj/structure/ore_box/box)
 	if(!U || !box)
 		return FALSE
@@ -3737,7 +3693,6 @@
 	return U.pulling == box
 
 
-// Rewrite round: behaviours the miner loop depends on.
 
 /datum/unit_test/npc_borg_path_budget_not_starved/start()
 	var/turf/T = npc_test_spot(0, 0)
@@ -3882,7 +3837,6 @@
 	npc_test_restore(record, zone)
 
 
-// The NPC action API: each action with the gate it enforces and its success path.
 
 /obj/structure/ore_box/npc_input_probe
 	var/ctrl_clicks = 0
@@ -3963,7 +3917,7 @@
 	O.amount = 3
 	Bag.auto_collect(T)
 	A.body.module_active = Bag
-	TEST_ASSERT_EQUAL(A.api_use(far), FALSE, "") // out of reach (cyborg.dm:82)
+	TEST_ASSERT_EQUAL(A.api_use(far), FALSE, "") // out of reach
 	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_GATE, "")
 	if(!length(Bag.contents))
 		fail("a refused use still emptied the satchel")
@@ -4037,18 +3991,16 @@
 	TEST_ASSERT_EQUAL(S.position, 0, "") // one call, one click: off, not forward
 	TEST_ASSERT_EQUAL(A.api_flip_switch(S), NPC_ACT_DONE, "")
 	TEST_ASSERT_EQUAL(S.position, 1, "")
-	// A module in hand sends the click to attackby (cyborg.dm:87): npc_act refuses.
+	// A module in hand sends the click to attackby: npc_act refuses.
 	S.position = 0
 	U.module_active = U
 	TEST_ASSERT_EQUAL(S.npc_act(U), NPC_ACT_REFUSED, "")
 	U.module_active = null
 	TEST_ASSERT_EQUAL(S.position, 0, "")
-	// Not an NPC unit: refused, never clicked.
 	var/mob/living/silicon/robot/plain = new(get_step(T, NORTH))
 	TEST_ASSERT_EQUAL(S.npc_act(plain), NPC_ACT_REFUSED, "")
 	TEST_ASSERT_EQUAL(S.position, 0, "")
 	qdel(plain)
-	// Out of reach: refused by the gate, the switch is not touched.
 	U.forceMove(locate(T.x, T.y + 3, T.z))
 	S.position = 0
 	TEST_ASSERT_EQUAL(A.api_flip_switch(S), NPC_ACT_REFUSED, "")
@@ -4111,7 +4063,6 @@
 	qdel(U)
 	qdel(D)
 
-// The miner state machine: one test per transition.
 
 /datum/unit_test/npc_borg_state_gear/start()
 	var/turf/T = npc_test_spot(0, 0)
@@ -4127,7 +4078,6 @@
 	TEST_ASSERT_EQUAL(U.module_active, J.drill(), "")
 	TEST_ASSERT_EQUAL(J.bag().handling, TRUE, "")
 	TEST_ASSERT_EQUAL(U.activated(J.bag()), TRUE, "")
-	// A unit with no supply module cannot work: the brain stands down.
 	var/mob/living/silicon/robot/npc_unit/bare = new(T)
 	var/datum/npc_borg_brain/B2 = new(bare, /datum/npc_borg_job/miner)
 	bare.npc_brain = B2
@@ -4157,7 +4107,6 @@
 	if(!npc_test_drive(J, 30, "box_in_tow"))
 		fail("the unit did not get hold of the box (state=[J.state] err=[J.brain.actor.last_error])")
 	TEST_ASSERT_EQUAL(J.state, MINER_STATE_MINE, "")
-	// A box on the unit's own tile is not beside it: the unit lets go, steps off and takes hold again.
 	box.forceMove(get_turf(J.body))
 	J.state = MINER_STATE_MINE
 	J.work()
@@ -4224,7 +4173,6 @@
 	J.endpoint_turf = input
 	var/datum/npc_actor/A = J.brain.actor
 
-	// North out of the wall's way, east past its end, then south onto the input.
 	var/list/bend = list()
 	var/turf/cur = T
 	for(var/i = 1 to 7)
@@ -4285,7 +4233,6 @@
 	if(!box_t || !input)
 		fail("no test turfs")
 		return
-	// The same wall as the bend test: no straight route from the box to the input.
 	for(var/i = 1 to 5)
 		var/turf/W = locate(T.x + i, T.y, T.z)
 		W.ChangeTurf(/turf/simulated/wall)
@@ -4337,14 +4284,13 @@
 	var/obj/structure/plasticflaps/F1 = new(flap1_t)
 	var/obj/structure/plasticflaps/F2 = new(flap2_t)
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
-	// Pre-change behaviour: excluding the one turf the old flow may exclude still leaves the other flap on the route.
+	// Excluding one turf still leaves the other flap on the route.
 	if(!npc_path_blocked_turf(U, route))
 		fail("test setup: the straight route is not blocked by the flaps")
 	var/list/one_excluded = route.Copy()
 	one_excluded -= flap1_t
 	if(!npc_path_blocked_turf(U, one_excluded))
 		fail("the old one-tile exclusion unexpectedly cleared both flaps")
-	// The repair: a local detour around each blocked stretch, rejoining further along.
 	var/list/fixed = npc_repair_path(U, route, U)
 	if(!length(fixed))
 		fail("the route was not repaired around the flaps")
@@ -4378,7 +4324,7 @@
 	box.stored_ores[/obj/item/stack/ore/iron] = 7
 	J.work()
 	TEST_ASSERT_EQUAL(J.state, MINER_STATE_DELIVER, "") // still full: wait for the unloader
-	M.process() // the unloading machine dumps a box on its input (machine_unloading.dm:70)
+	M.process() // the unloading machine dumps a box on its input
 	J.work()
 	TEST_ASSERT_EQUAL(J.state, MINER_STATE_GET_BOX, "") // emptied: take the box back and mine on
 	TEST_ASSERT_EQUAL(length(box.stored_ores), 0, "")
@@ -4437,7 +4383,6 @@
 	TEST_ASSERT_EQUAL(J.state, MINER_STATE_GEAR, "")
 	qdel(J.body)
 
-// Digging: failures, retries and the loop as a whole.
 
 /datum/unit_test/npc_borg_failed_dig_tries_other_face/start()
 	var/turf/T = npc_test_spot(0, 0)
@@ -4540,7 +4485,6 @@
 	qdel(M)
 	qdel(J.body)
 
-/// Ore faces still standing at the listed coordinates.
 /proc/faces_left(var/list/coords)
 	var/left = 0
 	for(var/list/c in coords)
@@ -4701,7 +4645,7 @@
 		var/moved = 0
 		while(moved < 40 && get_turf(U) != goal)
 			A.step_path()
-			// living/Bump pushes movable atoms inside spawn(0); advance that push synchronously whenever the unit steps up directly west of the box.
+			// living/Bump pushes movables inside spawn(0); advance that push synchronously.
 			if(get_step(get_turf(U), EAST) == get_turf(box))
 				step(box, EAST)
 			moved++
@@ -4779,7 +4723,6 @@
 	var/obj/item/weapon/pickaxe/P = J.drill()
 	var/obj/item/weapon/cell/C = J.body.get_cell()
 	var/full_charge = C.charge
-	// Too little charge: the strip stands, the dig is refused with the tool code and it is counted.
 	C.charge = ROBOT_LOW_POWER
 	J.body.uneq_all(TRUE)
 	A.in_tick = TRUE
@@ -4797,7 +4740,6 @@
 		fail("a dig started without the drill held")
 	if(length(A.plan_route(rock, NPC_ROUTE_WORK)) && npc_test_rock_count(A.plan_route(rock, NPC_ROUTE_WORK)))
 		fail("the next plan still crosses rock with no drill to hold")
-	// Charge back: the same strip is undone by the dig itself, like pressing the module key.
 	C.charge = full_charge
 	J.body.uneq_all()
 	if(J.body.activated(P))
@@ -4862,17 +4804,14 @@
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	U.robot_access = get_all_accesses()
 
-	// Unpowered console is refused.
 	C.stat = NOPOWER
 	TEST_ASSERT_EQUAL(C.npc_act(U, port), NPC_ACT_REFUSED, "")
 	TEST_ASSERT_EQUAL(U.npc_act_code, NPC_FAIL_GATE, "")
 
-	// Broken console is refused.
 	C.stat = BROKEN
 	TEST_ASSERT_EQUAL(C.npc_act(U, port), NPC_ACT_REFUSED, "")
 	TEST_ASSERT_EQUAL(U.npc_act_code, NPC_FAIL_GATE, "")
 
-	// Powered console clears leftover procgen_target before moving.
 	C.stat = 0
 	C.procgen_target = "stale_planet"
 	TEST_ASSERT_EQUAL(C.npc_act(U, port), NPC_ACT_DONE, "")
@@ -4943,17 +4882,14 @@
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	U.robot_access = get_all_accesses()
 
-	// Unpowered console is refused.
 	C.stat = NOPOWER
 	TEST_ASSERT_EQUAL(C.npc_act(U, port), NPC_ACT_REFUSED, "")
 	TEST_ASSERT_EQUAL(U.npc_act_code, NPC_FAIL_GATE, "")
 
-	// Broken console is refused.
 	C.stat = BROKEN
 	TEST_ASSERT_EQUAL(C.npc_act(U, port), NPC_ACT_REFUSED, "")
 	TEST_ASSERT_EQUAL(U.npc_act_code, NPC_FAIL_GATE, "")
 
-	// Powered console clears leftover procgen_target before moving.
 	C.stat = 0
 	C.procgen_target = "stale_planet"
 	TEST_ASSERT_EQUAL(C.npc_act(U, port), NPC_ACT_DONE, "")
@@ -5083,7 +5019,6 @@
 	TEST_ASSERT_EQUAL(P.on, TRUE, "delivery should turn the linked ore processor on")
 	TEST_ASSERT_EQUAL(J.body.machine, null, "delivering should not leave U.machine set")
 
-	// Broken console resilience: backs off and returns TRUE so ore unloading continues.
 	P.on = FALSE
 	C.stat = BROKEN
 	J.smelter_retry_at = 0
@@ -5234,7 +5169,6 @@
 	TEST_ASSERT_EQUAL(U1.npc_brain.job, null, "")
 	TEST_ASSERT_EQUAL(U1.npc_brain.status_code(), NPC_CONSOLE_STATUS_IDLE, "")
 
-	// Incompatible installed module must be refused rather than silently swapped.
 	if(npc_borg_spawn_unit(locate(T.x + 2, T.y, T.z), NPC_JOB_IDLE, TRUE))
 		fail("could not spawn idle unit 2")
 	var/mob/living/silicon/robot/npc_unit/U2 = npc_last_spawned
@@ -5246,7 +5180,6 @@
 		TEST_ASSERT_EQUAL(U2.modtype, ENGINEERING_MODULE, "refused assignment must keep installed module")
 		TEST_ASSERT_EQUAL(C.last_notice_is_error, TRUE, "")
 
-	// Pause / resume and dock recall hold inside dock.
 	TEST_ASSERT_EQUAL(C.perform_action(operator, "pause", list("ref" = ref(U1))), TRUE, "")
 	TEST_ASSERT_EQUAL(U1.npc_brain.paused, TRUE, "")
 	TEST_ASSERT_EQUAL(U1.npc_brain.status_code(), NPC_CONSOLE_STATUS_PAUSED, "")
@@ -5310,7 +5243,6 @@
 	if(!builder.put_in_active_hand(id_card))
 		fail("test builder could not hold robotics ID")
 
-	// Incomplete frame must refuse the circuit.
 	var/obj/item/robot_parts/robot_suit/suit = new(locate(T.x + 1, T.y, T.z))
 	var/obj/item/device/automaton_circuit/circuit = new(builder)
 	if(!builder.put_in_inactive_hand(circuit))
@@ -5319,7 +5251,6 @@
 	TEST_ASSERT_EQUAL(!!QDELETED(suit), FALSE, "incomplete frame must reject automaton circuit")
 	TEST_ASSERT_EQUAL(length(npc_units), before_units, "")
 
-	// Complete the frame and insert the circuit instead of an MMI/posibrain.
 	suit.l_arm = new /obj/item/robot_parts/l_arm(suit)
 	suit.r_arm = new /obj/item/robot_parts/r_arm(suit)
 	suit.l_leg = new /obj/item/robot_parts/l_leg(suit)
@@ -5355,7 +5286,6 @@
 	TEST_ASSERT_EQUAL(U.modtype, SUPPLY_MODULE, "")
 	TEST_ASSERT_EQUAL(U.braintype, "Automaton", "assigning a module should keep Automaton braintype")
 
-	// Building an Autonomous Unit Dock afterwards makes Recall available and links automatically.
 	var/obj/machinery/recharge_station/npc_dock/late_dock = new(locate(T.x + 3, T.y, T.z))
 	late_dock.prepare()
 	var/has_dock_flag = FALSE
@@ -5368,7 +5298,6 @@
 	TEST_ASSERT_EQUAL(C.perform_action(builder, "recall", list("ref" = ref(U))), TRUE, "recall should link to newly built dock")
 	TEST_ASSERT_EQUAL(U.npc_dock, late_dock, "")
 
-	// Unit cap prevents activating an Automaton beyond NPC_MAX_PLAYER_UNITS.
 	var/list/extra_units = list()
 	var/list/extra_docks = list()
 	while(npc_live_unit_count() < NPC_MAX_PLAYER_UNITS)

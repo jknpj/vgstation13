@@ -1,4 +1,3 @@
-/// Creates a Material Hauler chassis wired to an isolated test fixture without touching shuttles.
 /proc/npc_test_hauler(var/turf/T, var/turf/delivery = null, var/state = HAULER_STATE_COLLECT)
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	U.pick_module(SUPPLY_MODULE)
@@ -18,7 +17,6 @@
 	J.set_state(state)
 	return J
 
-/// Drives a hauler brain loop deterministically without MC sleep.
 /proc/npc_test_drive_hauler(var/datum/npc_borg_job/hauler/J, var/fires, var/done)
 	var/datum/npc_actor/A = J.brain.actor
 	A.in_tick = TRUE
@@ -75,18 +73,15 @@
 	var/datum/npc_borg_brain/B = new(U, null)
 	U.npc_brain = B
 
-	// Gate 1: out of reach must be refused.
 	TEST_ASSERT_EQUAL(B.actor.api_release_stacker(C, "/obj/item/stack/sheet/metal"), NPC_ACT_REFUSED, "out of reach stacker release must fail")
 	TEST_ASSERT_EQUAL(B.actor.last_error_code, NPC_FAIL_GATE, "")
 
-	// Gate 2: unpowered or broken console must be refused.
 	U.forceMove(T)
 	C.stat = BROKEN
 	TEST_ASSERT_EQUAL(B.actor.api_release_stacker(C, "/obj/item/stack/sheet/metal"), NPC_ACT_REFUSED, "broken stacker console must fail")
 	TEST_ASSERT_EQUAL(B.actor.last_error_code, NPC_FAIL_GATE, "")
 	C.stat = 0
 
-	// Gate 3: missing typepath or unlinked tag must be refused with NPC_FAIL_UNSUPPORTED.
 	TEST_ASSERT_EQUAL(B.actor.api_release_stacker(C, ""), NPC_ACT_REFUSED, "")
 	TEST_ASSERT_EQUAL(B.actor.last_error_code, NPC_FAIL_UNSUPPORTED, "")
 	C.stacker_tag = null
@@ -94,7 +89,6 @@
 	TEST_ASSERT_EQUAL(B.actor.last_error_code, NPC_FAIL_UNSUPPORTED, "")
 	C.stacker_tag = "test_hauler_stacker"
 
-	// Valid release: ejects the buffered stack onto `out_turf` and leaves no window open.
 	TEST_ASSERT_EQUAL(B.actor.api_release_stacker(C, "/obj/item/stack/sheet/metal"), NPC_ACT_DONE, "valid stacker release should succeed")
 	TEST_ASSERT_EQUAL(U.machine, null, "stacker npc_act must unset U.machine")
 	var/obj/item/stack/sheet/metal/released = locate(/obj/item/stack/sheet/metal) in out_turf
@@ -133,37 +127,29 @@
 	var/datum/npc_borg_brain/B = new(U, null)
 	U.npc_brain = B
 
-	// Out of reach gate.
 	TEST_ASSERT_EQUAL(B.actor.api_dispatch_mulebot(M, NPC_MULE_ACT_POWER), NPC_ACT_REFUSED, "")
 	TEST_ASSERT_EQUAL(B.actor.last_error_code, NPC_FAIL_GATE, "")
 
-	// Move beside MULEbot.
 	U.forceMove(locate(T.x + 1, T.y + 1, T.z))
-	// Turned off refuses MouseDropTo load until switched on.
 	TEST_ASSERT_EQUAL(B.actor.api_load_mulebot(M, CR), FALSE, "turned off mulebot must refuse crate load")
-	// Open hatch gate.
 	M.open = 1
 	TEST_ASSERT_EQUAL(B.actor.api_dispatch_mulebot(M, NPC_MULE_ACT_POWER), NPC_ACT_REFUSED, "")
 	TEST_ASSERT_EQUAL(B.actor.last_error_code, NPC_FAIL_GATE, "")
 	M.open = 0
 
-	// Dead battery gate.
 	M.cell.charge = 0
 	TEST_ASSERT_EQUAL(B.actor.api_dispatch_mulebot(M, NPC_MULE_ACT_POWER), NPC_ACT_REFUSED, "")
 	TEST_ASSERT_EQUAL(B.actor.last_error_code, NPC_FAIL_GATE, "")
 	M.cell.charge = M.cell.maxcharge
 
-	// Missing destination beacon refuses dispatch cleanly.
 	TEST_ASSERT_EQUAL(B.actor.api_dispatch_mulebot(M, NPC_MULE_ACT_DISPATCH, "Missing Beacon"), NPC_ACT_REFUSED, "")
 	TEST_ASSERT_EQUAL(B.actor.last_error_code, NPC_FAIL_UNSUPPORTED, "")
 
-	// Cut beacon wire refuses dispatch cleanly.
 	M.wires.CutWireIndex(WIRE_BEACON_RX)
 	TEST_ASSERT_EQUAL(B.actor.api_dispatch_mulebot(M, NPC_MULE_ACT_DISPATCH, "Hauler Dest"), NPC_ACT_REFUSED, "")
 	TEST_ASSERT_EQUAL(B.actor.last_error_code, NPC_FAIL_UNSUPPORTED, "")
 	M.wires.CutWireIndex(WIRE_BEACON_RX) // repair wire
 
-	// Power on, load crate via MouseDropTo, dispatch, then unload.
 	TEST_ASSERT_EQUAL(B.actor.api_dispatch_mulebot(M, NPC_MULE_ACT_POWER), NPC_ACT_DONE, "")
 	TEST_ASSERT_EQUAL(M.on, 1, "power action should switch MULEbot on")
 	TEST_ASSERT_EQUAL(B.actor.api_load_mulebot(M, CR), TRUE, "api_load_mulebot should lock crate onto MULEbot")
@@ -272,7 +258,6 @@
 		return
 	npc_test_clear(T, 6)
 
-	// Part A: successful MULEbot dispatch & verify.
 	var/turf/deliver = locate(T.x + 1, T.y, T.z)
 	var/obj/machinery/bot/mulebot/M = new(locate(T.x + 2, T.y, T.z))
 	M.initialize()
@@ -306,7 +291,6 @@
 	TEST_ASSERT_EQUAL(J.target_mule, null, "")
 	TEST_ASSERT_EQUAL(npc_box_taken(M, null), FALSE, "MULEbot claim should be released after departure")
 
-	// Part B: NOROUTE blacklists the beacon, unloads the crate, and falls back to direct delivery.
 	M.unload(0)
 	M.mode = MODE_IDLE
 	M.new_destination = ""
@@ -363,7 +347,6 @@
 	J.stacker = S
 	J.output_turf = T
 
-	// Collect into snatcher, then advance clock past batch wait to trigger station departure.
 	for(var/fire = 1 to 10)
 		if(J.snatcher_sheet_count() == 20)
 			break
@@ -426,7 +409,6 @@
 	TEST_ASSERT_EQUAL(istype(U.npc_brain.job, /datum/npc_borg_job/hauler), TRUE, "")
 	TEST_ASSERT_EQUAL(U.npc_brain.status_code(), NPC_CONSOLE_STATUS_ACTIVE, "")
 
-	// Live switch between compatible Supply jobs clears prior claims cleanly.
 	var/obj/structure/closet/crate/CR = new(locate(T.x + 2, T.y, T.z))
 	npc_claim_box(CR, U.npc_brain)
 	TEST_ASSERT_EQUAL(C.perform_action(operator, "assign_job", list("ref" = ref(U), "job_id" = "miner"), TRUE), TRUE, "")
@@ -553,7 +535,6 @@
 	TEST_ASSERT_EQUAL(get_turf(CR) != crate_t, TRUE, "crate should move off the only open cardinal exit")
 	TEST_ASSERT_EQUAL(npc_free_sides(T) >= NPC_MIN_FREE_EXITS, TRUE, "hauler tile should now have >= 2 free exits")
 
-	// Inactive conveyor / plasticflaps check.
 	var/obj/machinery/conveyor/C = new(T)
 	var/obj/structure/plasticflaps/PF = new(get_step(T, EAST))
 	TEST_ASSERT_EQUAL(!!(locate(/obj/machinery/conveyor) in T), TRUE, "")

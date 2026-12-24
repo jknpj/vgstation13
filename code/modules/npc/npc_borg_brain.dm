@@ -6,48 +6,36 @@
 	var/datum/npc_memory/memory
 	var/datum/npc_borg_job/job
 	var/datum/npc_intent/intent
-	/// Set once; the loop exits on the next wake.
 	var/halted = FALSE
 	var/halt_reason = null
-	/// TRUE when paused by an operator console; holds safely until resumed.
 	var/paused = FALSE
 	var/manual_recall = FALSE
 	var/last_think_ms = 0
 	var/last_cpu_ms = 0
-	/// world.time before which a budget violation is not logged again.
 	var/budget_log_until = 0
-	/// world.time the dock was first seen not charging, 0 while it charges.
 	var/dock_stall_since = 0
 	var/dock_charge_seen = -1
-	/// TRUE once an admin was told the unit has no dock left.
 	var/dock_warned = FALSE
 	var/drain_per_ds = 0
 	var/drain_last_charge = -1
 	var/drain_last_time = 0
-	/// Why the unit cannot get to its dock, once reported; and the world.time by which the walk should have arrived.
 	var/recharge_blocked = null
 	var/recharge_deadline = 0
-	/// Where the unit stood at the last think and for how many thinks it has not moved.
 	var/turf/still_turf = null
 	var/still_thinks = 0
 	var/yield_until = 0
-	/// TRUE once the damage retreat was reported.
 	var/retreat_warned = FALSE
-	/// TRUE once the disabled-by-damage admin message was sent.
 	var/disabled_warned = FALSE
-	/// Set the tick the cell first needs charging: the job's walk and dig are dropped once.
 	var/recharge_mode = FALSE
 	var/disabled = FALSE
-	/// world.time the chassis was first seen not conscious, 0 while conscious.
 	var/unconscious_since = 0
 	var/retreating = FALSE
 	var/threat_last_seen = 0
 	var/tick_count = 0
 	var/think_count = 0
 	var/last_error = "-"
-	/// world.time before which the same failure line is not logged again.
 	var/failure_log_until = 0
-	/// Synthetic access card used only as a pathfinding key.
+	/// Used only as a pathfinding key.
 	var/obj/item/weapon/card/id/access_key = null
 
 /datum/npc_borg_brain/New(var/mob/living/silicon/robot/npc_unit/new_body, var/job_type)
@@ -78,7 +66,6 @@
 	body.npc_brain = src
 	body.register_event(/event/living_login, src, nameof(src::on_login()))
 	body.register_event(/event/death, src, nameof(src::on_death()))
-	// The subsystem owns the tick: no per-unit sleep loop.
 	if(!(src in SSnpc_units.units))
 		SSnpc_units.units.Add(src)
 	SSnpc_units.refresh_scheduling()
@@ -125,7 +112,7 @@
 			var/mob/living/simple_animal/hostile/retaliate/R = H
 			if(!(body in R.enemies))
 				continue
-		// Seen, or buried in the rock face it will burst out of (mine_turfs.dm:434-440).
+		// Seen, or buried in the rock face it will burst out of.
 		if(!(H in view(NPC_VIEW_RANGE, body)) && !istype(H.loc, /turf/unsimulated/mineral))
 			continue
 		threat = TRUE
@@ -138,7 +125,6 @@
 	retreating = low || recent
 	return retreating
 
-/// `goal` when no other mob stands on it, else the nearest tile within `radius` steps that is free, walking over the mover's own crossing rules.
 /proc/npc_free_tile_near(var/turf/goal, var/atom/movable/mover, var/radius)
 	if(!goal)
 		return null
@@ -168,7 +154,6 @@
 /proc/npc_hostile_can_hurt(var/mob/living/simple_animal/hostile/H)
 	return H.melee_damage_upper > 0 || H.ranged || H.projectiletype
 
-/// No fighting; the damage case tells admins once.
 /datum/npc_borg_brain/proc/do_retreat()
 	if(!job)
 		return
@@ -189,7 +174,6 @@
 		actor.retreat_goal = stand
 		actor.api_walk_to(stand)
 		if(!actor.walking && !npc_in_reach(body, stand))
-			// Unreachable retreat: fall back to any standable turf here, else halt once.
 			var/turf/fallback = npc_standable_near(get_turf(body))
 			if(fallback && get_turf(body) != fallback)
 				actor.api_walk_to(fallback, FALSE)
@@ -203,7 +187,6 @@
 		retreat_warned = TRUE
 		message_admins("[NPC_TRACE_PREFIX] unit [body.name] is damaged ([body.health]/[body.maxHealth]) and standing by at ([R.x],[R.y],[R.z]).")
 
-/// A think in which the unit cannot take a step (stunned, locked down, disabled, off the map).
 /datum/npc_borg_brain/proc/frozen_think()
 	if(actor.walking)
 		actor.note_walk_failure()
@@ -217,7 +200,6 @@
 		actor.dig_cancel = TRUE
 	}
 
-/// Never sleeps.
 /datum/npc_borg_brain/proc/tick()
 	tick_count++
 	actor.in_tick = TRUE
@@ -243,12 +225,11 @@
 		}
 		else if(body.lockdown || !body.canmove)
 		{
-			// Lockdown backoff: no work, no spam.
 			frozen_think()
 		}
 		else if(!body.is_component_functioning("power cell") || !body.is_component_functioning("actuator"))
 		{
-			// A destroyed vital component keeps the chassis unconscious every tick (robot/life.dm:48,67-74).
+			// A destroyed vital component keeps the chassis unconscious every tick.
 			if(!disabled_warned)
 			{
 				disabled_warned = TRUE
@@ -267,7 +248,6 @@
 			}
 			if(body.stat != CONSCIOUS)
 			{
-				// Stunned or knocked down: wait it out, but do not spin forever.
 				frozen_think()
 				if(!unconscious_since)
 					unconscious_since = world.time
@@ -282,13 +262,11 @@
 				unconscious_since = 0
 				if(paused)
 				{
-					// Operator-paused via control console: hold position (or stay docked) until resumed.
 					if(actor.walking)
 						actor.stop_walk()
 				}
 				else
 				{
-					// Recharging preempts the job: drop its walk and dig the first tick the cell needs charging.
 					if(!recharge_mode && should_recharge())
 					{
 						recharge_mode = TRUE
@@ -304,7 +282,6 @@
 					{
 						actor.busy = FALSE
 					}
-					// A target requested over a live walk gets this think: the replaced walk is planned inside the think's own path budget.
 					if(actor.retarget_target)
 					{
 						actor.paths_this_think = 0
@@ -334,7 +311,6 @@
 					}
 					else if(ticker && ticker.current_state != GAME_STATE_PLAYING)
 					{
-						// Round not running.
 					}
 					else
 						think()
@@ -366,7 +342,6 @@
 		return
 	trace()
 
-/// Two cases: - Direct block: another unit already failed its obstacle wait on `here`.
 /datum/npc_borg_brain/proc/maybe_yield()
 	if(!body || !isturf(body.loc))
 		return FALSE
@@ -424,7 +399,6 @@
 			return B
 	return null
 
-/// The nearest tile off every one-wide passage that the other unit's walk does not need.
 /datum/npc_borg_brain/proc/yield_spot(var/turf/here, var/datum/npc_borg_brain/other)
 	var/list/queue = list(here)
 	var/list/seen = list()
@@ -451,7 +425,6 @@
 /datum/npc_borg_brain/proc/should_recharge()
 	if(!body)
 		return FALSE
-	// Inside the dock, stay in the recharge branch until it releases the unit.
 	if(body.npc_dock && body.loc == body.npc_dock)
 		return TRUE
 	var/obj/item/weapon/cell/C = body.get_cell()
@@ -466,10 +439,8 @@
 		return FALSE
 	if(body.get_cell_charge_fraction() <= NPC_RECHARGE_FRACTION || C.charge <= NPC_CELL_RESERVE)
 		return TRUE
-	// Far from the dock, head back while the charge still covers the trip with a margin.
 	return job && drain_per_ds > 0 && C.charge <= drain_per_ds * job.return_time_ds() * NPC_RETURN_MARGIN
 
-/// Averages the cell drain while the unit is not charging; the return estimate uses it.
 /datum/npc_borg_brain/proc/sample_drain()
 	var/obj/item/weapon/cell/C = body ? body.get_cell() : null
 	if(!C)
@@ -482,7 +453,6 @@
 	drain_last_charge = C.charge
 	drain_last_time = world.time
 
-/// Makes sure the unit still has a dock.
 /datum/npc_borg_brain/proc/ensure_dock()
 	if(body.npc_dock && !body.npc_dock.gcDestroyed)
 		return TRUE
@@ -495,7 +465,7 @@
 	halt("no recharge dock available")
 	return FALSE
 
-/// A surviving dock on the job's home z-level, then the station as a fallback: a destroyed outpost dock must not strand the unit.
+/// A destroyed outpost dock must not strand the unit: the station is the fallback.
 /datum/npc_borg_brain/proc/find_replacement_dock()
 	var/list/zs = job ? job.home_zs() : list()
 	if(!length(zs) && body)
@@ -553,7 +523,7 @@
 		if(!recharge_deadline)
 			var/trip_ds = job ? job.return_time_ds() : (get_dist(body, body.npc_dock) * NPC_RETURN_DS_PER_TILE)
 			recharge_deadline = world.time + trip_ds * NPC_RETURN_MARGIN + NPC_RECHARGE_DEADLINE_SLACK
-		// A recharge never digs (I5): with no walking route to the dock the unit reports and stands by.
+		// A recharge never digs: with no walking route to the dock the unit reports and stands by.
 		if(!actor.api_walk_to(body.npc_dock, TRUE, TRUE, NPC_ROUTE_RECHARGE) && actor.last_walk_result == NPC_WALK_FAILED && actor.last_error_code == NPC_FAIL_NO_ROUTE)
 		{
 			// Something of the unit's own (a towed box) may be what pins it: free the way and look again.
@@ -570,19 +540,16 @@
 		return
 	actor.api_enter(body.npc_dock)
 
-/// Tells admins once per recharge why the unit is not getting to its dock.
 /datum/npc_borg_brain/proc/report_recharge(var/reason)
 	if(recharge_blocked)
 		return
 	recharge_blocked = reason
 	message_admins("[NPC_TRACE_PREFIX] unit [body ? body.name : "?"] [reason].")
 
-/// Forgets the recharge walk's deadline and report (the unit docked, or no longer needs the dock).
 /datum/npc_borg_brain/proc/clear_recharge_report()
 	recharge_blocked = null
 	recharge_deadline = 0
 
-/// Rate-limits the round log so a stuck unit does not spam it.
 /datum/npc_borg_brain/proc/actor_failed(var/datum/npc_actor/A, var/message)
 	last_error = message
 	if(world.time < failure_log_until)
@@ -594,7 +561,7 @@
 	if(!body || body.gcDestroyed)
 		return
 	last_cpu_ms = max(0, last_think_ms - actor.last_walk_ms)
-	// Budgets are enforced on every think, trace or not; the line is rate-limited so a slow unit cannot spam the round log.
+	// Budgets are enforced on every think, trace or not.
 	if((last_cpu_ms > NPC_THINK_BUDGET_MS || actor.last_path_ms > NPC_PATH_BUDGET_MS) && world.time >= budget_log_until)
 		budget_log_until = world.time + NPC_FAILURE_LOG_COOLDOWN
 		log_game("[NPC_TRACE_PREFIX] budget: unit=[body.name] cpu=[last_cpu_ms]ms path=[actor.last_path_ms]ms wait=[actor.last_walk_ms]ms")
@@ -630,7 +597,6 @@
 		return NPC_CONSOLE_STATUS_IDLE
 	return NPC_CONSOLE_STATUS_ACTIVE
 
-/// Returns a refusal reason if the chassis cannot accept operator commands, or null.
 /datum/npc_borg_brain/proc/control_refusal()
 	if(!body || body.gcDestroyed)
 		return "unit is gone"
@@ -653,7 +619,6 @@
 		SSnpc_units.dispatcher.release_all(src)
 	intent = null
 
-/// Ejects the unit from its dock once charged enough to operate outside.
 /datum/npc_borg_brain/proc/exit_dock_if_charged()
 	if(!body || !body.npc_dock || body.loc != body.npc_dock)
 		return
@@ -661,7 +626,6 @@
 		recharge_mode = FALSE
 		body.npc_dock.go_out()
 
-/// Pauses the unit safely in place until resumed from the console. Returns null or refusal reason.
 /datum/npc_borg_brain/proc/pause(var/reason = "paused by console")
 	var/refusal = control_refusal()
 	if(refusal)
@@ -674,7 +638,6 @@
 	log_game("[NPC_TRACE_PREFIX] unit [body.name] paused ([reason])")
 	return null
 
-/// Resumes a paused or halted unit, exiting its dock if already charged. Returns null or refusal reason.
 /datum/npc_borg_brain/proc/resume()
 	var/refusal = control_refusal()
 	if(refusal)
@@ -692,7 +655,6 @@
 	log_game("[NPC_TRACE_PREFIX] unit [body.name] resumed")
 	return null
 
-/// Recalls the unit to its recharge dock, pausing inside once charged. Returns null or refusal reason.
 /datum/npc_borg_brain/proc/recall_to_dock()
 	var/refusal = control_refusal()
 	if(refusal)
@@ -721,7 +683,6 @@
 	log_game("[NPC_TRACE_PREFIX] unit [body.name] recalled to dock")
 	return null
 
-/// Installs the required module only if none is installed yet, and refuses on module mismatch or deploy-check failure.
 /datum/npc_borg_brain/proc/assign_job(var/job_type, var/skip_deploy_check = FALSE)
 	var/refusal = control_refusal()
 	if(refusal)

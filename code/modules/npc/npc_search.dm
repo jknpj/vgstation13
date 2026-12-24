@@ -7,7 +7,7 @@
 	var/turf/exclude
 	var/max_nodes = NPC_PATH_NODE_LIMIT
 	var/weight = 1
-	/// Rock tiles a route may dig; 0 is walk-only (every long search).
+	/// 0 is walk-only (every long search).
 	var/dig_cap = 0
 	var/obj/item/weapon/pickaxe/drill = null
 	var/min_x = 0
@@ -21,7 +21,6 @@
 	var/blocked_by_movable = FALSE
 	var/list/movable_blocks = null
 	var/done = FALSE
-	/// The route (excluding the start), or null when there is none.
 	var/list/result = null
 	var/list/heap = list()
 	var/list/heap_pos = list()
@@ -137,7 +136,6 @@
 	closed[top] = TRUE
 	return top
 
-/// Cardinal crossing class, cached per destination: NPC_STEP_BLOCKED, NPC_STEP_WALK, or NPC_STEP_DIG.
 /datum/npc_search/proc/can_pass(var/turf/cur, var/turf/next)
 	var/cached = pass[next]
 	if(!isnull(cached))
@@ -164,7 +162,6 @@
 	if(!(locate(/obj/structure/ore_box) in next))
 		pass[next] = .
 
-/// Extra search cost, in walked tiles, of digging one rock.
 /datum/npc_search/proc/dig_step_cost(var/turf/unsimulated/mineral/rock)
 	var/ds = max(MINE_DURATION * drill.toolspeed, rock.minimum_mine_time) + NPC_OBSTACLE_SETTLE * world.tick_lag + NPC_THINK_WAIT
 	return ceil(ds / NPC_WALK_DS_PER_TILE)
@@ -176,7 +173,6 @@
 	var/n = 0
 	var/usage_at_start = world.tick_usage
 	while(heap.len)
-		// A slice ends at its node budget, when the tick is full, or when it has spent its share of a tick.
 		if(n >= budget || (check_tick && n && (TICK_CHECK || world.tick_usage < usage_at_start || world.tick_usage - usage_at_start > npc_search_slice_pct)))
 			return FALSE
 		if(expanded >= max_nodes)
@@ -229,7 +225,7 @@
 		out.Add(rev[i])
 	return out
 
-/// The one long (engine-queue) search: walk-only by construction, whatever the purpose of the walk.
+/// Walk-only by construction, whatever the purpose of the walk.
 /proc/npc_new_long_search(var/atom/movable/mover, var/turf/goal, var/mob/opener = null, var/turf/exclude = null)
 	return new /datum/npc_search(mover, goal, NPC_LONG_SEARCH_NODES, opener, FALSE, exclude, null, NPC_LONG_SEARCH_WEIGHT)
 

@@ -1,9 +1,7 @@
-/// Deciseconds: far enough ahead that a fixture's next resolve never comes due during a test.
+/// Far enough ahead that a fixture's next resolve never comes due during a test.
 #define NPC_TEST_MED_NEVER 10000
-/// Least reacted medicine a pill batch must yield: enough pills to bring an empty stock to its target.
 #define NPC_TEST_MED_MIN_BATCH (NPC_MED_PILL_TARGET * NPC_MED_PILL_UNITS)
 
-/// Tiles around the test spot that `npc_test_med_ward` turns into Medbay: the fixtures stand within two tiles of it.
 #define NPC_TEST_MED_WARD_RADIUS 2
 
 /// Loose beakers and blood are the medic's to take only inside Medbay, so a fixture that leaves one lying about needs this.
@@ -13,7 +11,6 @@
 		npc_test_make(W, /turf/simulated/floor, ward, rec)
 	return ward
 
-/// Helper: creates a Medic Automaton on an isolated fixture without needing full map init.
 /proc/npc_test_medic(var/turf/T, var/state = MED_STATE_TRIAGE)
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	U.pick_module(MEDICAL_MODULE)
@@ -237,7 +234,6 @@
 	var/obj/machinery/iv_drip/IV = new(iv_turf)
 	IV.mode = IVDRIP_DRAWING // Must be toggled to injecting automatically.
 
-	// Infected patient: virus_present blocks IV blood work completely even when IV + good_pack exist.
 	H.virus2["[test_virus.uniqueID]"] = test_virus
 	J.set_patient(H)
 	J.diagnose_patient()
@@ -245,7 +241,6 @@
 	TEST_ASSERT_EQUAL(J.can_start_iv(), FALSE, "infected patient must not start IV blood transfusion")
 	TEST_ASSERT_EQUAL(IV.attached, null, "")
 
-	// Clean patient: IV resolves in Medbay, loads O- clean pack, switches mode to injecting, and attaches.
 	H.virus2.Cut()
 	J.patient_infected = FALSE
 	J.patient_scanned = TRUE
@@ -352,7 +347,6 @@
 	TEST_ASSERT_EQUAL(istype(U.npc_brain.job, /datum/npc_borg_job/medic), TRUE, "")
 	TEST_ASSERT_EQUAL(length(U.forbidden_areas) > 0, TRUE, "medic deploy must populate forbidden_areas")
 
-	// Patient claim sharing: second medic must see claimed patient as taken.
 	var/mob/living/carbon/human/P = new(med_turf)
 	P.adjustBruteLoss(25)
 	var/datum/npc_borg_job/medic/M2 = npc_test_medic(T)
@@ -379,7 +373,7 @@
 		return
 	npc_test_clear(T, 5)
 
-	// Part A: standing towed patient in a 2-wide east-west hallway -> `api_drag` sidestep.
+	// A standing towed patient in a 2-wide hallway: `api_drag` sidestep.
 	for(var/x = T.x - 1 to T.x + 4)
 		locate(x, T.y - 1, T.z).ChangeTurf(/turf/simulated/wall)
 		locate(x, T.y + 2, T.z).ChangeTurf(/turf/simulated/wall)
@@ -410,7 +404,7 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
-	// Part B: lying/crit towed patient in a 1-wide corridor -> direct walk-over.
+	// A lying towed patient in a 1-wide corridor: direct walk-over.
 	for(var/x = T.x - 1 to T.x + 4)
 		locate(x, T.y + 1, T.z).ChangeTurf(/turf/simulated/wall)
 		locate(x, T.y - 1, T.z).ChangeTurf(/turf/simulated/wall)
@@ -1178,7 +1172,6 @@
 	TEST_ASSERT_EQUAL((get_dir(morgue_turf, stacked_stand) in diagonal), TRUE, "a stacked morgue is opened from a diagonal")
 	TEST_ASSERT_EQUAL(stacked_stand.Adjacent(MG), TRUE, "the stand tile must reach the morgue")
 
-	// The morgue really opens when the unit stands there, and really fails from the tray tile.
 	var/datum/npc_borg_job/medic/J = npc_test_medic(tray_turf, MED_STATE_TRIAGE)
 	MG.open_up()
 	TEST_ASSERT_EQUAL(!!MG.connected, FALSE, "a unit on the tray tile blocks the tray (the game rule the stand tile works around)")
@@ -1226,7 +1219,6 @@
 	TEST_ASSERT_EQUAL((H in POD.occupants), TRUE, "pod mid-cycle must never be early-ejected")
 	TEST_ASSERT_EQUAL(POD.locked, TRUE, "")
 
-	// Simulate pod auto-ejection onto `POD.output_turf()`.
 	POD.locked = FALSE
 	POD.working = FALSE
 	POD.occupants.Cut()

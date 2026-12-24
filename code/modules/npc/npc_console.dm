@@ -1,5 +1,3 @@
-// The other heads of staff have no say over them.
-
 var/global/list/npc_console_icon_cache = list()
 
 /// Flattening and encoding the icon is by far the most expensive part of the telemetry.
@@ -177,7 +175,6 @@ var/global/list/npc_console_icon_cache = list()
 			continue
 		units_data.Add(list(serialize_unit(U)))
 		shown += ref(U)
-	// Pictures of units that are gone are dropped.
 	for(var/key in npc_console_icon_cache)
 		if(!(key in shown))
 			npc_console_icon_cache -= key

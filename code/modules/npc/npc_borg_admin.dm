@@ -1,5 +1,3 @@
-// Phase 1 is admin-only on purpose: no auto-spawn, no config switch.
-
 /proc/npc_borg_spawn_unit(var/turf/T, var/job_type = /datum/npc_borg_job/miner, var/skip_deploy_check = FALSE)
 	if(!T)
 		T = npc_find_deploy_turf()
@@ -50,7 +48,6 @@
 	qdel(U)
 	return TRUE
 
-/// Where a unit is deployed when no turf is given: the "Cyborg" roundstart landmark, otherwise the robotics floor.
 /proc/npc_find_deploy_turf()
 	for(var/obj/effect/landmark/start/S in landmarks_list)
 		if(S.name == "Cyborg")
@@ -65,7 +62,6 @@
 				return T
 	return null
 
-/// Finds an existing dock nearby, otherwise builds one on a free turf beside the unit.
 /proc/npc_ensure_dock(var/turf/T)
 	if(!T)
 		return null
@@ -95,7 +91,7 @@
 		to_chat(caller, "<span class='warning'>Deployment refused: [reason]</span>")
 		log_admin("[key_name(caller)] tried to spawn an NPC [label] unit and was refused: [reason]")
 		return
-	// From the lobby the admin has no turf: report the unit's actual tile, never a null T.
+	// From the lobby the admin has no turf: report the unit's actual tile.
 	var/turf/UT = npc_last_spawned ? get_turf(npc_last_spawned) : null
 	var/where = UT ? "([UT.x],[UT.y],[UT.z])" : "an unknown tile"
 	message_admins("[key_name(caller)] deployed an NPC [label] unit on [where].")

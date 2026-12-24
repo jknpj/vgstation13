@@ -1,11 +1,8 @@
-// This layer only moves the chassis and uses its modules the way a player would.
-
 /datum/npc_actor
 	var/mob/living/silicon/robot/npc_unit/body
 	var/datum/npc_borg_brain/owner
 	var/list/path = list()
 	var/last_error = "-"
-	/// Structured code for the last failure (never parse the message text).
 	var/last_error_code = null
 	var/step_ticks = NPC_STEP_TICKS
 	var/paths_this_think = 0
@@ -16,42 +13,35 @@
 	var/path_exclude_tries = 0
 	var/walking = FALSE
 	var/digging = FALSE
-	/// Outcome of the last finished dig, read once through `api_dig_result()`.
 	var/dig_result = NPC_DIG_NONE
 	var/busy = FALSE
 	var/busy_deadline = 0
 	var/starved_goal = null
-	/// TRUE while the brain is inside its subsystem tick (plan-only movement).
 	var/in_tick = FALSE
 	var/walk_deadline = 0
-	/// A queued engine route or a retarget is MOVING, never a failure (design-correction I3).
+	/// A queued engine route or a retarget is MOVING, never a failure.
 	var/last_walk_result = NPC_WALK_FAILED
 	var/walk_searches = 0
 	var/dig_searches = 0
 	var/list/plan_misses = list()
 	var/route_dug = 0
 	var/route_purpose = NPC_ROUTE_WALK
-	/// Routes begun whose purpose may not dig but whose path held rock (must stay 0, I1).
+	/// Routes that may not dig but whose path held rock; must stay 0.
 	var/route_violations = 0
-	/// Consecutive thinks without a successful step in the current walk.
 	var/pathing_failures = 0
 	var/turf/retarget_target
 	var/retarget_mobs_block = TRUE
 	var/retarget_purpose = NPC_ROUTE_WALK
 	var/obstacle_wait = 0
-	/// Set by the brain when a retreat must abort the spawned dig.
 	var/dig_cancel = FALSE
-	/// The turf of the live retreat path, so the brain steps instead of re-planning.
 	var/turf/retreat_goal
 	var/turf/path_goal
 	var/atom/movable/walk_tow = null
 	var/tow_released_on_walk = FALSE
 	var/park_before_narrow = FALSE
-	/// Set by the walk when the tow must be taken to open ground before it can be left.
 	var/tow_needs_parking = FALSE
 	var/turf/failed_step
 	var/failed_step_tries = 0
-	/// world.time a unit or a loose box last blocked a step, and the tile it stood on.
 	var/mover_block_time = -NPC_MOVER_BLOCK_MEMORY
 	var/turf/mover_block_turf = null
 	/// Kept so that the next walk to the same goal plans round that tile instead of taking the same route again.
@@ -60,14 +50,13 @@
 	var/step_repaths = 0
 	var/turf/abandoned_goal
 	var/abandoned_until = 0
-	/// world.time before which an abandoned goal is not re-checked with a fresh local search.
 	var/abandon_recheck_at = 0
 	var/turf/queue_giveup_goal
 	var/queue_giveup_until = 0
 	var/last_queue_blocked_by_movable = FALSE
 	#if UNIT_TESTS_ENABLED
 	var/force_path_reject = FALSE
-	/// Test seam: run `api_dig` synchronously without `spawn(0)` or `sleep()` in unit tests.
+	/// Test seam: runs `api_dig` synchronously.
 	var/sync_dig = FALSE
 	#endif
 
@@ -120,7 +109,7 @@
 		return fail("body is not on a turf ([body.loc])")
 	return TRUE
 
-/// Local A* is paid by us, but one search per think keeps a crowd from doing a hundred searches at once.
+/// One search per think keeps a crowd from doing a hundred searches at once.
 /datum/npc_actor/proc/path_allowed(var/goal)
 	if(paths_this_think >= NPC_PATHS_PER_THINK && (!goal || goal != starved_goal))
 		starved_goal = goal
@@ -130,10 +119,10 @@
 	paths_this_think++
 	return TRUE
 
-/// Walking is travel and digging is work, so only NPC_ROUTE_WORK may cross rock, and only when the walk is no answer.
+/// Only NPC_ROUTE_WORK may cross rock, and only when the walk is no answer.
 /datum/npc_actor/proc/plan_route(var/turf/goal, var/purpose = NPC_ROUTE_WALK, var/mobs_block = TRUE, var/turf/exclude = null, var/turf/from = null)
 	var/turf/origin = from ? from : get_turf(body)
-	// A plan that found nothing is not searched again from the same tile for the same goal until its time is up or the map changed.
+	// A miss is not searched again from the same tile until its time is up or the map changed.
 	var/list/miss = goal ? plan_misses[goal] : null
 	if(miss && miss[1] == origin && miss[2] == purpose && miss[3] == exclude && miss[4] == mobs_block && miss[5] == npc_map_version && world.time < miss[6] + NPC_WALK_MISS_TTL)
 		return null
@@ -181,7 +170,6 @@
 		return TRUE
 	if(!allow_dig || !npc_can_dig(body))
 		return FALSE
-	// Within the dig cap means through rock a drill opens.
 	var/list/queue = list(goal)
 	var/list/depth = list()
 	depth[goal] = 0
@@ -199,7 +187,6 @@
 				queue.Add(N)
 	return FALSE
 
-/// Walks until ADJACENT to the target (what a player does before acting on it).
 /datum/npc_actor/proc/step_off_door()
 	// A door on the source tile makes some path searches (the engine's border check) and BYOND's step_to() refuse to leave.
 	var/turf/here = get_turf(body)
@@ -220,7 +207,7 @@
 	if(npc_in_reach(body, target))
 		return TRUE
 	route_purpose = purpose
-	// Long approaches are not local A* work: the 250-node cap cannot cross a station, and the engine path is queued by the subsystem.
+	// The local node cap cannot cross a station; the engine path is queued by the subsystem.
 	if(get_dist(body, target) > NPC_LONG_PATH_DISTANCE)
 		var/key = owner ? owner.access_key : null
 		return travel_to(target, key, purpose)
@@ -233,7 +220,7 @@
 	if(length(new_path) && target.density && length(new_path) > 1 && goal == get_turf(target))
 		new_path.Cut(length(new_path), length(new_path) + 1) // stop beside a dense thing
 	if(!length(new_path))
-		// The engine queue is still an option: a local miss is a moving route, not a failure (design-correction I3).
+		// The engine queue is still an option: a local miss is a moving route, not a failure.
 		if(owner && owner.access_key)
 			return travel_to(target, owner.access_key, purpose)
 		if(owner && owner.memory)
@@ -244,7 +231,6 @@
 		return begin_path(new_path)
 	return walk_path(timeout)
 
-/// Walks until standing exactly on the given turf.
 /datum/npc_actor/proc/walk_to_turf(var/turf/T, var/timeout = null, var/allow_engine = TRUE, var/mobs_block = TRUE, var/definitive = TRUE, var/purpose = NPC_ROUTE_WALK)
 	if(!usable() || !isturf(T))
 		return fail("walk_to_turf got a non-turf target: [T]")
@@ -257,7 +243,7 @@
 		return TRUE
 	}
 	if(walking)
-		// A new target replaces the current walk: the new path is planned on the next think inside that think's budget, never refused for this one.
+		// A new target replaces the current walk on the next think, inside that think's budget.
 		if(path_goal == T)
 		{
 			last_walk_result = NPC_WALK_MOVING
@@ -284,12 +270,10 @@
 			if(beside && beside != T)
 				new_path = plan_route(beside, purpose, FALSE)
 		if(!length(new_path))
-			// Local A* failed: try the queued engine path before declaring it unreachable.
 			if(allow_engine && owner && owner.access_key)
 				return travel_to(T, owner.access_key, purpose)
 			if(!definitive)
 			{
-				// The engine queue is still an option: this is not a failure, only a wait.
 				last_walk_result = NPC_WALK_MOVING
 				last_error = "local route pending"
 				last_error_code = null
@@ -312,7 +296,6 @@
 		return begin_path(new_path)
 	return walk_path(timeout)
 
-/// Walks to an atom, using the engine pathfinder when it is far away and the local A* otherwise.
 /datum/npc_actor/proc/travel_to(var/atom/target, var/obj/item/weapon/card/id/access_key, var/purpose = NPC_ROUTE_WALK)
 	if(!usable() || !target)
 		return FALSE
@@ -339,14 +322,12 @@
 		return TRUE
 	}
 	if(in_tick)
-		// Local first, always: a straight long route is still within the local budget.
 		walk_to_turf(T, null, FALSE, TRUE, FALSE, purpose)
 		if(walking)
 		{
 			last_walk_result = NPC_WALK_MOVING
 			return FALSE
 		}
-		// Somebody stood on the last route to this goal and is still there.
 		var/turf/avoid = standing_block(T)
 		var/list/cached = SSnpc_units && SSnpc_units.dispatcher ? SSnpc_units.dispatcher.cached_route_from(body, T, body) : null
 		if(length(cached) && !(avoid && (avoid in cached)))
@@ -368,7 +349,6 @@
 		last_error_code = null
 		last_walk_result = NPC_WALK_MOVING
 		return FALSE
-	// Outside a tick: local try, then the blocking sliced search.
 	if(walk_to_turf(T, null, FALSE, TRUE, TRUE, purpose))
 		return TRUE
 	if(access_key)
@@ -427,7 +407,7 @@
 	retarget_target = null
 	last_error = "-"
 	last_error_code = null
-	// I1: only a work route may hold rock. A violation is counted and traced, never silent.
+	// Only a work route may hold rock; a violation is counted and traced.
 	route_dug = 0
 	for(var/turf/T in new_path)
 		if(T.density && istype(T, /turf/unsimulated/mineral))
@@ -437,7 +417,6 @@
 		log_game("[NPC_TRACE_PREFIX] route violation: unit=[body ? body.name : "?"] purpose=[route_purpose] dug=[route_dug]")
 	return FALSE // still walking; the caller acts again when it arrives
 
-/// Every api_* entry starts with a clean error channel.
 /datum/npc_actor/proc/clear_walk_error()
 	last_error = "-"
 	last_error_code = null
@@ -446,7 +425,6 @@
 /datum/npc_actor/proc/forget_plans()
 	plan_misses = list()
 
-/// TRUE when a goal was given up after repeated failures and is still in its retry window.
 /datum/npc_actor/proc/goal_abandoned(var/turf/goal)
 	if(!goal)
 		return FALSE
@@ -468,7 +446,6 @@
 			owner.memory.note_unreachable(goal)
 	stop_walk()
 
-/// Clears the abandonment of a goal once a fresh search proves it reachable again.
 /datum/npc_actor/proc/forget_abandoned(var/turf/goal)
 	if(!goal)
 		return
@@ -478,7 +455,6 @@
 		queue_giveup_until = 0
 	// npc_memory has no removal proc; the blacklist entry expires on its own window.
 
-/// TRUE when the engine queue gave up on this goal and the retry window has not passed.
 /datum/npc_actor/proc/path_queue_given_up(var/turf/goal)
 	if(!goal || queue_giveup_goal != goal)
 		return FALSE
@@ -497,7 +473,6 @@
 	walk_tow = null
 	pathing_failures = 0
 
-/// Counts a think in which the current walk could not take a step.
 /datum/npc_actor/proc/note_walk_failure(var/code = null)
 	if(!walking)
 		return FALSE
@@ -523,7 +498,6 @@
 	walk_to_turf(T, null, FALSE, mobs, TRUE, purpose)
 	return TRUE
 
-/// Advances an incremental walk by up to `steps` tiles, without sleeping.
 /datum/npc_actor/proc/step_path(var/steps = NPC_STEPS_PER_TICK)
 	if(!walking)
 		return TRUE
@@ -550,10 +524,9 @@
 		if(istype(next_turf, /turf/space))
 			stop_walk()
 			return fail("refusing to step into space")
-		// Rock in the way is dug, not given up on: open it the player's way, then step next think.
+		// Rock in the way is dug, not given up on.
 		if(npc_turf_diggable(body, next_turf))
 		{
-			// Only a work route may dig (I1): any other purpose that meets rock is refused.
 			if(route_purpose != NPC_ROUTE_WORK)
 			{
 				stop_walk()
@@ -570,7 +543,7 @@
 				note_walk_step()
 				return FALSE
 			}
-			// The drill could not be held: a failed step, counted, so the walk fails inside NPC_MAX_PATHING_FAILURES instead of waiting out the wall timeout.
+			// Counted as a failed step, so the walk fails instead of waiting out the wall timeout.
 			if(last_error_code == NPC_FAIL_NO_TOOL)
 			{
 				note_walk_failure(NPC_FAIL_NO_TOOL)
@@ -600,11 +573,10 @@
 			obstacle_wait++
 			if(obstacle_wait > NPC_OBSTACLE_WAIT_LIMIT)
 				obstacle_wait = 0
-				// Somebody is standing there and has not moved on.
 				if(!istype(in_way, /mob/living/silicon/robot/npc_unit) && in_way != body.pulling)
 					if(detour_round(next_turf))
 						return FALSE
-					// Only with free floor behind them: a push must never put somebody into a machine that takes in whoever is pushed against it, or off the station.
+					// A push must never put somebody into a machine that takes in whoever is pushed against it.
 					if(npc_turf_free(get_step(next_turf, get_dir(body, next_turf))))
 						api_step(next_turf)
 				step_failed(next_turf)
@@ -617,7 +589,6 @@
 				api_release()
 				tow_released_on_walk = TRUE
 			else
-				// The box is not on releasable open ground: take it there before it is left.
 				stop_walk()
 				tow_needs_parking = TRUE
 				return FALSE
@@ -657,7 +628,6 @@
 		return TRUE
 	return FALSE
 
-/// A free turf beside `towed` to slide it off `blocked_turf` onto without breaking the pull.
 /datum/npc_actor/proc/find_tow_sidestep(var/atom/movable/towed, var/turf/blocked_turf)
 	if(!body || !towed)
 		return null
@@ -718,7 +688,7 @@
 		return null
 	return mover_block_turf
 
-/// Handles a step that did not land: retry a named number of fires, then re-path with the tile excluded, then abandon the goal.
+/// Retries, then re-paths with the tile excluded, then abandons the goal.
 /datum/npc_actor/proc/step_failed(var/turf/blocked_turf)
 	if(!blocked_turf)
 		return FALSE
@@ -744,7 +714,7 @@
 		if(M != body && M.density)
 			in_way = M
 			break
-	// Something that can move is not a wall: wait and plan again later instead of marking the goal a dead end for every unit's next try.
+	// Something that can move is not a wall: wait and plan again instead of marking the goal a dead end.
 	var/atom/movable/blocker_movable = istype(blocker, /atom/movable) ? blocker : null
 	if(in_way || (blocker_movable && !blocker_movable.anchored))
 		step_repaths = 0
@@ -777,14 +747,13 @@
 	last_walk_ms += (REALTIMEOFDAY - walk_start) * NPC_TICK_TO_MS
 	return last_error == "-"
 
-/// A door or mob the unit just bumped and could not pass.
 /datum/npc_actor/proc/clear_obstacle(var/turf/T)
 	var/atom/blocker = npc_dense_atom(T)
 	if(!blocker)
 		return FALSE
 	if(ismob(blocker))
 		return NPC_OBSTACLE_WAIT
-	// Walking into a loose ore box pushes it one tile on (living.dm:1429-1446); the step lands on the next fire.
+	// Walking into a loose ore box pushes it one tile on; the step lands on the next fire.
 	if(npc_pushable(blocker, get_turf(body), T, body))
 		api_step(T)
 		return NPC_OBSTACLE_WAIT
@@ -798,7 +767,7 @@
 		return TRUE
 
 	if(istype(D, /obj/machinery/door/airlock))
-		// The real player path for a borg: Move into the airlock, which performs the bump (`door.dm:115 Bumped -> bump_open -> allowed(user) -> open()`).
+		// The player path for a borg: Move into the airlock, whose `Bumped` opens it.
 		api_step(T)
 		if(D.density && !D.operating)
 			usr = body
@@ -833,7 +802,6 @@
 			return A
 	return null
 
-/// The first module item of the given type, active or not.
 /datum/npc_actor/proc/module_item(var/typepath)
 	if(!body || !body.module || !body.module.modules)
 		return null
@@ -846,7 +814,6 @@
 /datum/npc_actor/proc/dig_ready()
 	return body && !body.modulelock && body.get_cell_charge(body) > ROBOT_LOW_POWER
 
-/// The module key (design-correction section 3): put the module in a slot when it is not in one, then select it.
 /datum/npc_actor/proc/hold_module(var/obj/item/I)
 	if(!body || !I)
 		return fail("no module to hold", NPC_FAIL_NO_TOOL)
@@ -873,7 +840,7 @@
 	body.module_active = I
 	return TRUE
 
-/// Returns `I` from its active module slot to `body.module` without touching HUD screen objects.
+/// `uneq_active` without the HUD screen objects.
 /datum/npc_actor/proc/deactivate_module(var/obj/item/I)
 	if(!body || !I)
 		return FALSE

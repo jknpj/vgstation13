@@ -1,12 +1,9 @@
-// The NPC unit body: a regular cyborg chassis with no client and no MMI.
-
 /mob/living/silicon/robot/npc_unit
 	var/datum/npc_borg_brain/npc_brain = null
 	var/obj/machinery/recharge_station/npc_dock/npc_dock = null
 	var/obj/item/device/automaton_circuit/automaton_core = null
 	var/npc_act_reason = null
 	var/npc_act_code = null
-	/// Area types this unit may never enter (e.g. virology for a Medic Automaton).
 	var/list/forbidden_areas = null
 
 /mob/living/silicon/robot/npc_unit/proc/area_is_forbidden(var/turf/T)
@@ -57,7 +54,6 @@
 	name = real_name
 	setup_PDA()
 
-/// Stops the brain without touching the chassis. Used by despawn and by the brain itself.
 /mob/living/silicon/robot/npc_unit/proc/stop_brain()
 	if(npc_brain)
 		npc_brain.halt("chassis stopped")
