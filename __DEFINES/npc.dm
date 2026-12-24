@@ -254,7 +254,6 @@
 #define NPC_STACKER_RELEASE_COOLDOWN 50
 #define NPC_HAULER_BATCH_WAIT_DS 150
 #define NPC_HAULER_DELIVER_DIST 2
-#define NPC_HAULER_UNLOAD_CLEAR_DIST 1
 #define NPC_MULE_BEACON_PRIORITY_SCIENCE 1
 #define NPC_MULE_BEACON_PRIORITY_CARGO 2
 #define NPC_MULE_BEACON_PRIORITY_ENGINEERING 3
@@ -294,7 +293,6 @@
 #define NPC_MED_CHORE_RECHECK 150
 #define NPC_MED_ENDPOINT_CANDIDATES 3
 #define NPC_MED_ENDPOINT_NODES 800
-#define NPC_MED_MACHINE_BAD_TIME 6000
 #define NPC_MED_MAX_PIPELINE_TRIES 3
 #define NPC_MED_PIPELINE_FAIL_TIME 50
 #define NPC_MED_WALK_BLOCKED_WAIT 150
@@ -302,6 +300,11 @@
 #define NPC_MED_STANDBY_TIME 100
 #define NPC_MED_CRIT_HEALTH 0
 #define NPC_MED_CRIT_RETRY_HEALTH 10
+/// Under the 100 s that 10u of inaprovaline lasts, so a held patient is dosed again before it runs out.
+#define NPC_MED_CRIT_CHECK_INTERVAL 600
+#define NPC_MED_DOCTOR_CALL_INTERVAL 3000
+/// What a player types in front of a message to speak on the medical channel.
+#define NPC_RADIO_KEY_MEDICAL ":m"
 #define NPC_MED_TREAT_DAMAGE 5
 #define NPC_MED_HYPO_INAPROVALINE_TARGET 10
 #define NPC_MED_HYPO_TRICORD_TARGET 10
@@ -362,8 +365,6 @@
 #define NPC_MED_SURGERY_OPEN_RETRACTED 2
 /// `organ/external.open` right after the first incision.
 #define NPC_MED_SURGERY_OPEN_CUT 1
-/// `organ/external.open` after sawing an encased ribcage or skull.
-#define NPC_MED_SURGERY_OPEN_ENCASED_CUT 2.5
 /// `organ/external.open` after retracting it.
 #define NPC_MED_SURGERY_OPEN_ENCASED 3
 /// Long enough not to hurt the patient every think.

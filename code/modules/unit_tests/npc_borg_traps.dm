@@ -1056,6 +1056,27 @@
 	qdel(J.body)
 	npc_test_clear(T, 8)
 
+/datum/unit_test/npc_borg_pick_face_skips_blacklisted/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 8)
+	var/turf/unsimulated/mineral/near = npc_test_ore_rock(locate(T.x + 2, T.y, T.z))
+	var/turf/unsimulated/mineral/far = npc_test_ore_rock(locate(T.x + 5, T.y, T.z))
+	var/datum/npc_borg_job/miner/J = npc_test_miner(T, null, MINER_STATE_MINE)
+	TEST_ASSERT_EQUAL(J.pick_face(), near, "fixture: the nearer ore face is picked first")
+	TEST_ASSERT_EQUAL((near in npc_find_rock_faces_near(T, NPC_ROCK_SCAN_RADIUS, J.brain.memory)), TRUE, "fixture: the scan lists the nearer face")
+
+	J.brain.memory.note_unreachable(near)
+	TEST_ASSERT_EQUAL(J.pick_face(), far, "a blacklisted face is passed over for the next one")
+	var/list/faces = npc_find_rock_faces_near(T, NPC_ROCK_SCAN_RADIUS, J.brain.memory)
+	TEST_ASSERT_EQUAL((near in faces), FALSE, "the rock scan leaves out a blacklisted face")
+	TEST_ASSERT_EQUAL((far in faces), TRUE, "the rock scan still lists the other face")
+
+	qdel(J.body)
+	npc_test_clear(T, 8)
+
 /datum/unit_test/npc_borg_aim_is_only_ore_seen/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)

@@ -1660,6 +1660,8 @@
 		fail("no test turf")
 		return
 	npc_test_clear(T, 5)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
 
 	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
 	var/obj/machinery/sleeper/SL = npc_test_med_sleeper(T, J)
@@ -1686,7 +1688,7 @@
 			machine_pass = TRUE
 			break
 	TEST_ASSERT_EQUAL(machine_pass, FALSE, "a critical patient no machine can help must not be put through one")
-	TEST_ASSERT_EQUAL(J.patient, H, "the critical patient stays in the unit's care")
+	TEST_ASSERT_EQUAL((H in J.crit_holds), TRUE, "the critical patient stays in the unit's care")
 	TEST_ASSERT_EQUAL(J.brain.memory.is_blacklisted(H), FALSE, "the critical patient is not blacklisted")
 	TEST_ASSERT_EQUAL(length(J.deferred), 0, "the critical patient is not deferred")
 	TEST_ASSERT_EQUAL(H.reagents.get_reagent_amount(INAPROVALINE) > 0, TRUE, "the unit keeps the patient stable meanwhile")
@@ -1697,7 +1699,7 @@
 	CRYO.beaker = mix
 	var/went_to_cryo = FALSE
 	for(var/fire = 1 to thinks)
-		J.work()
+		npc_test_med_think(J)
 		if(J.state == MED_STATE_CRYO_ON)
 			went_to_cryo = TRUE
 			break
@@ -1709,6 +1711,7 @@
 	qdel(CRYO)
 	qdel(SL)
 	qdel(J.body)
+	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
 
 /datum/unit_test/npc_med_crit_patient_held_after_stalled_cryo/start()
@@ -1717,6 +1720,8 @@
 		fail("no test turf")
 		return
 	npc_test_clear(T, 5)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
 
 	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
 	var/list/fixture = npc_test_med_stalled_cryo(T, J, NPC_MED_CRYO_VOLUME)
@@ -1735,26 +1740,209 @@
 	var/back_in = FALSE
 	var/thinks = 30
 	for(var/fire = 1 to thinks)
-		J.work()
+		npc_test_med_think(J)
 		if(J.state == MED_STATE_CRYO_ON || H.loc == CRYO)
 			back_in = TRUE
 			break
 	TEST_ASSERT_EQUAL(back_in, FALSE, "with nothing changed the patient is not put back into the cell")
-	TEST_ASSERT_EQUAL(J.patient, H, "the unit stays with the patient")
+	TEST_ASSERT_EQUAL((H in J.crit_holds), TRUE, "the patient stays in the unit's care")
 
-	H.adjustCloneLoss(-NPC_MED_CRIT_RETRY_HEALTH)
+	H.adjustCloneLoss(NPC_MED_CRIT_RETRY_HEALTH)
 	H.updatehealth()
-	TEST_ASSERT_EQUAL(H.health <= NPC_MED_CRIT_HEALTH, TRUE, "fixture: the patient is still critical")
 	for(var/fire = 1 to thinks)
-		J.work()
+		npc_test_med_think(J)
 		if(J.state == MED_STATE_CRYO_ON)
 			back_in = TRUE
 			break
-	TEST_ASSERT_EQUAL(back_in, TRUE, "a change in the patient's health is reason to try the cell again")
+	TEST_ASSERT_EQUAL(back_in, TRUE, "a patient getting worse is reason to try the cell again")
 
 	if(CRYO.occupant == H)
 		CRYO.occupant = null
 	qdel(H)
 	qdel(CRYO)
 	qdel(J.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, 5)
+
+/obj/item/device/radio/borg/npc_test
+	var/list/sent = list()
+
+/obj/item/device/radio/borg/npc_test/talk_into(var/datum/speech/speech_orig, var/channel = null)
+	sent += "[channel]: [speech_orig.message]"
+
+/// Opens the scan and standby gates, so a fixture does not have to sleep through them.
+/proc/npc_test_med_think(var/datum/npc_borg_job/medic/J)
+	J.next_patient_scan = 0
+	J.standby_until = 0
+	J.work()
+
+/// A critical patient with genetic damage only, in a ward with no machine: nothing the unit carries mends it.
+/proc/npc_test_med_hold(var/turf/T, var/datum/npc_borg_job/medic/J)
+	var/mob/living/silicon/robot/U = J.body
+	var/has_medical = ("Medical" in U.radio.channels) ? TRUE : FALSE
+	qdel(U.radio)
+	var/obj/item/device/radio/borg/npc_test/radio = new(U)
+	U.radio = radio
+	var/mob/living/carbon/human/H = new(locate(T.x, T.y + 1, T.z))
+	H.real_name = "Hold Patient"
+	H.name = H.real_name
+	H.adjustCloneLoss(H.maxHealth + NPC_MED_TREAT_DAMAGE)
+	H.updatehealth()
+	var/thinks = 30
+	for(var/fire = 1 to thinks)
+		npc_test_med_think(J)
+		if(J.crit_holds[H])
+			break
+	return list(H, radio, has_medical)
+
+/datum/unit_test/npc_med_held_crit_calls_doctor_once/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/list/fixture = npc_test_med_hold(T, J)
+	var/mob/living/carbon/human/H = fixture[1]
+	var/obj/item/device/radio/borg/npc_test/radio = fixture[2]
+	TEST_ASSERT_EQUAL(fixture[3], TRUE, "the medical module's radio carries the medical channel")
+	var/datum/npc_med_crit_hold/hold = J.crit_holds[H]
+	TEST_ASSERT_EQUAL(!!hold, TRUE, "a critical patient nothing more can be done for is held")
+	TEST_ASSERT_EQUAL(length(radio.sent), 1, "a doctor is called once")
+	var/said = length(radio.sent) ? radio.sent[1] : ""
+	TEST_ASSERT_EQUAL(findtext(said, "Medical: ") == 1, TRUE, "the call goes out on the medical channel")
+	TEST_ASSERT_EQUAL(findtext(said, H.name) > 0, TRUE, "the call names the patient")
+	TEST_ASSERT_EQUAL(findtext(said, get_area_name(H, TRUE)) > 0, TRUE, "the call says where the patient is")
+	TEST_ASSERT_EQUAL(J.brain.memory.is_blacklisted(H), FALSE, "the held patient is not blacklisted")
+	TEST_ASSERT_EQUAL(length(J.deferred), 0, "the held patient is not deferred")
+
+	var/thinks = 30
+	var/check_backs = 3
+	for(var/round = 1 to check_backs)
+		hold.next_check = world.time
+		for(var/fire = 1 to thinks)
+			npc_test_med_think(J)
+	TEST_ASSERT_EQUAL(length(radio.sent), 1, "check-backs do not repeat the call")
+
+	qdel(H)
+	qdel(J.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, 5)
+
+/datum/unit_test/npc_med_held_crit_leaves_unit_free/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/list/fixture = npc_test_med_hold(T, J)
+	var/mob/living/carbon/human/H = fixture[1]
+	TEST_ASSERT_EQUAL(!!J.crit_holds[H], TRUE, "fixture: the critical patient is held")
+
+	var/list/chem = npc_test_med_chemistry(T, J)
+	var/mob/living/carbon/human/other = new(locate(T.x, T.y - 1, T.z))
+	other.adjustToxLoss(NPC_MED_TREAT_DAMAGE * 2)
+	other.updatehealth()
+	var/treated_other = FALSE
+	var/did_chore = FALSE
+	var/went_back = FALSE
+	var/thinks = 60
+	for(var/fire = 1 to thinks)
+		npc_test_med_think(J)
+		if(J.patient == H)
+			went_back = TRUE
+		if(J.patient == other && other.reagents.get_reagent_amount(TRICORDRAZINE) > 0)
+			treated_other = TRUE
+		if(J.state == MED_STATE_PILL_PREP)
+			did_chore = TRUE
+		if(treated_other && did_chore)
+			break
+	TEST_ASSERT_EQUAL(treated_other, TRUE, "a non-critical patient is treated while the critical one is held")
+	TEST_ASSERT_EQUAL(did_chore, TRUE, "a chore is started while the critical patient is held")
+	TEST_ASSERT_EQUAL(went_back, FALSE, "the unit does not go back before the check-back is due")
+	TEST_ASSERT_EQUAL(!!J.crit_holds[H], TRUE, "the critical patient is still held")
+
+	qdel(other)
+	qdel(H)
+	qdel(chem[2])
+	qdel(chem[1])
+	qdel(J.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, 5)
+
+/datum/unit_test/npc_med_held_crit_checked_at_interval/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/list/fixture = npc_test_med_hold(T, J)
+	var/mob/living/carbon/human/H = fixture[1]
+	var/datum/npc_med_crit_hold/hold = J.crit_holds[H]
+	TEST_ASSERT_EQUAL(!!hold, TRUE, "fixture: the critical patient is held")
+	TEST_ASSERT_EQUAL(hold.next_check, world.time + NPC_MED_CRIT_CHECK_INTERVAL, "the check-back is set one interval ahead")
+
+	var/went_back = FALSE
+	var/thinks = 30
+	for(var/fire = 1 to thinks)
+		npc_test_med_think(J)
+		if(J.patient == H)
+			went_back = TRUE
+	TEST_ASSERT_EQUAL(went_back, FALSE, "a stable held patient is left until the check-back is due")
+
+	H.reagents.del_reagent(INAPROVALINE)
+	hold.next_check = world.time
+	for(var/fire = 1 to thinks)
+		npc_test_med_think(J)
+		if(J.patient == H)
+			went_back = TRUE
+	TEST_ASSERT_EQUAL(went_back, TRUE, "the unit goes back to the patient when the check-back is due")
+	TEST_ASSERT_EQUAL(H.reagents.get_reagent_amount(INAPROVALINE) > 0, TRUE, "the check-back doses the patient again")
+	TEST_ASSERT_EQUAL(hold.next_check, world.time + NPC_MED_CRIT_CHECK_INTERVAL, "the next check-back is set after it")
+
+	qdel(H)
+	qdel(J.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, 5)
+
+/datum/unit_test/npc_med_held_crit_health_drop_returns/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/list/fixture = npc_test_med_hold(T, J)
+	var/mob/living/carbon/human/H = fixture[1]
+	var/datum/npc_med_crit_hold/hold = J.crit_holds[H]
+	TEST_ASSERT_EQUAL(!!hold, TRUE, "fixture: the critical patient is held")
+
+	H.adjustCloneLoss(NPC_MED_CRIT_RETRY_HEALTH - 1)
+	H.updatehealth()
+	npc_test_med_think(J)
+	TEST_ASSERT_EQUAL(J.patient, null, "a drop below the threshold does not bring the unit back")
+
+	H.adjustCloneLoss(1)
+	H.updatehealth()
+	TEST_ASSERT_EQUAL(world.time < hold.next_check, TRUE, "fixture: the check-back is not due")
+	npc_test_med_think(J)
+	TEST_ASSERT_EQUAL(J.patient, H, "a drop of the threshold brings the unit back at once")
+
+	qdel(H)
+	qdel(J.body)
+	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)

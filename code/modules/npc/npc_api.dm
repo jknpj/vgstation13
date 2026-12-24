@@ -10,6 +10,12 @@
 		return FALSE
 	return TRUE
 
+/// What the Say verb does; `say()` reads the channel key off the front of the message.
+/datum/npc_actor/proc/api_say(var/message)
+	if(!usable() || say_disabled)
+		return FALSE
+	return body.say(message) ? TRUE : FALSE
+
 /datum/npc_actor/proc/api_refuse(var/message)
 	last_error = message
 	last_error_code = NPC_FAIL_GATE

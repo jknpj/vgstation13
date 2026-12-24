@@ -87,10 +87,21 @@
 	/// Only these may be taken back out of a machine with something in them; anything else is somebody's chemistry.
 	var/list/own_beakers = list()
 	var/list/deferred = list()
+	var/list/crit_holds = list()
+	var/list/doctor_calls = list()
 
 	var/return_route_len = 0
 	var/return_route_time = 0
 	var/obj/machinery/recharge_station/npc_dock/return_route_dock = null
+
+/// What the unit knew of a critical patient when it could do no more for them.
+/datum/npc_med_crit_hold
+	var/next_check = 0
+	var/health = 0
+	var/care_sig = null
+	var/sleeper_refused = FALSE
+	var/cryo_refused = FALSE
+	var/doctor_called = FALSE
 
 /datum/npc_borg_job/medic/Destroy()
 	if(body && !body.gcDestroyed && patient && body.pulling == patient)
@@ -121,6 +132,8 @@
 	clone_pod = null
 	clone_growing = null
 	deferred = null
+	crit_holds = null
+	doctor_calls = null
 	target_morgue = null
 	patient = null
 	post_clone_patient = null
@@ -242,7 +255,7 @@
 	if(world.time < next_patient_scan)
 		return null
 	next_patient_scan = world.time + NPC_MED_SCAN_INTERVAL
-	var/mob/living/carbon/human/crit = npc_med_find_patient(body.z, brain, null, deferred)
+	var/mob/living/carbon/human/crit = npc_med_find_patient(body.z, brain, null, deferred, waiting_holds())
 	return (crit && crit.health <= NPC_MED_CRIT_HEALTH) ? crit : null
 
 /// A "no" stands for `NPC_MED_CHORE_RECHECK`: the check plans a recipe and scans the room.
@@ -269,6 +282,12 @@
 	patient = H
 	if(patient)
 		npc_claim_box(patient, brain)
+		var/datum/npc_med_crit_hold/hold = crit_holds[patient]
+		if(hold)
+			sleeper_crit_refused = hold.sleeper_refused
+			cryo_refused_for_patient = hold.cryo_refused
+			care_refused_sig = hold.care_sig
+			care_refused_health = hold.health
 
 /// Needs both the failure count and `NPC_MED_PIPELINE_FAIL_TIME`: three thinks alone are no wait at all.
 /datum/npc_borg_job/medic/proc/pipeline_fail(var/reason, var/blocked_by_mover = FALSE)
@@ -414,7 +433,7 @@
 			return
 		if(world.time >= next_patient_scan)
 			next_patient_scan = world.time + NPC_MED_SCAN_INTERVAL
-			var/mob/living/carbon/human/waiting = npc_med_find_patient(body.z, brain, null, deferred)
+			var/mob/living/carbon/human/waiting = npc_med_find_patient(body.z, brain, null, deferred, waiting_holds())
 			if(waiting)
 				end_clone_wait()
 				set_patient(waiting)
@@ -556,7 +575,7 @@
 	var/fresh_look = (world.time >= next_patient_scan) ? TRUE : FALSE
 	if(fresh_look)
 		next_patient_scan = world.time + NPC_MED_SCAN_INTERVAL
-	var/mob/living/carbon/human/best = fresh_look ? npc_med_find_patient(body.z, brain, patient, deferred) : patient
+	var/mob/living/carbon/human/best = fresh_look ? npc_med_find_patient(body.z, brain, patient, deferred, waiting_holds()) : patient
 	if(best && best.health <= NPC_MED_CRIT_HEALTH)
 		if(!patient || best != patient)
 			set_patient(best)
@@ -765,14 +784,62 @@
 			pipeline_tries = 0
 			return
 
+	hold_critical()
+
+/datum/npc_borg_job/medic/proc/care_sig()
+	return "[sleeper ? "[jointext(sleeper.available_options, ",")]/[sleeper.works_in_crit]" : ""]|[cryo_cell ? "[npc_med_cryo_is_cold(cryo_cell)]/[ref(cryo_cell.beaker)]/[npc_med_cryo_mix_volume(cryo_cell) > 0]" : ""]"
+
+/// Nothing more can be done for a critical patient: the unit says so, sees to others and comes back.
+/datum/npc_borg_job/medic/proc/hold_critical()
+	var/datum/npc_med_crit_hold/hold = crit_holds[patient]
+	if(!hold)
+		hold = new
+		crit_holds[patient] = hold
+	hold.next_check = world.time + NPC_MED_CRIT_CHECK_INTERVAL
+	hold.health = patient.health
+	hold.care_sig = care_sig()
+	hold.sleeper_refused = sleeper_crit_refused
+	hold.cryo_refused = cryo_refused_for_patient
+	if(!hold.doctor_called)
+		hold.doctor_called = call_doctor()
+	release_patient()
 	set_state(MED_STATE_TRIAGE)
+
+/datum/npc_borg_job/medic/proc/call_doctor()
+	var/last_call = doctor_calls[patient]
+	if(last_call && world.time < last_call + NPC_MED_DOCTOR_CALL_INTERVAL)
+		return TRUE
+	if(!brain.actor.api_say("[NPC_RADIO_KEY_MEDICAL] [patient.name] in [get_area_name(patient, TRUE)] is in critical condition and I can do no more for them. A doctor is needed."))
+		warn_once("crit_hold_[ref(patient)]", "can do no more for critical patient [patient.name] and could not say so on the radio.")
+		return FALSE
+	doctor_calls[patient] = world.time
+	return TRUE
+
+/// The held patients left alone for now: not due a check-back, not getting worse, and no machine has changed.
+/datum/npc_borg_job/medic/proc/waiting_holds()
+	var/list/waiting = list()
+	for(var/mob/living/carbon/human/H in doctor_calls)
+		if(H.gcDestroyed || H.stat == DEAD)
+			doctor_calls -= H
+	if(!length(crit_holds))
+		return waiting
+	var/sig = care_sig()
+	for(var/mob/living/carbon/human/H in crit_holds)
+		var/datum/npc_med_crit_hold/hold = crit_holds[H]
+		if(H.gcDestroyed || H.stat == DEAD || H.health > NPC_MED_CRIT_HEALTH)
+			crit_holds -= H
+			continue
+		if(world.time >= hold.next_check || hold.care_sig != sig || hold.health - H.health >= NPC_MED_CRIT_RETRY_HEALTH)
+			continue
+		waiting[H] = TRUE
+	return waiting
 
 /// A machine that did nothing for a critical patient is tried again only when something changed.
 /datum/npc_borg_job/medic/proc/retry_refused_care()
 	if(!sleeper_crit_refused && !cryo_refused_for_patient)
 		care_refused_sig = null
 		return
-	var/sig = "[sleeper ? "[jointext(sleeper.available_options, ",")]/[sleeper.works_in_crit]" : ""]|[cryo_cell ? "[npc_med_cryo_is_cold(cryo_cell)]/[ref(cryo_cell.beaker)]" : ""]"
+	var/sig = care_sig()
 	if(isnull(care_refused_sig))
 		care_refused_sig = sig
 		care_refused_health = patient.health
@@ -1072,7 +1139,7 @@
 /datum/npc_borg_job/medic/proc/st_standby()
 	if(world.time >= standby_until && world.time >= next_patient_scan)
 		next_patient_scan = world.time + NPC_MED_SCAN_INTERVAL
-		var/mob/living/carbon/human/cand = npc_med_find_patient(body.z, brain, null, deferred)
+		var/mob/living/carbon/human/cand = npc_med_find_patient(body.z, brain, null, deferred, waiting_holds())
 		if(cand)
 			set_patient(cand)
 			set_state(MED_STATE_TRIAGE)
@@ -1895,7 +1962,7 @@
 			cryo_backoff_until = 0
 		else
 			warn_once("cryo_timeout_[ref(patient)]", "cryo care for [patient.name] stalled without improvement; ejecting the patient.")
-			// Somebody critical is not left alone: the unit stays by them.
+			// Somebody critical is never blacklisted: they stay in care.
 			if(patient.health <= NPC_MED_CRIT_HEALTH)
 				cryo_refused_for_patient = TRUE
 			else if(brain && brain.memory)
@@ -1954,7 +2021,7 @@
 
 	// Preempt if another critical patient arrives and the current limb is not incised.
 	if(O.open <= 0)
-		var/mob/living/carbon/human/crit = npc_med_find_patient(body.z, brain, null, deferred)
+		var/mob/living/carbon/human/crit = npc_med_find_patient(body.z, brain, null, deferred, waiting_holds())
 		if(crit && crit != patient && crit.health <= NPC_MED_CRIT_HEALTH)
 			set_patient(crit)
 			set_state(MED_STATE_TRIAGE)
@@ -2167,7 +2234,7 @@
 	if(brain.actor.api_ui(cloning_console, list("scan" = "\ref[clone_scanner]")))
 		clone_scan_waiting = TRUE
 
-/// A clone is only ever started from the record of the corpse this unit is handling.
+/// Only a corpse this unit brought in is cloned, never a record already stored in the console.
 /datum/npc_borg_job/medic/proc/st_clone_start()
 	if(!corpse || corpse.gcDestroyed || corpse.stat != DEAD)
 		release_corpse()
