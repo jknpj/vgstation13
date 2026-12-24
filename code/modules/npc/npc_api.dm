@@ -340,7 +340,7 @@
 
 var/global/list/npc_ui_action_table = null
 
-/// The only interface actions `api_ui` issues: machine type -> Topic key -> null (any value) or the values allowed.
+/// The only interface actions `api_ui` issues: machine type -> Topic key or tgui action -> null (any value) or the values allowed.
 /proc/npc_ui_actions()
 	if(!npc_ui_action_table)
 		npc_ui_action_table = list(
@@ -351,6 +351,9 @@ var/global/list/npc_ui_action_table = null
 			/obj/machinery/computer/cloning = list("lock" = null, "scan" = null, "clone" = null)
 		)
 	return npc_ui_action_table
+
+/// These take the action through tgui's `ui_act`, the rest through `Topic`.
+var/global/list/npc_tgui_machine_types = list(/obj/machinery/chem_dispenser, /obj/machinery/atmospherics/unary/cryo_cell)
 
 /proc/npc_ui_action_refusal(var/obj/machinery/M, var/list/href_list)
 	var/list/table = npc_ui_actions()
@@ -390,9 +393,22 @@ var/global/list/npc_ui_action_table = null
 	if(M.is_pulselocked(body))
 		return api_refuse("[M] is locked against silicons")
 	usr = body
+	if(is_type_in_list(M, npc_tgui_machine_types))
+		return tgui_act(M, href_list)
 	M.Topic(null, href_list)
 	body.unset_machine()
 	return TRUE
+
+/// `ui_act` refuses without a window whose status is interactive: this one is never opened, and gets its status from the machine's own `ui_status`.
+/datum/npc_actor/proc/tgui_act(var/obj/machinery/M, var/list/params)
+	var/datum/tgui/ui = new(body, M)
+	ui.process_status()
+	var/interactive = (ui.status == UI_INTERACTIVE)
+	if(interactive)
+		M.ui_act(params[1], params, ui, ui.state)
+	qdel(ui)
+	body.unset_machine()
+	return interactive ? TRUE : api_refuse("[M]'s interface does not respond to [body]")
 
 /datum/npc_actor/proc/api_drag_into(var/atom/container, var/atom/movable/M)
 	clear_walk_error()
