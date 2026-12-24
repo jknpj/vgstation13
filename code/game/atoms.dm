@@ -557,6 +557,22 @@ its easier to just keep the beam vertical.
 /atom/proc/shuttle_act(var/datum/shuttle/S)
 	return
 
+// Shuttle move callbacks, for the turfs a shuttle moves and the mobs and objects on them (not what's inside those).
+// move says what's moving where: its offset, its rotation, and where each turf goes. They let an atom tell "moved by
+// a shuttle", along with everything around it, from "moved". See /datum/shuttle_move in code/datums/shuttle_move.dm.
+
+// Before anything moves: let go of what has to be let go of, or save it
+/atom/proc/before_shuttle_move(datum/shuttle_move/move)
+	return
+
+// Once every turf and atom of the shuttle is where it's going. old_turf is the turf we moved from.
+/atom/proc/after_shuttle_move(datum/shuttle_move/move, turf/old_turf)
+	return
+
+// Once every after_shuttle_move() is done
+/atom/proc/late_shuttle_move(datum/shuttle_move/move, turf/old_turf)
+	return
+
 /atom/proc/clean_act(var/cleanliness, var/list/zone_sels)//1 = contact with water (splashed with water, removes glue from objs), 2 = space cleaner or efficient cleaning (showers, sink, soap), 3 = bleach
 	if (cleanliness >= CLEANLINESS_SPACECLEANER)
 		clean_blood()
@@ -1211,8 +1227,6 @@ its easier to just keep the beam vertical.
 
 // Returns the virtual x coordinate of this atom
 /atom/proc/vx()
-	if(z <= 6)
-		return x
 	var/datum/virtual_z/V = get_virtual_z()
 	if(!V)
 		return x
@@ -1220,8 +1234,6 @@ its easier to just keep the beam vertical.
 
 // Returns the virtual y coordinate of this atom
 /atom/proc/vy()
-	if(z <= 6)
-		return y
 	var/datum/virtual_z/V = get_virtual_z()
 	if(!V)
 		return y
@@ -1229,9 +1241,23 @@ its easier to just keep the beam vertical.
 
 // Returns the virtual z coordinate of this atom
 /atom/proc/vz()
-	if(z <= 6)
-		return z
 	var/datum/virtual_z/V = get_virtual_z()
 	if(!V)
 		return z
 	return V.vz(src)
+
+// Returns the coordinates that every device shows players for this atom, as list(x, y, z), or null if it isn't on the map.
+// To turn what a player entered back into a turf, use the vLevel's turf_at_display_coords().
+/atom/proc/get_display_coords()
+	var/turf/T = get_turf(src)
+	if(!T)
+		return null
+	var/datum/virtual_z/V = T.get_virtual_z()
+	if(!V)
+		return list(T.x, T.y, T.z)
+	return V.display_coords(T.x, T.y)
+
+// The same coordinates as text: "x, y, z"
+/atom/proc/display_coords_text()
+	var/list/coords = get_display_coords()
+	return coords ? coords.Join(", ") : "unknown"

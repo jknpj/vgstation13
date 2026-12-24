@@ -282,6 +282,17 @@
 	},
 /turf/simulated/floor/plating,
 /area/maintenance/fportsolar)
+"aaG" = (
+/obj/structure/catwalk,
+/obj/machinery/airlock_sensor{
+	frequency = 1331;
+	id_tag = "sec_eva_ext_airlock_sensor";
+	master_tag = "sec_eva_airlock_control";
+	pixel_x = 24;
+	req_access_txt = "63"
+	},
+/turf/space,
+/area)
 "aaH" = (
 /obj/structure/grille,
 /obj/structure/window/reinforced,
@@ -16946,6 +16957,10 @@
 /obj/machinery/disposal,
 /obj/structure/disposalpipe/trunk{
 	dir = 4
+	},
+/obj/machinery/star_map{
+	dir = 8;
+	pixel_x = -32
 	},
 /turf/simulated/floor{
 	icon_state = "darkbluefull";
@@ -89626,7 +89641,7 @@
 "dzZ" = (
 /obj/machinery/airlock_sensor{
 	frequency = 1333;
-	id_tag = "min_airlock_sensor";
+	id_tag = "min_ext_airlock_sensor";
 	master_tag = "min_airlock_control";
 	pixel_x = 26
 	},
@@ -98439,6 +98454,10 @@
 /obj/machinery/light{
 	dir = 8
 	},
+/obj/machinery/star_map{
+	dir = 8;
+	pixel_x = -32
+	},
 /turf/simulated/floor/shuttle,
 /area/shuttle/exploration)
 "gQQ" = (
@@ -98652,6 +98671,16 @@
 	},
 /turf/simulated/floor/plating,
 /area/maintenance/starboard)
+"hJE" = (
+/obj/machinery/light{
+	dir = 4
+	},
+/obj/machinery/star_map{
+	pixel_x = 32;
+	dir = 4
+	},
+/turf/simulated/floor/wood,
+/area/crew_quarters/bar)
 "hMc" = (
 /obj/structure/rack,
 /obj/item/clothing/mask/facehugger/toy,
@@ -99374,6 +99403,22 @@
 /obj/item/stack/rcd_ammo,
 /turf/simulated/floor/wood,
 /area/crew_quarters/bar)
+"omC" = (
+/obj/machinery/light{
+	dir = 1
+	},
+/obj/machinery/atmospherics/pipe/simple/scrubbers/hidden{
+	dir = 4
+	},
+/obj/machinery/star_map{
+	pixel_y = 32
+	},
+/turf/simulated/floor{
+	dir = 1;
+	icon_state = "yellowsiding";
+	tag = "icon-yellowsiding"
+	},
+/area/hallway/primary/central)
 "ooj" = (
 /obj/structure/cable{
 	d1 = 1;
@@ -99809,6 +99854,13 @@
 /obj/structure/shuttle/engine/propulsion,
 /turf/space,
 /area/shuttle/exploration)
+"rpt" = (
+/obj/machinery/star_map{
+	dir = 2;
+	pixel_y = -32
+	},
+/turf/simulated/floor,
+/area/hallway/secondary/entry)
 "rqE" = (
 /obj/structure/table/woodentable,
 /obj/item/device/flashlight/lamp/green{
@@ -100007,6 +100059,13 @@
 	icon_state = "white"
 	},
 /area/hallway/primary/central)
+"sLW" = (
+/obj/machinery/star_map{
+	dir = 8;
+	pixel_x = -32
+	},
+/turf/simulated/floor,
+/area/hallway/secondary/exit)
 "sPg" = (
 /obj/machinery/atmospherics/pipe/simple/supply/hidden{
 	dir = 4
@@ -214322,7 +214381,7 @@ aBB
 nla
 aea
 aea
-aea
+sLW
 adt
 fdV
 ajI
@@ -225917,7 +225976,7 @@ aaa
 aai
 bhg
 bhg
-bql
+omC
 bdq
 aAp
 btu
@@ -227437,7 +227496,7 @@ bCD
 bDQ
 bDQ
 bDQ
-bCD
+hJE
 bJJ
 bLo
 bMC
@@ -237912,7 +237971,7 @@ aaa
 aai
 aaa
 aaa
-abM
+aaG
 aeu
 afu
 ago
@@ -251535,7 +251594,7 @@ bGb
 bHx
 bIO
 bKq
-bwx
+rpt
 bNc
 bOz
 bQf
