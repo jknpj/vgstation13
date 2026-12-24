@@ -282,6 +282,10 @@
 		/obj/item/device/radio/phone/surveillance,
 	)
 
+/obj/item/weapon/storage/box/syndie_kit/bug_stickers
+	name = "Audio Bug Stickers"
+	items_to_spawn = list(/obj/item/weapon/sticker/bug = 4)
+
 /obj/item/weapon/storage/box/syndie_kit/conversion
 	name = "box (CK)"
 	items_to_spawn = list(

@@ -543,6 +543,11 @@
 		/obj/item/device/law_planner,
 	)
 
+/obj/item/weapon/storage/box/detective_bug_kit
+	name = "detective bug kit"
+	desc = "A small box of security-encrypted audio bug stickers, disguised as ordinary decorative stickers."
+	items_to_spawn = list(/obj/item/weapon/sticker/bug/detective = 2)
+
 /obj/item/weapon/storage/box/large/detectivegear
 	name = "detective essentials"
 	desc = "A box containing essential detective officer equipment. It has a piece of paper with the letters DET written on it taped to one side."
