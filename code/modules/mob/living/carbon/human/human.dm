@@ -220,6 +220,8 @@
 
 /mob/living/carbon/human/proc/update_name()
 	name = get_visible_name()
+	if(sticker_name_prefix)
+		name = "[sticker_name_prefix][name]"
 
 /mob/living/carbon/human/player_panel_controls()
 	var/html=""
