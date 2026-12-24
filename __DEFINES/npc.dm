@@ -78,6 +78,8 @@
 #define NPC_KA_MIN_RANGE 2
 /// Above the recharge fraction, so a unit stops fighting before it has to go and charge.
 #define NPC_DEFEND_CELL 0.35
+/// `gun/Fire` returns a tick after the shot: past this the click is taken for lost and the unit is free again.
+#define NPC_FIRE_BUSY_TIMEOUT 10
 #define NPC_WALK_TIMEOUT 120 SECONDS
 /// About 48 s of thinks without a step.
 #define NPC_MAX_PATHING_FAILURES 120

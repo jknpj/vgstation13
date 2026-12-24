@@ -87,6 +87,7 @@
 		return
 	halted = TRUE
 	halt_reason = reason
+	gave_ground_to = null
 	SSnpc_units.units -= src
 	SSnpc_units.refresh_scheduling()
 	if(actor)
@@ -677,6 +678,7 @@
 	if(SSnpc_units && SSnpc_units.dispatcher)
 		SSnpc_units.dispatcher.release_all(src)
 	intent = null
+	gave_ground_to = null
 
 /datum/npc_borg_brain/proc/exit_dock_if_charged()
 	if(!body || !body.npc_dock || body.loc != body.npc_dock)
@@ -722,6 +724,7 @@
 		body.npc_dock = find_replacement_dock()
 	if(!body.npc_dock)
 		return "no recharge dock available"
+	gave_ground_to = null
 	if(body.loc == body.npc_dock)
 		paused = TRUE
 		manual_recall = FALSE

@@ -98,6 +98,38 @@
 	TEST_ASSERT_EQUAL(dies_in_time(brood), TRUE, "the bolt kills the brood")
 	cleanup()
 
+/datum/unit_test/npc_defence/shot_does_not_hold_the_tick/start()
+	setup()
+	make(NPC_TEST_LORD, 4)
+	var/datum/npc_actor/A = B.actor
+	var/before = world.time
+	B.tick()
+	TEST_ASSERT_EQUAL(npc_test_shots(B), 1, "fixture: the unit fires")
+	TEST_ASSERT_EQUAL(world.time, before, "the sleep in gun/Fire does not hold the brain's tick")
+	TEST_ASSERT_EQUAL(A.busy, TRUE, "the unit is busy while the click is out")
+	var/deadline = world.time + NPC_FIRE_BUSY_TIMEOUT
+	while(world.time < deadline && A.busy)
+		sleep(world.tick_lag)
+	TEST_ASSERT_EQUAL(A.busy, FALSE, "and free again when the click returns")
+	cleanup()
+
+/datum/unit_test/npc_defence/unit_deleted_during_a_shot/start()
+	setup()
+	make(NPC_TEST_LORD, 4)
+	var/mob/living/silicon/robot/npc_unit/U = B.body
+	var/obj/dock = U.npc_dock
+	B.tick()
+	TEST_ASSERT_EQUAL(npc_test_shots(B), 1, "fixture: the unit fires")
+	npc_units -= U
+	qdel(U)
+	// The click returns into a deleted actor here.
+	sleep(NPC_FIRE_BUSY_TIMEOUT)
+	TEST_ASSERT_EQUAL(QDELETED(U) ? TRUE : FALSE, TRUE, "fixture: the unit is gone")
+	for(var/atom/movable/thing in made)
+		qdel(thing)
+	qdel(dock)
+	npc_test_clear(T, NPC_TEST_DEFENCE_CLEAR)
+
 /datum/unit_test/npc_defence/hauler_fires_too/start()
 	setup(/datum/npc_borg_job/hauler)
 	make(NPC_TEST_BROOD, 4)

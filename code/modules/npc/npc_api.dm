@@ -84,7 +84,7 @@
 /// A click on a distant tile with a gun in hand: `gun/afterattack` without proximity, which fires. TRUE when a shot left.
 /datum/npc_actor/proc/api_fire(var/obj/item/weapon/gun/G, var/atom/target)
 	clear_walk_error()
-	if(!api_can_click() || !G || !target)
+	if(!api_can_click() || busy || !G || !target)
 		return FALSE
 	if(get_dist(body, target) < NPC_KA_MIN_RANGE)
 		return api_refuse("[target] is too close to fire at")
@@ -97,9 +97,18 @@
 	usr = body
 	body.face_atom(target)
 	var/fired_before = G.last_fired
-	G.afterattack(target, body, FALSE, null)
-	// `ready_to_fire` stamps the gun when the shot goes off.
+	pull_trigger(G, target)
+	// `ready_to_fire` stamps the gun before the chamber check: `can_discharge()` above is what makes the stamp mean a shot.
 	return G.last_fired != fired_before
+
+/// `gun/Fire` sleeps after the shot leaves. The caller gets back at that sleep, so the subsystem's loop is not held, and the unit is busy until the click returns.
+/datum/npc_actor/proc/pull_trigger(var/obj/item/weapon/gun/G, var/atom/target)
+	set waitfor = FALSE
+	busy = TRUE
+	busy_deadline = world.time + NPC_FIRE_BUSY_TIMEOUT
+	G.afterattack(target, body, FALSE, null)
+	if(!gcDestroyed)
+		busy = FALSE
 
 /datum/npc_actor/proc/api_use_in_hand(var/obj/item/I)
 	if(!api_can_act() || !I)
