@@ -441,7 +441,7 @@
 	var/datum/npc_borg_job/miner/J = npc_test_miner(here, box_t, MINER_STATE_MINE)
 	if(npc_can_step(J.body, here, rock))
 		fail("the walk crossing still passes asteroid rock")
-	else if(npc_step_class(J.body, here, rock) != 2)
+	else if(!npc_turf_diggable(J.body, rock))
 		fail("the dig class lost the rock the dig search must cross")
 	var/turf/spot = npc_nearest_open_ground(J.body, here, box_t)
 	if(spot && istype(spot, /turf/unsimulated/mineral))

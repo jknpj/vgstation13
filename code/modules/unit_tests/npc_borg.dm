@@ -72,8 +72,7 @@
 	// The whole point: no client, and the module is activated without the HUD path.
 	TEST_ASSERT_EQUAL(A.activate_module(P), TRUE, "")
 	TEST_ASSERT_EQUAL(A.activate_module(B), TRUE, "")
-	TEST_ASSERT_EQUAL(A.select_module(P), TRUE, "")
-	TEST_ASSERT_EQUAL(U.module_active, P, "")
+	U.module_active = P
 	B.attack_self(U)
 	TEST_ASSERT_EQUAL(B.handling, TRUE, "")
 
@@ -487,7 +486,7 @@
 	A.sync_dig = TRUE
 	var/obj/item/weapon/pickaxe/P = A.module_item(/obj/item/weapon/pickaxe)
 	A.activate_module(P)
-	A.select_module(P)
+	A.body.module_active = P
 	A.digging = TRUE
 	M.busy = TRUE
 	npc_borg_despawn_unit(U)
@@ -664,31 +663,6 @@
 		fail("the sealing rock was selected as a dig target")
 	qdel(U)
 
-/datum/unit_test/npc_borg_rock_scan_skips_blacklisted/start()
-	var/turf/base = npc_test_spot(0, 0)
-	npc_test_clear(base, 4)
-	var/turf/near_n = get_step(base, EAST)
-	var/turf/near_rock = get_step(near_n, EAST)
-	var/turf/far_n = get_step(near_rock, EAST)
-	var/turf/far_rock = get_step(far_n, EAST)
-	if(!base || !near_rock || !far_rock)
-		fail("no test turfs")
-		return
-	near_rock.ChangeTurf(/turf/unsimulated/mineral)
-	far_rock.ChangeTurf(/turf/unsimulated/mineral)
-	var/datum/npc_memory/mem = new /datum/npc_memory()
-	var/turf/first = npc_find_rock_face_near(base, 5, mem)
-	if(!first)
-		fail("the scan found no rock face")
-		return
-	mem.note_unreachable(first)
-	var/turf/second = npc_find_rock_face_near(base, 5, mem)
-	if(!second)
-		fail("the scan found no second face after blacklisting the first")
-	else if(second == first)
-		fail("the scan returned the blacklisted face again")
-	qdel(mem)
-
 /datum/unit_test/npc_borg_ss_ticks_without_client/start()
 	var/turf/T = npc_test_spot(0, 0)
 	npc_test_clear(T, 2)
@@ -702,7 +676,7 @@
 	if(!SSnpc_units.units.Find(B))
 		fail("the subsystem did not register the brain")
 	var/before = B.tick_count
-	SSnpc_units.tick_units()
+	SSnpc_units.fire()
 	if(B.tick_count <= before)
 		fail("the subsystem did not tick the brain")
 	if(U.client)
@@ -2870,7 +2844,7 @@
 	if(npc_find_processing_endpoint(base.z, base) != M2)
 		fail("failover did not pick the other endpoint")
 	SSnpc_units.dispatcher.allow_any_line_area = FALSE
-	SSnpc_units.dispatcher.clear_endpoints(null)
+	SSnpc_units.dispatcher.bad_endpoints = list()
 	qdel(M1)
 	qdel(M2)
 	qdel(P1)
@@ -2910,7 +2884,7 @@
 	SSnpc_units.dispatcher.mark_endpoint_bad(M, null, world.time + 1000)
 	if(npc_find_processing_endpoint(base.z, base))
 		fail("an active bad-endpoint mark did not exclude the line")
-	SSnpc_units.dispatcher.clear_endpoints(null)
+	SSnpc_units.dispatcher.bad_endpoints = list()
 	SSnpc_units.dispatcher.allow_any_line_area = FALSE
 	qdel(M)
 	qdel(P)
@@ -3126,7 +3100,7 @@
 	A.sync_dig = TRUE
 	var/obj/item/weapon/pickaxe/P = A.module_item(/obj/item/weapon/pickaxe)
 	A.activate_module(P)
-	A.select_module(P)
+	A.body.module_active = P
 	// Simulate a live dig in progress (rock busy, actor digging) so the retreat interrupts it.
 	A.digging = TRUE
 	M.busy = TRUE
@@ -3268,7 +3242,7 @@
 	A.sync_dig = TRUE
 	var/obj/item/weapon/pickaxe/P = A.module_item(/obj/item/weapon/pickaxe)
 	A.activate_module(P)
-	A.select_module(P)
+	A.body.module_active = P
 	SSnpc_units.dispatcher.claim(M, B)
 	if(!SSnpc_units.dispatcher.taken(M, null))
 		fail("test setup: the claim was not taken")
@@ -3347,7 +3321,7 @@
 	var/datum/npc_actor/A = B.actor
 	var/obj/item/weapon/pickaxe/P = A.module_item(/obj/item/weapon/pickaxe)
 	A.activate_module(P)
-	A.select_module(P)
+	A.body.module_active = P
 	if(U.module_active != P)
 		fail("test setup: the drill is not active")
 		return
@@ -3807,7 +3781,7 @@
 	A.sync_dig = TRUE
 	var/obj/item/weapon/pickaxe/P = A.module_item(/obj/item/weapon/pickaxe)
 	A.activate_module(P)
-	A.select_module(P)
+	A.body.module_active = P
 	U.Paralyse(5)
 	if(A.api_dig(M))
 		fail("a paralysed unit was allowed to start digging")
@@ -3988,7 +3962,7 @@
 	var/obj/item/stack/ore/iron/O = new(T)
 	O.amount = 3
 	Bag.auto_collect(T)
-	A.select_module(Bag)
+	A.body.module_active = Bag
 	TEST_ASSERT_EQUAL(A.api_use(far), FALSE, "") // out of reach (cyborg.dm:82)
 	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_GATE, "")
 	if(!length(Bag.contents))
@@ -3996,7 +3970,7 @@
 	J.body.module_active = null
 	TEST_ASSERT_EQUAL(A.api_use(near), FALSE, "") // nothing active
 	TEST_ASSERT_EQUAL(A.last_error_code, NPC_FAIL_GATE, "")
-	A.select_module(Bag)
+	A.body.module_active = Bag
 	J.body.paralysis = 1
 	TEST_ASSERT_EQUAL(A.api_use(near), FALSE, "") // a stunned unit cannot click
 	J.body.paralysis = 0

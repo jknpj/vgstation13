@@ -76,14 +76,6 @@ var/datum/subsystem/npc_units/SSnpc_units
 /datum/subsystem/npc_units/proc/refresh_scheduling()
 	can_fire = length(units) ? TRUE : FALSE
 
-/// Split from `fire()` so a test can tick the loop without touching the MC pause/bookkeeping state.
-/datum/subsystem/npc_units/proc/tick_units()
-	for(var/datum/npc_borg_brain/B in units.Copy())
-		if(!B || B.halted)
-			units -= B
-			continue
-		B.tick()
-
 /// Returns FALSE when the actor has already given up on this goal.
 /datum/subsystem/npc_units/proc/queue_path(var/datum/npc_actor/A, var/turf/goal, var/obj/item/weapon/card/id/key)
 	if(!A || !goal || !key)
@@ -492,12 +484,6 @@ var/datum/subsystem/npc_units/SSnpc_units
 		owned -= M
 		return FALSE
 	return TRUE
-
-/datum/npc_dispatcher/proc/clear_endpoints(var/datum/owner)
-	if(!owner)
-		bad_endpoints = list()
-	else
-		bad_endpoints -= owner
 
 /datum/npc_dispatcher/proc/department_needs()
 	var/list/out = list()

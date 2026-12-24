@@ -389,36 +389,6 @@
 			return N
 	return null
 
-/// Used to aim a tunnel; it is not a walk target (the rock field is solid, so the way to it is dug, not walked).
-/proc/npc_find_ore_rock_near(var/turf/around, var/radius)
-	if(!around)
-		return null
-	var/turf/unsimulated/mineral/best
-	for(var/turf/unsimulated/mineral/M in range(radius, around))
-		if(M.busy || !M.GetScanState())
-			continue
-		if(istype(M, /turf/unsimulated/mineral/gibtonite))
-			continue
-		if(!best || get_dist(around, M) < get_dist(around, best))
-			best = M
-	return best
-
-/// The nearest rock face a unit can walk up to, in one bounded scan: the place to head for when no rock is in view.
-/proc/npc_find_rock_face_near(var/turf/around, var/radius, var/datum/npc_memory/memory = null)
-	if(!around)
-		return null
-	var/turf/unsimulated/mineral/best
-	for(var/turf/unsimulated/mineral/M in range(radius, around))
-		if(M.busy || istype(M, /turf/unsimulated/mineral/gibtonite) || npc_rock_seals_outpost(M))
-			continue
-		if(memory && memory.is_blacklisted(M))
-			continue
-		if(!npc_standable_near(M))
-			continue
-		if(!best || get_dist(around, M) < get_dist(around, best))
-			best = M
-	return best
-
 /proc/npc_find_rock_faces_near(var/turf/around, var/radius, var/datum/npc_memory/memory = null, var/limit = NPC_EXPLORE_FACE_LIST)
 	var/list/faces = list()
 	if(!around)
@@ -956,7 +926,3 @@
 		return null
 	var/idx = ((max(rotation_index, 1) - 1) % length(pool)) + 1
 	return pool[idx]
-
-/proc/npc_pick_mulebot_destination(var/obj/machinery/bot/mulebot/M, var/rotation_index = 1, var/datum/npc_memory/memory = null)
-	var/obj/machinery/navbeacon/B = npc_pick_mulebot_beacon(M, rotation_index, memory)
-	return B ? B.location : null

@@ -28,7 +28,7 @@
 /// Binary-heap comparator for `datum/npc_search`: lower f first, higher g breaks ties.
 #define NPC_SEARCH_BEFORE(A, B) (f[A] < f[B] || (f[A] == f[B] && g[A] > g[B]))
 
-/// Step classifications for pathfinding (`npc_step_class` and `datum/npc_search/can_pass`).
+/// Step classifications for pathfinding (`datum/npc_search/can_pass`).
 #define NPC_STEP_BLOCKED 0
 #define NPC_STEP_WALK 1
 #define NPC_STEP_DIG 2

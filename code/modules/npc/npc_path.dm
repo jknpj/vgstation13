@@ -97,14 +97,6 @@
 		return FALSE
 	return !npc_rock_seals_outpost(T)
 
-/// Only the dig search uses NPC_STEP_DIG; every BFS helper, validator, repair, dock and line-approach check stays walk-only through npc_can_step.
-/proc/npc_step_class(var/atom/movable/mover, var/turf/from, var/turf/dest)
-	if(!dest)
-		return NPC_STEP_BLOCKED
-	if(npc_turf_diggable(mover, dest))
-		return NPC_STEP_DIG
-	return npc_can_step(mover, from, dest, mover, FALSE) ? NPC_STEP_WALK : NPC_STEP_BLOCKED
-
 /proc/npc_can_step(var/atom/movable/mover, var/turf/origin, var/turf/dest, var/mob/opener = null, var/mobs_block = FALSE, var/turf/exclude = null)
 	if(!dest || dest == exclude)
 		return FALSE

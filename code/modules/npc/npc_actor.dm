@@ -914,19 +914,3 @@
 	I.forceMove(body)
 	body.updateicon()
 	return TRUE
-
-/// Makes an already-activated module the active hand.
-/datum/npc_actor/proc/select_module(var/obj/item/I)
-	if(!body || !I || !body.activated(I))
-		return fail("cannot select [I]")
-	body.module_active = I
-	return TRUE
-
-/datum/npc_actor/proc/module_active(var/obj/item/I)
-	return body && I && body.activated(I)
-
-/datum/npc_actor/proc/say(var/message)
-	if(!body || body.gcDestroyed || !message)
-		return FALSE
-	body.say(message)
-	return TRUE

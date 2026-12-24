@@ -588,12 +588,6 @@ var/global/list/npc_med_reactions_by_result = null
 			_npc_med_tally_pill(P, counts)
 	return counts
 
-/proc/npc_med_count_pills(var/reagent_id, var/z, var/turf/anchor, var/obj/item/weapon/storage/bag/chem/bag = null, var/obj/machinery/chem_master/CM = null)
-	if(!reagent_id)
-		return 0
-	var/list/counts = npc_med_count_pills_by_reagent(list(reagent_id), z, anchor, bag, CM)
-	return counts[reagent_id]
-
 /proc/npc_med_cryo_is_cold(var/obj/machinery/atmospherics/unary/cryo_cell/C)
 	if(!C || C.gcDestroyed || (C.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
 		return FALSE
