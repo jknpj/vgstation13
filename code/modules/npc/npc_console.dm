@@ -130,6 +130,7 @@ var/global/list/npc_console_icon_cache = list()
 		"emagged" = U.emagged ? TRUE : FALSE,
 		"has_dock" = has_dock,
 		"paused" = (B && B.paused) ? TRUE : FALSE,
+		"hold_fire" = (B && B.hold_fire) ? TRUE : FALSE,
 		"halted" = (B && B.halted) ? TRUE : FALSE,
 		"can_resume" = can_resume,
 		"borgimage" = npc_console_unit_icon(U),
@@ -196,7 +197,7 @@ var/global/list/npc_console_icon_cache = list()
 		last_notice = null
 		last_notice_is_error = FALSE
 		return TRUE
-	if(!(action in list("assign_job", "pause", "resume", "recall")))
+	if(!(action in list("assign_job", "pause", "resume", "recall", "hold_fire")))
 		return FALSE
 	if(!allowed(user))
 		to_chat(user, "<span class='warning'>Access Denied.</span>")
@@ -246,6 +247,14 @@ var/global/list/npc_console_icon_cache = list()
 				return FALSE
 			set_notice(user, "Recalled [U.name] to its dock.", FALSE)
 			log_game("[NPC_TRACE_PREFIX] [key_name(user)] recalled [U.name] to dock via console.")
+			return TRUE
+		if("hold_fire")
+			var/err = U.npc_brain.toggle_hold_fire()
+			if(err)
+				set_notice(user, "Could not change the hold fire order of [U.name]: [err].", TRUE)
+				return FALSE
+			set_notice(user, "[U.name] [U.npc_brain.hold_fire ? "holds fire and only retreats" : "may defend itself"].", FALSE)
+			log_game("[NPC_TRACE_PREFIX] [key_name(user)] set hold fire [U.npc_brain.hold_fire ? "on" : "off"] for [U.name] via console.")
 			return TRUE
 	return FALSE
 

@@ -55,6 +55,7 @@ type NpcUnit = {
   emagged: Flag;
   has_dock: Flag;
   paused: Flag;
+  hold_fire: Flag;
   halted: Flag;
   can_resume: Flag;
   borgimage: string;
@@ -207,6 +208,19 @@ const UnitCard = (props: {
             }
           >
             Recall to Dock
+          </Button>
+          <Button
+            icon="ban"
+            selected={Boolean(unit.hold_fire)}
+            disabled={!canControl || unit.status === 'dead'}
+            tooltip="The unit never fires or attacks, and only retreats."
+            onClick={() =>
+              act('hold_fire', {
+                ref: unit.ref,
+              })
+            }
+          >
+            Hold Fire
           </Button>
         </>
       }

@@ -71,6 +71,13 @@
 #define NPC_RETREAT_SPREAD 4
 #define NPC_RETREAT_RECOVER 0.7
 #define NPC_THREAT_CLEAR_TICKS 100
+#define NPC_THREAT_IGNORE 0
+#define NPC_THREAT_ENGAGE 1
+#define NPC_THREAT_AVOID 2
+/// A click on an adjacent tile is a melee attack, not a shot.
+#define NPC_KA_MIN_RANGE 2
+/// Above the recharge fraction, so a unit stops fighting before it has to go and charge.
+#define NPC_DEFEND_CELL 0.35
 #define NPC_WALK_TIMEOUT 120 SECONDS
 /// About 48 s of thinks without a step.
 #define NPC_MAX_PATHING_FAILURES 120

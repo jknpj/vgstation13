@@ -2423,6 +2423,7 @@
 #include "code\modules\npc\npc_borg_medic_map.dm"
 #include "code\modules\npc\npc_borg_miner.dm"
 #include "code\modules\npc\npc_console.dm"
+#include "code\modules\npc\npc_defence.dm"
 #include "code\modules\npc\npc_dock.dm"
 #include "code\modules\npc\npc_intent.dm"
 #include "code\modules\npc\npc_memory.dm"

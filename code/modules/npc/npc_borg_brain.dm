@@ -31,6 +31,8 @@
 	var/unconscious_since = 0
 	var/retreating = FALSE
 	var/threat_last_seen = 0
+	var/mob/living/simple_animal/hostile/defend_target = null
+	var/hold_fire = FALSE
 	var/tick_count = 0
 	var/think_count = 0
 	var/last_error = "-"
@@ -58,6 +60,7 @@
 	QDEL_NULL(access_key)
 	body = null
 	intent = null
+	defend_target = null
 	return ..()
 
 /datum/npc_borg_brain/proc/start()
@@ -100,7 +103,9 @@
 	if(!body)
 		return FALSE
 	var/low = body.health < body.maxHealth * (retreating ? NPC_RETREAT_RECOVER : NPC_RETREAT_HEALTH)
+	var/can_fight = !low && can_defend()
 	var/threat = FALSE
+	defend_target = null
 	for(var/mob/living/simple_animal/hostile/H in range(NPC_VIEW_RANGE, body))
 		if(H.stat == DEAD || H.z != body.z)
 			continue
@@ -112,18 +117,58 @@
 			var/mob/living/simple_animal/hostile/retaliate/R = H
 			if(!(body in R.enemies))
 				continue
+		var/class = npc_threat_class(H)
+		if(class == NPC_THREAT_IGNORE)
+			continue
 		// Seen, or buried in the rock face it will burst out of.
-		if(!(H in view(NPC_VIEW_RANGE, body)) && !istype(H.loc, /turf/unsimulated/mineral))
+		var/seen = (H in view(NPC_VIEW_RANGE, body))
+		if(!seen && !istype(H.loc, /turf/unsimulated/mineral))
+			continue
+		if(class == NPC_THREAT_ENGAGE && can_fight)
+			if(seen && (!defend_target || get_dist(body, H) < get_dist(body, defend_target)))
+				defend_target = H
 			continue
 		threat = TRUE
 		break
 	if(threat)
+		defend_target = null
 		if(!retreating)
 			log_game("[NPC_TRACE_PREFIX] threat: unit=[body.name] at=([body.x],[body.y],[body.z])")
 		threat_last_seen = world.time
 	var/recent = threat_last_seen && (world.time - threat_last_seen) <= NPC_THREAT_CLEAR_TICKS
 	retreating = low || recent
 	return retreating
+
+/datum/npc_borg_brain/proc/can_defend()
+	return !hold_fire && body.get_cell_charge_fraction() > NPC_DEFEND_CELL && actor.module_item(/obj/item/weapon/gun/energy/kinetic_accelerator)
+
+/// FALSE when there is nothing to do about the mob this think, so the job goes on.
+/datum/npc_borg_brain/proc/do_defend()
+	var/mob/living/simple_animal/hostile/H = defend_target
+	var/close = get_dist(body, H) < NPC_KA_MIN_RANGE
+	if(!close && !npc_line_of_fire_clear(body, H))
+		return FALSE
+	actor.dig_cancel = TRUE
+	if(actor.walking)
+		actor.stop_walk()
+	if(actor.digging || actor.busy)
+		return TRUE
+	if(!close)
+		return actor.api_fire(actor.module_item(/obj/item/weapon/gun/energy/kinetic_accelerator), H)
+	var/turf/away = npc_step_away_turf(body, H)
+	if(away)
+		return actor.api_step(away)
+	// Cornered: the drill is the last resort.
+	var/obj/item/weapon/pickaxe/drill = actor.module_item(/obj/item/weapon/pickaxe)
+	return drill && actor.hold_module(drill) && actor.api_use_with(drill, H)
+
+/datum/npc_borg_brain/proc/toggle_hold_fire()
+	var/refusal = control_refusal()
+	if(refusal)
+		return refusal
+	hold_fire = !hold_fire
+	log_game("[NPC_TRACE_PREFIX] unit [body.name] hold fire [hold_fire ? "on" : "off"]")
+	return null
 
 /proc/npc_free_tile_near(var/turf/goal, var/atom/movable/mover, var/radius)
 	if(!goal)
@@ -299,6 +344,9 @@
 					// Retreat interrupts a job walk or dig: a hostile can arrive mid-action.
 					else if(should_retreat())
 						do_retreat()
+					else if(defend_target && do_defend())
+					{
+					}
 					else if(actor.walking)
 					{
 						var/w1 = REALTIMEOFDAY

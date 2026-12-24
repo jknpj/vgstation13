@@ -73,6 +73,22 @@
 		I.afterattack(target, body, TRUE, null)
 	return TRUE
 
+/// A click on a distant tile with a gun in hand: `gun/afterattack` without proximity, which fires.
+/datum/npc_actor/proc/api_fire(var/obj/item/weapon/gun/G, var/atom/target)
+	clear_walk_error()
+	if(!api_can_act() || !G || !target)
+		return FALSE
+	if(get_dist(body, target) < NPC_KA_MIN_RANGE)
+		return api_refuse("[target] is too close to fire at")
+	if(!npc_line_of_fire_clear(body, target))
+		return api_refuse("the line of fire to [target] is not clear")
+	if(!hold_module(G))
+		return FALSE
+	usr = body
+	body.face_atom(target)
+	G.afterattack(target, body, FALSE, null)
+	return TRUE
+
 /datum/npc_actor/proc/api_use_in_hand(var/obj/item/I)
 	if(!api_can_act() || !I)
 		return FALSE

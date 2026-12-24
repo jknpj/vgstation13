@@ -50,6 +50,7 @@
 #include "mommi_parking_brake.dm"
 #include "names.dm"
 #include "npc_borg.dm"
+#include "npc_borg_defence.dm"
 #include "npc_borg_hauler.dm"
 #include "npc_borg_medic.dm"
 #include "npc_borg_medic_review.dm"
