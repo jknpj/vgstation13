@@ -1771,11 +1771,11 @@
 /obj/item/device/radio/borg/npc_test/talk_into(var/datum/speech/speech_orig, var/channel = null)
 	sent += "[channel]: [speech_orig.message]"
 
-/// Opens the scan and standby gates, so a fixture does not have to sleep through them.
 /// Stands in for the attack delay running out between two thinks.
 /proc/npc_test_med_rested(var/datum/npc_borg_job/medic/J)
 	J.body.attack_delayer.next_allowed = 0
 
+/// Opens the scan and standby gates, so a fixture does not have to sleep through them.
 /proc/npc_test_med_think(var/datum/npc_borg_job/medic/J)
 	J.next_patient_scan = 0
 	J.standby_until = 0

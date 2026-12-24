@@ -481,6 +481,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 	return out
 
 /// A player who was already in the job when the unit deployed is not a "latejoin"; only a later increase is.
+/// Each deployment starts the count again, so a unit sent out after players joined is not recalled for them.
 /datum/npc_dispatcher/proc/note_deployment(var/datum/npc_borg_job/npc_job = null)
 	if(!job_master)
 		return
@@ -492,8 +493,6 @@ var/datum/subsystem/npc_units/SSnpc_units
 		recalled_fillers = list()
 	for(var/datum/job/J in job_master.occupations)
 		if(!istype(J, job_type))
-			continue
-		if(!isnull(deployed_positions[J.title]))
 			continue
 		deployed_positions[J.title] = J.current_positions
 		recalled_fillers[J.title] = 0

@@ -3444,6 +3444,19 @@
 	TEST_ASSERT_EQUAL(D.recalled_fillers[mining.title], 1, "only a filler that was recalled is counted")
 	cleanup()
 
+/datum/unit_test/npc_borg_recall/later_deployment_starts_again/start()
+	setup(1)
+	players(2)
+	TEST_ASSERT_EQUAL(npc_test_recalled_count(units), 1, "two players recall the only filler")
+	var/mob/living/silicon/robot/npc_unit/late = npc_test_recallable(locate(T.x, T.y + NPC_TEST_RECALL_SPACING, T.z))
+	units += late
+	D.note_deployment(late.npc_brain.job)
+	players(0)
+	TEST_ASSERT_EQUAL(late.npc_brain.manual_recall, FALSE, "a filler deployed after the players joined keeps working")
+	players(1)
+	TEST_ASSERT_EQUAL(late.npc_brain.manual_recall, TRUE, "and is recalled when a further player joins")
+	cleanup()
+
 /datum/unit_test/npc_borg_recall/skips_halted_filler/start()
 	setup(1)
 	var/mob/living/silicon/robot/npc_unit/U = units[1]
