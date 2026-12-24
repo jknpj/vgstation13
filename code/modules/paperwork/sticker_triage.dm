@@ -42,7 +42,7 @@
 /obj/item/weapon/sticker/note/triage/stick_to(atom/target, mob/user, click_parameters)
 	var/obj/item/weapon/sticker/note/triage/existing = locate() in target
 	if(existing && existing != src)
-		existing.set_level(level)
+		existing.set_level(triage_level)
 		log_triage_tag(user, existing)
 		if(user)
 			to_chat(user, "<span class='notice'>You update [target]'s triage tag to [existing.name].</span>")

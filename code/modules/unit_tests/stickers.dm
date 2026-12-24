@@ -64,3 +64,61 @@
 	ribbon.fall_off()
 	TEST_ASSERT_EQUAL(target.name, "crate", "Removing a ribbon did not restore the obj's original name.")
 	TEST_ASSERT_NULL(target.sticker_ribbon, "Removing a ribbon did not clear the obj's active ribbon reference.")
+
+/datum/unit_test/stickers/triage_one_tag_per_mob/start()
+	var/mob/living/carbon/human/subject = allocate(/mob/living/carbon/human)
+	var/obj/item/weapon/sticker/note/triage/first = allocate(/obj/item/weapon/sticker/note/triage)
+	var/obj/item/weapon/sticker/note/triage/second = allocate(/obj/item/weapon/sticker/note/triage)
+
+	first.set_level(TRIAGE_MINOR)
+	first.stick_to(subject, null)
+	TEST_ASSERT_EQUAL(first.stuck_to, subject, "Sticking a triage tag onto a mob did not record stuck_to.")
+
+	second.set_level(TRIAGE_IMMEDIATE)
+	second.stick_to(subject, null)
+
+	TEST_ASSERT(QDELETED(second), "Sticking a second triage tag onto an already-tagged mob did not consume the new tag.")
+	TEST_ASSERT_EQUAL(first.triage_level, TRIAGE_IMMEDIATE, "Sticking a second triage tag onto an already-tagged mob did not update the existing tag's level.")
+	TEST_ASSERT_EQUAL(first.icon_state, "triage_immediate", "Updating an existing triage tag's level did not update its icon.")
+
+	var/tag_count = 0
+	for(var/obj/item/weapon/sticker/note/triage/T in subject)
+		tag_count++
+	TEST_ASSERT_EQUAL(tag_count, 1, "An already-tagged mob ended up with more than one triage tag.")
+
+/datum/unit_test/stickers/bug_sticker_detective_frequency_lock/start()
+	var/obj/item/weapon/sticker/bug/detective/bug = allocate(/obj/item/weapon/sticker/bug/detective)
+
+	TEST_ASSERT_EQUAL(bug.internal_radio.frequency, SEC_FREQ, "A detective bug sticker did not default to the security frequency.")
+
+	bug.internal_radio.set_frequency(COMMON_FREQ)
+	TEST_ASSERT_EQUAL(bug.internal_radio.frequency, SEC_FREQ, "A detective bug sticker's frequency could be changed away from the security frequency.")
+
+/obj/item/device/radio/bug_sticker/unit_test
+	var/talk_into_calls = 0
+
+/obj/item/device/radio/bug_sticker/unit_test/talk_into(datum/speech/speech_orig, channel=null)
+	talk_into_calls++
+	return ..()
+
+/obj/item/weapon/sticker/bug/unit_test
+	internal_radio_type = /obj/item/device/radio/bug_sticker/unit_test
+
+/datum/unit_test/stickers/bug_sticker_hears_nearby_speech/start()
+	var/mob/living/carbon/human/host = allocate(/mob/living/carbon/human)
+	var/mob/living/carbon/human/speaker = allocate(/mob/living/carbon/human)
+	var/obj/item/weapon/sticker/bug/unit_test/bug = allocate(/obj/item/weapon/sticker/bug/unit_test)
+
+	bug.stick_to(host, null)
+	var/obj/item/device/radio/bug_sticker/unit_test/radio = bug.internal_radio
+	TEST_ASSERT(radio.broadcasting, "An audio bug sticker's internal radio was not set to broadcast.")
+	TEST_ASSERT(!radio.listening, "An audio bug sticker's internal radio could still act as a speaker.")
+
+	var/datum/speech/speech = allocate(/datum/speech)
+	speech.speaker = speaker
+	speech.name = "[speaker]"
+	speech.message = "testing, one, two, three"
+
+	radio.Hear(speech)
+
+	TEST_ASSERT_EQUAL(radio.talk_into_calls, 1, "An audio bug's internal radio did not rebroadcast speech heard near its host.")
