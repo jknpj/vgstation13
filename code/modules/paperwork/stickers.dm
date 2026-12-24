@@ -3,6 +3,10 @@
  * See sticker_notes.dm, sticker_packs.dm and sticker_ribbons.dm for the other sticker types.
  */
 
+// Stickers' own art is roughly 10-14px across inside the 32x32 icon, so clamp the clicked offset to this
+// much less than the full half-width: the art itself always stays inside the icon it's clicked onto.
+#define STICKER_ART_HALFSIZE 7
+
 /obj/item/weapon/sticker
 	name = "sticker"
 	desc = "A small adhesive sticker."
@@ -27,8 +31,24 @@
 			stuck_to.overlays -= stuck_overlay
 			stuck_overlay = null
 		stuck_to:vis_contents -= src
+		stuck_to.sticker_loses_keep_together(src)
 		stuck_to = null
 	return ..()
+
+// Whether sticking something onto this atom should give it KEEP_TOGETHER, so a BLEND_INSET_OVERLAY
+// sticker clips against the atom's full composited appearance (worn clothes included, for a human),
+// not just its bare icon. Left alone if the atom's own type already sets the flag permanently: the
+// shared keep_together_sources bookkeeping (see atoms.dm) only knows about sources it was told about,
+// so touching it on an atom that already has the flag statically would end up clearing it instead.
+/atom/proc/sticker_gains_keep_together(obj/item/weapon/sticker/S)
+	if(initial(appearance_flags) & KEEP_TOGETHER)
+		return
+	ADD_KEEP_TOGETHER(src, "sticker_\ref[S]")
+
+/atom/proc/sticker_loses_keep_together(obj/item/weapon/sticker/S)
+	if(initial(appearance_flags) & KEEP_TOGETHER)
+		return
+	REMOVE_KEEP_TOGETHER(src, "sticker_\ref[S]")
 
 // Stickers never fight, trade or get inserted: every click either sticks them or refuses to.
 /obj/item/weapon/sticker/preattack(atom/target, mob/user, proximity_flag, click_parameters)
@@ -68,8 +88,9 @@
 	if(click_parameters)
 		var/list/pl = params2list(click_parameters)
 		if(pl["icon-x"] && pl["icon-y"])
-			px = clamp(text2num(pl["icon-x"]) - WORLD_ICON_SIZE/2, -WORLD_ICON_SIZE/2, WORLD_ICON_SIZE/2)
-			py = clamp(text2num(pl["icon-y"]) - WORLD_ICON_SIZE/2, -WORLD_ICON_SIZE/2, WORLD_ICON_SIZE/2)
+			var/max_offset = WORLD_ICON_SIZE/2 - STICKER_ART_HALFSIZE
+			px = clamp(text2num(pl["icon-x"]) - WORLD_ICON_SIZE/2, -max_offset, max_offset)
+			py = clamp(text2num(pl["icon-y"]) - WORLD_ICON_SIZE/2, -max_offset, max_offset)
 	stuck_to = target
 	forceMove(target)
 	attach_visual(px, py)
@@ -84,8 +105,10 @@
 	var/image/I = image(icon, stuck_to, icon_state)
 	I.pixel_x = px
 	I.pixel_y = py
+	I.blend_mode = BLEND_INSET_OVERLAY
 	stuck_overlay = I
 	stuck_to.overlays += I
+	stuck_to.sticker_gains_keep_together(src)
 	invisibility = INVISIBILITY_MAXIMUM
 
 /obj/item/weapon/sticker/proc/announce_stick(atom/target, mob/user)

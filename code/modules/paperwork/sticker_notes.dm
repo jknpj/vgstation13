@@ -13,11 +13,14 @@
 	. = ..()
 	. += info ? "<span class='notice'>It reads: \"[info]\"</span>" : "<span class='notice'>It's blank.</span>"
 
-// Unlike a plain sticker, a note stays a real, visible, clickable object via vis_contents.
+// Unlike a plain sticker, a note stays a real, visible, clickable object via vis_contents. Its own
+// blend_mode clips it the same way a plain sticker's overlay does; see stickers.dm's attach_visual().
 /obj/item/weapon/sticker/note/attach_visual(px, py)
 	pixel_x = px
 	pixel_y = py
+	blend_mode = BLEND_INSET_OVERLAY
 	stuck_to:vis_contents += src
+	stuck_to.sticker_gains_keep_together(src)
 
 // If something moves the note away from stuck_to without going through peel() or Destroy(), such as it
 // getting scattered by an explosion, clean up the same way peeling does.
@@ -26,6 +29,7 @@
 	. = ..()
 	if(old_host && loc != old_host)
 		old_host:vis_contents -= src
+		old_host.sticker_loses_keep_together(src)
 		stuck_to = null
 		pixel_x = 0
 		pixel_y = 0
