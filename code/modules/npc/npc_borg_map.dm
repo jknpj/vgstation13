@@ -890,7 +890,8 @@
 			tier = NPC_MULE_BEACON_PRIORITY_CARGO
 		else if(istype(A, /area/engineering) || istype(A, /area/storage/primary))
 			tier = NPC_MULE_BEACON_PRIORITY_ENGINEERING
-		buckets[tier].Add(N)
+		var/list/bucket = buckets[tier]
+		bucket.Add(N)
 
 	var/list/order = in_cargo ? list(NPC_MULE_BEACON_PRIORITY_SCIENCE, NPC_MULE_BEACON_PRIORITY_ENGINEERING, NPC_MULE_BEACON_PRIORITY_CARGO, NPC_MULE_BEACON_PRIORITY_OTHER) : list(NPC_MULE_BEACON_PRIORITY_CARGO, NPC_MULE_BEACON_PRIORITY_SCIENCE, NPC_MULE_BEACON_PRIORITY_ENGINEERING, NPC_MULE_BEACON_PRIORITY_OTHER)
 	var/list/pool = null
