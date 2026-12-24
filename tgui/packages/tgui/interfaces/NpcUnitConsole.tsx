@@ -217,6 +217,7 @@ const UnitCard = (props: {
             onClick={() =>
               act('hold_fire', {
                 ref: unit.ref,
+                hold_fire: !unit.hold_fire,
               })
             }
           >

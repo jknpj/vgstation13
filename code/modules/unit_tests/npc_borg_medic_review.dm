@@ -1683,6 +1683,7 @@
 	var/machine_pass = FALSE
 	var/thinks = 30
 	for(var/fire = 1 to thinks)
+		npc_test_med_rested(J)
 		J.work()
 		if(J.state == MED_STATE_SLEEPER || J.state == MED_STATE_CRYO_ON || !isturf(H.loc))
 			machine_pass = TRUE
@@ -1771,9 +1772,14 @@
 	sent += "[channel]: [speech_orig.message]"
 
 /// Opens the scan and standby gates, so a fixture does not have to sleep through them.
+/// Stands in for the attack delay running out between two thinks.
+/proc/npc_test_med_rested(var/datum/npc_borg_job/medic/J)
+	J.body.attack_delayer.next_allowed = 0
+
 /proc/npc_test_med_think(var/datum/npc_borg_job/medic/J)
 	J.next_patient_scan = 0
 	J.standby_until = 0
+	npc_test_med_rested(J)
 	J.work()
 
 /// A critical patient with genetic damage only, in a ward with no machine: nothing the unit carries mends it.

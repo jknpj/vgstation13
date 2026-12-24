@@ -126,6 +126,7 @@
 	J.set_patient(H)
 	J.patient_scanned = TRUE
 	for(var/step = 1 to 12)
+		npc_test_med_rested(J)
 		J.work()
 
 	TEST_ASSERT_EQUAL(npc_med_find_bandagable_limb(H), null, "medic must bandage left arm brute wounds")
@@ -246,6 +247,7 @@
 	J.patient_scanned = TRUE
 	J.set_state(MED_STATE_IV)
 	for(var/step = 1 to 10)
+		npc_test_med_rested(J)
 		J.work()
 		if(IV.attached == H)
 			break

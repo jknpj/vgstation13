@@ -21,6 +21,14 @@
 	last_error_code = NPC_FAIL_GATE
 	return FALSE
 
+/// `ClickOn` drops a click made before the attack delay is over.
+/datum/npc_actor/proc/api_can_click()
+	if(!api_can_act())
+		return FALSE
+	if(body.attack_delayer.blocked())
+		return api_refuse("the unit is between attacks")
+	return TRUE
+
 /datum/npc_actor/proc/api_step(var/turf/T)
 	clear_walk_error()
 	if(!api_can_act() || !isturf(T))
@@ -56,7 +64,7 @@
 
 /// The tail of `ClickOn`: preattack, then attackby, then afterattack.
 /datum/npc_actor/proc/api_use(var/atom/target)
-	if(!api_can_act() || !target)
+	if(!api_can_click() || !target)
 		return FALSE
 	var/obj/item/I = body.get_active_hand()
 	if(!I)
@@ -73,21 +81,25 @@
 		I.afterattack(target, body, TRUE, null)
 	return TRUE
 
-/// A click on a distant tile with a gun in hand: `gun/afterattack` without proximity, which fires.
+/// A click on a distant tile with a gun in hand: `gun/afterattack` without proximity, which fires. TRUE when a shot left.
 /datum/npc_actor/proc/api_fire(var/obj/item/weapon/gun/G, var/atom/target)
 	clear_walk_error()
-	if(!api_can_act() || !G || !target)
+	if(!api_can_click() || !G || !target)
 		return FALSE
 	if(get_dist(body, target) < NPC_KA_MIN_RANGE)
 		return api_refuse("[target] is too close to fire at")
+	if(!G.can_discharge())
+		return api_refuse("[G] is empty")
 	if(!npc_line_of_fire_clear(body, target))
 		return api_refuse("the line of fire to [target] is not clear")
 	if(!hold_module(G))
 		return FALSE
 	usr = body
 	body.face_atom(target)
+	var/fired_before = G.last_fired
 	G.afterattack(target, body, FALSE, null)
-	return TRUE
+	// `ready_to_fire` stamps the gun when the shot goes off.
+	return G.last_fired != fired_before
 
 /datum/npc_actor/proc/api_use_in_hand(var/obj/item/I)
 	if(!api_can_act() || !I)

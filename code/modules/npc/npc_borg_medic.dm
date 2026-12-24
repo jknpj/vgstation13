@@ -741,7 +741,9 @@
 		return
 
 	if(!patient_scanned)
+		// The analyzer is a click of its own: the hypospray waits for the next think.
 		diagnose_patient()
+		return
 
 	// Inaprovaline from the hypospray comes before the sleeper or anything else.
 	if(!patient.reagents || patient.reagents.get_reagent_amount(INAPROVALINE) < NPC_MED_HYPO_INAPROVALINE_TARGET)

@@ -32,6 +32,7 @@
 	var/retreating = FALSE
 	var/threat_last_seen = 0
 	var/mob/living/simple_animal/hostile/defend_target = null
+	var/mob/living/simple_animal/hostile/gave_ground_to = null
 	var/hold_fire = FALSE
 	var/tick_count = 0
 	var/think_count = 0
@@ -61,6 +62,7 @@
 	body = null
 	intent = null
 	defend_target = null
+	gave_ground_to = null
 	return ..()
 
 /datum/npc_borg_brain/proc/start()
@@ -135,40 +137,65 @@
 		if(!retreating)
 			log_game("[NPC_TRACE_PREFIX] threat: unit=[body.name] at=([body.x],[body.y],[body.z])")
 		threat_last_seen = world.time
+	if(gave_ground_to != defend_target)
+		gave_ground_to = null
 	var/recent = threat_last_seen && (world.time - threat_last_seen) <= NPC_THREAT_CLEAR_TICKS
 	retreating = low || recent
 	return retreating
 
 /datum/npc_borg_brain/proc/can_defend()
-	return !hold_fire && body.get_cell_charge_fraction() > NPC_DEFEND_CELL && actor.module_item(/obj/item/weapon/gun/energy/kinetic_accelerator)
+	if(hold_fire || body.get_cell_charge_fraction() <= NPC_DEFEND_CELL)
+		return FALSE
+	var/obj/item/weapon/gun/energy/kinetic_accelerator/KA = actor.module_item(/obj/item/weapon/gun/energy/kinetic_accelerator)
+	return KA && KA.can_discharge()
 
 /// FALSE when there is nothing to do about the mob this think, so the job goes on.
 /datum/npc_borg_brain/proc/do_defend()
 	var/mob/living/simple_animal/hostile/H = defend_target
 	var/close = get_dist(body, H) < NPC_KA_MIN_RANGE
-	if(!close && !npc_line_of_fire_clear(body, H))
-		return FALSE
-	actor.dig_cancel = TRUE
-	if(actor.walking)
-		actor.stop_walk()
 	if(actor.digging || actor.busy)
+		if(!close && !npc_line_of_fire_clear(body, H))
+			return FALSE
+		actor.dig_cancel = TRUE
 		return TRUE
 	if(!close)
-		return actor.api_fire(actor.module_item(/obj/item/weapon/gun/energy/kinetic_accelerator), H)
-	var/turf/away = npc_step_away_turf(body, H)
-	if(away)
-		return actor.api_step(away)
-	// Cornered: the drill is the last resort.
+		gave_ground_to = null
+		if(body.attack_delayer.blocked())
+			return TRUE
+		if(!actor.api_fire(actor.module_item(/obj/item/weapon/gun/energy/kinetic_accelerator), H))
+			return FALSE
+		if(actor.walking)
+			actor.stop_walk()
+		return TRUE
+	if(actor.walking)
+		actor.stop_walk()
+	// One step back to open the range: a mob that keeps up is fought where the unit stands.
+	if(gave_ground_to != H)
+		var/turf/away = npc_step_away_turf(body, H)
+		if(away && actor.api_step(away))
+			gave_ground_to = H
+			return TRUE
+	if(body.attack_delayer.blocked())
+		return TRUE
 	var/obj/item/weapon/pickaxe/drill = actor.module_item(/obj/item/weapon/pickaxe)
 	return drill && actor.hold_module(drill) && actor.api_use_with(drill, H)
 
-/datum/npc_borg_brain/proc/toggle_hold_fire()
+/datum/npc_borg_brain/proc/set_hold_fire(var/on)
 	var/refusal = control_refusal()
 	if(refusal)
 		return refusal
-	hold_fire = !hold_fire
-	log_game("[NPC_TRACE_PREFIX] unit [body.name] hold fire [hold_fire ? "on" : "off"]")
+	hold_fire = on
 	return null
+
+/// The job's turn. A spawned coroutine (a dig, a busy action) owns the body until it finishes,
+/// and the next decision waits for the attack delay, or the job would read a dropped click as a failure.
+/datum/npc_borg_brain/proc/carry_on()
+	if(actor.walking)
+		var/w1 = REALTIMEOFDAY
+		actor.step_path(NPC_STEPS_PER_TICK)
+		actor.last_walk_ms = (REALTIMEOFDAY - w1) * NPC_TICK_TO_MS
+	else if(!actor.digging && !actor.busy && !body.attack_delayer.blocked() && !(ticker && ticker.current_state != GAME_STATE_PLAYING))
+		think()
 
 /proc/npc_free_tile_near(var/turf/goal, var/atom/movable/mover, var/radius)
 	if(!goal)
@@ -344,24 +371,8 @@
 					// Retreat interrupts a job walk or dig: a hostile can arrive mid-action.
 					else if(should_retreat())
 						do_retreat()
-					else if(defend_target && do_defend())
-					{
-					}
-					else if(actor.walking)
-					{
-						var/w1 = REALTIMEOFDAY
-						actor.step_path(NPC_STEPS_PER_TICK)
-						actor.last_walk_ms = (REALTIMEOFDAY - w1) * NPC_TICK_TO_MS
-					}
-					else if(actor.digging || actor.busy)
-					{
-						// A spawned coroutine owns the body until it finishes.
-					}
-					else if(ticker && ticker.current_state != GAME_STATE_PLAYING)
-					{
-					}
-					else
-						think()
+					else if(!defend_target || !do_defend())
+						carry_on()
 				}
 			}
 		}

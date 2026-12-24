@@ -249,12 +249,13 @@ var/global/list/npc_console_icon_cache = list()
 			log_game("[NPC_TRACE_PREFIX] [key_name(user)] recalled [U.name] to dock via console.")
 			return TRUE
 		if("hold_fire")
-			var/err = U.npc_brain.toggle_hold_fire()
+			var/on = params["hold_fire"] ? TRUE : FALSE
+			var/err = U.npc_brain.set_hold_fire(on)
 			if(err)
 				set_notice(user, "Could not change the hold fire order of [U.name]: [err].", TRUE)
 				return FALSE
-			set_notice(user, "[U.name] [U.npc_brain.hold_fire ? "holds fire and only retreats" : "may defend itself"].", FALSE)
-			log_game("[NPC_TRACE_PREFIX] [key_name(user)] set hold fire [U.npc_brain.hold_fire ? "on" : "off"] for [U.name] via console.")
+			set_notice(user, "[U.name] [on ? "holds fire and only retreats" : "may defend itself"].", FALSE)
+			log_game("[NPC_TRACE_PREFIX] [key_name(user)] set hold fire [on ? "on" : "off"] for [U.name] via console.")
 			return TRUE
 	return FALSE
 
