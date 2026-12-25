@@ -21,8 +21,8 @@
 /obj/item/weapon/sticker/ribbon/on_stuck(mob/user)
 	if(stuck_to.sticker_ribbon && stuck_to.sticker_ribbon != src)
 		stuck_to.sticker_ribbon.destroy_while_stuck()
-	stuck_to.sticker_ribbon = src
 	stuck_to.set_labeled(ribbon_label)
+	stuck_to.sticker_ribbon = src
 
 /obj/item/weapon/sticker/ribbon/on_unstuck(atom/host)
 	if(host.sticker_ribbon != src)

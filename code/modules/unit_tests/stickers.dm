@@ -199,6 +199,18 @@
 	TEST_ASSERT_NULL(target.sticker_ribbon, "Relabeling a ribboned host did not clear the active ribbon reference.")
 	TEST_ASSERT_EQUAL(target.name, "crate (Spare Parts)", "Relabeling a ribboned host wiped the new label instead of applying it.")
 
+/datum/unit_test/stickers/ribbon_survives_matching_hand_label/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	var/obj/item/weapon/sticker/ribbon/first_place/ribbon = allocate(/obj/item/weapon/sticker/ribbon/first_place)
+	target.name = "crate"
+	target.set_labeled("1st Place")
+
+	ribbon.stick_to(target, null)
+
+	TEST_ASSERT(!QDELETED(ribbon), "A ribbon was destroyed while replacing a hand label with the same text.")
+	TEST_ASSERT_EQUAL(target.sticker_ribbon, ribbon, "A ribbon replacing a same-text hand label was not recorded as the active ribbon.")
+	TEST_ASSERT_EQUAL(target.name, "crate (1st Place)", "A ribbon replacing a same-text hand label left the wrong name.")
+
 /datum/unit_test/stickers/triage_one_tag_per_mob/start()
 	var/mob/living/carbon/human/subject = allocate(/mob/living/carbon/human)
 	var/obj/item/weapon/sticker/note/triage/first = allocate(/obj/item/weapon/sticker/note/triage)
