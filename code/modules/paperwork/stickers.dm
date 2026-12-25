@@ -306,6 +306,7 @@ var/global/stuck_sticker_count = 0
 /obj/item/weapon/storage/fancy/sticker_dispenser
 	name = "sticker dispenser"
 	icon = 'icons/obj/stickers.dmi'
+	inhand_states = list("left_hand" = 'icons/mob/in-hand/left/stickers.dmi', "right_hand" = 'icons/mob/in-hand/right/stickers.dmi')
 	w_type = RECYK_MISC
 	starting_materials = list(MAT_CARDBOARD = 50)
 	var/full_icon_state = "postit_pad"

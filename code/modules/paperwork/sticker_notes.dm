@@ -97,6 +97,7 @@
 	name = "sticky note pad"
 	desc = "A pad of blank sticky notes."
 	icon_state = "postit_pad"
+	item_state = "postit_pad"
 	full_icon_state = "postit_pad"
 	empty_icon_state = "postit_pad_empty"
 	storage_slots = 20

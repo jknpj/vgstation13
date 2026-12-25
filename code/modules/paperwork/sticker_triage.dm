@@ -7,7 +7,7 @@
 	name = "minor triage tag"
 	desc = "A tag for marking a patient's triage priority."
 	icon_state = "triage_minor"
-	stuck_scale = 0.6
+	stuck_scale = 0.4
 	var/triage_level = TRIAGE_MINOR
 
 /obj/item/weapon/sticker/note/triage/proc/set_level(new_level)
@@ -115,6 +115,8 @@
 	desc = "A tool that applies color-coded triage tags to patients. It carries an unlimited supply."
 	icon = 'icons/obj/stickers.dmi'
 	icon_state = "triage_tagger"
+	item_state = "triage_tagger"
+	inhand_states = list("left_hand" = 'icons/mob/in-hand/left/stickers.dmi', "right_hand" = 'icons/mob/in-hand/right/stickers.dmi')
 	w_class = W_CLASS_TINY
 	throwforce = 0
 	starting_materials = list(MAT_PLASTIC = 20)

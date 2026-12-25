@@ -68,6 +68,7 @@
 	name = "ribbon box"
 	desc = "A box of assorted award ribbons."
 	icon_state = "ribbon_box"
+	item_state = "ribbon_box"
 	full_icon_state = "ribbon_box"
 	empty_icon_state = "ribbon_box"
 	storage_slots = 12

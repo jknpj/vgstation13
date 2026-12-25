@@ -2,6 +2,7 @@
 	name = "sticker pack"
 	desc = "A pack of assorted decorative stickers."
 	icon_state = "sticker_pack"
+	item_state = "sticker_pack"
 	full_icon_state = "sticker_pack"
 	empty_icon_state = "sticker_pack_empty"
 	storage_slots = 10

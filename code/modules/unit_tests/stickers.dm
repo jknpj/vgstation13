@@ -575,7 +575,7 @@
 	var/obj/item/weapon/sticker/note/triage/tag = allocate(/obj/item/weapon/sticker/note/triage)
 
 	tag.stick_to(target, null)
-	TEST_ASSERT_EQUAL(tag.transform.a, 0.6, "A stuck triage tag was not drawn scaled down.")
+	TEST_ASSERT_EQUAL(tag.transform.a, 0.4, "A stuck triage tag was not drawn scaled down.")
 
 	tag.detach_from_host()
 	TEST_ASSERT_EQUAL(tag.transform.a, 1, "Detaching a triage tag did not reset its scale.")
