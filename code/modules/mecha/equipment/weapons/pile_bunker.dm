@@ -57,7 +57,6 @@
 	icon_state = projectiles ? initial(icon_state) : "[initial(icon_state)]_empty"
 	update_arm_button()
 
-/// Shows the bunker's state on its Arm button.
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/proc/update_arm_button()
 	for(var/spell/mech/pile_bunker/arm/S in extra_spells)
 		S.update_state()
@@ -121,8 +120,8 @@
 	if(!arming)
 		return
 	arming = FALSE
-	update_arm_button()
 	if(!chassis || chassis.occupant != pilot || pilot.stat != CONSCIOUS || projectiles <= 0 || !chassis.has_charge(MECHA_PILE_BUNKER_ARMED_DRAIN))
+		update_arm_button()
 		update_equip_info()
 		return
 	armed = TRUE
@@ -170,6 +169,9 @@
 	if(!armed)
 		occupant_message("<span class='warning'>[arming ? "The breech is still cycling." : "The bunker's breech is cold. Arm it first."]</span>", TRUE)
 		return
+	//Sheets or rods dropped by an earlier stake lie on the wall's tile; the stake goes through to the wall.
+	if(isitem(target) && iswall(target.loc) && can_strike(target.loc))
+		target = target.loc
 	if(!action_checks(target) || get_dist(chassis, target) != 1 || !chassis.Adjacent(target))
 		return
 	if(!can_strike(target))

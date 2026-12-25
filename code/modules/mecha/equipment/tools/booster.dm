@@ -109,7 +109,6 @@
 		return 0
 	return last_assault_thrust
 
-/// Redraws the fuel gauge on the boost buttons.
 /datum/mecha_booster/proc/update_fuel_gauge()
 	for(var/spell/mech/booster/S in holder?.extra_spells)
 		S.connected_button?.update_charge(TRUE)

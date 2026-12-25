@@ -2027,6 +2027,40 @@
 		TEST_FAIL("The second stake did not dismantle a reinforced wall down to a girder.")
 	M.occupant = null
 
+/datum/unit_test/mecha_pile_bunker_stakes_through_dropped_sheets/start()
+	var/turf/T = get_test_centre()
+	var/turf/E = get_step(T, EAST)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T)
+	var/obj/mecha/M = P.chassis
+	var/turf/simulated/wall/r_wall/R = E.ChangeTurf(/turf/simulated/wall/r_wall)
+	M.click_action(R, M.occupant)
+	var/obj/item/stack/sheet/plasteel/sheets = locate() in R
+	if(!sheets)
+		TEST_FAIL("The first stake on a reinforced wall dropped no plasteel on its tile.")
+		M.occupant = null
+		return
+	unit_test_pile_bunker_rearm(P)
+	M.click_action(sheets, M.occupant)
+	if(istype(get_step(T, EAST), /turf/simulated/wall) || !(locate(/obj/structure/girder/reinforced) in get_step(T, EAST)))
+		TEST_FAIL("A click on the sheets lying on the reinforced wall's tile did not stake the wall.")
+	if(QDELETED(sheets))
+		TEST_FAIL("A click on the sheets destroyed them instead of staking the wall.")
+	M.occupant = null
+
+/datum/unit_test/mecha_booster_tank_removal_leaves_canister/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/combat/gygax/M = allocate(/obj/mecha/combat/gygax, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	var/obj/item/weapon/tank/fuel = B.fuel_tank
+	if(!M.pry_equipment_part(fuel) || B.fuel_tank)
+		TEST_FAIL("The fuel tank did not come out of the booster.")
+	if(!M.internal_tank?.air_contents)
+		TEST_FAIL("Prying out the fuel tank left the exosuit's own air tank without any air.")
+	else
+		M.internal_tank.process()
+	qdel(fuel)
+
 /datum/unit_test/mecha_pile_bunker_blocked_by_border_window/start()
 	var/turf/T = get_test_centre()
 	var/turf/E = get_step(T, EAST)
