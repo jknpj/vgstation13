@@ -100,6 +100,26 @@
 	TEST_ASSERT(QDELETED(heart), "Splashing acetone did not destroy the first sticker.")
 	TEST_ASSERT(QDELETED(sun), "Splashing acetone did not destroy the second sticker.")
 
+/datum/unit_test/stickers/acetone_splash_on_stuck_items_themselves/start()
+	var/obj/structure/largecrate/target = allocate(/obj/structure/largecrate)
+	var/obj/item/weapon/paper/paper = allocate(/obj/item/weapon/paper)
+	var/obj/item/weapon/sticker/note/note = allocate(/obj/item/weapon/sticker/note)
+	var/obj/item/weapon/reagent_containers/glass/beaker/beaker = allocate(/obj/item/weapon/reagent_containers/glass/beaker)
+
+	paper.glue_act(1 SECONDS, GLUE_STATE_PERMA)
+	paper.stick_to(target, null)
+	note.stick_to(target, null)
+
+	beaker.reagents.add_reagent(ACETONE, 30)
+	splash_sub(beaker.reagents, paper, 10)
+	splash_sub(beaker.reagents, note, 10)
+
+	TEST_ASSERT_NULL(paper.stuck_to, "Splashing acetone on stuck paper did not free it.")
+	TEST_ASSERT(!QDELETED(paper), "Splashing acetone on stuck paper deleted it.")
+	TEST_ASSERT_EQUAL(paper.current_glue_state, GLUE_STATE_NONE, "Splashing acetone on stuck paper left its glue.")
+	TEST_ASSERT_EQUAL(get_turf(paper), get_turf(target), "Acetone-freed paper did not land on its host's turf.")
+	TEST_ASSERT(QDELETED(note), "Splashing acetone on a stuck note did not destroy it.")
+
 /datum/unit_test/stickers/note_write_length_limit/start()
 	var/obj/item/weapon/sticker/note/note = allocate(/obj/item/weapon/sticker/note)
 	var/long_text = ""

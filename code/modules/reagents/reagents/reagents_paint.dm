@@ -312,6 +312,13 @@
 		for(var/obj/item/weapon/S in O.stuck_stickers.Copy())
 			S.dissolve_while_stuck()
 
+	// Clickable stuck items (notes, glued paper) catch splashes aimed at their host.
+	if(istype(O, /obj/item/weapon))
+		var/obj/item/weapon/W = O
+		if(W.stuck_to)
+			W.dissolve_while_stuck()
+			return
+
 	if ("wet paint" in O.blood_DNA)
 		O.clean_blood()
 	O.color = ""
