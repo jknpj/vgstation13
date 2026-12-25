@@ -435,8 +435,6 @@
 /////// Messages and Log ///////
 ////////////////////////////////
 
-#define OCCUPANT_MESSAGE_INTERVAL 0.5 SECONDS
-
 /obj/mecha/proc/occupant_message(var/message, var/prevent_spam = FALSE)
 	if(!message)
 		return
@@ -451,8 +449,6 @@
 		return
 	to_chat(occupant, "[bicon(src)] [message]")
 	last_message = world.time
-
-#undef OCCUPANT_MESSAGE_INTERVAL
 
 /obj/mecha/proc/log_message(message as text,red=null)
 	log.len++

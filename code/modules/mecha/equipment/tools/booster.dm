@@ -212,8 +212,9 @@
 		return
 	var/turf/next = get_step(boost_chassis, boost_dir)
 	for(var/mob/living/L in next)
-		if(L.density)
-			boost_chassis.ram_mob(L, round(mix(MECHA_BOOST_RAM_MIN_DAMAGE, MECHA_BOOST_RAM_MAX_DAMAGE, burn_thrust), 1))
+		if(L.density && boost_chassis.Adjacent(L))
+			if(assault_exhaust)
+				boost_chassis.ram_mob(L, round(mix(MECHA_BOOST_RAM_MIN_DAMAGE, MECHA_BOOST_RAM_MAX_DAMAGE, burn_thrust), 1))
 			hit(L)
 			return
 	var/old_dir = boost_chassis.dir
@@ -232,11 +233,19 @@
 
 /// What stops a step into the turf: the turf itself, or the first dense thing on it.
 /datum/mecha_booster/proc/get_blocker(turf/next)
+	if(!next)
+		return
+	for(var/obj/O in get_turf(boost_chassis))
+		if(O.density && (O.flow_flags & ON_BORDER) && O.dir == boost_dir)
+			return O
 	if(next.density)
 		return next
-	for(var/atom/movable/A in next)
-		if(A.density)
-			return A
+	for(var/obj/O in next)
+		if(O.density && (!(O.flow_flags & ON_BORDER) || O.dir == opposite_dirs[boost_dir]))
+			return O
+	for(var/mob/living/L in next)
+		if(L.density)
+			return L
 
 /// Ends the boost against target, and lets the chassis' equipment react to it.
 /datum/mecha_booster/proc/hit(atom/target)
@@ -270,9 +279,14 @@
 			M.pr_inertial_movement.start(list(M, boost_dir))
 
 /spell/mech/booster
+	still_recharging_msg = "<span class='notice'>The thrusters are still cooling.</span>"
 	var/datum/mecha_booster/booster
 	/// Thrust of the last burn, null before the first.
 	var/last_thrust
+
+/// Unlike other modules, a boost's cooldown is its own, so it is enforced here.
+/spell/mech/booster/check_charge(skipcharge, mob/user)
+	return ..(FALSE, user)
 
 /spell/mech/booster/New(obj/mecha/M, obj/item/mecha_parts/mecha_equipment/ME, datum/mecha_booster/B)
 	booster = B
@@ -368,6 +382,14 @@
 			return
 	occupant_message("No boosters installed.", TRUE)
 
+/// Bolts a tank into the fitted booster. FALSE if there is none.
+/obj/mecha/proc/load_fuel_tank(obj/item/weapon/tank/T, mob/user)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = get_equipment(/obj/item/mecha_parts/mecha_equipment/booster)
+	if(!B)
+		return FALSE
+	B.load_tank(T, user)
+	return TRUE
+
 /// Shows the boost verbs only while a booster module is fitted.
 /obj/mecha/proc/update_boost_verbs()
 	if(get_equipment(/obj/item/mecha_parts/mecha_equipment/booster))
@@ -395,6 +417,7 @@
 	..()
 
 /obj/item/mecha_parts/mecha_equipment/booster/Destroy()
+	var/obj/mecha/M = chassis
 	if(fuel_tank)
 		var/turf/T = get_turf(src)
 		if(T)
@@ -403,6 +426,12 @@
 			QDEL_NULL(fuel_tank)
 	QDEL_NULL(booster)
 	..()
+	M?.update_boost_verbs()
+
+/obj/item/mecha_parts/mecha_equipment/booster/detach(atom/moveto = null)
+	var/obj/mecha/M = chassis
+	..()
+	M?.update_boost_verbs()
 
 /obj/item/mecha_parts/mecha_equipment/booster/Exited(atom/movable/Obj, atom/newloc)
 	..()
@@ -417,9 +446,8 @@
 	return ..()
 
 /obj/item/mecha_parts/mecha_equipment/booster/attach(obj/mecha/M)
-	..()
 	extra_spells = list(new /spell/mech/booster/quick(M, src, booster), new /spell/mech/booster/assault(M, src, booster))
-	M.refresh_spells()
+	..()
 	M.update_boost_verbs()
 
 /obj/item/mecha_parts/mecha_equipment/booster/proc/load_tank(obj/item/weapon/tank/T, mob/user)
@@ -439,7 +467,7 @@
 /obj/item/mecha_parts/mecha_equipment/booster/on_part_pried(obj/part)
 	log_message("Fuel tank removed.")
 
-/obj/item/mecha_parts/mecha_equipment/booster/on_mech_domove(direction)
+/obj/item/mecha_parts/mecha_equipment/booster/intercept_domove(direction)
 	return booster.try_quick(direction)
 
 /obj/item/mecha_parts/mecha_equipment/booster/attackby(obj/item/W, mob/user)

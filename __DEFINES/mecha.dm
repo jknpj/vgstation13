@@ -116,6 +116,9 @@
 #define MECHA_PILE_BUNKER_THROW_MAX 2
 /// Deciseconds after an Assault Boost ends in which a strike still carries its momentum.
 #define MECHA_PILE_BUNKER_COMBO_WINDOW (1 SECONDS)
+
+/// Spam-guarded occupant messages are dropped inside this window of the last one.
+#define OCCUPANT_MESSAGE_INTERVAL (0.5 SECONDS)
 /// Extra damage fraction at full thrust for a strike inside the combo window.
 #define MECHA_PILE_BUNKER_COMBO_BONUS 0.5
 /// Deciseconds the strike effect lingers on the target tile.

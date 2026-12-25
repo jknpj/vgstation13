@@ -30,9 +30,8 @@
 	..()
 
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/attach(obj/mecha/M)
-	..()
 	extra_spells = list(new /spell/mech/pile_bunker/arm(M, src))
-	M.refresh_spells()
+	..()
 
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/detach(atom/moveto = null)
 	disarm(TRUE)
@@ -88,8 +87,10 @@
 
 /// The click or the arming that finds no stake to use.
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/proc/empty_click()
+	if(world.time - chassis.last_message <= OCCUPANT_MESSAGE_INTERVAL)
+		return
 	playsound(chassis, 'sound/mecha/pilebunker_empty.ogg', 50, 1)
-	occupant_message("<span class='warning'>The magazine is empty.</span>", TRUE)
+	occupant_message("<span class='warning'>The magazine is empty.</span>")
 
 /// Arms the bunker, or disarms it if it is armed or arming.
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/proc/toggle_arm()
@@ -133,7 +134,7 @@
 	update_arm_button()
 
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/proc/finish_arming(mob/living/pilot, id)
-	if(!arming || (!isnull(id) && id != arming_id))
+	if(!arming || id != arming_id)
 		return
 	arming = FALSE
 	if(!chassis || chassis.occupant != pilot || pilot.stat != CONSCIOUS || projectiles <= 0 || !chassis.has_charge(MECHA_PILE_BUNKER_ARMED_DRAIN))
@@ -167,7 +168,10 @@
 		return FALSE
 	if(istype(target, /turf/simulated/wall/invulnerable))
 		return FALSE
-	if(isliving(target) || istype(target, /obj/mecha) || istype(target, /turf/simulated/wall))
+	if(istype(target, /turf/simulated/wall))
+		var/turf/simulated/wall/W = target
+		return W.can_dismantle()
+	if(isliving(target) || istype(target, /obj/mecha))
 		return TRUE
 	if(isobj(target))
 		var/obj/O = target
@@ -197,7 +201,7 @@
 
 /// An Assault Boost that ends against something drives the stake into it, if the bunker is armed.
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/on_boost_impact(atom/target, thrust, assault)
-	if(assault && armed)
+	if(assault && armed && chassis.occupant)
 		action(target)
 
 /// The thrust of an Assault Boost that has only just ended, 0 if none.
@@ -280,12 +284,7 @@
 		var/obj/structure/closet/statue/S = O
 		S.health -= damage
 		if(S.health <= 0)
-			if(locate(/mob) in S)
-				for(var/mob/M in S)
-					S.shatter(M)
-			else //Nobody left inside to shatter, so it just crumbles.
-				S.dump_contents()
-				qdel(S)
+			S.shatter(locate(/mob) in S)
 	else if(istype(O, /obj/structure/closet))
 		var/obj/structure/closet/C = O
 		C.health -= damage

@@ -1570,6 +1570,112 @@
 		TEST_FAIL("Arming the Quick Boost started a cooldown.")
 	M.occupant = null
 
+/datum/unit_test/mecha_assault_boost_cooldown_is_enforced/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human, T)
+	M.occupant = H
+	M.dir = EAST
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	M.refresh_spells()
+	var/spell/mech/booster/assault/S = locate() in B.extra_spells
+	S.perform(H)
+	B.booster.end_boost()
+	M.forceMove(T)
+	var/fuel = B.booster.get_fuel().total_moles()
+	S.perform(H)
+	if(M.loc != T || M.active_boost || B.booster.get_fuel().total_moles() != fuel)
+		TEST_FAIL("The Assault Boost button fired again during its cooldown.")
+	usr = H
+	M.assault_boost()
+	usr = null
+	if(M.loc != T || M.active_boost || B.booster.get_fuel().total_moles() != fuel)
+		TEST_FAIL("The Assault Boost verb fired again during its cooldown.")
+	S.charge_counter = S.charge_cooldown_max
+	S.perform(H)
+	if(M.loc == T)
+		TEST_FAIL("The Assault Boost did not fire again once its cooldown was over.")
+	B.booster.end_boost()
+	M.occupant = null
+
+/datum/unit_test/mecha_quick_boost_cooldown_is_enforced/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human, T)
+	M.occupant = H
+	M.dir = EAST
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	M.refresh_spells()
+	var/spell/mech/booster/quick/S = locate() in B.extra_spells
+	S.perform(H)
+	M.domove(EAST)
+	B.booster.end_boost()
+	M.forceMove(T)
+	S.perform(H)
+	if(B.booster.quick_armed_until)
+		TEST_FAIL("The Quick Boost armed during its cooldown.")
+	usr = H
+	M.quick_boost()
+	usr = null
+	if(B.booster.quick_armed_until)
+		TEST_FAIL("The Quick Boost verb armed during its cooldown.")
+	S.charge_counter = S.charge_cooldown_max
+	S.perform(H)
+	if(!B.booster.quick_armed_until)
+		TEST_FAIL("The Quick Boost did not arm once its cooldown was over.")
+	M.occupant = null
+
+/datum/unit_test/mecha_quick_boost_does_not_ram/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human, get_step(T, EAST))
+	M.dir = EAST
+	B.booster.arm_quick()
+	M.domove(EAST)
+	B.booster.end_boost()
+	if(H.getBruteLoss() || H.knockdown || H.stunned)
+		TEST_FAIL("A Quick Boost hurt or floored the mob in its way (brute [H.getBruteLoss()]).")
+	M.occupant = null
+
+/datum/unit_test/mecha_assault_boost_stopped_by_border_window/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	var/turf/E = get_step(T, EAST)
+	var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human, E)
+	var/obj/structure/window/reinforced/W = allocate(/obj/structure/window/reinforced, E)
+	W.dir = WEST
+	M.dir = EAST
+	B.booster.assault()
+	B.booster.end_boost()
+	if(H.getBruteLoss())
+		TEST_FAIL("An Assault Boost rammed a mob through a window on the shared edge ([H.getBruteLoss()] brute).")
+	M.forceMove(T)
+	M.occupant = null
+
+/datum/unit_test/mecha_quick_boost_beats_earlier_jetpack/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/jetpack/J = allocate(/obj/item/mecha_parts/mecha_equipment/jetpack, M)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	J.set_active(TRUE)
+	M.dir = EAST
+	B.booster.arm_quick()
+	M.domove(EAST)
+	if(M.active_boost != B.booster)
+		TEST_FAIL("A jetpack fitted before the booster swallowed the armed Quick Boost.")
+	B.booster.end_boost()
+	M.occupant = null
+
 /datum/unit_test/mecha_booster_spell_destroy_ends_cooldown/start()
 	var/turf/T = get_test_centre()
 	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
@@ -1829,15 +1935,11 @@
 		B.booster.hide_exhaust(I)
 	M.occupant = null
 
-/// Fires a boost into a human standing in its path and returns the brute damage the ram did.
-/datum/unit_test/proc/unit_test_mecha_ram(obj/mecha/M, obj/item/mecha_parts/mecha_equipment/booster/B, turf/T, quick = FALSE)
+/// Fires an Assault Boost into a human standing in its path and returns the brute damage the ram did.
+/datum/unit_test/proc/unit_test_mecha_ram(obj/mecha/M, obj/item/mecha_parts/mecha_equipment/booster/B, turf/T)
 	var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human, get_step(T, EAST))
 	M.dir = EAST
-	if(quick)
-		B.booster.arm_quick()
-		M.domove(EAST)
-	else
-		B.booster.assault()
+	B.booster.assault()
 	B.booster.end_boost()
 	M.forceMove(T)
 	return H.getBruteLoss()
@@ -1851,10 +1953,6 @@
 	var/damage = unit_test_mecha_ram(M, B, T)
 	if(abs(damage - MECHA_BOOST_RAM_MAX_DAMAGE) > 0.01)
 		TEST_FAIL("An Assault Boost at full thrust rammed for [damage] brute instead of [MECHA_BOOST_RAM_MAX_DAMAGE].")
-	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
-	damage = unit_test_mecha_ram(M, B, T, TRUE)
-	if(abs(damage - MECHA_BOOST_RAM_MAX_DAMAGE) > 0.01)
-		TEST_FAIL("A Quick Boost at full thrust rammed for [damage] brute instead of [MECHA_BOOST_RAM_MAX_DAMAGE].")
 	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA * 0.5, 0.5)
 	damage = unit_test_mecha_ram(M, B, T)
 	var/expected = round(mix(MECHA_BOOST_RAM_MIN_DAMAGE, MECHA_BOOST_RAM_MAX_DAMAGE, 0.254), 1)
@@ -1870,7 +1968,7 @@
 	M.dir = EAST
 	if(armed)
 		P.arm()
-		P.finish_arming(M.occupant)
+		P.finish_arming(M.occupant, P.arming_id)
 	return P
 
 /// Ends the bunker's cooldown and arms it again, as if the pilot had waited and re-armed.
@@ -1878,7 +1976,7 @@
 	P.chassis.equipment_cooldowns.Cut()
 	P.set_ready_state(TRUE)
 	P.arm()
-	P.finish_arming(P.chassis.occupant)
+	P.finish_arming(P.chassis.occupant, P.arming_id)
 
 /datum/unit_test/mecha_pile_bunker_combat_only/start()
 	var/turf/T = get_test_centre()
@@ -1901,7 +1999,7 @@
 	S.cast(list(pilot), pilot)
 	if(!P.arming || P.armed)
 		TEST_FAIL("Pressing Arm did not start the wind-up without arming at once (arming [P.arming], armed [P.armed]).")
-	P.finish_arming(pilot)
+	P.finish_arming(pilot, P.arming_id)
 	if(P.arming || !P.armed || !P.pr_pile_bunker.active())
 		TEST_FAIL("Finishing the wind-up left the bunker arming [P.arming], armed [P.armed], drain loop [P.pr_pile_bunker.active()].")
 	if(P.chassis.selected != P)
@@ -1917,7 +2015,7 @@
 	var/mob/living/pilot = P.chassis.occupant
 	P.arm()
 	P.chassis.occupant = null
-	P.finish_arming(pilot)
+	P.finish_arming(pilot, P.arming_id)
 	if(P.armed)
 		TEST_FAIL("The bunker armed after the pilot had gone.")
 
@@ -2136,9 +2234,24 @@
 	var/obj/structure/closet/crate/secure/loot/L = allocate(/obj/structure/closet/crate/secure/loot, E)
 	var/health_before = L.health
 	M.click_action(L, M.occupant)
-	//Taking the closet damage route would wear its health down and never roll the anti-tamper bomb; the drill route does neither.
+	if(P.projectiles != MECHA_PILE_BUNKER_MAGAZINE - 1)
+		TEST_FAIL("A stake on an abandoned crate was not spent ([P.projectiles] left).")
+	//The drill route either sets the anti-tamper bomb off (30%) or leaves the crate untouched. The closet route would wear its health down.
 	if(!QDELETED(L) && (L.health != health_before || L.broken))
 		TEST_FAIL("A stake on an abandoned crate took the plain closet route (health [L.health] of [health_before], broken [L.broken]) instead of the drill's trap roll.")
+	M.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_refuses_plain_shuttle_wall/start()
+	var/turf/T = get_test_centre()
+	var/turf/E = get_step(T, EAST)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T)
+	var/obj/mecha/M = P.chassis
+	var/old_type = E.type
+	E.ChangeTurf(/turf/simulated/wall/shuttle)
+	M.click_action(E, M.occupant)
+	if(P.projectiles != MECHA_PILE_BUNKER_MAGAZINE)
+		TEST_FAIL("A stake was spent on a shuttle wall that cannot be taken down.")
+	E.ChangeTurf(old_type)
 	M.occupant = null
 
 /datum/unit_test/mecha_pile_bunker_breaks_windoors/start()
@@ -2178,7 +2291,7 @@
 	pilot.stat = CONSCIOUS
 	P.arm()
 	pilot.stat = UNCONSCIOUS
-	P.finish_arming(pilot)
+	P.finish_arming(pilot, P.arming_id)
 	if(P.armed)
 		TEST_FAIL("The bunker armed under an unconscious pilot.")
 	pilot.stat = CONSCIOUS
@@ -2303,7 +2416,7 @@
 	M.click_action(first, M.occupant)
 	var/obj/structure/closet/second = allocate(/obj/structure/closet, E)
 	P.arming = TRUE
-	P.finish_arming(M.occupant)
+	P.finish_arming(M.occupant, P.arming_id)
 	if(!P.armed)
 		TEST_FAIL("Setting up the armed state during the cooldown failed.")
 	M.click_action(second, M.occupant)
@@ -2326,7 +2439,7 @@
 	if(B.booster.last_assault_end != world.time || B.booster.last_assault_thrust < 0.95)
 		TEST_FAIL("An Assault Boost ending left combo end [B.booster.last_assault_end] and thrust [B.booster.last_assault_thrust].")
 	P.arm()
-	P.finish_arming(M.occupant)
+	P.finish_arming(M.occupant, P.arming_id)
 	var/obj/mecha/combat/gygax/target = allocate(/obj/mecha/combat/gygax, E)
 	target.deflect_chance = 0
 	target.damage_absorption = list("brute" = 1)
@@ -2426,7 +2539,7 @@
 	unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_unarmed", "a fresh bunker")
 	P.arm()
 	unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_arming1", "the start of the wind-up")
-	P.finish_arming(M.occupant)
+	P.finish_arming(M.occupant, P.arming_id)
 	unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_armed", "an armed bunker")
 	P.disarm()
 	unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_unarmed", "a stood-down bunker")
@@ -2434,7 +2547,7 @@
 	P.disarm()
 	unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_unarmed", "a wind-up cancelled")
 	P.arm()
-	P.finish_arming(M.occupant)
+	P.finish_arming(M.occupant, P.arming_id)
 	P.projectiles = 1
 	var/obj/structure/grille/G = allocate(/obj/structure/grille, get_step(T, EAST))
 	M.click_action(G, M.occupant)

@@ -97,7 +97,6 @@
 		chassis.log_append_to_last("[src] is destroyed.",1)
 		purge_linked_spell()
 		chassis.refresh_spells()
-		chassis.update_boost_verbs()
 		if(istype(src, /obj/item/mecha_parts/mecha_equipment/weapon))
 			chassis.occupant << sound('sound/mecha/weapdestr.ogg',volume=50)
 		else
@@ -210,7 +209,6 @@
 	chassis.log_message("[src] removed from equipment.")
 	purge_linked_spell()
 	chassis.refresh_spells()
-	chassis.update_boost_verbs()
 	chassis = null
 	set_ready_state(1)
 	if(toggleable)
@@ -265,6 +263,10 @@
 	return FALSE
 
 /obj/item/mecha_parts/mecha_equipment/proc/on_mech_domove(direction)
+	return FALSE
+
+/// Takes the move before any module's on_mech_domove, whatever the order the modules were fitted in.
+/obj/item/mecha_parts/mecha_equipment/proc/intercept_domove(direction)
 	return FALSE
 
 /// The pilot has just left the chassis.

@@ -36,6 +36,9 @@
 	if(active_boost)
 		return FALSE
 	for(var/obj/item/mecha_parts/mecha_equipment/E in equipment)
+		if(E.intercept_domove(direction))
+			return TRUE
+	for(var/obj/item/mecha_parts/mecha_equipment/E in equipment)
 		if(E.on_mech_domove(direction))
 			return TRUE
 	return default_domove(direction)

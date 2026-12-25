@@ -431,6 +431,8 @@
 
 	var/icon/last_charged_icon
 	var/icon/gauge_icon
+	/// What gauge_icon shows, so an unchanged gauge is not redrawn.
+	var/gauge_state
 	/// The icon last drawn on the button, so a spell that changes its hud_state does not keep the old one.
 	var/last_spell_icon
 	var/channeling_image
@@ -507,18 +509,21 @@
 
 /// Draws the spell's gauge, if it has one, with the mech readout's gauge drawing.
 /obj/abstract/screen/spell/proc/update_gauge()
+	var/spell/mech/mech_spell = spell
+	var/obj/abstract/screen/movable/spell_master/mech/master = spellmaster
+	var/list/gauge = istype(mech_spell) && istype(master) ? mech_spell.get_button_gauge() : null
+	var/rows = gauge ? master.readout_fill_rows(100 * gauge[1]) : null
+	var/state = gauge ? "[rows]|[gauge[2]]" : null
+	if(gauge_icon && state == gauge_state)
+		return
 	if(gauge_icon)
 		overlays -= gauge_icon
 		gauge_icon = null
-	var/spell/mech/mech_spell = spell
-	var/obj/abstract/screen/movable/spell_master/mech/master = spellmaster
-	if(!istype(mech_spell) || !istype(master))
-		return
-	var/list/gauge = mech_spell.get_button_gauge()
+	gauge_state = state
 	if(!gauge)
 		return
 	gauge_icon = icon(MECH_READOUT_CANVAS_ICON, MECH_READOUT_CANVAS_STATE)
-	master.draw_readout_gauge(gauge_icon, MECH_READOUT_CELL_PLATE_X, master.readout_fill_rows(100 * gauge[1]), gauge[2])
+	master.draw_readout_gauge(gauge_icon, MECH_READOUT_CELL_PLATE_X, rows, gauge[2])
 	overlays += gauge_icon
 
 /obj/abstract/screen/spell/Click(location, control, params)
