@@ -26,12 +26,13 @@
 	detach_from_host()
 	return ..()
 
-// Empty hooks for subtypes (the bug, the ribbon) that need to react to being stuck or unstuck, instead
-// of overriding stick_to()/detach_from_host() wholesale themselves.
-/obj/item/weapon/sticker/proc/on_stuck()
+// Hooks for subtypes (the bug, the ribbon) that need to react to being stuck or unstuck, so every
+// detach path (peel, destroy_while_stuck, host destroyed, ChangeTurf, qdel) runs the same cleanup
+// through detach_from_host() instead of each subtype overriding stick_to()/detach_from_host() itself.
+/obj/item/weapon/sticker/proc/on_stuck(mob/user)
 	return
 
-/obj/item/weapon/sticker/proc/on_unstuck()
+/obj/item/weapon/sticker/proc/on_unstuck(atom/host)
 	return
 
 // Stuck stickers live in nullspace (loc = null), shown via an overlay or vis_contents on stuck_to instead
@@ -46,11 +47,18 @@
 	if(stuck_overlay)
 		host.overlays -= stuck_overlay
 		stuck_overlay = null
-	host:vis_contents -= src
+	// vis_contents is only declared on /atom/movable and /turf, not on their common /atom ancestor
+	// that stuck_to/host are typed as, so a plain typed access needs the branch instead of "."
+	if(ismovable(host))
+		var/atom/movable/AM = host
+		AM.vis_contents -= src
+	else if(isturf(host))
+		var/turf/T = host
+		T.vis_contents -= src
 	host.sticker_loses_keep_together(src)
 	LAZYREMOVE(host.stuck_stickers, src)
 	host.unregister_event(/event/destroyed, src, nameof(src::on_host_destroyed()))
-	on_unstuck()
+	on_unstuck(host)
 
 /obj/item/weapon/sticker/proc/on_host_destroyed(atom/thing)
 	qdel(src)
@@ -101,7 +109,6 @@
 		return
 	stick_to(target, user, click_parameters)
 
-// Returns a short description of why target can't be stuck on, or null if it's a valid target.
 /obj/item/weapon/sticker/proc/get_stick_refusal(atom/target, mob/user)
 	if(!target || isarea(target))
 		return "that"
@@ -137,6 +144,7 @@
 	playsound(target, 'sound/items/poster_being_created.ogg', 25, 1)
 	announce_stick(target, user)
 	log_stick(target, user)
+	on_stuck(user)
 
 // Plain stickers stay invisible, inert markers in nullspace; the art is an inset-clipped overlay on
 // stuck_to, with mouse_opacity 0 so clicks pass through to stuck_to instead of hitting the sticker.

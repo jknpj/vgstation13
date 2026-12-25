@@ -31,20 +31,16 @@
 	if(!isliving(target) && !isobj(target))
 		return "anything but a living creature or an object"
 
-/obj/item/weapon/sticker/ribbon/stick_to(atom/target, mob/user, click_parameters)
-	..()
-	if(!stuck_to)
-		return
+/obj/item/weapon/sticker/ribbon/on_stuck(mob/user)
 	if(stuck_to.sticker_ribbon && stuck_to.sticker_ribbon != src)
 		stuck_to.sticker_ribbon.destroy_while_stuck()
 	stuck_to.sticker_ribbon = src
 	stuck_to.set_sticker_name_prefix(prefix)
 
-/obj/item/weapon/sticker/ribbon/Destroy()
-	if(stuck_to && stuck_to.sticker_ribbon == src)
-		stuck_to.clear_sticker_name_prefix()
-		stuck_to.sticker_ribbon = null
-	return ..()
+/obj/item/weapon/sticker/ribbon/on_unstuck(atom/host)
+	if(host.sticker_ribbon == src)
+		host.clear_sticker_name_prefix()
+		host.sticker_ribbon = null
 
 /obj/item/weapon/sticker/ribbon/first_place
 	name = "1st place ribbon"
