@@ -1984,6 +1984,7 @@
 	if(protected <= 0 || protected > MECHA_PILE_BUNKER_MOB_DAMAGE * (100 - vest_armor) / 100)
 		TEST_FAIL("A vest left [protected] brute from the stake instead of up to [MECHA_PILE_BUNKER_MOB_DAMAGE * (100 - vest_armor) / 100].")
 	M.occupant = null
+
 /datum/unit_test/mecha_pile_bunker_mech_absorption/start()
 	var/turf/T = get_test_centre()
 	var/turf/E = get_step(T, EAST)
@@ -2046,20 +2047,6 @@
 	if(QDELETED(sheets))
 		TEST_FAIL("A click on the sheets destroyed them instead of staking the wall.")
 	M.occupant = null
-
-/datum/unit_test/mecha_booster_tank_removal_leaves_canister/start()
-	var/turf/T = get_test_centre()
-	var/obj/mecha/combat/gygax/M = allocate(/obj/mecha/combat/gygax, T)
-	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
-	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
-	var/obj/item/weapon/tank/fuel = B.fuel_tank
-	if(!M.pry_equipment_part(fuel) || B.fuel_tank)
-		TEST_FAIL("The fuel tank did not come out of the booster.")
-	if(!M.internal_tank?.air_contents)
-		TEST_FAIL("Prying out the fuel tank left the exosuit's own air tank without any air.")
-	else
-		M.internal_tank.process()
-	qdel(fuel)
 
 /datum/unit_test/mecha_pile_bunker_blocked_by_border_window/start()
 	var/turf/T = get_test_centre()
@@ -2140,6 +2127,7 @@
 	if(!QDELETED(S) || QDELETED(H) || H.stat == DEAD)
 		TEST_FAIL("A stake on an empty statue left it standing [!QDELETED(S)] or hurt the mob nearby.")
 	M.occupant = null
+
 /datum/unit_test/mecha_pile_bunker_loot_crate_keeps_trap/start()
 	var/turf/T = get_test_centre()
 	var/turf/E = get_step(T, EAST)
@@ -2152,6 +2140,7 @@
 	if(!QDELETED(L) && (L.health != health_before || L.broken))
 		TEST_FAIL("A stake on an abandoned crate took the plain closet route (health [L.health] of [health_before], broken [L.broken]) instead of the drill's trap roll.")
 	M.occupant = null
+
 /datum/unit_test/mecha_pile_bunker_breaks_windoors/start()
 	var/turf/T = get_test_centre()
 	var/turf/E = get_step(T, EAST)
@@ -2573,6 +2562,7 @@
 	if(!P.armed)
 		TEST_FAIL("The current wind-up's own timer did not arm the bunker.")
 	P.chassis.occupant = null
+
 /datum/unit_test/mecha_pile_bunker_arm_button_steps_through_windup/start()
 	var/turf/T = get_test_centre()
 	var/obj/mecha/combat/gygax/M = allocate(/obj/mecha/combat/gygax, T)

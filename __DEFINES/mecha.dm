@@ -101,7 +101,7 @@
 #define MECHA_PILE_BUNKER_ARM_FRAME_STARTS list(0, 0.1 SECONDS, 0.3 SECONDS, 0.5 SECONDS)
 /// Deciseconds between strikes. The bunker disarms after each.
 #define MECHA_PILE_BUNKER_COOLDOWN (3 SECONDS)
-/// Cell charge units drawn each second while armed, a bit over a walking step's worth every few steps.
+/// Cell charge units drawn each second while armed.
 #define MECHA_PILE_BUNKER_ARMED_DRAIN 15
 /// Brute damage to a mob, before armour.
 #define MECHA_PILE_BUNKER_MOB_DAMAGE 45
