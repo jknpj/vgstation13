@@ -55,27 +55,31 @@ var/global/list/bug_sticker_disguises
 	. = ..()
 	QDEL_NULL(internal_radio)
 
-// Talking into the radio's Hear()/talk_into() pipeline needs it to sit on a real turf (get_turf(),
-// used throughout radio.dm, can't resolve through this sticker's own nullspace loc), so the radio is
-// kept on stuck_to's turf directly instead of nested inside the sticker, and re-synced on every move.
+// The radio needs a real turf for Hear()/talk_into() (get_turf() can't resolve through the sticker's
+// nullspace loc), so it's kept anchored on stuck_to's turf and resynced periodically.
 /obj/item/weapon/sticker/bug/on_stuck(mob/user)
 	active_bug_stickers += src
+	internal_radio.anchored = TRUE
 	internal_radio.invisibility = INVISIBILITY_MAXIMUM
 	internal_radio.mouse_opacity = 0
 	internal_radio.forceMove(get_turf(stuck_to))
-	if(!isturf(stuck_to))
-		stuck_to.register_event(/event/moved, src, nameof(src::on_host_moved()))
+	processing_objects += src
 	update_radio_power()
 	if(user)
 		log_game("[key_name(user)] placed \a [src] on [describe_bug_location(stuck_to)], broadcasting on [format_frequency(internal_radio.frequency)].")
 
-/obj/item/weapon/sticker/bug/proc/on_host_moved(atom/movable/mover)
-	internal_radio.forceMove(get_turf(mover))
+// /event/moved never fires on stuck_to for a mob riding inside a container (buckled seat, closet, ...)
+// when the container itself moves, so a periodic resync is the only reliable way to track it.
+/obj/item/weapon/sticker/bug/process()
+	if(!stuck_to)
+		return
+	var/turf/T = get_turf(stuck_to)
+	if(T && internal_radio.loc != T)
+		internal_radio.forceMove(T)
 
 /obj/item/weapon/sticker/bug/on_unstuck(atom/host)
 	active_bug_stickers -= src
-	if(!isturf(host))
-		host.unregister_event(/event/moved, src, nameof(src::on_host_moved()))
+	processing_objects -= src
 	update_radio_power()
 
 /obj/item/weapon/sticker/bug/proc/can_set_frequency()

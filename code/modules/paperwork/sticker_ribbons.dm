@@ -1,7 +1,4 @@
-// vg has no existing name-prefix system (only the label suffix in handlabeler.dm), so this is a small,
-// self-contained one. It lives on /atom (like labeled) rather than /mob/living, since a ribbon can stick
-// to a plain object too; a prefix and a label suffix don't collide since one is glued to the front of
-// name and the other to the back.
+// Small self-contained name-prefix system (vg only has handlabeler.dm's suffix); lives on /atom since a ribbon can stick to a plain object too.
 /atom/var/sticker_name_prefix = ""
 /atom/var/obj/item/weapon/sticker/ribbon/sticker_ribbon
 
@@ -11,8 +8,7 @@
 	if(prefix)
 		name = "[prefix][name]"
 
-// Only strips a leading match, the same way remove_label() cuts its suffix back out in handlabeler.dm,
-// so this can't eat a copy of the prefix text that happens to also appear elsewhere in the name.
+// Only strips a leading match, like remove_label()'s suffix cut in handlabeler.dm, so it can't eat a copy elsewhere in the name.
 /atom/proc/clear_sticker_name_prefix()
 	if(sticker_name_prefix && findtextEx(name, sticker_name_prefix) == 1)
 		name = copytext(name, length(sticker_name_prefix) + 1)

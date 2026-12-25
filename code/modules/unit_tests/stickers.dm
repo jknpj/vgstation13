@@ -4,17 +4,23 @@
 /datum/unit_test/stickers/sticks_to_obj/start()
 	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
 	var/obj/item/weapon/sticker/decorative/heart/sticker = allocate(/obj/item/weapon/sticker/decorative/heart)
-	var/overlay_count_before = target.overlays.len
 
 	sticker.stick_to(target, null)
 
 	TEST_ASSERT_EQUAL(sticker.stuck_to, target, "Sticking a decorative sticker onto an obj did not record stuck_to.")
 	TEST_ASSERT_NULL(sticker.loc, "A stuck decorative sticker was not moved into nullspace.")
 	TEST_ASSERT(target.stuck_stickers && (sticker in target.stuck_stickers), "Sticking a decorative sticker onto an obj did not register it with the target.")
-	TEST_ASSERT_NOTNULL(sticker.stuck_overlay, "Sticking a decorative sticker onto an obj did not keep a reference to its overlay.")
-	TEST_ASSERT_EQUAL(target.overlays.len, overlay_count_before + 1, "Sticking a decorative sticker onto an obj did not add an overlay to the obj.")
-	TEST_ASSERT_EQUAL(sticker.invisibility, INVISIBILITY_MAXIMUM, "A stuck decorative sticker was not made invisible.")
+	TEST_ASSERT(sticker in target.vis_contents, "Sticking a decorative sticker onto an obj did not add it to the obj's vis_contents.")
 	TEST_ASSERT_EQUAL(sticker.mouse_opacity, 0, "A stuck decorative sticker could still be clicked directly instead of passing clicks through to its host.")
+
+/datum/unit_test/stickers/survives_host_update_icon/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	var/obj/item/weapon/sticker/decorative/heart/sticker = allocate(/obj/item/weapon/sticker/decorative/heart)
+
+	sticker.stick_to(target, null)
+	target.update_icon()
+
+	TEST_ASSERT(sticker in target.vis_contents, "A sticker's host calling update_icon() removed it from vis_contents.")
 
 /datum/unit_test/stickers/held_hand_sticking_empties_hand/start()
 	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
@@ -52,13 +58,12 @@
 	var/obj/item/weapon/reagent_containers/glass/beaker/bottle = allocate(/obj/item/weapon/reagent_containers/glass/beaker)
 
 	sticker.stick_to(target, null)
-	var/overlay_count_stuck = target.overlays.len
 
 	bottle.reagents.add_reagent(ACETONE, 10)
 	bottle.reagents.reaction(target, TOUCH)
 
 	TEST_ASSERT(QDELETED(sticker), "Acetone did not destroy a sticker stuck to an obj.")
-	TEST_ASSERT(target.overlays.len < overlay_count_stuck, "Acetone-dissolved sticker left its overlay behind on the obj.")
+	TEST_ASSERT(!(sticker in target.vis_contents), "Acetone-dissolved sticker left itself behind in the obj's vis_contents.")
 
 /datum/unit_test/stickers/note_write_length_limit/start()
 	var/obj/item/weapon/sticker/note/note = allocate(/obj/item/weapon/sticker/note)

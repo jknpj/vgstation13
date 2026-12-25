@@ -1,5 +1,4 @@
-// Stickers' own art is roughly 10-14px across inside the 32x32 icon, so clamp the clicked offset to this
-// much less than the full half-width: the art itself always stays inside the icon it's clicked onto.
+// Clamp the clicked offset so the ~10-14px sticker art stays inside the icon it's clicked onto.
 #define STICKER_ART_HALFSIZE 7
 
 #define STICKER_MAX_PER_HOST 8
@@ -19,7 +18,6 @@
 	w_type = RECYK_WOOD
 	attack_verb = list("flicks")
 	var/atom/stuck_to
-	var/image/stuck_overlay
 	var/stick_chance_on_throw = 50
 
 /obj/item/weapon/sticker/Destroy()
@@ -39,18 +37,16 @@
 		return
 	var/atom/host = stuck_to
 	stuck_to = null
-	if(stuck_overlay)
-		host.overlays -= stuck_overlay
-		stuck_overlay = null
-	if(ismovable(host))
-		var/atom/movable/AM = host
-		AM.vis_contents -= src
-	else if(isturf(host))
-		var/turf/T = host
-		T.vis_contents -= src
+	host.sticker_vis_remove(src)
 	host.sticker_loses_keep_together(src)
 	LAZYREMOVE(host.stuck_stickers, src)
 	host.unregister_event(/event/destroyed, src, nameof(src::on_host_destroyed()))
+	pixel_x = initial(pixel_x)
+	pixel_y = initial(pixel_y)
+	blend_mode = initial(blend_mode)
+	layer = initial(layer)
+	mouse_opacity = initial(mouse_opacity)
+	invisibility = initial(invisibility)
 	on_unstuck(host)
 
 /obj/item/weapon/sticker/proc/on_host_destroyed(atom/thing)
@@ -78,6 +74,22 @@
 	if(initial(appearance_flags) & KEEP_TOGETHER)
 		return
 	REMOVE_KEEP_TOGETHER(src, "sticker_\ref[S]")
+
+/atom/proc/sticker_vis_add(obj/item/weapon/sticker/S)
+	if(ismovable(src))
+		var/atom/movable/AM = src
+		AM.vis_contents += S
+	else if(isturf(src))
+		var/turf/T = src
+		T.vis_contents += S
+
+/atom/proc/sticker_vis_remove(obj/item/weapon/sticker/S)
+	if(ismovable(src))
+		var/atom/movable/AM = src
+		AM.vis_contents -= S
+	else if(isturf(src))
+		var/turf/T = src
+		T.vis_contents -= S
 
 /obj/item/weapon/sticker/preattack(atom/target, mob/user, proximity_flag, click_parameters)
 	if(istype(target, /obj/item/weapon/storage/fancy/sticker_dispenser))
@@ -135,18 +147,18 @@
 	log_stick(target, user)
 	on_stuck(user)
 
-// Plain stickers stay invisible, inert markers in nullspace; the art is an inset-clipped overlay on
-// stuck_to, with mouse_opacity 0 so clicks pass through to stuck_to instead of hitting the sticker.
+// Rendered through stuck_to's vis_contents, inset-clipped at the clicked pixel, rather than an overlay:
+// overlays get wiped by stuck_to's own update_icon() (closets, lockers, ...), vis_contents doesn't.
+// mouse_opacity 0 so clicks pass through to stuck_to instead of hitting the sticker itself.
 /obj/item/weapon/sticker/proc/attach_visual(px, py)
-	var/image/I = image(icon, stuck_to, icon_state)
-	I.pixel_x = px
-	I.pixel_y = py
-	I.blend_mode = BLEND_INSET_OVERLAY
-	stuck_overlay = I
-	stuck_to.overlays += I
+	pixel_x = px
+	pixel_y = py
+	blend_mode = BLEND_INSET_OVERLAY
+	vis_flags |= VIS_INHERIT_PLANE
+	layer = stuck_to.layer + 0.01
+	stuck_to.sticker_vis_add(src)
 	stuck_to.sticker_gains_keep_together(src)
 	mouse_opacity = 0
-	invisibility = INVISIBILITY_MAXIMUM
 
 /obj/item/weapon/sticker/proc/announce_stick(atom/target, mob/user)
 	if(!user)
@@ -164,8 +176,7 @@
 		return
 	add_logs(user, target, "stuck a sticker onto", object = name)
 
-// Thrown stickers have a chance to stick to whatever they hit. throw_impact can run more than once per
-// throw, so stuck_to (set only on a successful stick) guards against sticking twice.
+// throw_impact can run more than once per throw; stuck_to guards against sticking twice.
 /obj/item/weapon/sticker/throw_impact(atom/hit_atom, speed, mob/user)
 	. = ..()
 	if(QDELETED(src) || stuck_to)
@@ -176,7 +187,6 @@
 		return
 	stick_to(hit_atom, user)
 
-// Destructive removal: fire or acetone. Plain stickers can't be hand-peeled, so this always destroys them.
 /obj/item/weapon/sticker/proc/destroy_while_stuck()
 	if(!stuck_to)
 		return

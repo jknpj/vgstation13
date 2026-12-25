@@ -54,9 +54,7 @@
 	if(!isliving(target))
 		return "anything but a living creature"
 
-// A mob keeps at most one triage tag: sticking a second one onto an already-tagged mob just updates
-// the level of the tag it already has. Looked up through stuck_stickers, since triage tags are no
-// longer in target's contents (see stickers.dm).
+// A mob keeps at most one triage tag: a second one just updates the level of the existing tag (found via stuck_stickers).
 /obj/item/weapon/sticker/note/triage/stick_to(atom/target, mob/user, click_parameters)
 	var/obj/item/weapon/sticker/note/triage/existing
 	for(var/obj/item/weapon/sticker/note/triage/T in target.stuck_stickers)
@@ -130,8 +128,7 @@
 	selected_level_name = choice
 	to_chat(user, "<span class='notice'>You set \the [src] to mark patients as [choice].</span>")
 
-// Triage tagging is never a weapon attack, like stickers; but only hijack clicks on living targets,
-// so the tagger itself can still be dropped into bags or placed on tables normally.
+// Only hijack clicks on living targets; the tagger can still be dropped into bags or placed on tables normally.
 /obj/item/weapon/triage_tagger/preattack(atom/target, mob/user, proximity_flag, click_parameters)
 	if(!isliving(target))
 		return ..()

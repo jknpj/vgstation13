@@ -16,21 +16,10 @@
 		return "<span class='notice'>It reads: \"[html_decode(info)]\"</span>"
 	return "<span class='notice'>It's blank.</span>"
 
-// Notes are shown through vis_contents rather than an overlay so they stay clickable for writing,
-// stamping and peeling.
+// Notes stay clickable (for writing, stamping and peeling), unlike other stuck stickers.
 /obj/item/weapon/sticker/note/attach_visual(px, py)
-	pixel_x = px
-	pixel_y = py
-	blend_mode = BLEND_INSET_OVERLAY
-	vis_flags |= VIS_INHERIT_PLANE
-	layer = stuck_to.layer + 0.01
-	if(ismovable(stuck_to))
-		var/atom/movable/AM = stuck_to
-		AM.vis_contents += src
-	else if(isturf(stuck_to))
-		var/turf/T = stuck_to
-		T.vis_contents += src
-	stuck_to.sticker_gains_keep_together(src)
+	..()
+	mouse_opacity = initial(mouse_opacity)
 
 // A stuck note is in nullspace, so click range checks have to use its host instead.
 /obj/item/weapon/sticker/note/Adjacent(atom/neighbor, recurse = 1)
