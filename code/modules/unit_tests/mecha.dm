@@ -1373,6 +1373,8 @@
 		TEST_FAIL("Ramming a human did not report a knockdown.")
 	if(H.knockdown <= 0)
 		TEST_FAIL("The rammed human was not knocked down.")
+	if(abs(H.getBruteLoss() - 5) > 0.01)
+		TEST_FAIL("A plain ram did [H.getBruteLoss()] brute instead of 5.")
 
 /datum/unit_test/mecha_booster_spells_follow_module/start()
 	var/turf/T = get_test_centre()
@@ -1825,6 +1827,39 @@
 		TEST_FAIL("An empty mix did not give white.")
 	for(var/image/I in B.booster.exhausts)
 		B.booster.hide_exhaust(I)
+	M.occupant = null
+
+/// Fires a boost into a human standing in its path and returns the brute damage the ram did.
+/datum/unit_test/proc/unit_test_mecha_ram(obj/mecha/M, obj/item/mecha_parts/mecha_equipment/booster/B, turf/T, quick = FALSE)
+	var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human, get_step(T, EAST))
+	M.dir = EAST
+	if(quick)
+		B.booster.arm_quick()
+		M.domove(EAST)
+	else
+		B.booster.assault()
+	B.booster.end_boost()
+	M.forceMove(T)
+	return H.getBruteLoss()
+
+/datum/unit_test/mecha_ram_damage_follows_thrust/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	var/damage = unit_test_mecha_ram(M, B, T)
+	if(abs(damage - MECHA_BOOST_RAM_MAX_DAMAGE) > 0.01)
+		TEST_FAIL("An Assault Boost at full thrust rammed for [damage] brute instead of [MECHA_BOOST_RAM_MAX_DAMAGE].")
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	damage = unit_test_mecha_ram(M, B, T, TRUE)
+	if(abs(damage - MECHA_BOOST_RAM_MAX_DAMAGE) > 0.01)
+		TEST_FAIL("A Quick Boost at full thrust rammed for [damage] brute instead of [MECHA_BOOST_RAM_MAX_DAMAGE].")
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA * 0.5, 0.5)
+	damage = unit_test_mecha_ram(M, B, T)
+	var/expected = round(mix(MECHA_BOOST_RAM_MIN_DAMAGE, MECHA_BOOST_RAM_MAX_DAMAGE, 0.254), 1)
+	if(abs(damage - expected) > 0.01)
+		TEST_FAIL("An Assault Boost at about 25% thrust rammed for [damage] brute instead of [expected].")
 	M.occupant = null
 
 #undef MECHA_TEST_BEST_PLASMA

@@ -44,6 +44,10 @@
 #define MECHA_BOOST_CLEAN_THRUST 0.5
 /// Thrust (0 to 1) from which the thrusters roar.
 #define MECHA_BOOST_ROAR_THRUST 0.9
+/// Brute damage a boost's ram deals at zero thrust.
+#define MECHA_BOOST_RAM_MIN_DAMAGE 5
+/// Brute damage a boost's ram deals at full thrust.
+#define MECHA_BOOST_RAM_MAX_DAMAGE 15
 /// Tiles a Quick Boost covers at zero thrust.
 #define MECHA_QUICK_BOOST_MIN_TILES 1
 /// Extra tiles a Quick Boost covers at full thrust.

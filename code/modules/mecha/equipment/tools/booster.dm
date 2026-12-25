@@ -12,6 +12,8 @@
 	var/image/assault_exhaust
 	/// The colour of the burnt gas, for the exhaust.
 	var/exhaust_colour = "#ffffff"
+	/// Thrust of the burn carrying the exosuit.
+	var/burn_thrust = 0
 
 /datum/mecha_booster/New(obj/item/mecha_parts/mecha_equipment/booster/E)
 	..()
@@ -176,6 +178,7 @@
 	boost_chassis = M
 	M.active_boost = src
 	boost_dir = direction
+	burn_thrust = thrust
 	if(spell_type == /spell/mech/booster/assault)
 		assault_exhaust = show_exhaust(M, "mecha_boost_assault", direction)
 	else
@@ -191,7 +194,7 @@
 	var/turf/next = get_step(boost_chassis, boost_dir)
 	for(var/mob/living/L in next)
 		if(L.density)
-			boost_chassis.ram_mob(L)
+			boost_chassis.ram_mob(L, round(mix(MECHA_BOOST_RAM_MIN_DAMAGE, MECHA_BOOST_RAM_MAX_DAMAGE, burn_thrust), 1))
 			end_boost()
 			return
 	var/old_dir = boost_chassis.dir
