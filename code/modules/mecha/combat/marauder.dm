@@ -241,6 +241,7 @@
 	return
 
 /obj/mecha/combat/marauder/on_pilot_vacate(mob/living/pilot)
+	..()
 	if(pilot && pilot.client)
 		pilot.client.changeView()
 	zoom = FALSE

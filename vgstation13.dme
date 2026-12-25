@@ -1913,6 +1913,7 @@
 #include "code\modules\mecha\equipment\weapons\energy.dm"
 #include "code\modules\mecha\equipment\weapons\honker.dm"
 #include "code\modules\mecha\equipment\weapons\missile_rack.dm"
+#include "code\modules\mecha\equipment\weapons\pile_bunker.dm"
 #include "code\modules\mecha\equipment\weapons\random_weapon.dm"
 #include "code\modules\mecha\equipment\weapons\weapon.dm"
 #include "code\modules\mecha\medical\medical.dm"

@@ -85,3 +85,32 @@
 
 /// Sample count for the wormhole lifetime range check (unit test).
 #define MECHA_RANDOM_TEST_SAMPLES 30
+
+// Pile bunker: a melee exosuit weapon that drives a stake through its target.
+/// Stakes in a full magazine.
+#define MECHA_PILE_BUNKER_MAGAZINE 4
+/// Cell charge units to feed one stake into the magazine.
+#define MECHA_PILE_BUNKER_STAKE_COST 400
+/// Deciseconds of hydraulic wind-up before an armed bunker is ready.
+#define MECHA_PILE_BUNKER_ARM_TIME (0.6 SECONDS)
+/// Deciseconds between strikes. The bunker disarms after each.
+#define MECHA_PILE_BUNKER_COOLDOWN (3 SECONDS)
+/// Cell charge units drawn each second while armed, a bit over a walking step's worth every few steps.
+#define MECHA_PILE_BUNKER_ARMED_DRAIN 15
+/// Brute damage to a mob, before armour.
+#define MECHA_PILE_BUNKER_MOB_DAMAGE 45
+/// Damage to an exosuit, before its deflection and absorption.
+#define MECHA_PILE_BUNKER_MECH_DAMAGE 80
+/// Damage to an object that isn't a window, grille, door or wall.
+#define MECHA_PILE_BUNKER_OBJ_DAMAGE 80
+/// Armour a stake ignores on a mob.
+#define MECHA_PILE_BUNKER_ARMOR_PENETRATION 30
+/// Fewest and most tiles a struck mob is thrown back.
+#define MECHA_PILE_BUNKER_THROW_MIN 1
+#define MECHA_PILE_BUNKER_THROW_MAX 2
+/// Deciseconds after an Assault Boost ends in which a strike still carries its momentum.
+#define MECHA_PILE_BUNKER_COMBO_WINDOW (1 SECONDS)
+/// Extra damage fraction at full thrust for a strike inside the combo window.
+#define MECHA_PILE_BUNKER_COMBO_BONUS 0.5
+/// Deciseconds the strike effect lingers on the target tile.
+#define MECHA_PILE_BUNKER_STRIKE_TIME 4

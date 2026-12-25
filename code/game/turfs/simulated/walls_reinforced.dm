@@ -439,6 +439,10 @@
 		src.d_state = WALLCOVERREMOVED
 		update_icon()
 
+/// Whether the external cover is still on.
+/turf/simulated/wall/r_wall/proc/has_cover()
+	return d_state < WALLCOVERREMOVED
+
 /turf/simulated/wall/r_wall/dissolvable()
 	return 0
 

@@ -14,6 +14,9 @@
 	var/exhaust_colour = "#ffffff"
 	/// Thrust of the burn carrying the exosuit.
 	var/burn_thrust = 0
+	/// world.time the last Assault Boost ended, and the thrust it carried.
+	var/last_assault_end
+	var/last_assault_thrust = 0
 
 /datum/mecha_booster/New(obj/item/mecha_parts/mecha_equipment/booster/E)
 	..()
@@ -99,6 +102,12 @@
 	if(thrust >= MECHA_BOOST_FIZZLE_THRUST)
 		return "cough and sputter."
 	return "fizzle out."
+
+/// Thrust of the last Assault Boost if it ended within window deciseconds, else 0.
+/datum/mecha_booster/proc/get_recent_assault_thrust(window)
+	if(isnull(last_assault_end) || world.time - last_assault_end > window)
+		return 0
+	return last_assault_thrust
 
 /datum/mecha_booster/proc/can_boost(charge)
 	var/obj/mecha/M = holder.chassis
@@ -220,6 +229,8 @@
 	if(assault_exhaust)
 		hide_exhaust(assault_exhaust)
 		assault_exhaust = null
+		last_assault_end = world.time
+		last_assault_thrust = burn_thrust
 	if(M.active_boost == src)
 		M.active_boost = null
 	if(QDELETED(M))

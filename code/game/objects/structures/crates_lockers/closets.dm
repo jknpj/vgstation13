@@ -124,6 +124,14 @@
 			M.client.eye = M.client.mob
 			M.client.perspective = MOB_PERSPECTIVE
 
+/// Bursts the closet apart, spilling whatever is inside it.
+/obj/structure/closet/proc/burst_open()
+	broken = 1
+	if(has_electronics)
+		dump_electronics()
+	dump_contents()
+	qdel(src)
+
 /obj/structure/closet/proc/take_contents()
 	for(var/atom/movable/AM in src.loc)
 		if(insert(AM) == -1) // limit reached

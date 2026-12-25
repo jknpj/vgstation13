@@ -1862,4 +1862,461 @@
 		TEST_FAIL("An Assault Boost at about 25% thrust rammed for [damage] brute instead of [expected].")
 	M.occupant = null
 
+/// A combat exosuit facing east with a pile bunker and a pilot aboard, the bunker armed unless asked not to.
+/datum/unit_test/proc/unit_test_pile_bunker(turf/T, armed = TRUE)
+	var/obj/mecha/combat/gygax/M = allocate(/obj/mecha/combat/gygax, T)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = allocate(/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker, M)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	M.dir = EAST
+	if(armed)
+		P.arm()
+		P.finish_arming(M.occupant)
+	return P
+
+/// Ends the bunker's cooldown and arms it again, as if the pilot had waited and re-armed.
+/datum/unit_test/proc/unit_test_pile_bunker_rearm(obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P)
+	P.chassis.equipment_cooldowns.Cut()
+	P.set_ready_state(TRUE)
+	P.arm()
+	P.finish_arming(P.chassis.occupant)
+
+/datum/unit_test/mecha_pile_bunker_combat_only/start()
+	var/turf/T = get_test_centre()
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = allocate(/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker, T)
+	var/obj/mecha/working/ripley/R = allocate(/obj/mecha/working/ripley, T)
+	var/obj/mecha/combat/gygax/G = allocate(/obj/mecha/combat/gygax, T)
+	if(P.can_attach(R))
+		TEST_FAIL("A Ripley accepted a pile bunker.")
+	if(!P.can_attach(G))
+		TEST_FAIL("A Gygax refused a pile bunker.")
+
+/datum/unit_test/mecha_pile_bunker_arming_windup/start()
+	var/turf/T = get_test_centre()
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T, FALSE)
+	var/mob/living/pilot = P.chassis.occupant
+	var/spell/mech/pile_bunker/arm/S = locate() in P.extra_spells
+	if(!S)
+		TEST_FAIL("The pile bunker offered no Arm button.")
+		return
+	S.cast(list(pilot), pilot)
+	if(!P.arming || P.armed)
+		TEST_FAIL("Pressing Arm did not start the wind-up without arming at once (arming [P.arming], armed [P.armed]).")
+	P.finish_arming(pilot)
+	if(P.arming || !P.armed || !P.pr_pile_bunker.active())
+		TEST_FAIL("Finishing the wind-up left the bunker arming [P.arming], armed [P.armed], drain loop [P.pr_pile_bunker.active()].")
+	if(P.chassis.selected != P)
+		TEST_FAIL("Arming did not select the pile bunker.")
+	S.cast(list(pilot), pilot)
+	if(P.armed || P.arming)
+		TEST_FAIL("Pressing Arm on an armed bunker did not stand it down.")
+	P.chassis.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_wind_up_needs_pilot/start()
+	var/turf/T = get_test_centre()
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T, FALSE)
+	var/mob/living/pilot = P.chassis.occupant
+	P.arm()
+	P.chassis.occupant = null
+	P.finish_arming(pilot)
+	if(P.armed)
+		TEST_FAIL("The bunker armed after the pilot had gone.")
+
+/datum/unit_test/mecha_pile_bunker_armed_drain/start()
+	var/turf/T = get_test_centre()
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T)
+	var/obj/mecha/M = P.chassis
+	var/before = M.cell.charge
+	P.pr_pile_bunker.process(P)
+	if(before - M.cell.charge != MECHA_PILE_BUNKER_ARMED_DRAIN)
+		TEST_FAIL("An armed bunker drew [before - M.cell.charge] charge in a tick instead of [MECHA_PILE_BUNKER_ARMED_DRAIN].")
+	M.cell.charge = MECHA_PILE_BUNKER_ARMED_DRAIN - 1
+	P.pr_pile_bunker.process(P)
+	if(P.armed)
+		TEST_FAIL("The bunker stayed armed with too little power to hold it.")
+	M.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_disarms_when_pilot_leaves/start()
+	var/turf/T = get_test_centre()
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T)
+	var/obj/mecha/M = P.chassis
+	M.on_pilot_vacate(M.occupant)
+	if(P.armed || P.pr_pile_bunker.active())
+		TEST_FAIL("The bunker stayed armed after its pilot left.")
+	unit_test_pile_bunker_rearm(P)
+	P.detach(T)
+	if(P.armed)
+		TEST_FAIL("The bunker stayed armed after being detached.")
+
+/datum/unit_test/mecha_pile_bunker_disarmed_click_does_nothing/start()
+	var/turf/T = get_test_centre()
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T, FALSE)
+	var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human, get_step(T, EAST))
+	P.chassis.click_action(H, P.chassis.occupant)
+	if(P.projectiles != MECHA_PILE_BUNKER_MAGAZINE || H.getBruteLoss())
+		TEST_FAIL("A click with the bunker disarmed used a stake ([P.projectiles] left) or hurt the target ([H.getBruteLoss()] brute).")
+	P.chassis.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_strikes_human/start()
+	var/turf/T = get_test_centre()
+	var/turf/E = get_step(T, EAST)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T)
+	var/obj/mecha/M = P.chassis
+	var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human, E)
+	var/bare_armor = H.run_armor_check(LIMB_CHEST, "melee", quiet = TRUE, armor_penetration = MECHA_PILE_BUNKER_ARMOR_PENETRATION)
+	M.click_action(H, M.occupant)
+	//A limb that damages an internal organ can soak up some of the blow, so only bound the damage.
+	var/bare = H.getBruteLoss()
+	if(bare <= 0 || bare > MECHA_PILE_BUNKER_MOB_DAMAGE)
+		TEST_FAIL("The stake did [bare] brute to an unarmoured human instead of up to [MECHA_PILE_BUNKER_MOB_DAMAGE].")
+	if(P.projectiles != MECHA_PILE_BUNKER_MAGAZINE - 1 || P.armed)
+		TEST_FAIL("A strike left [P.projectiles] stakes and the bunker armed [P.armed].")
+	H.heal_overall_damage(1000, 1000)
+	H.forceMove(E)
+	var/obj/item/clothing/suit/armor/vest/V = new /obj/item/clothing/suit/armor/vest(H)
+	H.equip_to_slot_or_del(V, slot_wear_suit)
+	var/vest_armor = H.run_armor_check(LIMB_CHEST, "melee", quiet = TRUE, armor_penetration = MECHA_PILE_BUNKER_ARMOR_PENETRATION)
+	var/vest_melee = V.armor["melee"]
+	if(bare_armor != 0 || vest_armor != vest_melee - MECHA_PILE_BUNKER_ARMOR_PENETRATION)
+		TEST_FAIL("The stake's armour check gave [bare_armor] unarmoured and [vest_armor] in a vest, instead of 0 and [vest_melee - MECHA_PILE_BUNKER_ARMOR_PENETRATION].")
+	unit_test_pile_bunker_rearm(P)
+	M.click_action(H, M.occupant)
+	var/protected = H.getBruteLoss()
+	if(protected <= 0 || protected > MECHA_PILE_BUNKER_MOB_DAMAGE * (100 - vest_armor) / 100)
+		TEST_FAIL("A vest left [protected] brute from the stake instead of up to [MECHA_PILE_BUNKER_MOB_DAMAGE * (100 - vest_armor) / 100].")
+	M.occupant = null
+/datum/unit_test/mecha_pile_bunker_mech_absorption/start()
+	var/turf/T = get_test_centre()
+	var/turf/E = get_step(T, EAST)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T)
+	var/obj/mecha/M = P.chassis
+	var/obj/mecha/combat/gygax/target = allocate(/obj/mecha/combat/gygax, E)
+	target.deflect_chance = 0
+	target.damage_absorption = list("brute" = 0.5)
+	var/health_before = target.health
+	M.click_action(target, M.occupant)
+	if(abs(health_before - target.health - MECHA_PILE_BUNKER_MECH_DAMAGE * 0.5) > 0.01)
+		TEST_FAIL("The stake took [health_before - target.health] from an exosuit absorbing half, instead of [MECHA_PILE_BUNKER_MECH_DAMAGE * 0.5].")
+	target.deflect_chance = 100
+	health_before = target.health
+	unit_test_pile_bunker_rearm(P)
+	M.click_action(target, M.occupant)
+	if(target.health != health_before)
+		TEST_FAIL("A deflected stake still damaged the exosuit.")
+	if(P.projectiles != MECHA_PILE_BUNKER_MAGAZINE - 2)
+		TEST_FAIL("The deflected stake was not spent.")
+	M.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_dismantles_walls/start()
+	var/turf/T = get_test_centre()
+	var/turf/E = get_step(T, EAST)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T)
+	var/obj/mecha/M = P.chassis
+	M.click_action(E.ChangeTurf(/turf/simulated/wall), M.occupant)
+	if(istype(get_step(T, EAST), /turf/simulated/wall) || !(locate(/obj/structure/girder) in get_step(T, EAST)))
+		TEST_FAIL("One stake did not dismantle a wall down to a girder.")
+	unit_test_pile_bunker_rearm(P)
+	var/turf/simulated/wall/r_wall/R = get_step(T, EAST).ChangeTurf(/turf/simulated/wall/r_wall)
+	M.click_action(R, M.occupant)
+	if(R != get_step(T, EAST) || R.has_cover())
+		TEST_FAIL("The first stake did not just strip a reinforced wall's cover (cover on [R.has_cover()]).")
+	if(P.projectiles != MECHA_PILE_BUNKER_MAGAZINE - 2)
+		TEST_FAIL("The first stake on a reinforced wall was not spent.")
+	unit_test_pile_bunker_rearm(P)
+	M.click_action(R, M.occupant)
+	if(istype(get_step(T, EAST), /turf/simulated/wall) || !(locate(/obj/structure/girder/reinforced) in get_step(T, EAST)))
+		TEST_FAIL("The second stake did not dismantle a reinforced wall down to a girder.")
+	M.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_blocked_by_border_window/start()
+	var/turf/T = get_test_centre()
+	var/turf/E = get_step(T, EAST)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T)
+	var/obj/mecha/M = P.chassis
+	var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human, E)
+	var/obj/structure/window/reinforced/W = allocate(/obj/structure/window/reinforced, E)
+	W.dir = WEST
+	M.click_action(H, M.occupant)
+	if(H.getBruteLoss() || P.projectiles != MECHA_PILE_BUNKER_MAGAZINE || !P.armed)
+		TEST_FAIL("A stake went through a window on the shared edge ([H.getBruteLoss()] brute, [P.projectiles] stakes, armed [P.armed]).")
+	M.click_action(W, M.occupant)
+	if(!QDELETED(W))
+		TEST_FAIL("A stake did not shatter the window itself on the shared edge.")
+	M.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_container_survives/start()
+	var/turf/T = get_test_centre()
+	var/turf/E = get_step(T, EAST)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T)
+	var/obj/mecha/M = P.chassis
+	var/obj/structure/closet/C = allocate(/obj/structure/closet, E)
+	var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human, C)
+	var/health_before = C.health
+	M.click_action(C, M.occupant)
+	if(QDELETED(C) || C.health != health_before - MECHA_PILE_BUNKER_OBJ_DAMAGE || H.loc != C)
+		TEST_FAIL("One stake on a locker left it deleted [QDELETED(C)], at [C.health] health, with its occupant at [H.loc], instead of damaged and still closed.")
+	unit_test_pile_bunker_rearm(P)
+	M.click_action(C, M.occupant)
+	if(!QDELETED(C) || H.loc != E || H.stat == DEAD || H.getBruteLoss())
+		TEST_FAIL("Two stakes on a locker left it deleted [QDELETED(C)], its occupant at [H.loc] (dead [H.stat == DEAD], [H.getBruteLoss()] brute) instead of unharmed on the tile.")
+	M.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_vault_locker_holds/start()
+	var/turf/T = get_test_centre()
+	var/turf/E = get_step(T, EAST)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T)
+	var/obj/mecha/M = P.chassis
+	var/obj/structure/closet/secure_closet/vault/V = allocate(/obj/structure/closet/secure_closet/vault, E)
+	var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human, V)
+	M.click_action(V, M.occupant)
+	if(QDELETED(V) || H.loc != V || V.health != initial(V.health) - MECHA_PILE_BUNKER_OBJ_DAMAGE)
+		TEST_FAIL("A stake on a vault locker left it deleted [QDELETED(V)], at [V.health] health, with its contents at [H.loc], instead of barely scratched.")
+	M.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_statue_wears_down_then_shatters/start()
+	var/turf/T = get_test_centre()
+	var/turf/E = get_step(T, EAST)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T)
+	var/obj/mecha/M = P.chassis
+	var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human, E)
+	var/obj/structure/closet/statue/S = new /obj/structure/closet/statue(E, H)
+	var/health_before = S.health
+	M.click_action(S, M.occupant)
+	if(QDELETED(S) || S.health != health_before - MECHA_PILE_BUNKER_OBJ_DAMAGE || H.loc != S)
+		TEST_FAIL("One stake on a statue left it deleted [QDELETED(S)], at [S.health] of [health_before] health, with the mob at [H.loc], instead of worn down.")
+	for(var/i in 1 to 5)
+		if(QDELETED(S))
+			break
+		unit_test_pile_bunker_rearm(P)
+		M.click_action(S, M.occupant)
+	//The statue's own shatter() gibs the occupant, as a bullet or a blow that breaks it does.
+	if(!QDELETED(S) || !(QDELETED(H) || H.stat == DEAD))
+		TEST_FAIL("Stakes did not shatter the statue and gib its occupant (statue deleted [QDELETED(S)], mob deleted [QDELETED(H)]).")
+	M.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_empty_statue_crumbles/start()
+	var/turf/T = get_test_centre()
+	var/turf/E = get_step(T, EAST)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T)
+	var/obj/mecha/M = P.chassis
+	var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human, E)
+	var/obj/structure/closet/statue/S = new /obj/structure/closet/statue(E, H)
+	H.forceMove(E)
+	S.health = 0
+	M.click_action(S, M.occupant)
+	if(!QDELETED(S) || QDELETED(H) || H.stat == DEAD)
+		TEST_FAIL("A stake on an empty statue left it standing [!QDELETED(S)] or hurt the mob nearby.")
+	M.occupant = null
+/datum/unit_test/mecha_pile_bunker_loot_crate_keeps_trap/start()
+	var/turf/T = get_test_centre()
+	var/turf/E = get_step(T, EAST)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T)
+	var/obj/mecha/M = P.chassis
+	var/obj/structure/closet/crate/secure/loot/L = allocate(/obj/structure/closet/crate/secure/loot, E)
+	var/health_before = L.health
+	M.click_action(L, M.occupant)
+	//Taking the closet damage route would wear its health down and never roll the anti-tamper bomb; the drill route does neither.
+	if(!QDELETED(L) && (L.health != health_before || L.broken))
+		TEST_FAIL("A stake on an abandoned crate took the plain closet route (health [L.health] of [health_before], broken [L.broken]) instead of the drill's trap roll.")
+	M.occupant = null
+/datum/unit_test/mecha_pile_bunker_breaks_windoors/start()
+	var/turf/T = get_test_centre()
+	var/turf/E = get_step(T, EAST)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T)
+	var/obj/mecha/M = P.chassis
+	var/obj/machinery/door/window/D = allocate(/obj/machinery/door/window, E)
+	D.dir = WEST
+	M.click_action(D, M.occupant)
+	if(!QDELETED(D) || !(locate(/obj/item/stack/cable_coil) in E))
+		TEST_FAIL("A stake did not break a windoor through its own break path (deleted [QDELETED(D)]).")
+	M.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_refuses_cooling_arm/start()
+	var/turf/T = get_test_centre()
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T)
+	var/obj/mecha/M = P.chassis
+	var/obj/structure/closet/C = allocate(/obj/structure/closet, get_step(T, EAST))
+	M.click_action(C, M.occupant)
+	if(P.arm() || P.arming || P.armed)
+		TEST_FAIL("The bunker armed while still cooling down.")
+	M.equipment_cooldowns.Cut()
+	P.set_ready_state(TRUE)
+	if(!P.arm())
+		TEST_FAIL("The bunker would not arm once its cooldown was over.")
+	M.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_disarms_when_pilot_down/start()
+	var/turf/T = get_test_centre()
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T)
+	var/mob/living/pilot = P.chassis.occupant
+	pilot.stat = UNCONSCIOUS
+	P.pr_pile_bunker.process(P)
+	if(P.armed)
+		TEST_FAIL("The bunker stayed armed with an unconscious pilot.")
+	pilot.stat = CONSCIOUS
+	P.arm()
+	pilot.stat = UNCONSCIOUS
+	P.finish_arming(pilot)
+	if(P.armed)
+		TEST_FAIL("The bunker armed under an unconscious pilot.")
+	pilot.stat = CONSCIOUS
+	P.chassis.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_armour_booster/start()
+	var/turf/T = get_test_centre()
+	var/turf/E = get_step(T, EAST)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T)
+	var/obj/mecha/M = P.chassis
+	var/obj/mecha/combat/gygax/target = allocate(/obj/mecha/combat/gygax, E)
+	allocate(/obj/item/mecha_parts/mecha_equipment/anticcw_armor_booster, target)
+	target.deflect_chance = 0
+	target.damage_absorption = list("brute" = 1)
+	var/health_before = target.health
+	M.click_action(target, M.occupant)
+	var/expected = round(MECHA_PILE_BUNKER_MECH_DAMAGE * 0.8)
+	if(abs(health_before - target.health - expected) > 0.01)
+		TEST_FAIL("With an armour booster the stake took [health_before - target.health] instead of [expected].")
+	target.deflect_chance = 90
+	health_before = target.health
+	unit_test_pile_bunker_rearm(P)
+	target.equipment_cooldowns.Cut()
+	var/obj/item/mecha_parts/mecha_equipment/anticcw_armor_booster/B = target.get_equipment(/obj/item/mecha_parts/mecha_equipment/anticcw_armor_booster)
+	B.set_ready_state(TRUE)
+	M.click_action(target, M.occupant)
+	if(target.health != health_before)
+		TEST_FAIL("The armour booster's raised deflection did not turn the stake aside.")
+	M.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_bashes_bolted_airlock/start()
+	var/turf/T = get_test_centre()
+	var/turf/E = get_step(T, EAST)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T)
+	var/obj/mecha/M = P.chassis
+	var/obj/machinery/door/airlock/A = allocate(/obj/machinery/door/airlock, E)
+	A.locked = TRUE
+	M.click_action(A, M.occupant)
+	if(!QDELETED(A))
+		TEST_FAIL("A stake did not bash in a bolted airlock.")
+	M.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_breaks_windows_and_grilles/start()
+	var/turf/T = get_test_centre()
+	var/turf/E = get_step(T, EAST)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T)
+	var/obj/mecha/M = P.chassis
+	var/obj/structure/window/W = allocate(/obj/structure/window/reinforced, E)
+	M.click_action(W, M.occupant)
+	if(!QDELETED(W))
+		TEST_FAIL("A stake did not shatter a window.")
+	unit_test_pile_bunker_rearm(P)
+	var/obj/structure/grille/G = allocate(/obj/structure/grille, E)
+	M.click_action(G, M.occupant)
+	if(!QDELETED(G))
+		TEST_FAIL("A stake did not break a grille.")
+	M.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_damages_objects/start()
+	var/turf/T = get_test_centre()
+	var/turf/E = get_step(T, EAST)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T)
+	var/obj/mecha/M = P.chassis
+	var/obj/item/device/flashlight/F = allocate(/obj/item/device/flashlight, E)
+	M.click_action(F, M.occupant)
+	if(!QDELETED(F))
+		TEST_FAIL("A stake did not break an object that breaks from weapon hits.")
+	M.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_refuses_invulnerable/start()
+	var/turf/T = get_test_centre()
+	var/turf/E = get_step(T, EAST)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T)
+	var/obj/mecha/M = P.chassis
+	M.click_action(E.ChangeTurf(/turf/simulated/wall/invulnerable), M.occupant)
+	if(!istype(get_step(T, EAST), /turf/simulated/wall/invulnerable))
+		TEST_FAIL("A stake dismantled an invulnerable wall.")
+	if(P.projectiles != MECHA_PILE_BUNKER_MAGAZINE || !P.armed)
+		TEST_FAIL("Refusing an invulnerable wall used a stake or disarmed the bunker ([P.projectiles] stakes, armed [P.armed]).")
+	var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human, E)
+	H.flags |= INVULNERABLE
+	M.click_action(H, M.occupant)
+	if(H.getBruteLoss() || P.projectiles != MECHA_PILE_BUNKER_MAGAZINE)
+		TEST_FAIL("A stake hit an invulnerable mob or was spent on it.")
+	M.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_magazine_and_rearm/start()
+	var/turf/T = get_test_centre()
+	var/turf/E = get_step(T, EAST)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T)
+	var/obj/mecha/M = P.chassis
+	for(var/i in 1 to MECHA_PILE_BUNKER_MAGAZINE)
+		var/obj/item/device/flashlight/C = allocate(/obj/item/device/flashlight, E)
+		if(!P.armed)
+			unit_test_pile_bunker_rearm(P)
+		M.click_action(C, M.occupant)
+	if(P.projectiles)
+		TEST_FAIL("[P.projectiles] stakes were left after the whole magazine was fired.")
+	if(P.icon_state != "mecha_pile_bunker_empty")
+		TEST_FAIL("The empty bunker showed the [P.icon_state] icon.")
+	P.chassis.equipment_cooldowns.Cut()
+	if(P.arm())
+		TEST_FAIL("An empty bunker armed.")
+	M.cell.charge = 2.5 * MECHA_PILE_BUNKER_STAKE_COST
+	P.rearm()
+	if(P.projectiles != 2 || M.cell.charge != 0.5 * MECHA_PILE_BUNKER_STAKE_COST)
+		TEST_FAIL("Rearming with 2.5 stakes' worth of charge gave [P.projectiles] stakes and left [M.cell.charge] charge.")
+	if(P.icon_state != "mecha_pile_bunker")
+		TEST_FAIL("The reloaded bunker showed the [P.icon_state] icon.")
+	M.cell.charge = M.cell.maxcharge
+	P.rearm()
+	if(P.projectiles != MECHA_PILE_BUNKER_MAGAZINE)
+		TEST_FAIL("A full cell left the magazine at [P.projectiles] stakes.")
+	M.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_cooldown_blocks/start()
+	var/turf/T = get_test_centre()
+	var/turf/E = get_step(T, EAST)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T)
+	var/obj/mecha/M = P.chassis
+	var/obj/structure/closet/first = allocate(/obj/structure/closet, E)
+	M.click_action(first, M.occupant)
+	var/obj/structure/closet/second = allocate(/obj/structure/closet, E)
+	P.arming = TRUE
+	P.finish_arming(M.occupant)
+	if(!P.armed)
+		TEST_FAIL("Setting up the armed state during the cooldown failed.")
+	M.click_action(second, M.occupant)
+	if(QDELETED(second) || P.projectiles != MECHA_PILE_BUNKER_MAGAZINE - 1)
+		TEST_FAIL("A strike during the cooldown went through ([P.projectiles] stakes left).")
+	M.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_boost_combo/start()
+	var/turf/T = get_test_centre()
+	var/turf/E = get_step(T, EAST)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T, FALSE)
+	var/obj/mecha/M = P.chassis
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	M.dir = WEST
+	B.booster.assault()
+	B.booster.end_boost()
+	M.forceMove(T)
+	M.dir = EAST
+	if(B.booster.last_assault_end != world.time || B.booster.last_assault_thrust < 0.95)
+		TEST_FAIL("An Assault Boost ending left combo end [B.booster.last_assault_end] and thrust [B.booster.last_assault_thrust].")
+	P.arm()
+	P.finish_arming(M.occupant)
+	var/obj/mecha/combat/gygax/target = allocate(/obj/mecha/combat/gygax, E)
+	target.deflect_chance = 0
+	target.damage_absorption = list("brute" = 1)
+	var/health_before = target.health
+	M.click_action(target, M.occupant)
+	var/combo_loss = health_before - target.health
+	B.booster.last_assault_end = world.time - MECHA_PILE_BUNKER_COMBO_WINDOW - 1
+	unit_test_pile_bunker_rearm(P)
+	health_before = target.health
+	M.click_action(target, M.occupant)
+	var/plain_loss = health_before - target.health
+	if(plain_loss != MECHA_PILE_BUNKER_MECH_DAMAGE || combo_loss < MECHA_PILE_BUNKER_MECH_DAMAGE * (1 + MECHA_PILE_BUNKER_COMBO_BONUS * 0.9))
+		TEST_FAIL("A strike straight after a full-thrust boost did [combo_loss] damage against [plain_loss] without the combo.")
+	M.occupant = null
+
 #undef MECHA_TEST_BEST_PLASMA
