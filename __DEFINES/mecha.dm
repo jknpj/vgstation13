@@ -27,5 +27,53 @@
 #define WORMHOLE_LIFETIME_MIN 150
 #define WORMHOLE_LIFETIME_MAX 300
 
+// Exosuit boosts. A better burn gives more thrust: further, faster, and a shorter cooldown.
+/// Moles taken from the fuel tank and burnt by a Quick Boost.
+#define MECHA_QUICK_BOOST_CHARGE 1
+/// Moles taken from the fuel tank and burnt by an Assault Boost.
+#define MECHA_ASSAULT_BOOST_CHARGE 4
+/// Litres of the combustion chamber a boost charge burns in.
+#define MECHA_BOOST_CHAMBER_VOLUME 70
+/// Joules released per mole of charge by the best mix (55% plasma, 45% oxygen). Full thrust.
+#define MECHA_BOOST_REFERENCE_ENERGY 220000
+/// Joules per mole the ZAS fuel energy release was set to when the reference energy was measured.
+#define MECHA_BOOST_REFERENCE_FUEL_RELEASE 2000000
+/// Thrust (0 to 1) below which the burn fizzles and the exosuit doesn't move.
+#define MECHA_BOOST_FIZZLE_THRUST 0.1
+/// Tiles a Quick Boost covers at zero thrust.
+#define MECHA_QUICK_BOOST_MIN_TILES 1
+/// Extra tiles a Quick Boost covers at full thrust.
+#define MECHA_QUICK_BOOST_EXTRA_TILES 2
+/// Tiles an Assault Boost covers at zero thrust.
+#define MECHA_ASSAULT_BOOST_MIN_TILES 3
+/// Extra tiles an Assault Boost covers at full thrust.
+#define MECHA_ASSAULT_BOOST_EXTRA_TILES 6
+/// Deciseconds per boost step at zero thrust.
+#define MECHA_BOOST_SLOWEST_STEP 3
+/// Deciseconds per boost step at full thrust.
+#define MECHA_BOOST_FASTEST_STEP 1
+/// Deciseconds a Quick Boost takes to recharge at full thrust.
+#define MECHA_QUICK_BOOST_MIN_COOLDOWN (1 SECONDS)
+/// Deciseconds a Quick Boost takes to recharge at zero thrust.
+#define MECHA_QUICK_BOOST_MAX_COOLDOWN (3 SECONDS)
+/// Deciseconds an Assault Boost takes to recharge at full thrust.
+#define MECHA_ASSAULT_BOOST_MIN_COOLDOWN (4 SECONDS)
+/// Deciseconds an Assault Boost takes to recharge at zero thrust.
+#define MECHA_ASSAULT_BOOST_MAX_COOLDOWN (10 SECONDS)
+/// Deciseconds an armed Quick Boost waits for a direction.
+#define MECHA_QUICK_BOOST_ARM_TIME (2 SECONDS)
+/// Cell charge units drawn to ignite the thrusters.
+#define MECHA_BOOST_IGNITION_POWER 20
+/// Pixels from the exosuit's centre to the exhaust, for a boost along the screen's vertical.
+#define MECHA_BOOST_EXHAUST_END 28
+/// Pixels from the exosuit's centre to the exhaust, for a boost along the screen's horizontal.
+#define MECHA_BOOST_EXHAUST_SIDE 24
+/// Deciseconds a Quick Boost exhaust stays on the exosuit.
+#define MECHA_QUICK_BOOST_EXHAUST_TIME 5
+/// Deciseconds a fizzle's exhaust stays on the exosuit.
+#define MECHA_BOOST_FIZZLE_EXHAUST_TIME 4
+/// Deciseconds the wake lingers on the tile the exosuit left.
+#define MECHA_BOOST_WAKE_TIME 5
+
 /// Sample count for the wormhole lifetime range check (unit test).
 #define MECHA_RANDOM_TEST_SAMPLES 30

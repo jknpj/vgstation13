@@ -77,6 +77,8 @@
 	var/datum/global_iterator/pr_internal_damage //processes internal damage
 
 	var/dash_dir = null
+	var/datum/mecha_booster/active_boost
+	var/supports_boosters = TRUE
 	var/wreckage
 	//Enclosement variables
 	var/enclosed = TRUE
@@ -143,6 +145,8 @@
 		add_tracking_beacon()
 	add_iterators()
 	removeVerb(/obj/mecha/verb/disconnect_from_port)
+	removeVerb(/obj/mecha/verb/quick_boost)
+	removeVerb(/obj/mecha/verb/assault_boost)
 	log_message("[src.name] created.")
 	loc.Entered(src)
 	mechas_list += src //global mech list

@@ -1,0 +1,367 @@
+// Mecha equipment: plasma-fed boosts (Quick Boost, Assault Boost) burning the mix in a gas tank.
+
+/datum/mecha_booster
+	var/obj/item/mecha_parts/mecha_equipment/booster/holder
+	var/quick_armed_until = 0
+	var/obj/mecha/boost_chassis
+	var/boost_dir
+	var/steps_left = 0
+	var/step_delay = MECHA_BOOST_SLOWEST_STEP
+	/// Our exhaust underlays, each mapped to the exosuit it was added to.
+	var/list/exhausts = list()
+	var/image/assault_exhaust
+
+/datum/mecha_booster/New(obj/item/mecha_parts/mecha_equipment/booster/E)
+	..()
+	holder = E
+
+/datum/mecha_booster/Destroy()
+	end_boost()
+	for(var/image/I in exhausts)
+		hide_exhaust(I)
+	holder = null
+	..()
+
+/datum/mecha_booster/proc/get_fuel() as /datum/gas_mixture
+	return holder.fuel_tank?.air_contents
+
+/datum/mecha_booster/proc/get_fuel_info()
+	var/datum/gas_mixture/fuel = get_fuel()
+	if(!fuel)
+		return "\[No fuel tank\]"
+	var/total = fuel.total_moles()
+	var/plasma = total ? round(100 * fuel[GAS_PLASMA] / total) : 0
+	var/oxygen = total ? round(100 * fuel[GAS_OXYGEN] / total) : 0
+	return "\[[holder.fuel_tank.name]: [round(fuel.return_pressure())] kPa, [plasma]% plasma, [oxygen]% oxygen\]"
+
+/// Burns the charge in place, with no turf to feed the fire. Returns the thermal energy the burn released.
+/datum/mecha_booster/proc/burn(datum/gas_mixture/charge)
+	var/energy_before = charge.temperature * charge.heat_capacity()
+	charge.zburn(null, TRUE)
+	return charge.temperature * charge.heat_capacity() - energy_before
+
+/// Puts an exhaust underlay on the exosuit, pointing along the boost. Lasts duration ds, or until hide_exhaust.
+/datum/mecha_booster/proc/show_exhaust(obj/mecha/M, state, direction, duration)
+	var/image/I = image('icons/mecha/mecha_equipment.dmi', icon_state = state, dir = direction)
+	switch(direction)
+		if(SOUTH)
+			I.pixel_y = MECHA_BOOST_EXHAUST_END
+		if(NORTH)
+			I.pixel_y = -MECHA_BOOST_EXHAUST_END
+		if(EAST)
+			I.pixel_x = -MECHA_BOOST_EXHAUST_SIDE
+		if(WEST)
+			I.pixel_x = MECHA_BOOST_EXHAUST_SIDE
+	M.underlays += I
+	exhausts[I] = M
+	if(duration)
+		addtimer(new /callback(src, nameof(src::hide_exhaust()), I), duration)
+	return I
+
+/// Takes our own exhaust underlay off its exosuit.
+/datum/mecha_booster/proc/hide_exhaust(image/I)
+	var/obj/mecha/M = exhausts[I]
+	exhausts -= I
+	if(M)
+		M.underlays -= I
+
+/// The burn's energy against the best mix's, from 0 to 1. Scales with the fuel energy the burn itself uses, so tuning ZAS doesn't change it.
+/datum/mecha_booster/proc/get_thrust(released, charge_moles)
+	var/reference = charge_moles * MECHA_BOOST_REFERENCE_ENERGY * ZAS_fuel_energy_release_rate / MECHA_BOOST_REFERENCE_FUEL_RELEASE
+	if(reference <= 0)
+		return 0
+	return clamp(released / reference, 0, 1)
+
+/datum/mecha_booster/proc/can_boost(charge)
+	var/obj/mecha/M = holder.chassis
+	if(!M || !M.occupant || !M.supports_boosters || !M.can_move || M.active_boost)
+		return FALSE
+	if(M.movement_locked())
+		return FALSE
+	if(holder.crit_fail)
+		return FALSE
+	if(M.hasInternalDamage(MECHA_INT_CONTROL_LOST))
+		holder.occupant_message("Thruster control lost.", TRUE)
+		return FALSE
+	if(!M.has_charge(MECHA_BOOST_IGNITION_POWER))
+		holder.occupant_message("Not enough power to ignite the thrusters.", TRUE)
+		return FALSE
+	var/datum/gas_mixture/fuel = get_fuel()
+	if(!fuel)
+		holder.occupant_message("No fuel tank loaded.", TRUE)
+		return FALSE
+	if(fuel.total_moles() < charge)
+		holder.occupant_message("Not enough fuel to boost.", TRUE)
+		return FALSE
+	return TRUE
+
+/datum/mecha_booster/proc/arm_quick()
+	if(!can_boost(MECHA_QUICK_BOOST_CHARGE))
+		return FALSE
+	quick_armed_until = world.time + MECHA_QUICK_BOOST_ARM_TIME
+	holder.occupant_message("Quick Boost armed. Pick a direction.")
+	return TRUE
+
+/datum/mecha_booster/proc/try_quick(direction)
+	if(!quick_armed_until || world.time > quick_armed_until)
+		quick_armed_until = 0
+		return FALSE
+	quick_armed_until = 0
+	if(!can_boost(MECHA_QUICK_BOOST_CHARGE))
+		return FALSE
+	start_boost(direction, /spell/mech/booster/quick, "Quick Boost", MECHA_QUICK_BOOST_CHARGE, MECHA_QUICK_BOOST_MIN_TILES, MECHA_QUICK_BOOST_EXTRA_TILES, MECHA_QUICK_BOOST_MIN_COOLDOWN, MECHA_QUICK_BOOST_MAX_COOLDOWN)
+	return TRUE
+
+/datum/mecha_booster/proc/assault()
+	if(!can_boost(MECHA_ASSAULT_BOOST_CHARGE))
+		return FALSE
+	start_boost(holder.chassis.dir, /spell/mech/booster/assault, "Assault Boost", MECHA_ASSAULT_BOOST_CHARGE, MECHA_ASSAULT_BOOST_MIN_TILES, MECHA_ASSAULT_BOOST_EXTRA_TILES, MECHA_ASSAULT_BOOST_MIN_COOLDOWN, MECHA_ASSAULT_BOOST_MAX_COOLDOWN)
+	return TRUE
+
+/datum/mecha_booster/proc/start_boost(direction, spell_type, boost_name, charge_moles, min_tiles, extra_tiles, min_cooldown, max_cooldown)
+	var/obj/mecha/M = holder.chassis
+	var/turf/origin = get_turf(M)
+	var/datum/gas_mixture/charge = get_fuel().remove(charge_moles)
+	charge.volume = MECHA_BOOST_CHAMBER_VOLUME
+	charge.update_values()
+	var/thrust = get_thrust(burn(charge), charge_moles)
+	var/cooldown = round(mix(max_cooldown, min_cooldown, thrust), 1)
+	for(var/spell/mech/booster/S in holder.extra_spells)
+		if(istype(S, spell_type))
+			S.start_cooldown(cooldown)
+	M.use_power(MECHA_BOOST_IGNITION_POWER)
+	var/exhaust_temperature = charge.temperature
+	origin.assume_air(charge)
+	playsound(M, 'sound/weapons/rocket.ogg', 50, FALSE)
+	holder.log_message("[boost_name] fired at [round(thrust * 100, 1)]% thrust.")
+	holder.update_equip_info()
+	if(thrust < MECHA_BOOST_FIZZLE_THRUST)
+		holder.occupant_message("The boost fizzles.")
+		show_exhaust(M, "mecha_boost_fizzle", direction, MECHA_BOOST_FIZZLE_EXHAUST_TIME)
+		return
+	origin.hotspot_expose(exhaust_temperature, CELL_VOLUME)
+	holder.occupant_message("[boost_name]: [round(thrust * 100, 1)]% thrust, [cooldown / (1 SECONDS)]s cooldown.")
+	if(M.pr_inertial_movement.active())
+		M.pr_inertial_movement.stop()
+	boost_chassis = M
+	M.active_boost = src
+	boost_dir = direction
+	if(spell_type == /spell/mech/booster/assault)
+		assault_exhaust = show_exhaust(M, "mecha_boost_assault", direction)
+	else
+		show_exhaust(M, "mecha_boost_quick", direction, MECHA_QUICK_BOOST_EXHAUST_TIME)
+	steps_left = round(mix(min_tiles, min_tiles + extra_tiles, thrust), 1)
+	step_delay = round(mix(MECHA_BOOST_SLOWEST_STEP, MECHA_BOOST_FASTEST_STEP, thrust), 1)
+	boost_step()
+
+/datum/mecha_booster/proc/boost_step()
+	if(!boost_chassis || QDELETED(boost_chassis) || !holder || holder.chassis != boost_chassis || steps_left <= 0)
+		end_boost()
+		return
+	var/turf/next = get_step(boost_chassis, boost_dir)
+	for(var/mob/living/L in next)
+		if(L.density)
+			boost_chassis.ram_mob(L)
+			end_boost()
+			return
+	var/old_dir = boost_chassis.dir
+	var/turf/vacated = get_turf(boost_chassis)
+	boost_chassis.set_glide_size(DELAY2GLIDESIZE(step_delay))
+	var/moved = step(boost_chassis, boost_dir)
+	boost_chassis.dir = old_dir
+	if(!moved)
+		end_boost()
+		return
+	if(boost_chassis.visholder)
+		boost_chassis.handle_vis_offset()
+	anim(vacated, a_icon = 'icons/mecha/mecha_equipment.dmi', a_icon_state = "mecha_boost_wake", sleeptime = MECHA_BOOST_WAKE_TIME)
+	steps_left--
+	addtimer(new /callback(src, nameof(src::boost_step())), step_delay)
+
+/datum/mecha_booster/proc/end_boost()
+	if(!boost_chassis)
+		return
+	var/obj/mecha/M = boost_chassis
+	boost_chassis = null
+	steps_left = 0
+	if(assault_exhaust)
+		hide_exhaust(assault_exhaust)
+		assault_exhaust = null
+	if(M.active_boost == src)
+		M.active_boost = null
+	if(QDELETED(M))
+		return
+	COOLDOWN_START(M, move_cooldown, M.step_in)
+	if(M.drifts && istype(M.loc, /turf/space) && !M.check_for_support())
+		if(M.pr_inertial_movement.active())
+			M.pr_inertial_movement.set_process_args(list(M, boost_dir))
+		else
+			M.pr_inertial_movement.start(list(M, boost_dir))
+
+/spell/mech/booster
+	var/datum/mecha_booster/booster
+
+/spell/mech/booster/New(obj/mecha/M, obj/item/mecha_parts/mecha_equipment/ME, datum/mecha_booster/B)
+	booster = B
+	..(M, ME)
+
+/spell/mech/booster/Destroy()
+	booster = null
+	charge_counter = charge_cooldown_max //ends the cooldown loop
+	..()
+
+/// The cooldown starts when the boost burns, and depends on how well it burnt.
+/spell/mech/booster/proc/start_cooldown(duration)
+	var/recharging = charge_counter < charge_cooldown_max
+	charge_cooldown_max = duration
+	charge_counter = 0
+	if(!recharging)
+		process()
+
+/spell/mech/booster/quick
+	charge_cooldown_max = MECHA_QUICK_BOOST_MAX_COOLDOWN
+
+/spell/mech/booster/quick/New(obj/mecha/M, obj/item/mecha_parts/mecha_equipment/ME, datum/mecha_booster/B)
+	..()
+	name = "Quick Boost"
+	desc = name
+	hud_state = "mecha_booster_quick"
+	override_icon = 'icons/mecha/mecha_equipment.dmi'
+
+/spell/mech/booster/quick/cast_check(skipcharge = FALSE, mob/user = usr)
+	return ..() && booster.can_boost(MECHA_QUICK_BOOST_CHARGE)
+
+/spell/mech/booster/quick/cast(list/targets, mob/user)
+	booster.arm_quick()
+	return TRUE
+
+/spell/mech/booster/assault
+	charge_cooldown_max = MECHA_ASSAULT_BOOST_MAX_COOLDOWN
+
+/spell/mech/booster/assault/New(obj/mecha/M, obj/item/mecha_parts/mecha_equipment/ME, datum/mecha_booster/B)
+	..()
+	name = "Assault Boost"
+	desc = name
+	hud_state = "mecha_booster_assault"
+	override_icon = 'icons/mecha/mecha_equipment.dmi'
+
+/spell/mech/booster/assault/cast_check(skipcharge = FALSE, mob/user = usr)
+	return ..() && booster.can_boost(MECHA_ASSAULT_BOOST_CHARGE)
+
+/spell/mech/booster/assault/cast(list/targets, mob/user)
+	booster.assault()
+	return TRUE
+
+/obj/mecha/verb/quick_boost()
+	set name = "Quick Boost"
+	set category = "Exosuit Interface"
+	set src = usr.loc
+	set popup_menu = 0
+	cast_boost_spell(/spell/mech/booster/quick, usr)
+
+/obj/mecha/verb/assault_boost()
+	set name = "Assault Boost"
+	set category = "Exosuit Interface"
+	set src = usr.loc
+	set popup_menu = 0
+	cast_boost_spell(/spell/mech/booster/assault, usr)
+
+/// Casts the boost's ability button for the pilot.
+/obj/mecha/proc/cast_boost_spell(spell_type, mob/user)
+	if(user != occupant)
+		return
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = get_equipment(/obj/item/mecha_parts/mecha_equipment/booster)
+	for(var/spell/mech/booster/S in B?.extra_spells)
+		if(istype(S, spell_type))
+			S.perform(user)
+			return
+	occupant_message("No boosters installed.", TRUE)
+
+/// Shows the boost verbs only while a booster module is fitted.
+/obj/mecha/proc/update_boost_verbs()
+	if(get_equipment(/obj/item/mecha_parts/mecha_equipment/booster))
+		addVerb(/obj/mecha/verb/quick_boost)
+		addVerb(/obj/mecha/verb/assault_boost)
+	else
+		removeVerb(/obj/mecha/verb/quick_boost)
+		removeVerb(/obj/mecha/verb/assault_boost)
+
+/obj/item/mecha_parts/mecha_equipment/booster
+	name = "\improper Exosuit Booster Module"
+	desc = "Plasma-fed thrusters for sudden bursts of speed: a short Quick Boost in any direction, or a long Assault Boost forward. Burns the mix in a gas tank bolted into it during maintenance: a richer burn carries it further, faster, and cools down sooner."
+	icon_state = "mecha_booster"
+	origin_tech = Tc_MATERIALS + "=4;" + Tc_ENGINEERING + "=4;" + Tc_PLASMATECH + "=3"
+	is_activateable = FALSE
+	var/datum/mecha_booster/booster
+	var/obj/item/weapon/tank/fuel_tank
+
+/obj/item/mecha_parts/mecha_equipment/booster/New()
+	booster = new(src)
+	..()
+
+/obj/item/mecha_parts/mecha_equipment/booster/Destroy()
+	if(fuel_tank)
+		var/turf/T = get_turf(src)
+		if(T)
+			fuel_tank.forceMove(T)
+		else
+			QDEL_NULL(fuel_tank)
+	QDEL_NULL(booster)
+	..()
+
+/obj/item/mecha_parts/mecha_equipment/booster/Exited(atom/movable/Obj, atom/newloc)
+	..()
+	if(Obj == fuel_tank)
+		fuel_tank = null
+		update_equip_info()
+
+/obj/item/mecha_parts/mecha_equipment/booster/can_attach(obj/mecha/M)
+	if(!M.supports_boosters || M.get_equipment(type))
+		return FALSE
+	return ..()
+
+/obj/item/mecha_parts/mecha_equipment/booster/attach(obj/mecha/M)
+	..()
+	extra_spells = list(new /spell/mech/booster/quick(M, src, booster), new /spell/mech/booster/assault(M, src, booster))
+	M.refresh_spells()
+	M.update_boost_verbs()
+
+/obj/item/mecha_parts/mecha_equipment/booster/proc/load_tank(obj/item/weapon/tank/T, mob/user)
+	if(fuel_tank)
+		to_chat(user, "<span class='warning'>There's already a fuel tank in \the [src].</span>")
+	else if(user.drop_item(T, src))
+		fuel_tank = T
+		to_chat(user, "<span class='notice'>You bolt \the [T] into \the [src].</span>")
+		log_message("Fuel tank loaded.")
+		update_equip_info()
+
+/obj/item/mecha_parts/mecha_equipment/booster/get_pryable_parts()
+	if(fuel_tank)
+		return list("[name] fuel tank" = fuel_tank)
+
+/obj/item/mecha_parts/mecha_equipment/booster/on_part_pried(obj/part)
+	log_message("Fuel tank removed.")
+
+/obj/item/mecha_parts/mecha_equipment/booster/on_mech_domove(direction)
+	return booster.try_quick(direction)
+
+/obj/item/mecha_parts/mecha_equipment/booster/attackby(obj/item/W, mob/user)
+	if(istype(W, /obj/item/weapon/tank))
+		load_tank(W, user)
+		return
+	if(iscrowbar(W) && fuel_tank)
+		to_chat(user, "<span class='notice'>You pry \the [fuel_tank] out of \the [src].</span>")
+		var/obj/item/weapon/tank/T = fuel_tank
+		T.forceMove(get_turf(user))
+		on_part_pried(T)
+		return
+	..()
+
+/obj/item/mecha_parts/mecha_equipment/booster/get_equip_info()
+	if(!chassis)
+		return
+	return "[..()] [booster.get_fuel_info()]"
+
+/obj/item/mecha_parts/mecha_equipment/booster/examine(mob/user)
+	..()
+	to_chat(user, "<span class='info'>[booster.get_fuel_info()]</span>")

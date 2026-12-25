@@ -21,6 +21,7 @@
 	var/is_activateable = TRUE
 	var/toggleable = FALSE //whether the cockpit should offer an on/off button
 	var/spell/mech/linked_spell //Default action is to make the make it the active equipment
+	var/list/extra_spells //Additional ability buttons
 
 /obj/item/mecha_parts/mecha_equipment/proc/get_cooldown_remaining()
 	if(!chassis)
@@ -76,11 +77,14 @@
 	return
 
 /obj/item/mecha_parts/mecha_equipment/proc/purge_linked_spell()
-	if(!linked_spell)
-		return
 	if(chassis && chassis.occupant)
-		chassis.occupant.remove_spell(linked_spell)
-	QDEL_NULL(linked_spell)
+		if(linked_spell)
+			chassis.occupant.remove_spell(linked_spell)
+		for(var/spell/S in extra_spells)
+			chassis.occupant.remove_spell(S)
+	if(linked_spell)
+		QDEL_NULL(linked_spell)
+	QDEL_LIST_NULL(extra_spells)
 
 /obj/item/mecha_parts/mecha_equipment/Destroy()//missiles detonating, teleporter creating singularity?
 	if(chassis)
@@ -93,6 +97,7 @@
 		chassis.log_append_to_last("[src] is destroyed.",1)
 		purge_linked_spell()
 		chassis.refresh_spells()
+		chassis.update_boost_verbs()
 		if(istype(src, /obj/item/mecha_parts/mecha_equipment/weapon))
 			chassis.occupant << sound('sound/mecha/weapdestr.ogg',volume=50)
 		else
@@ -205,6 +210,7 @@
 	chassis.log_message("[src] removed from equipment.")
 	purge_linked_spell()
 	chassis.refresh_spells()
+	chassis.update_boost_verbs()
 	chassis = null
 	set_ready_state(1)
 	if(toggleable)
@@ -260,6 +266,13 @@
 // Return a charge to override the chassis cell reading, or null to use the cell.
 /obj/item/mecha_parts/mecha_equipment/proc/get_mecha_charge()
 	return null
+
+/// Parts the module holds that can be pried out in maintenance, as part name = part.
+/obj/item/mecha_parts/mecha_equipment/proc/get_pryable_parts()
+	return null
+
+/obj/item/mecha_parts/mecha_equipment/proc/on_part_pried(obj/part)
+	return
 
 /obj/item/mecha_parts/mecha_equipment/proc/activate()
 	chassis.equip_module(src)
