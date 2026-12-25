@@ -5,7 +5,6 @@
 #define DETECT_PAI				2
 #define DETECT_RECORDER			4
 #define DETECT_ANALYZER			8
-#define DETECT_BUG_STICKER		16
 
  //////////////////////////////////////////////////////////
 
@@ -143,12 +142,6 @@
 				src.detected |= DETECT_ANALYZER
 				break
 
-		for(var/obj/item/weapon/sticker/bug/B in active_bug_stickers) //Search for audio bug stickers
-			var/turf/bug_turf = get_turf(B.stuck_to)
-			if(bug_turf && get_dist(our_turf, bug_turf) <= 8)
-				src.detected |= DETECT_BUG_STICKER
-				break
-
 		src.update_icon()
 		sleep(DETECT_TICKER_PERIOD)
 	return
@@ -185,8 +178,6 @@
 			src.icon_state = "[initial(src.icon_state)]_yellow"
 		else if(src.detected & DETECT_ANALYZER)
 			src.icon_state = "[initial(src.icon_state)]_blue"
-		else if(src.detected & DETECT_BUG_STICKER)
-			src.icon_state = "[initial(src.icon_state)]_yellow"
 	else
 		src.icon_state = initial(src.icon_state)
 	return
@@ -203,8 +194,6 @@
 			to_chat(user, "<span class='info'>Tape recorder detected</span>")
 		if(detected & DETECT_ANALYZER)
 			to_chat(user, "<span class='info'>Voice analyzer detected</span>")
-		if(detected & DETECT_BUG_STICKER)
-			to_chat(user, "<span class='info'>Audio bug detected</span>")
 	else
 		to_chat(user, "<span class='info'>The screen is not displaying anything.</span>")
 
@@ -243,4 +232,3 @@
 #undef DETECT_PAI
 #undef DETECT_RECORDER
 #undef DETECT_ANALYZER
-#undef DETECT_BUG_STICKER

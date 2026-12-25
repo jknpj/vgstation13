@@ -236,39 +236,6 @@
 	TEST_ASSERT(findtext(line, "Immediate"), "A triage tag's examine text did not show its priority level.")
 	TEST_ASSERT(!findtext(line, "triage tag"), "A triage tag's examine text redundantly repeated its own name.")
 
-/datum/unit_test/stickers/bug_sticker_detective_frequency_lock/start()
-	var/obj/item/weapon/sticker/bug/detective/bug = allocate(/obj/item/weapon/sticker/bug/detective)
-
-	TEST_ASSERT_EQUAL(bug.internal_radio.frequency, SEC_FREQ, "A detective bug sticker did not default to the security frequency.")
-
-	bug.internal_radio.set_frequency(COMMON_FREQ)
-	TEST_ASSERT_EQUAL(bug.internal_radio.frequency, SEC_FREQ, "A detective bug sticker's frequency could be changed away from the security frequency.")
-
-/obj/item/device/radio/bug_sticker/unit_test
-	var/talk_into_calls = 0
-
-/obj/item/device/radio/bug_sticker/unit_test/talk_into(datum/speech/speech_orig, channel=null)
-	talk_into_calls++
-	return ..()
-
-/obj/item/weapon/sticker/bug/unit_test
-	internal_radio_type = /obj/item/device/radio/bug_sticker/unit_test
-
-/datum/unit_test/stickers/bug_sticker_hears_nearby_speech/start()
-	var/mob/living/carbon/human/host = allocate(/mob/living/carbon/human)
-	var/mob/living/carbon/human/speaker = allocate(/mob/living/carbon/human)
-	var/obj/item/weapon/sticker/bug/unit_test/bug = allocate(/obj/item/weapon/sticker/bug/unit_test)
-
-	bug.stick_to(host, null)
-	var/obj/item/device/radio/bug_sticker/unit_test/radio = bug.internal_radio
-	TEST_ASSERT(radio.broadcasting, "An audio bug sticker's internal radio was not switched on while stuck.")
-	TEST_ASSERT(!radio.listening, "An audio bug sticker's internal radio could still act as a speaker.")
-	TEST_ASSERT_EQUAL(get_turf(radio), get_turf(host), "An audio bug's internal radio was not placed on its host's turf.")
-
-	speaker.say("testing, one, two, three")
-
-	TEST_ASSERT_EQUAL(radio.talk_into_calls, 1, "An audio bug's internal radio did not rebroadcast speech heard near its host through the real say pipeline.")
-
 /datum/unit_test/stickers/refuses_sticking_onto_stuck_paper/start()
 	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
 	var/obj/item/weapon/paper/host_paper = allocate(/obj/item/weapon/paper)

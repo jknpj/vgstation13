@@ -510,7 +510,7 @@ var/list/discounted_items_of_the_round = list()
 
 /datum/uplink_item/device_tools/bugdetector
 	name = "Bug Detector & Camera Disabler"
-	desc = "A functional multitool that can detect certain surveillance devices. Its screen changes color if the AI or a pAI can see you, or if a tape recorder, voice analyzer or audio bug sticker is nearby. Conspicuous if currently detecting something. Examine it to see everything it detects. Activating it will temporarily disable all cameras nearby plus random ones across the camera network."
+	desc = "A functional multitool that can detect certain surveillance devices. Its screen changes color if the AI or a pAI can see you or if a tape recorder or voice analyzer is nearby. Conspicuous if currently detecting something. Examine it to see everything it detects. Activating it will temporarily disable all cameras nearby plus random ones across the camera network."
 	item = /obj/item/device/multitool/ai_detect
 	cost = 3
 
@@ -537,12 +537,6 @@ var/list/discounted_items_of_the_round = list()
 	desc = "A cigarette pack containing five camera bugs hidden within. Requires a mobile TV receiver to use, intended to recharge the above bundle for extra surveillance coverage."
 	item = /obj/item/device/radio/phone/surveillance
 	cost = 4
-
-/datum/uplink_item/device_tools/bugstickers
-	name = "Audio Bug Stickers"
-	desc = "A box of four stickers that look exactly like ordinary decorative ones, each hiding a tiny subspace bug. Stick one anywhere and it rebroadcasts any speech near it on a frequency you set, picked up by any radio tuned to match. Needs no receiver of its own, but carries no video."
-	item = /obj/item/weapon/storage/box/syndie_kit/bug_stickers
-	cost = 5
 
 /datum/uplink_item/device_tools/binary
 	name = "Binary Translator Key"
