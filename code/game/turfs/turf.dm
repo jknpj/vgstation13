@@ -560,8 +560,7 @@ var/highest_player_entry = 0
 	if (!N || !allow)
 		return
 
-	// ChangeTurf rebuilds src in place rather than replacing it, so it never fires /event/destroyed; any
-	// stuck stickers need an explicit, clean teardown here instead of being silently orphaned.
+	// ChangeTurf rebuilds src in place and never fires /event/destroyed, so stuck stickers need an explicit teardown here.
 	if(stuck_stickers)
 		for(var/obj/item/weapon/sticker/S in stuck_stickers.Copy())
 			S.destroy_while_stuck()

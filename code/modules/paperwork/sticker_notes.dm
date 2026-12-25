@@ -13,7 +13,7 @@
 
 /obj/item/weapon/sticker/note/proc/note_text_line()
 	if(info)
-		return "<span class='notice'>It reads: \"[html_decode(info)]\"</span>"
+		return "<span class='notice'>It reads: \"[info]\"</span>"
 	return "<span class='notice'>It's blank.</span>"
 
 // Notes stay clickable (for writing, stamping and peeling), unlike other stuck stickers.
@@ -43,7 +43,7 @@
 
 /obj/item/weapon/sticker/note/attackby(obj/item/W, mob/user)
 	if(istype(W, /obj/item/weapon/pen))
-		write_note(W, user)
+		write_note(user)
 		return
 	if(istype(W, /obj/item/weapon/stamp))
 		stamp_note(W, user)
@@ -52,7 +52,7 @@
 		return stuck_to.attackby(W, user)
 	return ..()
 
-/obj/item/weapon/sticker/note/proc/write_note(obj/item/weapon/pen/P, mob/user)
+/obj/item/weapon/sticker/note/proc/write_note(mob/user)
 	if(!user.Adjacent(stuck_to || src))
 		return
 	if(!user.can_read())

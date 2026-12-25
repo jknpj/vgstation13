@@ -201,3 +201,77 @@
 	speaker.say("testing, one, two, three")
 
 	TEST_ASSERT_EQUAL(radio.talk_into_calls, 1, "An audio bug's internal radio did not rebroadcast speech heard near its host through the real say pipeline.")
+
+/datum/unit_test/stickers/cap_refuses_ninth/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	for(var/i in 1 to 8)
+		var/obj/item/weapon/sticker/decorative/heart/sticker = allocate(/obj/item/weapon/sticker/decorative/heart)
+		sticker.stick_to(target, null)
+
+	var/obj/item/weapon/sticker/decorative/heart/ninth = allocate(/obj/item/weapon/sticker/decorative/heart)
+	var/refusal = ninth.get_stick_refusal(target, null)
+
+	TEST_ASSERT(refusal, "A host already at the 8-sticker cap did not refuse a 9th sticker.")
+	TEST_ASSERT_EQUAL(length(target.stuck_stickers), 8, "A host's sticker count changed while probing the cap with a refused sticker.")
+
+/datum/unit_test/stickers/keep_together_cleared_when_empty/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	var/obj/item/weapon/sticker/decorative/heart/first = allocate(/obj/item/weapon/sticker/decorative/heart)
+	var/obj/item/weapon/sticker/decorative/heart/second = allocate(/obj/item/weapon/sticker/decorative/heart)
+
+	first.stick_to(target, null)
+	second.stick_to(target, null)
+	TEST_ASSERT(target.appearance_flags & KEEP_TOGETHER, "Sticking stickers onto an obj did not set KEEP_TOGETHER.")
+
+	first.destroy_while_stuck()
+	TEST_ASSERT(target.appearance_flags & KEEP_TOGETHER, "Removing one of two stuck stickers cleared KEEP_TOGETHER while one sticker was still stuck.")
+
+	second.destroy_while_stuck()
+	TEST_ASSERT(!(target.appearance_flags & KEEP_TOGETHER), "Removing the last stuck sticker did not clear KEEP_TOGETHER.")
+
+/datum/unit_test/stickers/host_qdel_deletes_stickers/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	var/obj/item/weapon/sticker/decorative/heart/sticker = allocate(/obj/item/weapon/sticker/decorative/heart)
+
+	sticker.stick_to(target, null)
+	qdel(target)
+
+	TEST_ASSERT(QDELETED(sticker), "Deleting a sticker's host did not delete the sticker stuck to it.")
+
+/datum/unit_test/stickers/changeturf_clears_stickers/start()
+	var/turf/target = get_test_centre()
+	var/obj/item/weapon/sticker/decorative/heart/sticker = allocate(/obj/item/weapon/sticker/decorative/heart)
+
+	sticker.stick_to(target, null)
+	target.ChangeTurf(target.type)
+
+	TEST_ASSERT(QDELETED(sticker), "ChangeTurf on a turf with a stuck sticker did not destroy the sticker.")
+
+/datum/unit_test/stickers/triage_tagger_updates_capped_host/start()
+	var/mob/living/carbon/human/subject = allocate(/mob/living/carbon/human)
+	var/mob/living/carbon/human/medic = allocate(/mob/living/carbon/human)
+	var/obj/item/weapon/triage_tagger/tagger = allocate(/obj/item/weapon/triage_tagger)
+	var/obj/item/weapon/sticker/note/triage/first = allocate(/obj/item/weapon/sticker/note/triage)
+	first.set_level_by_name("Minor")
+	first.stick_to(subject, null)
+	for(var/i in 1 to 7)
+		var/obj/item/weapon/sticker/decorative/heart/filler = allocate(/obj/item/weapon/sticker/decorative/heart)
+		filler.stick_to(subject, null)
+	TEST_ASSERT_EQUAL(length(subject.stuck_stickers), 8, "Test setup failed to bring the subject to the 8-sticker cap.")
+
+	tagger.selected_level_name = "Immediate"
+	tagger.afterattack(subject, medic, 1, null)
+
+	TEST_ASSERT_EQUAL(first.level_name(), "Immediate", "The triage tagger did not update an existing tag's level on a host at the sticker cap.")
+	TEST_ASSERT_EQUAL(length(subject.stuck_stickers), 8, "Updating an existing triage tag on a capped host changed its sticker count.")
+
+/datum/unit_test/stickers/heat_destroys_stuck_stickers/start()
+	var/turf/target = get_test_centre()
+	var/obj/item/weapon/sticker/decorative/heart/sticker = allocate(/obj/item/weapon/sticker/decorative/heart)
+
+	sticker.stick_to(target, null)
+	target.destroy_heat_stuck_stickers(T0C + 20)
+	TEST_ASSERT(!QDELETED(sticker), "A sticker was destroyed by heat well below the 120C threshold.")
+
+	target.destroy_heat_stuck_stickers(T0C + 121)
+	TEST_ASSERT(QDELETED(sticker), "Calling the turf heat hook above 120C did not destroy a sticker stuck to the turf.")

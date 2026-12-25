@@ -14,7 +14,8 @@ If it needs to have multiple overlays that can toggled independently, use update
 	var/area/here = get_area(src)
 	if (here && here.dynamic_lighting)
 		moody_light = image(moody_icon, src, moody_state, LIGHTING_LAYER, dir_override)
-		moody_light.appearance_flags = RESET_COLOR|RESET_ALPHA|RESET_TRANSFORM
+		// KEEP_APART so a KEEP_TOGETHER host (e.g. one with stickers stuck to it) doesn't pull this off the lighting plane.
+		moody_light.appearance_flags = RESET_COLOR|RESET_ALPHA|RESET_TRANSFORM|KEEP_APART
 		moody_light.plane = LIGHTING_PLANE
 		moody_light.blend_mode = BLEND_ADD
 		moody_light.alpha = moody_alpha

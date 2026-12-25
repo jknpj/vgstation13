@@ -47,19 +47,24 @@
 			return "Deceased"
 	return "Minor"
 
+// Updating an existing tag never counts against the cap, only a brand new one does.
 /obj/item/weapon/sticker/note/triage/get_stick_refusal(atom/target, mob/user)
-	. = ..()
+	. = ..(target, user, ignore_cap = !!find_existing_tag(target))
 	if(.)
 		return
 	if(!isliving(target))
 		return "anything but a living creature"
 
-// A mob keeps at most one triage tag: a second one just updates the level of the existing tag (found via stuck_stickers).
-/obj/item/weapon/sticker/note/triage/stick_to(atom/target, mob/user, click_parameters)
-	var/obj/item/weapon/sticker/note/triage/existing
+/obj/item/weapon/sticker/note/triage/proc/find_existing_tag(atom/target)
+	if(!target)
+		return null
 	for(var/obj/item/weapon/sticker/note/triage/T in target.stuck_stickers)
-		existing = T
-		break
+		return T
+	return null
+
+// A mob keeps at most one triage tag: a second one just updates the level of the existing tag.
+/obj/item/weapon/sticker/note/triage/stick_to(atom/target, mob/user, click_parameters)
+	var/obj/item/weapon/sticker/note/triage/existing = find_existing_tag(target)
 	if(existing && existing != src)
 		existing.set_level(triage_level)
 		log_triage_tag(user, existing)
@@ -141,7 +146,10 @@
 	var/obj/item/weapon/sticker/note/triage/tag = new(null)
 	var/refusal = tag.get_stick_refusal(target, user)
 	if(refusal)
-		to_chat(user, "<span class='warning'>You can't tag [refusal]!</span>")
+		if(refusal == "any more stickers")
+			to_chat(user, "<span class='warning'>[target] already has too many stickers stuck to it!</span>")
+		else
+			to_chat(user, "<span class='warning'>You can't tag [refusal]!</span>")
 		qdel(tag)
 		return
 	tag.set_level_by_name(selected_level_name)

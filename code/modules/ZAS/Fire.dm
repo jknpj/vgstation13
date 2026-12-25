@@ -597,6 +597,8 @@ var/ZAS_fuel_energy_release_rate = zas_settings.Get(/datum/ZAS_Setting/fire_fuel
 	var/firelevel = air_contents.calculate_firelevel(S)
 	setfirelight(firelevel, air_contents.temperature)
 
+	S.destroy_heat_stuck_stickers(air_contents.temperature)
+
 	//Burn mobs.
 	for(var/mob/living/carbon/human/M in S)
 		if(M.mutations.Find(M_UNBURNABLE))

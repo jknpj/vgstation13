@@ -1,9 +1,11 @@
-// Clamp the clicked offset so the ~10-14px sticker art stays inside the icon it's clicked onto.
 #define STICKER_ART_HALFSIZE 7
 
 #define STICKER_MAX_PER_HOST 8
 
 /atom/var/list/stuck_stickers
+
+// Lets heat sources skip walking turf contents when nothing anywhere is stuck.
+var/global/stuck_sticker_count = 0
 
 /obj/item/weapon/sticker
 	name = "sticker"
@@ -30,8 +32,7 @@
 /obj/item/weapon/sticker/proc/on_unstuck(atom/host)
 	return
 
-// Stuck stickers are kept in nullspace rather than in the host's contents, because containers dump
-// their contents when opened and storage would count the sticker as an item.
+// Nullspace, not the host's contents: containers dump contents when opened, and storage would count this as an item.
 /obj/item/weapon/sticker/proc/detach_from_host()
 	if(!stuck_to)
 		return
@@ -41,10 +42,12 @@
 	host.sticker_loses_keep_together(src)
 	LAZYREMOVE(host.stuck_stickers, src)
 	host.unregister_event(/event/destroyed, src, nameof(src::on_host_destroyed()))
+	stuck_sticker_count--
 	pixel_x = initial(pixel_x)
 	pixel_y = initial(pixel_y)
 	blend_mode = initial(blend_mode)
 	layer = initial(layer)
+	vis_flags = initial(vis_flags)
 	mouse_opacity = initial(mouse_opacity)
 	invisibility = initial(invisibility)
 	on_unstuck(host)
@@ -55,16 +58,10 @@
 /obj/item/weapon/sticker/proc/unstick(mob/user)
 	if(!stuck_to)
 		return
-	var/atom/host = stuck_to
 	detach_from_host()
-	if(user)
-		user.put_in_hands(src)
-	else
-		forceMove(get_turf(host))
+	user.put_in_hands(src)
 
-// KEEP_TOGETHER makes the sticker clip against the whole composited sprite (a human's clothes too),
-// not just the base icon. Atoms whose type already has the flag are skipped, since removing our
-// source would clear a flag we never added.
+// Atoms whose type already has KEEP_TOGETHER are skipped, since removing our source would clear a flag we never added.
 /atom/proc/sticker_gains_keep_together(obj/item/weapon/sticker/S)
 	if(initial(appearance_flags) & KEEP_TOGETHER)
 		return
@@ -110,16 +107,18 @@
 		return
 	stick_to(target, user, click_parameters)
 
-/obj/item/weapon/sticker/proc/get_stick_refusal(atom/target, mob/user)
+/obj/item/weapon/sticker/proc/get_stick_refusal(atom/target, mob/user, ignore_cap = FALSE)
 	if(!target || isarea(target))
 		return "that"
 	if(istype(target, /obj/abstract))
 		return "that"
 	if(target == src)
 		return "itself"
+	if(istype(target, /obj/item/weapon/sticker))
+		return "a sticker"
 	if(istype(target, /obj/item/weapon/storage/fancy/sticker_dispenser))
 		return "the dispenser"
-	if(length(target.stuck_stickers) >= STICKER_MAX_PER_HOST)
+	if(!ignore_cap && length(target.stuck_stickers) >= STICKER_MAX_PER_HOST)
 		return "any more stickers"
 	return null
 
@@ -139,6 +138,7 @@
 	forceMove(null)
 	LAZYADD(target.stuck_stickers, src)
 	target.register_event(/event/destroyed, src, nameof(src::on_host_destroyed()))
+	stuck_sticker_count++
 	attach_visual(px, py)
 	if(user)
 		add_fingerprint(user)
@@ -147,15 +147,15 @@
 	log_stick(target, user)
 	on_stuck(user)
 
-// Rendered through stuck_to's vis_contents, inset-clipped at the clicked pixel, rather than an overlay:
-// overlays get wiped by stuck_to's own update_icon() (closets, lockers, ...), vis_contents doesn't.
-// mouse_opacity 0 so clicks pass through to stuck_to instead of hitting the sticker itself.
+// vis_contents, not overlays: stuck_to's own update_icon() (closets, lockers, ...) wipes overlays but not vis_contents.
+// FLOAT_LAYER on a vis_contents child floats it above its parent's layer rather than inheriting it outright, so it
+// stays on top inside the KEEP_TOGETHER group even as stuck_to's own layer changes.
 /obj/item/weapon/sticker/proc/attach_visual(px, py)
 	pixel_x = px
 	pixel_y = py
 	blend_mode = BLEND_INSET_OVERLAY
 	vis_flags |= VIS_INHERIT_PLANE
-	layer = stuck_to.layer + 0.01
+	layer = FLOAT_LAYER
 	stuck_to.sticker_vis_add(src)
 	stuck_to.sticker_gains_keep_together(src)
 	mouse_opacity = 0
@@ -197,6 +197,18 @@
 		return
 	for(var/obj/item/weapon/sticker/S in stuck_stickers.Copy())
 		S.destroy_while_stuck()
+
+// Called every fire tick; stuck_sticker_count lets it skip walking the turf's contents when nothing anywhere is stuck.
+/turf/proc/destroy_heat_stuck_stickers(temperature)
+	if(!stuck_sticker_count || temperature <= T0C + 120)
+		return
+	if(length(stuck_stickers))
+		for(var/obj/item/weapon/sticker/S in stuck_stickers.Copy())
+			S.destroy_while_stuck()
+	for(var/atom/movable/AM in src)
+		if(length(AM.stuck_stickers))
+			for(var/obj/item/weapon/sticker/S in AM.stuck_stickers.Copy())
+				S.destroy_while_stuck()
 
 /obj/item/weapon/storage/fancy/sticker_dispenser
 	name = "sticker dispenser"
@@ -368,3 +380,6 @@
 	name = "sparkle sticker"
 	desc = "A small glittering sparkle."
 	icon_state = "sparkle"
+
+#undef STICKER_ART_HALFSIZE
+#undef STICKER_MAX_PER_HOST
