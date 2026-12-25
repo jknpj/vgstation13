@@ -225,15 +225,14 @@
 	spark(T)
 	anim(location = T, a_icon = 'icons/mecha/mecha_equipment.dmi', a_icon_state = "mecha_pile_strike", sleeptime = MECHA_PILE_BUNKER_STRIKE_TIME, direction = strike_dir)
 	shake_camera(pilot, 3, 1)
-	//An exosuit target reports the hit itself, in take_melee_hit.
+	//An exosuit target reports and logs the hit itself, in take_melee_hit.
 	if(!istype(target, /obj/mecha))
 		chassis.visible_message("<span class='danger'>\The [chassis] drives a stake into \the [target]!</span>", "You hear a heavy thud.")
 		occupant_message("<span class='danger'>The stake slams home in \the [target]!</span>")
+		add_attacklogs(pilot, target, "staked", src, "from [chassis]", isliving(target))
 	if(combo)
 		occupant_message("<span class='danger'>The boost's momentum drives the stake in harder.</span>")
 	log_message("Pile bunker struck [target][combo ? " with a boost combo of [round(combo * 100, 1)]% thrust" : ""].")
-	message_admins("[key_name_and_info(pilot)] struck [target] with \a [src] ([formatJumpTo(chassis)])", 0, 1)
-	log_attack("[key_name(pilot)] struck [target] with \a [src] from [chassis] ([formatLocation(chassis)])")
 	var/multiplier = 1 + MECHA_PILE_BUNKER_COMBO_BONUS * combo
 	if(isliving(target))
 		strike_mob(target, pilot, strike_dir, MECHA_PILE_BUNKER_MOB_DAMAGE * multiplier)
@@ -246,9 +245,6 @@
 	update_equip_info()
 
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/proc/strike_mob(mob/living/L, mob/living/pilot, strike_dir, damage)
-	L.attack_log += "\[[time_stamp()]\]<font color='orange'> Staked by [pilot.name] ([pilot.ckey]) with [name]</font>"
-	pilot.attack_log += "\[[time_stamp()]\]<font color='red'> Staked [L.name] ([L.ckey]) with [name]</font>"
-	L.assaulted_by(pilot)
 	var/def_zone = LIMB_CHEST
 	var/armor = L.run_armor_check(def_zone, "melee", "<span class='borange'>Your armour stops the stake cold!</span>", "<span class='borange'>Your armour blunts the stake.</span>", armor_penetration = MECHA_PILE_BUNKER_ARMOR_PENETRATION)
 	L.apply_damage(damage, BRUTE, def_zone, armor, used_weapon = src)
