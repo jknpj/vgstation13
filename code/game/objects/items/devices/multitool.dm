@@ -143,10 +143,11 @@
 				src.detected |= DETECT_ANALYZER
 				break
 
-		for(T in range) //Search for audio bug stickers
-			if(src.findBug(T))
-				src.detected |= DETECT_BUG_STICKER
-				break
+		if(!(detected & DETECT_BUG_STICKER)) //Search for audio bug stickers
+			for(var/obj/item/weapon/sticker/bug/B in active_bug_stickers)
+				if(B.stuck_to && get_dist(our_turf, get_turf(B.stuck_to)) <= 8)
+					src.detected |= DETECT_BUG_STICKER
+					break
 
 		src.update_icon()
 		sleep(DETECT_TICKER_PERIOD)
@@ -171,15 +172,6 @@
 			return 1
 	for(var/mob/living/carbon/mob in thingToSearch)
 		if(.(pathToFind,mob))
-			return 1
-	return 0
-
-// Bug stickers hide inside whatever they're stuck to, not just inside mobs, so this follows all nested contents.
-/obj/item/device/multitool/ai_detect/proc/findBug(atom/thingToSearch)
-	if(locate(/obj/item/weapon/sticker/bug) in thingToSearch.contents)
-		return 1
-	for(var/atom/movable/AM in thingToSearch.contents)
-		if(.(AM))
 			return 1
 	return 0
 
@@ -251,3 +243,4 @@
 #undef DETECT_PAI
 #undef DETECT_RECORDER
 #undef DETECT_ANALYZER
+#undef DETECT_BUG_STICKER

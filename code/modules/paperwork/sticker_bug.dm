@@ -1,21 +1,21 @@
-/*
- * Audio bug sticker: disguised as a random decorative sticker. Its internal radio reuses the station
- * radio's own microphone behaviour (broadcasting + HEAR, see radio.dm's Hear()/talk_into()): once stuck,
- * speech near its host reaches it the same way it would reach a dropped headset, and gets rebroadcast on
- * the chosen frequency. It never listens for incoming traffic, so it can't act as a speaker.
- */
+// Active (stuck) bug stickers, for the multitool's proximity scan; see multitool.dm.
+var/global/list/active_bug_stickers = list()
 
 /obj/item/device/radio/bug_sticker
 	name = "radio"
-	desc = "A tiny radio transmitter."
+	desc = "A compact subspace transmitter, no larger than a fingernail."
 	w_class = W_CLASS_TINY
-	broadcasting = TRUE
 	listening = FALSE
 	freerange = TRUE
 
-// Sealed inside the sticker: nothing short of destroying the sticker should reach it directly.
-/obj/item/device/radio/bug_sticker/attackby(obj/item/W, mob/user)
-	return
+/obj/item/device/radio/bug_sticker/New()
+	..()
+	set_frequency(BUG_FREQ)
+
+// A forged href could otherwise reach the radio's inherited Topic() and flip it into a speaker.
+/obj/item/device/radio/bug_sticker/Topic(href, href_list)
+	listening = FALSE
+	return 1
 
 /obj/item/device/radio/bug_sticker/detective/New()
 	..()
@@ -29,10 +29,15 @@ var/global/list/bug_sticker_disguises
 /proc/get_bug_sticker_disguises()
 	if(!bug_sticker_disguises)
 		bug_sticker_disguises = list()
-		for(var/t in subtypesof(/obj/item/weapon/sticker/decorative))
+		for(var/t in typesof(/obj/item/weapon/sticker/decorative))
 			var/obj/item/weapon/sticker/decorative/D = t
 			bug_sticker_disguises[initial(D.name)] = t
 	return bug_sticker_disguises
+
+/proc/describe_bug_location(atom/A)
+	if(ismob(A))
+		return key_name(A)
+	return "[A] ([formatJumpTo(get_turf(A))])"
 
 /obj/item/weapon/sticker/bug
 	name = "gold star sticker"
@@ -40,31 +45,69 @@ var/global/list/bug_sticker_disguises
 	icon_state = "gold_star"
 	var/internal_radio_type = /obj/item/device/radio/bug_sticker
 	var/obj/item/device/radio/bug_sticker/internal_radio
+	var/powered_on = TRUE
 
 /obj/item/weapon/sticker/bug/New()
 	..()
 	internal_radio = new internal_radio_type(src)
 
 /obj/item/weapon/sticker/bug/Destroy()
+	. = ..()
 	QDEL_NULL(internal_radio)
-	return ..()
+
+// Talking into the radio's Hear()/talk_into() pipeline needs it to sit on a real turf (get_turf(),
+// used throughout radio.dm, can't resolve through this sticker's own nullspace loc), so the radio is
+// kept on stuck_to's turf directly instead of nested inside the sticker, and re-synced on every move.
+/obj/item/weapon/sticker/bug/stick_to(atom/target, mob/user, click_parameters)
+	..()
+	if(!stuck_to)
+		return
+	active_bug_stickers += src
+	internal_radio.invisibility = INVISIBILITY_MAXIMUM
+	internal_radio.mouse_opacity = 0
+	internal_radio.forceMove(get_turf(stuck_to))
+	if(!isturf(stuck_to))
+		stuck_to.register_event(/event/moved, src, nameof(src::on_host_moved()))
+	update_radio_power()
+	if(user)
+		log_game("[key_name(user)] placed \a [src] on [describe_bug_location(target)], broadcasting on [format_frequency(internal_radio.frequency)].")
+
+/obj/item/weapon/sticker/bug/proc/on_host_moved(atom/movable/mover)
+	internal_radio.forceMove(get_turf(mover))
+
+/obj/item/weapon/sticker/bug/detach_from_host()
+	active_bug_stickers -= src
+	if(stuck_to && !isturf(stuck_to))
+		stuck_to.unregister_event(/event/moved, src, nameof(src::on_host_moved()))
+	..()
+	update_radio_power()
 
 /obj/item/weapon/sticker/bug/proc/can_set_frequency()
 	return TRUE
+
+/obj/item/weapon/sticker/bug/proc/update_radio_power()
+	internal_radio.broadcasting = stuck_to && powered_on
 
 /obj/item/weapon/sticker/bug/attack_self(mob/user)
 	if(stuck_to)
 		return
 	configure(user)
 
+/obj/item/weapon/sticker/bug/proc/can_configure(mob/user)
+	if(stuck_to || user.incapacitated())
+		return FALSE
+	if(user.get_active_hand() != src && user.get_inactive_hand() != src)
+		return FALSE
+	return user.Adjacent(src)
+
 /obj/item/weapon/sticker/bug/proc/configure(mob/user)
-	while(user.Adjacent(src) && !stuck_to)
-		var/list/options = list("Change disguise", "Toggle power ([internal_radio.on ? "on" : "off"])")
+	while(can_configure(user))
+		var/list/options = list("Change disguise", "Toggle power ([powered_on ? "on" : "off"])")
 		if(can_set_frequency())
 			options += "Set frequency"
 		options += "Done"
 		var/choice = input(user, "Configure \the [src].", "Audio bug") as null|anything in options
-		if(!choice || choice == "Done")
+		if(!can_configure(user) || !choice || choice == "Done")
 			return
 		switch(choice)
 			if("Change disguise")
@@ -75,38 +118,29 @@ var/global/list/bug_sticker_disguises
 				toggle_power(user)
 
 /obj/item/weapon/sticker/bug/proc/toggle_power(mob/user)
-	internal_radio.on = !internal_radio.on
-	to_chat(user, "<span class='notice'>You turn \the [src] [internal_radio.on ? "on" : "off"].</span>")
+	powered_on = !powered_on
+	update_radio_power()
+	to_chat(user, "<span class='notice'>You turn \the [src] [powered_on ? "on" : "off"].</span>")
 
 /obj/item/weapon/sticker/bug/proc/configure_frequency(mob/user)
 	var/new_frequency = input(user, "Set the bug's frequency (1200-1600 kHz).", "Audio bug", internal_radio.frequency) as null|num
-	if(isnull(new_frequency) || !user.Adjacent(src))
+	if(isnull(new_frequency) || !can_configure(user))
 		return
-	new_frequency = sanitize_frequency(new_frequency, internal_radio.maxf)
+	new_frequency = sanitize_frequency(new_frequency)
 	internal_radio.set_frequency(new_frequency)
 	to_chat(user, "<span class='notice'>You set \the [src]'s frequency to [format_frequency(internal_radio.frequency)].</span>")
-	log_bug_sticker(user, "set the frequency of [src] to [format_frequency(internal_radio.frequency)]")
+	log_game("[key_name(user)] set the frequency of [src] to [format_frequency(internal_radio.frequency)].")
 
 /obj/item/weapon/sticker/bug/proc/pick_disguise(mob/user)
 	var/list/disguises = get_bug_sticker_disguises()
 	var/choice = input(user, "Pick a disguise.", "Audio bug") as null|anything in disguises
-	if(!choice || !user.Adjacent(src))
+	if(!choice || !can_configure(user))
 		return
 	var/obj/item/weapon/sticker/decorative/D = disguises[choice]
 	name = initial(D.name)
 	desc = initial(D.desc)
 	icon_state = initial(D.icon_state)
 	to_chat(user, "<span class='notice'>\The [src] now looks like \a [name].</span>")
-
-/obj/item/weapon/sticker/bug/stick_to(atom/target, mob/user, click_parameters)
-	..()
-	if(stuck_to)
-		log_bug_sticker(user, "placed [src] on [key_name(target)], broadcasting on [format_frequency(internal_radio.frequency)]")
-
-/obj/item/weapon/sticker/bug/proc/log_bug_sticker(mob/user, text)
-	if(!user)
-		return
-	log_game("[key_name_admin(user)] [text].")
 
 /obj/item/weapon/sticker/bug/detective
 	internal_radio_type = /obj/item/device/radio/bug_sticker/detective
