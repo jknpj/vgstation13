@@ -16,20 +16,23 @@
 		return "<span class='notice'>It reads: \"[html_decode(info)]\"</span>"
 	return "<span class='notice'>It's blank.</span>"
 
-// Unlike a plain sticker, a note stays a real, visible, clickable object in stuck_to's vis_contents
-// instead of an invisible marker behind an overlay, so it can still be written on, stamped, read and
-// peeled off. Its own blend_mode clips it the same way a plain sticker's overlay does.
+// Notes are shown through vis_contents rather than an overlay so they stay clickable for writing,
+// stamping and peeling.
 /obj/item/weapon/sticker/note/attach_visual(px, py)
 	pixel_x = px
 	pixel_y = py
 	blend_mode = BLEND_INSET_OVERLAY
 	vis_flags |= VIS_INHERIT_PLANE
 	layer = stuck_to.layer + 0.01
-	stuck_to:vis_contents += src
+	if(ismovable(stuck_to))
+		var/atom/movable/AM = stuck_to
+		AM.vis_contents += src
+	else if(isturf(stuck_to))
+		var/turf/T = stuck_to
+		T.vis_contents += src
 	stuck_to.sticker_gains_keep_together(src)
 
-// Being in nullspace, this sticker's own loc chain never reaches a turf, so Adjacent() checks made
-// against it directly (such as the click gate in click.dm) have to be redirected to stuck_to.
+// A stuck note is in nullspace, so click range checks have to use its host instead.
 /obj/item/weapon/sticker/note/Adjacent(atom/neighbor, recurse = 1)
 	if(stuck_to)
 		return stuck_to.Adjacent(neighbor)
@@ -45,9 +48,8 @@
 
 /obj/item/weapon/sticker/note/proc/peel(mob/user)
 	var/atom/host = stuck_to
-	detach_from_host()
+	unstick(user)
 	to_chat(user, "<span class='notice'>You carefully work \the [src] free from \the [host].</span>")
-	user.put_in_hands(src)
 	add_fingerprint(user)
 
 /obj/item/weapon/sticker/note/attackby(obj/item/W, mob/user)
@@ -75,13 +77,13 @@
 	add_fingerprint(user)
 
 /obj/item/weapon/sticker/note/proc/set_note_text(text)
-	// Truncate before encoding, so a 128-char cut can't land in the middle of an HTML entity.
+	// Truncate before encoding so the cut can't split an HTML entity.
 	info = sanitize(copytext(text, 1, 129))
 	update_note_icon()
 
 /obj/item/weapon/sticker/note/proc/update_note_icon()
 	if(stamped_with)
-		return // a stamp's icon takes priority, and survives further writing
+		return
 	if(!length(info))
 		icon_state = "postit"
 		return

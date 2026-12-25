@@ -26,19 +26,14 @@
 	detach_from_host()
 	return ..()
 
-// Hooks for subtypes (the bug, the ribbon) that need to react to being stuck or unstuck, so every
-// detach path (peel, destroy_while_stuck, host destroyed, ChangeTurf, qdel) runs the same cleanup
-// through detach_from_host() instead of each subtype overriding stick_to()/detach_from_host() itself.
 /obj/item/weapon/sticker/proc/on_stuck(mob/user)
 	return
 
 /obj/item/weapon/sticker/proc/on_unstuck(atom/host)
 	return
 
-// Stuck stickers live in nullspace (loc = null), shown via an overlay or vis_contents on stuck_to instead
-// of being in its contents: contents is routinely wiped wholesale by update_icon() (closets, machines, ...)
-// and dumped onto the floor when a container opens, and would otherwise count toward storage capacity/UI.
-// Used both by unstick() (the sticker survives) and Destroy() (it doesn't); on_unstuck() runs either way.
+// Stuck stickers are kept in nullspace rather than in the host's contents, because containers dump
+// their contents when opened and storage would count the sticker as an item.
 /obj/item/weapon/sticker/proc/detach_from_host()
 	if(!stuck_to)
 		return
@@ -47,8 +42,6 @@
 	if(stuck_overlay)
 		host.overlays -= stuck_overlay
 		stuck_overlay = null
-	// vis_contents is only declared on /atom/movable and /turf, not on their common /atom ancestor
-	// that stuck_to/host are typed as, so a plain typed access needs the branch instead of "."
 	if(ismovable(host))
 		var/atom/movable/AM = host
 		AM.vis_contents -= src
@@ -63,7 +56,6 @@
 /obj/item/weapon/sticker/proc/on_host_destroyed(atom/thing)
 	qdel(src)
 
-// Detaches without deleting: puts the sticker in user's hands if given, or on the host's turf otherwise.
 /obj/item/weapon/sticker/proc/unstick(mob/user)
 	if(!stuck_to)
 		return
@@ -74,11 +66,9 @@
 	else
 		forceMove(get_turf(host))
 
-// Whether sticking something onto this atom should give it KEEP_TOGETHER, so a BLEND_INSET_OVERLAY
-// sticker clips against the atom's full composited appearance (worn clothes included, for a human),
-// not just its bare icon. Left alone if the atom's own type already sets the flag permanently: the
-// shared keep_together_sources bookkeeping (see atoms.dm) only knows about sources it was told about,
-// so touching it on an atom that already has the flag statically would end up clearing it instead.
+// KEEP_TOGETHER makes the sticker clip against the whole composited sprite (a human's clothes too),
+// not just the base icon. Atoms whose type already has the flag are skipped, since removing our
+// source would clear a flag we never added.
 /atom/proc/sticker_gains_keep_together(obj/item/weapon/sticker/S)
 	if(initial(appearance_flags) & KEEP_TOGETHER)
 		return
@@ -89,7 +79,6 @@
 		return
 	REMOVE_KEEP_TOGETHER(src, "sticker_\ref[S]")
 
-// Stickers never fight, trade or get inserted: every click either sticks them or refuses to.
 /obj/item/weapon/sticker/preattack(atom/target, mob/user, proximity_flag, click_parameters)
 	if(istype(target, /obj/item/weapon/storage/fancy/sticker_dispenser))
 		var/obj/item/weapon/storage/fancy/sticker_dispenser/D = target
