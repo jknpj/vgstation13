@@ -26,9 +26,18 @@
 	detach_from_host()
 	return ..()
 
+// Empty hooks for subtypes (the bug, the ribbon) that need to react to being stuck or unstuck, instead
+// of overriding stick_to()/detach_from_host() wholesale themselves.
+/obj/item/weapon/sticker/proc/on_stuck()
+	return
+
+/obj/item/weapon/sticker/proc/on_unstuck()
+	return
+
 // Stuck stickers live in nullspace (loc = null), shown via an overlay or vis_contents on stuck_to instead
 // of being in its contents: contents is routinely wiped wholesale by update_icon() (closets, machines, ...)
 // and dumped onto the floor when a container opens, and would otherwise count toward storage capacity/UI.
+// Used both by unstick() (the sticker survives) and Destroy() (it doesn't); on_unstuck() runs either way.
 /obj/item/weapon/sticker/proc/detach_from_host()
 	if(!stuck_to)
 		return
@@ -41,9 +50,21 @@
 	host.sticker_loses_keep_together(src)
 	LAZYREMOVE(host.stuck_stickers, src)
 	host.unregister_event(/event/destroyed, src, nameof(src::on_host_destroyed()))
+	on_unstuck()
 
 /obj/item/weapon/sticker/proc/on_host_destroyed(atom/thing)
 	qdel(src)
+
+// Detaches without deleting: puts the sticker in user's hands if given, or on the host's turf otherwise.
+/obj/item/weapon/sticker/proc/unstick(mob/user)
+	if(!stuck_to)
+		return
+	var/atom/host = stuck_to
+	detach_from_host()
+	if(user)
+		user.put_in_hands(src)
+	else
+		forceMove(get_turf(host))
 
 // Whether sticking something onto this atom should give it KEEP_TOGETHER, so a BLEND_INSET_OVERLAY
 // sticker clips against the atom's full composited appearance (worn clothes included, for a human),
