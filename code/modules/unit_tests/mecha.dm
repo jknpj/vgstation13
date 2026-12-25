@@ -1731,4 +1731,51 @@
 		TEST_FAIL("With the fuel energy release at 550000 the best mix gave a [cooldown] ds cooldown and [steps] steps left, instead of full thrust.")
 	M.occupant = null
 
+/datum/unit_test/mecha_boost_messages_follow_thrust/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/unit_test_message_sink/M = allocate(/obj/mecha/working/ripley/unit_test_message_sink, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	M.dir = EAST
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	B.booster.assault()
+	B.booster.end_boost()
+	M.forceMove(T)
+	if(!findtext(M.shown_messages.Join(" "), "Your thrusters roar!"))
+		TEST_FAIL("The best mix did not make the thrusters roar: [M.shown_messages.Join(" ")].")
+	M.shown_messages.Cut()
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA * 0.5, 0.5)
+	B.booster.assault()
+	B.booster.end_boost()
+	M.forceMove(T)
+	if(!findtext(M.shown_messages.Join(" "), "Your thrusters cough and sputter."))
+		TEST_FAIL("The diluted mix did not make the thrusters cough: [M.shown_messages.Join(" ")].")
+	M.shown_messages.Cut()
+	unit_test_mecha_tank(B, 0)
+	B.booster.assault()
+	if(!findtext(M.shown_messages.Join(" "), "Your thrusters fizzle out."))
+		TEST_FAIL("Pure oxygen did not make the thrusters fizzle out: [M.shown_messages.Join(" ")].")
+	if(B.booster.get_thruster_noise(0.6) != "fire.")
+		TEST_FAIL("A burn of 60% thrust did not make the thrusters fire.")
+	M.occupant = null
+
+/datum/unit_test/mecha_boost_tooltip_shows_last_burn/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	M.dir = EAST
+	var/spell/mech/booster/assault/S = locate() in B.extra_spells
+	if(findtext(S.generate_tooltip(), "Last burn"))
+		TEST_FAIL("The tooltip described a burn before any.")
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	B.booster.assault()
+	B.booster.end_boost()
+	var/tooltip = S.generate_tooltip()
+	if(!findtext(tooltip, "Last burn: 100% thrust, [MECHA_ASSAULT_BOOST_MIN_COOLDOWN / (1 SECONDS)] s cooldown."))
+		TEST_FAIL("The tooltip did not describe the last burn: [tooltip].")
+	if(!findtext(tooltip, "Cooldown: [S.charge_cooldown_max / 10] second"))
+		TEST_FAIL("The tooltip's cooldown line does not match the spell's cooldown: [tooltip].")
+	M.occupant = null
+
 #undef MECHA_TEST_BEST_PLASMA

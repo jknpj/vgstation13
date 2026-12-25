@@ -72,6 +72,16 @@
 		return 0
 	return clamp(released / reference, 0, 1)
 
+/// How the thrusters sound for a burn of this thrust.
+/datum/mecha_booster/proc/get_thruster_noise(thrust)
+	if(thrust >= MECHA_BOOST_ROAR_THRUST)
+		return "roar!"
+	if(thrust >= MECHA_BOOST_CLEAN_THRUST)
+		return "fire."
+	if(thrust >= MECHA_BOOST_FIZZLE_THRUST)
+		return "cough and sputter."
+	return "fizzle out."
+
 /datum/mecha_booster/proc/can_boost(charge)
 	var/obj/mecha/M = holder.chassis
 	if(!M || !M.occupant || !M.supports_boosters || !M.can_move || M.active_boost)
@@ -128,19 +138,22 @@
 	var/cooldown = round(mix(max_cooldown, min_cooldown, thrust), 1)
 	for(var/spell/mech/booster/S in holder.extra_spells)
 		if(istype(S, spell_type))
-			S.start_cooldown(cooldown)
+			S.start_cooldown(cooldown, thrust)
 	M.use_power(MECHA_BOOST_IGNITION_POWER)
 	var/exhaust_temperature = charge.temperature
 	origin.assume_air(charge)
 	playsound(M, 'sound/weapons/rocket.ogg', 50, FALSE)
 	holder.log_message("[boost_name] fired at [round(thrust * 100, 1)]% thrust.")
 	holder.update_equip_info()
+	var/noise = get_thruster_noise(thrust)
+	holder.occupant_message("Your thrusters [noise]")
+	for(var/mob/O in viewers(M))
+		if(O != M.occupant)
+			O.show_message("<span class='notice'>\The [M]'s thrusters [noise]</span>", 1)
 	if(thrust < MECHA_BOOST_FIZZLE_THRUST)
-		holder.occupant_message("The boost fizzles.")
 		show_exhaust(M, "mecha_boost_fizzle", direction, MECHA_BOOST_FIZZLE_EXHAUST_TIME)
 		return
 	origin.hotspot_expose(exhaust_temperature, CELL_VOLUME)
-	holder.occupant_message("[boost_name]: [round(thrust * 100, 1)]% thrust, [cooldown / (1 SECONDS)]s cooldown.")
 	if(M.pr_inertial_movement.active())
 		M.pr_inertial_movement.stop()
 	boost_chassis = M
@@ -200,10 +213,17 @@
 
 /spell/mech/booster
 	var/datum/mecha_booster/booster
+	/// Thrust of the last burn, null before the first.
+	var/last_thrust
 
 /spell/mech/booster/New(obj/mecha/M, obj/item/mecha_parts/mecha_equipment/ME, datum/mecha_booster/B)
 	booster = B
 	..(M, ME)
+
+/spell/mech/booster/generate_tooltip(previous_data = "")
+	if(!isnull(last_thrust))
+		previous_data += "<br>Last burn: [round(last_thrust * 100, 1)]% thrust, [charge_cooldown_max / (1 SECONDS)] s cooldown."
+	return ..(previous_data)
 
 /spell/mech/booster/Destroy()
 	booster = null
@@ -211,9 +231,10 @@
 	..()
 
 /// The cooldown starts when the boost burns, and depends on how well it burnt.
-/spell/mech/booster/proc/start_cooldown(duration)
+/spell/mech/booster/proc/start_cooldown(duration, thrust)
 	var/recharging = charge_counter < charge_cooldown_max
 	charge_cooldown_max = duration
+	last_thrust = thrust
 	charge_counter = 0
 	if(!recharging)
 		process()
