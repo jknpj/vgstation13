@@ -18,6 +18,7 @@
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/New()
 	..()
 	pr_pile_bunker = new /datum/global_iterator/mecha_pile_bunker(list(src), FALSE)
+	update_arm_button() //The magazine is only filled once the parent New has run
 
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/Destroy()
 	disarm(TRUE)
@@ -54,6 +55,12 @@
 
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/proc/update_stake_icon()
 	icon_state = projectiles ? initial(icon_state) : "[initial(icon_state)]_empty"
+	update_arm_button()
+
+/// Shows the bunker's state on its Arm button.
+/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/proc/update_arm_button()
+	for(var/spell/mech/pile_bunker/arm/S in extra_spells)
+		S.update_state()
 
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/get_equip_info()
 	if(!chassis)
@@ -93,6 +100,7 @@
 		occupant_message("<span class='warning'>The hydraulics have too little power to cycle.</span>", TRUE)
 		return FALSE
 	arming = TRUE
+	update_arm_button()
 	if(chassis.selected != src)
 		chassis.equip_module(src)
 	playsound(chassis, 'sound/mecha/hydraulic.ogg', 50, 1)
@@ -105,11 +113,13 @@
 	if(!arming)
 		return
 	arming = FALSE
+	update_arm_button()
 	if(!chassis || chassis.occupant != pilot || pilot.stat != CONSCIOUS || projectiles <= 0 || !chassis.has_charge(MECHA_PILE_BUNKER_ARMED_DRAIN))
 		update_equip_info()
 		return
 	armed = TRUE
 	armed_by = pilot
+	update_arm_button()
 	pr_pile_bunker.start()
 	chassis.visible_message("<span class='warning'>\The [chassis]'s pile bunker locks with a heavy clunk.</span>")
 	occupant_message("The bunker locks shut, a stake chambered.")
@@ -121,6 +131,7 @@
 	armed = FALSE
 	arming = FALSE
 	armed_by = null
+	update_arm_button()
 	if(pr_pile_bunker)
 		pr_pile_bunker.stop()
 	if(was_armed && !silent)
@@ -281,6 +292,7 @@
 
 /spell/mech/pile_bunker/arm/New(obj/mecha/M, obj/item/mecha_parts/mecha_equipment/ME)
 	..()
+	update_state()
 	name = "Arm Pile Bunker"
 	desc = "Cycles the pile bunker's breech; the next melee blow lands instantly. Press again to stand it down. Draws [MECHA_PILE_BUNKER_ARMED_DRAIN] charge a second while armed. Stake: [MECHA_PILE_BUNKER_MOB_DAMAGE] brute to a living target, [MECHA_PILE_BUNKER_MECH_DAMAGE] to an exosuit, [MECHA_PILE_BUNKER_COOLDOWN / (1 SECONDS)]s before the next."
 
@@ -288,3 +300,18 @@
 	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = linked_equipment
 	P?.toggle_arm()
 	return TRUE
+
+/// The button's icon follows the bunker: empty, arming (plays once), armed, or unarmed.
+/spell/mech/pile_bunker/arm/proc/update_state()
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = linked_equipment
+	if(!P)
+		return
+	if(P.projectiles <= 0)
+		hud_state = "mecha_pile_bunker_empty"
+	else if(P.arming)
+		hud_state = "mecha_pile_bunker_arming"
+	else if(P.armed)
+		hud_state = "mecha_pile_bunker_armed"
+	else
+		hud_state = "mecha_pile_bunker_unarmed"
+	connected_button?.update_charge(TRUE)

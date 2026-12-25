@@ -431,6 +431,8 @@
 
 	var/icon/last_charged_icon
 	var/icon/gauge_icon
+	/// The icon last drawn on the button, so a spell that changes its hud_state does not keep the old one.
+	var/last_spell_icon
 	var/channeling_image
 
 /obj/abstract/screen/spell/MouseEntered(location,control,params)
@@ -469,7 +471,10 @@
 		spell_icon = image(icon = spell.override_icon, icon_state = spell.hud_state, dir = spell.icon_direction)
 	else
 		spell_icon = spell.hud_state
+	if(last_spell_icon)
+		overlays -= last_spell_icon
 	overlays -= spell_icon
+	last_spell_icon = spell_icon
 
 	if((spell.charge_type & SP_RECHARGE) || (spell.charge_type & SP_CHARGES) || (spell.charge_type & SP_GRADUAL))
 		if(spell.charge_counter < spell.charge_cooldown_max)

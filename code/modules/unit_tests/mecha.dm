@@ -2387,4 +2387,47 @@
 	if(S.charge_cooldown_max)
 		TEST_FAIL("The Arm button kept its cooldown after the bunker was ready.")
 	P.chassis.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_arm_button_follows_state/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/combat/gygax/M = allocate(/obj/mecha/combat/gygax, T)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	M.dir = EAST
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = allocate(/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker, M)
+	var/spell/mech/S = P.extra_spells[1]
+	var/obj/abstract/screen/spell/button = S.connected_button
+	if(!button)
+		TEST_FAIL("The Arm button was not on the pilot's HUD.")
+		M.occupant = null
+		return
+	unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_unarmed", "a fresh bunker")
+	P.arm()
+	unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_arming", "the wind-up")
+	P.finish_arming(M.occupant)
+	unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_armed", "an armed bunker")
+	P.disarm()
+	unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_unarmed", "a stood-down bunker")
+	P.arm()
+	P.disarm()
+	unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_unarmed", "a wind-up cancelled")
+	P.arm()
+	P.finish_arming(M.occupant)
+	P.projectiles = 1
+	var/obj/structure/grille/G = allocate(/obj/structure/grille, get_step(T, EAST))
+	M.click_action(G, M.occupant)
+	if(P.projectiles || P.armed)
+		TEST_FAIL("The last stake was not driven into the grille.")
+	unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_empty", "an empty magazine")
+	P.rearm()
+	unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_unarmed", "a rearmed bunker")
+	M.occupant = null
+
+/// Checks the Arm spell's state and what its button actually shows.
+/datum/unit_test/proc/unit_test_pile_bunker_button_is(spell/mech/S, state, when)
+	//The button is drawn from a state name, or an image of one when the module's icon file differs from the button's.
+	var/shown = S.connected_button.last_spell_icon
+	var/shown_state = istype(shown, /image) ? shown:icon_state : shown
+	if(S.hud_state != state || shown_state != state)
+		TEST_FAIL("The Arm button for [when] showed [shown_state] with spell state [S.hud_state] instead of [state].")
+
 #undef MECHA_TEST_BEST_PLASMA
