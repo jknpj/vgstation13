@@ -299,8 +299,8 @@
 			qdel(C)
 
 	if(T.stuck_stickers)
-		for(var/obj/item/weapon/sticker/S in T.stuck_stickers.Copy())
-			S.destroy_while_stuck()
+		for(var/obj/item/weapon/S in T.stuck_stickers.Copy())
+			S.dissolve_while_stuck()
 
 	T.remove_paint_overlay(TRUE)
 
@@ -309,8 +309,8 @@
 		return TRUE
 
 	if(O.stuck_stickers)
-		for(var/obj/item/weapon/sticker/S in O.stuck_stickers.Copy())
-			S.destroy_while_stuck()
+		for(var/obj/item/weapon/S in O.stuck_stickers.Copy())
+			S.dissolve_while_stuck()
 
 	if ("wet paint" in O.blood_DNA)
 		O.clean_blood()
@@ -325,7 +325,7 @@
 	if(..())
 		return TRUE
 
-	M.clear_stuck_stickers()
+	M.dissolve_stuck_stickers()
 
 	if(iscarbon(M))
 		var/mob/living/carbon/carbon = M

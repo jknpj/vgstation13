@@ -58,6 +58,8 @@
 		txt = copytext(txt, 1, 128)
 		if(Adjacent(user) && !user.stat)
 			scribble = txt
+	else if(stuck_to) // pass the click through to the host, like a sticky note does
+		return stuck_to.attackby(P, user)
 	..()
 
 

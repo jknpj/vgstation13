@@ -7,33 +7,36 @@
 // Lets heat sources skip walking turf contents when nothing anywhere is stuck.
 var/global/stuck_sticker_count = 0
 
-/obj/item/weapon/sticker
-	name = "sticker"
-	desc = "A small adhesive sticker."
-	icon = 'icons/obj/stickers.dmi'
-	icon_state = "gold_star"
-	w_class = W_CLASS_TINY
-	throwforce = 0
-	throw_speed = 3
-	throw_range = 7
-	starting_materials = list(MAT_CARDBOARD = 2)
-	w_type = RECYK_WOOD
-	attack_verb = list("flicks")
-	var/atom/stuck_to
-	var/stick_chance_on_throw = 50
+// Generic "stickable" layer: any /obj/item/weapon that ends up in stuck_stickers (plain stickers, and
+// glued paperwork) uses these vars and procs, so the attach/detach/removal machinery isn't duplicated
+// per type. Scoped to /obj/item/weapon rather than /obj/item: /obj/item/stickybomb already has its own,
+// unrelated stuck_to/stick_to/unstick under plain /obj/item.
+/obj/item/weapon/var/atom/stuck_to
 
-/obj/item/weapon/sticker/Destroy()
-	detach_from_host()
+// Whether a destructive removal (acetone, fire/heat) deletes this item outright, like a plain sticker,
+// or just frees it. Glued paperwork turns this off: dissolving the glue shouldn't destroy the paper.
+/obj/item/weapon/var/unstick_destroys = TRUE
+
+// A stuck item is in nullspace, so range checks have to use its host instead.
+/obj/item/weapon/Adjacent(atom/neighbor, recurse = 1)
+	if(stuck_to)
+		return stuck_to.Adjacent(neighbor)
 	return ..()
 
-/obj/item/weapon/sticker/proc/on_stuck(mob/user)
+// The temp-glue timer must not silently free a stuck item; it stays stuck until peeled, dissolved, or burned.
+/obj/item/weapon/unglue()
+	if(stuck_to)
+		return 0
+	return ..()
+
+/obj/item/weapon/proc/on_stuck(mob/user)
 	return
 
-/obj/item/weapon/sticker/proc/on_unstuck(atom/host)
+/obj/item/weapon/proc/on_unstuck(atom/host)
 	return
 
 // Nullspace, not the host's contents: containers dump contents when opened, and storage would count this as an item.
-/obj/item/weapon/sticker/proc/detach_from_host()
+/obj/item/weapon/proc/detach_from_host()
 	if(!stuck_to)
 		return
 	var/atom/host = stuck_to
@@ -50,16 +53,48 @@ var/global/stuck_sticker_count = 0
 	vis_flags = initial(vis_flags)
 	mouse_opacity = initial(mouse_opacity)
 	invisibility = initial(invisibility)
+	transform = null
 	on_unstuck(host)
 
-/obj/item/weapon/sticker/proc/on_host_destroyed(atom/thing)
+/obj/item/weapon/proc/on_host_destroyed(atom/thing)
 	qdel(src)
 
-/obj/item/weapon/sticker/proc/unstick(mob/user)
+/obj/item/weapon/proc/unstick(mob/user)
 	if(!stuck_to)
 		return
 	detach_from_host()
 	user.put_in_hands(src)
+
+// Only ever applies to temp-glued paperwork; plain stickers use their own note/peel implementation instead.
+/obj/item/weapon/proc/try_peel_glued(mob/user)
+	if(!stuck_to)
+		return FALSE
+	if(current_glue_state != GLUE_STATE_TEMP)
+		if(user)
+			to_chat(user, "<span class='warning'>\The [src] is stuck fast to \the [stuck_to]. Only something that dissolves or burns through the glue will free it.</span>")
+		return TRUE
+	var/atom/host = stuck_to
+	detach_from_host()
+	unglue()
+	if(user)
+		user.put_in_hands(src)
+		to_chat(user, "<span class='notice'>You peel \the [src] off \the [host].</span>")
+		add_fingerprint(user)
+	return TRUE
+
+// Lets a glued item (paperwork) stick itself to whatever gets clicked instead of its normal click behaviour.
+/obj/item/weapon/proc/attempt_glue_stick(atom/target, mob/user, click_parameters)
+	if(current_glue_state == GLUE_STATE_NONE || stuck_to)
+		return FALSE
+	var/refusal = get_stick_refusal(target, user)
+	if(refusal)
+		if(user)
+			to_chat(user, "<span class='warning'>\The [src] can't stick to [refusal]!</span>")
+		return TRUE
+	if(!user || !user.Adjacent(target))
+		return TRUE
+	stick_to(target, user, click_parameters)
+	return TRUE
 
 // Atoms whose type already has KEEP_TOGETHER are skipped, since removing our source would clear a flag we never added.
 // Turfs are skipped entirely: KEEP_TOGETHER on a turf makes BYOND drop its vis_contents children from rendering
@@ -67,21 +102,21 @@ var/global/stuck_sticker_count = 0
 // stuck sticker was fully invisible with KEEP_TOGETHER on the turf and rendered correctly with it off). A turf's own
 // layer never changes at runtime the way a movable's does (doors opening, items being picked up), so it doesn't need
 // the grouping FLOAT_LAYER normally relies on to float above a host whose layer shifts.
-/atom/proc/sticker_gains_keep_together(obj/item/weapon/sticker/S)
+/atom/proc/sticker_gains_keep_together(obj/item/S)
 	if(isturf(src))
 		return
 	if(initial(appearance_flags) & KEEP_TOGETHER)
 		return
 	ADD_KEEP_TOGETHER(src, "sticker_\ref[S]")
 
-/atom/proc/sticker_loses_keep_together(obj/item/weapon/sticker/S)
+/atom/proc/sticker_loses_keep_together(obj/item/S)
 	if(isturf(src))
 		return
 	if(initial(appearance_flags) & KEEP_TOGETHER)
 		return
 	REMOVE_KEEP_TOGETHER(src, "sticker_\ref[S]")
 
-/atom/proc/sticker_vis_add(obj/item/weapon/sticker/S)
+/atom/proc/sticker_vis_add(obj/item/S)
 	if(ismovable(src))
 		var/atom/movable/AM = src
 		AM.vis_contents += S
@@ -89,13 +124,31 @@ var/global/stuck_sticker_count = 0
 		var/turf/T = src
 		T.vis_contents += S
 
-/atom/proc/sticker_vis_remove(obj/item/weapon/sticker/S)
+/atom/proc/sticker_vis_remove(obj/item/S)
 	if(ismovable(src))
 		var/atom/movable/AM = src
 		AM.vis_contents -= S
 	else if(isturf(src))
 		var/turf/T = src
 		T.vis_contents -= S
+
+/obj/item/weapon/sticker
+	name = "sticker"
+	desc = "A small adhesive sticker."
+	icon = 'icons/obj/stickers.dmi'
+	icon_state = "gold_star"
+	w_class = W_CLASS_TINY
+	throwforce = 0
+	throw_speed = 3
+	throw_range = 7
+	starting_materials = list(MAT_CARDBOARD = 2)
+	w_type = RECYK_WOOD
+	attack_verb = list("flicks")
+	var/stick_chance_on_throw = 50
+
+/obj/item/weapon/sticker/Destroy()
+	detach_from_host()
+	return ..()
 
 /obj/item/weapon/sticker/preattack(atom/target, mob/user, proximity_flag, click_parameters)
 	if(istype(target, /obj/item/weapon/storage/fancy/sticker_dispenser))
@@ -118,7 +171,7 @@ var/global/stuck_sticker_count = 0
 		return
 	stick_to(target, user, click_parameters)
 
-/obj/item/weapon/sticker/proc/get_stick_refusal(atom/target, mob/user, ignore_cap = FALSE)
+/obj/item/weapon/proc/get_stick_refusal(atom/target, mob/user, ignore_cap = FALSE)
 	if(!target || isarea(target))
 		return "that"
 	if(istype(target, /obj/abstract))
@@ -133,7 +186,7 @@ var/global/stuck_sticker_count = 0
 		return "any more stickers"
 	return null
 
-/obj/item/weapon/sticker/proc/stick_to(atom/target, mob/user, click_parameters)
+/obj/item/weapon/proc/stick_to(atom/target, mob/user, click_parameters)
 	var/px = 0
 	var/py = 0
 	if(click_parameters)
@@ -143,6 +196,7 @@ var/global/stuck_sticker_count = 0
 			px = clamp(text2num(pl["icon-x"]) - WORLD_ICON_SIZE/2, -max_offset, max_offset)
 			py = clamp(text2num(pl["icon-y"]) - WORLD_ICON_SIZE/2, -max_offset, max_offset)
 	if(user && loc == user)
+		cant_drop = FALSE // whatever got us stuck (e.g. glue) no longer applies once we're off in nullspace
 		if(!user.drop_item(src, null, force_drop = FALSE, failmsg = TRUE))
 			return
 	stuck_to = target
@@ -163,7 +217,7 @@ var/global/stuck_sticker_count = 0
 // stays on top inside the KEEP_TOGETHER group even as stuck_to's own layer changes (doors opening, items picked up).
 // Turfs don't get that KEEP_TOGETHER grouping (see sticker_gains_keep_together) but still render fine under
 // FLOAT_LAYER, since a turf's own layer is never reassigned at runtime the way a movable's is.
-/obj/item/weapon/sticker/proc/attach_visual(px, py)
+/obj/item/weapon/proc/attach_visual(px, py)
 	pixel_x = px
 	pixel_y = py
 	blend_mode = BLEND_INSET_OVERLAY
@@ -173,7 +227,7 @@ var/global/stuck_sticker_count = 0
 	stuck_to.sticker_gains_keep_together(src)
 	mouse_opacity = 0
 
-/obj/item/weapon/sticker/proc/announce_stick(atom/target, mob/user)
+/obj/item/weapon/proc/announce_stick(atom/target, mob/user)
 	if(!user)
 		return
 	if(ismob(target))
@@ -184,7 +238,7 @@ var/global/stuck_sticker_count = 0
 	else
 		user.visible_message("<span class='notice'>[user] sticks \a [src] onto [target].</span>", "<span class='notice'>You stick \the [src] onto [target].</span>")
 
-/obj/item/weapon/sticker/proc/log_stick(atom/target, mob/user)
+/obj/item/weapon/proc/log_stick(atom/target, mob/user)
 	if(!user || !ismob(target))
 		return
 	add_logs(user, target, "stuck a sticker onto", object = name)
@@ -200,27 +254,50 @@ var/global/stuck_sticker_count = 0
 		return
 	stick_to(hit_atom, user)
 
-/obj/item/weapon/sticker/proc/destroy_while_stuck()
+/obj/item/weapon/proc/destroy_while_stuck()
 	if(!stuck_to)
 		return
 	qdel(src)
 
+// Acetone splashes dissolve glue instead of deleting outright, unless unstick_destroys says otherwise
+// (plain stickers, ribbons, triage tags: dissolving removes them just like fire does).
+// Resets current_glue_state directly rather than going through unglue(), since that only ever clears
+// GLUE_STATE_TEMP on its own - acetone has to strip GLUE_STATE_PERMA too.
+/obj/item/weapon/proc/dissolve_while_stuck()
+	if(unstick_destroys)
+		destroy_while_stuck()
+		return
+	var/atom/host = stuck_to
+	if(!host)
+		return
+	detach_from_host()
+	forceMove(get_turf(host))
+	current_glue_state = GLUE_STATE_NONE
+	cant_drop = FALSE
+
 /mob/living/proc/clear_stuck_stickers()
 	if(!stuck_stickers)
 		return
-	for(var/obj/item/weapon/sticker/S in stuck_stickers.Copy())
+	for(var/obj/item/weapon/S in stuck_stickers.Copy())
 		S.destroy_while_stuck()
+
+// Acetone equivalent of clear_stuck_stickers(): dissolves instead of destroying.
+/mob/living/proc/dissolve_stuck_stickers()
+	if(!stuck_stickers)
+		return
+	for(var/obj/item/weapon/S in stuck_stickers.Copy())
+		S.dissolve_while_stuck()
 
 // Called every fire tick; stuck_sticker_count lets it skip walking the turf's contents when nothing anywhere is stuck.
 /turf/proc/destroy_heat_stuck_stickers(temperature)
 	if(!stuck_sticker_count || temperature <= T0C + 120)
 		return
 	if(length(stuck_stickers))
-		for(var/obj/item/weapon/sticker/S in stuck_stickers.Copy())
+		for(var/obj/item/weapon/S in stuck_stickers.Copy())
 			S.destroy_while_stuck()
 	for(var/atom/movable/AM in src)
 		if(length(AM.stuck_stickers))
-			for(var/obj/item/weapon/sticker/S in AM.stuck_stickers.Copy())
+			for(var/obj/item/weapon/S in AM.stuck_stickers.Copy())
 				S.destroy_while_stuck()
 
 /obj/item/weapon/storage/fancy/sticker_dispenser

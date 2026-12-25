@@ -21,12 +21,6 @@
 	..()
 	mouse_opacity = initial(mouse_opacity)
 
-// A stuck note is in nullspace, so click range checks have to use its host instead.
-/obj/item/weapon/sticker/note/Adjacent(atom/neighbor, recurse = 1)
-	if(stuck_to)
-		return stuck_to.Adjacent(neighbor)
-	return ..()
-
 /obj/item/weapon/sticker/note/attack_hand(mob/user)
 	if(stuck_to && user.a_intent == I_HELP)
 		peel(user)

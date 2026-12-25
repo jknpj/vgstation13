@@ -303,3 +303,103 @@
 
 	target.destroy_heat_stuck_stickers(T0C + 121)
 	TEST_ASSERT(QDELETED(sticker), "Calling the turf heat hook above 120C did not destroy a sticker stuck to the turf.")
+
+/datum/unit_test/stickers/glued_paper_sticks_to_obj_and_leaves_hand/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	var/mob/living/carbon/human/user = allocate(/mob/living/carbon/human)
+	var/obj/item/weapon/paper/paper = allocate(/obj/item/weapon/paper)
+
+	user.put_in_hands(paper)
+	paper.glue_act(1 SECONDS, GLUE_STATE_TEMP)
+	TEST_ASSERT_EQUAL(paper.current_glue_state, GLUE_STATE_TEMP, "Test setup failed to glue the paper.")
+	TEST_ASSERT(paper.cant_drop, "Test setup failed to make the glued paper stick to the user's hand.")
+
+	var/resolved = paper.preattack(target, user, 1, null)
+
+	TEST_ASSERT(resolved, "Clicking a glued paper onto a closet did not report the click as handled.")
+	TEST_ASSERT_EQUAL(paper.stuck_to, target, "Clicking a glued paper onto a closet did not stick it.")
+	TEST_ASSERT(paper in target.stuck_stickers, "Sticking a glued paper onto a closet did not register it with the target.")
+	TEST_ASSERT_NULL(user.get_active_hand(), "Sticking a glued paper did not leave the user's hand.")
+	TEST_ASSERT(!paper.cant_drop, "A paper stuck to a host still reported cant_drop.")
+
+/datum/unit_test/stickers/unglued_paper_click_does_not_stick/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	var/mob/living/carbon/human/user = allocate(/mob/living/carbon/human)
+	var/obj/item/weapon/paper/paper = allocate(/obj/item/weapon/paper)
+
+	user.put_in_hands(paper)
+	var/resolved = paper.preattack(target, user, 1, null)
+
+	TEST_ASSERT(!resolved, "preattack() on an unglued paper unexpectedly claimed to handle a click.")
+	TEST_ASSERT_NULL(paper.stuck_to, "An unglued paper stuck to a target it was merely clicked onto.")
+	TEST_ASSERT_EQUAL(user.get_active_hand(), paper, "Clicking a target with an unglued paper removed it from the user's hand.")
+
+/datum/unit_test/stickers/temp_glued_paper_peels_and_consumes_glue/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	var/mob/living/carbon/human/user = allocate(/mob/living/carbon/human)
+	var/obj/item/weapon/paper/paper = allocate(/obj/item/weapon/paper)
+
+	paper.glue_act(1 SECONDS, GLUE_STATE_TEMP)
+	paper.stick_to(target, null)
+	user.a_intent = I_HELP
+
+	paper.attack_hand(user)
+
+	TEST_ASSERT_NULL(paper.stuck_to, "A help-intent empty-hand click did not peel a temp-glued paper off its host.")
+	TEST_ASSERT_EQUAL(user.get_active_hand(), paper, "Peeling a temp-glued paper did not put it back in the user's hand.")
+	TEST_ASSERT_EQUAL(paper.current_glue_state, GLUE_STATE_NONE, "Peeling a temp-glued paper did not consume its glue.")
+
+/datum/unit_test/stickers/perma_glued_paper_refuses_to_peel/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	var/mob/living/carbon/human/user = allocate(/mob/living/carbon/human)
+	var/obj/item/weapon/paper/paper = allocate(/obj/item/weapon/paper)
+
+	paper.glue_act(-1, GLUE_STATE_PERMA)
+	paper.stick_to(target, null)
+	user.a_intent = I_HELP
+
+	paper.attack_hand(user)
+
+	TEST_ASSERT_EQUAL(paper.stuck_to, target, "A help-intent click peeled a perma-glued paper off its host.")
+	TEST_ASSERT_EQUAL(paper.current_glue_state, GLUE_STATE_PERMA, "Attempting to peel a perma-glued paper changed its glue state.")
+
+/datum/unit_test/stickers/acetone_unsticks_paper_without_deleting_it/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	var/obj/item/weapon/paper/paper = allocate(/obj/item/weapon/paper)
+	var/obj/item/weapon/reagent_containers/glass/beaker/bottle = allocate(/obj/item/weapon/reagent_containers/glass/beaker)
+
+	paper.glue_act(-1, GLUE_STATE_PERMA)
+	paper.stick_to(target, null)
+
+	bottle.reagents.add_reagent(ACETONE, 10)
+	bottle.reagents.reaction(target, TOUCH)
+
+	TEST_ASSERT(!QDELETED(paper), "Acetone deleted a stuck paper instead of just unsticking it.")
+	TEST_ASSERT_NULL(paper.stuck_to, "Acetone did not detach a stuck paper from its host.")
+	TEST_ASSERT_EQUAL(paper.current_glue_state, GLUE_STATE_NONE, "Acetone did not remove the glue from an unstuck paper.")
+	TEST_ASSERT_EQUAL(get_turf(paper), get_turf(target), "Acetone-unstuck paper was not left on its host's turf.")
+
+/datum/unit_test/stickers/stuck_paper_still_writable_by_pen/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	var/mob/living/carbon/human/user = allocate(/mob/living/carbon/human)
+	var/obj/item/weapon/paper/paper = allocate(/obj/item/weapon/paper)
+	var/obj/item/weapon/pen/pen = allocate(/obj/item/weapon/pen)
+
+	paper.glue_act(1 SECONDS, GLUE_STATE_TEMP)
+	paper.stick_to(target, null)
+
+	paper.attackby(pen, user)
+
+	TEST_ASSERT_EQUAL(paper.stuck_to, target, "Writing on a stuck paper with a pen detached it from its host.")
+
+/datum/unit_test/stickers/paper_transform_reset_after_unstick/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	var/obj/item/weapon/paper/paper = allocate(/obj/item/weapon/paper)
+
+	paper.stick_to(target, null)
+	TEST_ASSERT_EQUAL(paper.transform.a, 0.5, "Sticking a paper onto a host did not apply its half-scale transform.")
+
+	paper.detach_from_host()
+	// BYOND reads back a fresh identity matrix instead of null once transform has ever been set, so check its
+	// scale rather than comparing the matrix reference/value directly.
+	TEST_ASSERT_EQUAL(paper.transform.a, 1, "Detaching a stuck paper did not reset its transform.")

@@ -415,6 +415,8 @@
 	else if(P.is_hot())
 		src.ashify_item(user)
 		return 1 //no fingerprints, paper is gone
+	else if(stuck_to) // none of the above matched; pass the click through to the host, like a sticky note does
+		return stuck_to.attackby(P, user)
 	add_fingerprint(user)
 	return ..()
 

@@ -2456,6 +2456,7 @@
 #include "code\modules\paperwork\fax.dm"
 #include "code\modules\paperwork\filingcabinet.dm"
 #include "code\modules\paperwork\folders.dm"
+#include "code\modules\paperwork\glued_paperwork.dm"
 #include "code\modules\paperwork\handlabeler.dm"
 #include "code\modules\paperwork\human_resources.dm"
 #include "code\modules\paperwork\nano_paper.dm"
