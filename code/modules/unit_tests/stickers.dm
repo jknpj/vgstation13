@@ -85,6 +85,21 @@
 	TEST_ASSERT(QDELETED(sticker), "Acetone did not destroy a sticker stuck to an obj.")
 	TEST_ASSERT(!(sticker in target.vis_contents), "Acetone-dissolved sticker left itself behind in the obj's vis_contents.")
 
+/datum/unit_test/stickers/acetone_splash_removes_every_sticker/start()
+	var/obj/structure/largecrate/target = allocate(/obj/structure/largecrate)
+	var/obj/item/weapon/sticker/decorative/heart/heart = allocate(/obj/item/weapon/sticker/decorative/heart)
+	var/obj/item/weapon/sticker/decorative/sun/sun = allocate(/obj/item/weapon/sticker/decorative/sun)
+	var/obj/item/weapon/reagent_containers/glass/beaker/beaker = allocate(/obj/item/weapon/reagent_containers/glass/beaker)
+
+	heart.stick_to(target, null)
+	sun.stick_to(target, null)
+	beaker.reagents.add_reagent(ACETONE, 30)
+	splash_sub(beaker.reagents, target, -1)
+
+	TEST_ASSERT(!length(target.stuck_stickers), "Splashing acetone left stickers registered on the crate.")
+	TEST_ASSERT(QDELETED(heart), "Splashing acetone did not destroy the first sticker.")
+	TEST_ASSERT(QDELETED(sun), "Splashing acetone did not destroy the second sticker.")
+
 /datum/unit_test/stickers/note_write_length_limit/start()
 	var/obj/item/weapon/sticker/note/note = allocate(/obj/item/weapon/sticker/note)
 	var/long_text = ""
