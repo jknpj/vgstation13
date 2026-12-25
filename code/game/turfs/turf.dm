@@ -560,10 +560,12 @@ var/highest_player_entry = 0
 	if (!N || !allow)
 		return
 
-	// ChangeTurf rebuilds src in place and never fires /event/destroyed, so stuck stickers need an explicit teardown here.
+	// ChangeTurf rebuilds src in place and never fires /event/destroyed, so stuck stickers need an explicit teardown
+	// here. on_host_destroyed() handles this the same way it would a real host deletion: destroy plain stickers,
+	// but detach paperwork (unstick_destroys == FALSE) onto the rebuilt turf instead of deleting it.
 	if(stuck_stickers)
 		for(var/obj/item/weapon/S in stuck_stickers.Copy())
-			S.destroy_while_stuck()
+			S.on_host_destroyed(src)
 
 	var/area/original_area = loc
 	if(loc)

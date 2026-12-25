@@ -289,6 +289,29 @@
 
 	TEST_ASSERT(QDELETED(sticker), "ChangeTurf on a turf with a stuck sticker did not destroy the sticker.")
 
+/datum/unit_test/stickers/host_qdel_leaves_paperwork_on_turf/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	var/turf/target_turf = get_turf(target)
+	var/obj/item/weapon/paper/paper = allocate(/obj/item/weapon/paper)
+
+	paper.stick_to(target, null)
+	qdel(target)
+
+	TEST_ASSERT(!QDELETED(paper), "Deleting a paper's host deleted the paper instead of leaving it behind.")
+	TEST_ASSERT_NULL(paper.stuck_to, "Deleting a paper's host left the paper still recorded as stuck.")
+	TEST_ASSERT_EQUAL(get_turf(paper), target_turf, "Deleting a paper's host did not leave the paper on the host's turf.")
+
+/datum/unit_test/stickers/changeturf_leaves_paperwork_on_turf/start()
+	var/turf/target = get_test_centre()
+	var/obj/item/weapon/paper/paper = allocate(/obj/item/weapon/paper)
+
+	paper.stick_to(target, null)
+	target.ChangeTurf(target.type)
+
+	TEST_ASSERT(!QDELETED(paper), "ChangeTurf on a turf with a stuck paper deleted the paper instead of leaving it behind.")
+	TEST_ASSERT_NULL(paper.stuck_to, "ChangeTurf on a turf with a stuck paper left the paper still recorded as stuck.")
+	TEST_ASSERT_EQUAL(get_turf(paper), target, "ChangeTurf on a turf with a stuck paper did not leave the paper on the turf.")
+
 /datum/unit_test/stickers/triage_tagger_updates_capped_host/start()
 	var/mob/living/carbon/human/subject = allocate(/mob/living/carbon/human)
 	var/mob/living/carbon/human/medic = allocate(/mob/living/carbon/human)
@@ -333,6 +356,16 @@
 
 	target.destroy_heat_stuck_stickers(T0C + 121)
 	TEST_ASSERT(QDELETED(sticker), "Calling the turf heat hook above 120C did not destroy a sticker stuck to the turf.")
+
+// Heat destroys everything stuck to the turf outright, paperwork included, unlike a host's plain destruction/retyping.
+/datum/unit_test/stickers/heat_destroys_stuck_paperwork/start()
+	var/turf/target = get_test_centre()
+	var/obj/item/weapon/paper/paper = allocate(/obj/item/weapon/paper)
+
+	paper.stick_to(target, null)
+	target.destroy_heat_stuck_stickers(T0C + 121)
+
+	TEST_ASSERT(QDELETED(paper), "Calling the turf heat hook above 120C did not destroy a paper stuck to the turf.")
 
 /datum/unit_test/stickers/glued_paper_sticks_to_obj_and_leaves_hand/start()
 	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)

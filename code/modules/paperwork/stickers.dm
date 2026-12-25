@@ -61,6 +61,13 @@ var/global/stuck_sticker_count = 0
 	on_unstuck(host)
 
 /obj/item/weapon/proc/on_host_destroyed(atom/thing)
+	if(!unstick_destroys)
+		var/turf/T = get_turf(thing)
+		detach_from_host()
+		forceMove(T)
+		current_glue_state = GLUE_STATE_NONE
+		cant_drop = FALSE
+		return
 	qdel(src)
 
 /obj/item/weapon/proc/unstick(mob/user)
