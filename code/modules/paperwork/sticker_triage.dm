@@ -146,7 +146,7 @@
 	var/obj/item/weapon/sticker/note/triage/tag = new(null)
 	var/refusal = tag.get_stick_refusal(target, user)
 	if(refusal)
-		if(refusal == "any more stickers")
+		if(refusal == "anything else")
 			to_chat(user, "<span class='warning'>[target] already has too many stickers stuck to it!</span>")
 		else
 			to_chat(user, "<span class='warning'>You can't tag [refusal]!</span>")
