@@ -1576,4 +1576,53 @@
 		TEST_FAIL("The tooltip's cooldown line does not match the spell's cooldown: [tooltip].")
 	M.occupant = null
 
+/// The colour of the first of the underlays, or "missing".
+/datum/unit_test/proc/unit_test_exhaust_colour(list/exhaust)
+	if(!exhaust.len)
+		return "missing"
+	var/exhaust_underlay = exhaust[1]
+	return exhaust_underlay:color
+
+/datum/unit_test/mecha_exhaust_takes_the_gas_colour/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	M.dir = EAST
+	var/plasma_colour = XGM.gases[GAS_PLASMA].color
+	var/oxygen_colour = XGM.gases[GAS_OXYGEN].color
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	B.booster.assault()
+	var/list/exhaust = unit_test_underlays(M, "mecha_boost_assault")
+	var/expected = BlendRGB(plasma_colour, oxygen_colour, 1 - MECHA_TEST_BEST_PLASMA)
+	var/actual = unit_test_exhaust_colour(exhaust)
+	if(lowertext(actual) != lowertext(expected))
+		TEST_FAIL("The best mix's exhaust is [actual] instead of [expected].")
+	var/best_sum = 0
+	for(var/channel in rgb2num(expected))
+		best_sum += channel
+	B.booster.end_boost()
+	M.forceMove(T)
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA * 0.5, 0.5)
+	B.booster.assault()
+	exhaust = unit_test_underlays(M, "mecha_boost_assault")
+	var/diluted_sum = 0
+	for(var/channel in rgb2num(unit_test_exhaust_colour(exhaust)))
+		diluted_sum += channel
+	if(diluted_sum <= best_sum)
+		TEST_FAIL("The nitrogen-diluted exhaust is not lighter than the best mix's (brightness [diluted_sum] against [best_sum]).")
+	B.booster.end_boost()
+	M.forceMove(T)
+	unit_test_mecha_tank(B, 0)
+	B.booster.assault()
+	exhaust = unit_test_underlays(M, "mecha_boost_fizzle")
+	actual = unit_test_exhaust_colour(exhaust)
+	if(lowertext(actual) != lowertext(oxygen_colour))
+		TEST_FAIL("The fizzle's exhaust is [actual] instead of the oxygen colour [oxygen_colour].")
+	if(B.booster.get_gas_colour(new /datum/gas_mixture) != "#ffffff")
+		TEST_FAIL("An empty mix did not give white.")
+	for(var/image/I in B.booster.exhausts)
+		B.booster.hide_exhaust(I)
+	M.occupant = null
+
 #undef MECHA_TEST_BEST_PLASMA
