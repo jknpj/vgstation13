@@ -278,6 +278,8 @@ var/global/stuck_sticker_count = 0
 	forceMove(get_turf(host))
 	current_glue_state = GLUE_STATE_NONE
 	cant_drop = FALSE
+	if("glue" in blood_DNA)
+		clean_blood()
 
 /mob/living/proc/clear_stuck_stickers()
 	if(!stuck_stickers)
