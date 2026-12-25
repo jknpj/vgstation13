@@ -7,6 +7,7 @@
 	name = "minor triage tag"
 	desc = "A tag for marking a patient's triage priority."
 	icon_state = "triage_minor"
+	stuck_scale = 0.6
 	var/triage_level = TRIAGE_MINOR
 
 /obj/item/weapon/sticker/note/triage/proc/set_level(new_level)

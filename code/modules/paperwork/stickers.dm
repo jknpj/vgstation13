@@ -12,6 +12,7 @@ var/global/stuck_sticker_count = 0
 // FALSE for paperwork: acetone should free it rather than destroy it.
 /obj/item/weapon/var/unstick_destroys = TRUE
 /obj/item/weapon/var/stick_art_halfsize = STICKER_ART_HALFSIZE
+/obj/item/weapon/var/stuck_scale = 1
 
 /obj/item/weapon/Destroy()
 	detach_from_host()
@@ -223,6 +224,8 @@ var/global/stuck_sticker_count = 0
 	else
 		blend_mode = BLEND_INSET_OVERLAY
 		mouse_opacity = 0
+	if(stuck_scale != 1)
+		transform = matrix(stuck_scale, 0, 0, 0, stuck_scale, 0)
 	vis_flags |= VIS_INHERIT_PLANE
 	layer = FLOAT_LAYER
 	stuck_to.sticker_vis_add(src)

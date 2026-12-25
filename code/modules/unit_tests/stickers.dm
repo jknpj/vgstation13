@@ -549,6 +549,16 @@
 	// BYOND returns a fresh identity matrix instead of null once transform has been set, so check scale instead.
 	TEST_ASSERT_EQUAL(paper.transform.a, 1, "Detaching a stuck paper did not reset its transform.")
 
+/datum/unit_test/stickers/triage_tag_scaled_while_stuck/start()
+	var/mob/living/carbon/human/target = allocate(/mob/living/carbon/human)
+	var/obj/item/weapon/sticker/note/triage/tag = allocate(/obj/item/weapon/sticker/note/triage)
+
+	tag.stick_to(target, null)
+	TEST_ASSERT_EQUAL(tag.transform.a, 0.6, "A stuck triage tag was not drawn scaled down.")
+
+	tag.detach_from_host()
+	TEST_ASSERT_EQUAL(tag.transform.a, 1, "Detaching a triage tag did not reset its scale.")
+
 /datum/unit_test/stickers/deleting_stuck_paper_cleans_host/start()
 	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
 	var/obj/item/weapon/paper/paper = allocate(/obj/item/weapon/paper)
