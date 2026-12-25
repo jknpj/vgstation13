@@ -109,6 +109,11 @@
 		return 0
 	return last_assault_thrust
 
+/// Redraws the fuel gauge on the boost buttons.
+/datum/mecha_booster/proc/update_fuel_gauge()
+	for(var/spell/mech/booster/S in holder?.extra_spells)
+		S.connected_button?.update_charge(TRUE)
+
 /datum/mecha_booster/proc/can_boost(charge)
 	var/obj/mecha/M = holder.chassis
 	if(!M || !M.occupant || !M.supports_boosters || !M.can_move || M.active_boost)
@@ -173,6 +178,7 @@
 	playsound(M, 'sound/weapons/rocket.ogg', 50, FALSE)
 	holder.log_message("[boost_name] fired at [round(thrust * 100, 1)]% thrust.")
 	holder.update_equip_info()
+	update_fuel_gauge()
 	var/noise = get_thruster_noise(thrust)
 	holder.occupant_message("Your thrusters [noise]")
 	for(var/mob/O in viewers(M))
@@ -260,6 +266,18 @@
 	booster = null
 	charge_counter = charge_cooldown_max //ends the cooldown loop
 	..()
+
+/// The boost's own cooldown drives the button, not the module's.
+/spell/mech/booster/sync_equipment_cooldown()
+	return
+
+/// The fuel left, against a full tank, and red once there isn't a whole Assault Boost left.
+/spell/mech/booster/get_button_gauge()
+	var/datum/gas_mixture/fuel = booster?.get_fuel()
+	if(!fuel)
+		return list(0, MECHA_BOOST_FUEL_COLOUR)
+	var/moles = fuel.total_moles()
+	return list(clamp(moles / MECHA_BOOST_FULL_TANK_MOLES, 0, 1), moles < MECHA_ASSAULT_BOOST_CHARGE ? MECH_READOUT_CRITICAL : MECHA_BOOST_FUEL_COLOUR)
 
 /// The cooldown starts when the boost burns, and depends on how well it burnt.
 /spell/mech/booster/proc/start_cooldown(duration, thrust)
@@ -366,6 +384,7 @@
 	if(Obj == fuel_tank)
 		fuel_tank = null
 		update_equip_info()
+		booster?.update_fuel_gauge()
 
 /obj/item/mecha_parts/mecha_equipment/booster/can_attach(obj/mecha/M)
 	if(!M.supports_boosters || M.get_equipment(type))
@@ -386,6 +405,7 @@
 		to_chat(user, "<span class='notice'>You bolt \the [T] into \the [src].</span>")
 		log_message("Fuel tank loaded.")
 		update_equip_info()
+		booster.update_fuel_gauge()
 
 /obj/item/mecha_parts/mecha_equipment/booster/get_pryable_parts()
 	if(fuel_tank)

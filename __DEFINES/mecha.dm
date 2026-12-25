@@ -80,6 +80,10 @@
 #define MECHA_QUICK_BOOST_EXHAUST_TIME 5
 /// Deciseconds a fizzle's exhaust stays on the exosuit.
 #define MECHA_BOOST_FIZZLE_EXHAUST_TIME 4
+/// Moles in a full fuel tank: 10 atm in 70 L at 20C.
+#define MECHA_BOOST_FULL_TANK_MOLES (10 * ONE_ATMOSPHERE * 70 / (R_IDEAL_GAS_EQUATION * T20C))
+/// Colour of the fuel gauge on the boost buttons while a burn is still possible.
+#define MECHA_BOOST_FUEL_COLOUR "#a280b2"
 /// Deciseconds the wake lingers on the tile the exosuit left.
 #define MECHA_BOOST_WAKE_TIME 5
 

@@ -2319,4 +2319,72 @@
 		TEST_FAIL("A strike straight after a full-thrust boost did [combo_loss] damage against [plain_loss] without the combo.")
 	M.occupant = null
 
+/// Seats a pilot in a Ripley with a booster, so the boost buttons exist.
+/datum/unit_test/proc/unit_test_booster_buttons(turf/T)
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	M.dir = EAST
+	return allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+
+/datum/unit_test/mecha_booster_fuel_gauge_fill/start()
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = unit_test_booster_buttons(get_test_centre())
+	var/spell/mech/booster/S = B.extra_spells[1]
+	var/list/gauge = S.get_button_gauge()
+	if(gauge[1] != 0)
+		TEST_FAIL("A booster with no tank showed a fuel fill of [gauge[1]] instead of empty.")
+	var/list/cases = list(list(MECHA_BOOST_FULL_TANK_MOLES, 1), list(MECHA_BOOST_FULL_TANK_MOLES / 2, 0.5), list(MECHA_BOOST_FULL_TANK_MOLES * 3, 1))
+	for(var/list/C in cases)
+		unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA, 0, C[1])
+		gauge = S.get_button_gauge()
+		if(abs(gauge[1] - C[2]) > 0.01 || gauge[2] != MECHA_BOOST_FUEL_COLOUR)
+			TEST_FAIL("[C[1]] moles showed a fuel fill of [gauge[1]] in [gauge[2]] instead of [C[2]].")
+	B.chassis.occupant = null
+
+/datum/unit_test/mecha_booster_fuel_gauge_turns_red/start()
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = unit_test_booster_buttons(get_test_centre())
+	var/spell/mech/booster/S = B.extra_spells[2]
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA, 0, MECHA_ASSAULT_BOOST_CHARGE)
+	var/list/gauge = S.get_button_gauge()
+	if(gauge[2] != MECHA_BOOST_FUEL_COLOUR)
+		TEST_FAIL("Exactly one Assault Boost of fuel was already red.")
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA, 0, MECHA_ASSAULT_BOOST_CHARGE - 0.5)
+	gauge = S.get_button_gauge()
+	if(gauge[2] != MECH_READOUT_CRITICAL)
+		TEST_FAIL("Less than one Assault Boost of fuel was not red, it was [gauge[2]].")
+	B.chassis.occupant = null
+
+/datum/unit_test/mecha_booster_fuel_gauge_redraws/start()
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = unit_test_booster_buttons(get_test_centre())
+	var/spell/mech/booster/S = B.extra_spells[1]
+	var/obj/abstract/screen/spell/button = S.connected_button
+	if(!button)
+		TEST_FAIL("The boost button was not on the pilot's HUD.")
+		B.chassis.occupant = null
+		return
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	B.booster.update_fuel_gauge()
+	var/icon/before = button.gauge_icon
+	if(!before)
+		TEST_FAIL("A fuelled booster drew no fuel gauge on its button.")
+	B.booster.assault()
+	if(!button.gauge_icon || button.gauge_icon == before)
+		TEST_FAIL("Burning fuel did not redraw the gauge.")
+	before = button.gauge_icon
+	B.fuel_tank = null
+	B.booster.update_fuel_gauge()
+	if(button.gauge_icon == before)
+		TEST_FAIL("Losing the tank did not redraw the gauge.")
+	B.chassis.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_arm_button_shows_cooldown/start()
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(get_test_centre(), FALSE)
+	var/spell/mech/S = P.extra_spells[1]
+	P.start_cooldown()
+	if(S.charge_cooldown_max != MECHA_PILE_BUNKER_COOLDOWN)
+		TEST_FAIL("The Arm button showed a cooldown of [S.charge_cooldown_max] instead of the bunker's [MECHA_PILE_BUNKER_COOLDOWN].")
+	P.chassis.equipment_cooldowns.Cut()
+	P.set_ready_state(TRUE)
+	if(S.charge_cooldown_max)
+		TEST_FAIL("The Arm button kept its cooldown after the bunker was ready.")
+	P.chassis.occupant = null
 #undef MECHA_TEST_BEST_PLASMA

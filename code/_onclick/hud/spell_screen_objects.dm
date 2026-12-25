@@ -430,6 +430,7 @@
 	var/obj/abstract/screen/movable/spell_master/spellmaster
 
 	var/icon/last_charged_icon
+	var/icon/gauge_icon
 	var/channeling_image
 
 /obj/abstract/screen/spell/MouseEntered(location,control,params)
@@ -490,6 +491,7 @@
 	else
 		icon_state = "[spell_base]_spell_ready"
 	overlays += spell_icon
+	update_gauge()
 
 	last_charge = spell.charge_counter
 	last_charge_max = spell.charge_cooldown_max
@@ -497,6 +499,22 @@
 	overlays -= image(icon = icon, icon_state = "silence")
 	if(spell.silenced)
 		overlays += image(icon = icon, icon_state = "silence")
+
+/// Draws the spell's gauge, if it has one, with the mech readout's gauge drawing.
+/obj/abstract/screen/spell/proc/update_gauge()
+	if(gauge_icon)
+		overlays -= gauge_icon
+		gauge_icon = null
+	var/spell/mech/mech_spell = spell
+	var/obj/abstract/screen/movable/spell_master/mech/master = spellmaster
+	if(!istype(mech_spell) || !istype(master))
+		return
+	var/list/gauge = mech_spell.get_button_gauge()
+	if(!gauge)
+		return
+	gauge_icon = icon(MECH_READOUT_CANVAS_ICON, MECH_READOUT_CANVAS_STATE)
+	master.draw_readout_gauge(gauge_icon, MECH_READOUT_CELL_PLATE_X, master.readout_fill_rows(100 * gauge[1]), gauge[2])
+	overlays += gauge_icon
 
 /obj/abstract/screen/spell/Click(location, control, params)
 	if(!usr || !spell)
