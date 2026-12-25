@@ -10,6 +10,8 @@
 	/// Our exhaust underlays, each mapped to the exosuit it was added to.
 	var/list/exhausts = list()
 	var/image/assault_exhaust
+	/// The colour of the burnt gas, for the exhaust.
+	var/exhaust_colour = "#ffffff"
 
 /datum/mecha_booster/New(obj/item/mecha_parts/mecha_equipment/booster/E)
 	..()
@@ -40,9 +42,23 @@
 	charge.zburn(null, TRUE)
 	return charge.temperature * charge.heat_capacity() - energy_before
 
+/// The colours of the gases in the mix, weighted by moles. White if it has none.
+/datum/mecha_booster/proc/get_gas_colour(datum/gas_mixture/mix)
+	var/colour = "#ffffff"
+	var/total = 0
+	for(var/gas_id in mix.gas)
+		var/datum/gas/G = XGM.gases[gas_id]
+		var/moles = mix.gas[gas_id]
+		if(!G || moles <= 0)
+			continue
+		colour = total ? BlendRGB(colour, G.color, moles / (total + moles)) : G.color
+		total += moles
+	return colour
+
 /// Puts an exhaust underlay on the exosuit, pointing along the boost. Lasts duration ds, or until hide_exhaust.
 /datum/mecha_booster/proc/show_exhaust(obj/mecha/M, state, direction, duration)
 	var/image/I = image('icons/mecha/mecha_equipment.dmi', icon_state = state, dir = direction)
+	I.color = exhaust_colour
 	switch(direction)
 		if(SOUTH)
 			I.pixel_y = MECHA_BOOST_EXHAUST_END
@@ -134,6 +150,7 @@
 	var/datum/gas_mixture/charge = get_fuel().remove(charge_moles)
 	charge.volume = MECHA_BOOST_CHAMBER_VOLUME
 	charge.update_values()
+	exhaust_colour = get_gas_colour(charge)
 	var/thrust = get_thrust(burn(charge), charge_moles)
 	var/cooldown = round(mix(max_cooldown, min_cooldown, thrust), 1)
 	for(var/spell/mech/booster/S in holder.extra_spells)
@@ -187,7 +204,7 @@
 		return
 	if(boost_chassis.visholder)
 		boost_chassis.handle_vis_offset()
-	anim(vacated, a_icon = 'icons/mecha/mecha_equipment.dmi', a_icon_state = "mecha_boost_wake", sleeptime = MECHA_BOOST_WAKE_TIME)
+	anim(vacated, a_icon = 'icons/mecha/mecha_equipment.dmi', a_icon_state = "mecha_boost_wake", sleeptime = MECHA_BOOST_WAKE_TIME, col = exhaust_colour)
 	steps_left--
 	addtimer(new /callback(src, nameof(src::boost_step())), step_delay)
 
