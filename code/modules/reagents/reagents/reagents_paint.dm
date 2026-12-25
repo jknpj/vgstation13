@@ -298,8 +298,9 @@
 		if ("wet paint" in C.blood_DNA)
 			qdel(C)
 
-	for(var/obj/item/weapon/sticker/S in T)
-		S.fall_off()
+	if(T.stuck_stickers)
+		for(var/obj/item/weapon/sticker/S in T.stuck_stickers.Copy())
+			S.destroy_while_stuck()
 
 	T.remove_paint_overlay(TRUE)
 
@@ -307,8 +308,9 @@
 	if(..())
 		return TRUE
 
-	for(var/obj/item/weapon/sticker/S in O)
-		S.fall_off()
+	if(O.stuck_stickers)
+		for(var/obj/item/weapon/sticker/S in O.stuck_stickers.Copy())
+			S.destroy_while_stuck()
 
 	if ("wet paint" in O.blood_DNA)
 		O.clean_blood()

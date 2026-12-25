@@ -1,11 +1,10 @@
-/*
- * Stickers: small decorations that stick to whatever they're clicked onto.
- * See sticker_notes.dm, sticker_packs.dm and sticker_ribbons.dm for the other sticker types.
- */
-
 // Stickers' own art is roughly 10-14px across inside the 32x32 icon, so clamp the clicked offset to this
 // much less than the full half-width: the art itself always stays inside the icon it's clicked onto.
 #define STICKER_ART_HALFSIZE 7
+
+#define STICKER_MAX_PER_HOST 8
+
+/atom/var/list/stuck_stickers
 
 /obj/item/weapon/sticker
 	name = "sticker"
@@ -19,21 +18,32 @@
 	starting_materials = list(MAT_CARDBOARD = 2)
 	w_type = RECYK_WOOD
 	attack_verb = list("flicks")
-	// The atom this sticker is stuck to, or null while it's a loose held/dropped item.
 	var/atom/stuck_to
-	// The overlay image placed on stuck_to by a plain (non-note) sticker, so it can be removed exactly.
 	var/image/stuck_overlay
 	var/stick_chance_on_throw = 50
 
 /obj/item/weapon/sticker/Destroy()
-	if(stuck_to)
-		if(stuck_overlay)
-			stuck_to.overlays -= stuck_overlay
-			stuck_overlay = null
-		stuck_to:vis_contents -= src
-		stuck_to.sticker_loses_keep_together(src)
-		stuck_to = null
+	detach_from_host()
 	return ..()
+
+// Stuck stickers live in nullspace (loc = null), shown via an overlay or vis_contents on stuck_to instead
+// of being in its contents: contents is routinely wiped wholesale by update_icon() (closets, machines, ...)
+// and dumped onto the floor when a container opens, and would otherwise count toward storage capacity/UI.
+/obj/item/weapon/sticker/proc/detach_from_host()
+	if(!stuck_to)
+		return
+	var/atom/host = stuck_to
+	stuck_to = null
+	if(stuck_overlay)
+		host.overlays -= stuck_overlay
+		stuck_overlay = null
+	host:vis_contents -= src
+	host.sticker_loses_keep_together(src)
+	LAZYREMOVE(host.stuck_stickers, src)
+	host.unregister_event(/event/destroyed, src, nameof(src::on_host_destroyed()))
+
+/obj/item/weapon/sticker/proc/on_host_destroyed(atom/thing)
+	qdel(src)
 
 // Whether sticking something onto this atom should give it KEEP_TOGETHER, so a BLEND_INSET_OVERLAY
 // sticker clips against the atom's full composited appearance (worn clothes included, for a human),
@@ -80,6 +90,8 @@
 		return "itself"
 	if(istype(target, /obj/item/weapon/storage/fancy/sticker_dispenser))
 		return "the dispenser"
+	if(length(target.stuck_stickers) >= STICKER_MAX_PER_HOST)
+		return "any more stickers"
 	return null
 
 /obj/item/weapon/sticker/proc/stick_to(atom/target, mob/user, click_parameters)
@@ -91,8 +103,13 @@
 			var/max_offset = WORLD_ICON_SIZE/2 - STICKER_ART_HALFSIZE
 			px = clamp(text2num(pl["icon-x"]) - WORLD_ICON_SIZE/2, -max_offset, max_offset)
 			py = clamp(text2num(pl["icon-y"]) - WORLD_ICON_SIZE/2, -max_offset, max_offset)
+	if(user && loc == user)
+		if(!user.drop_item(src, null, force_drop = FALSE, failmsg = TRUE))
+			return
 	stuck_to = target
-	forceMove(target)
+	forceMove(null)
+	LAZYADD(target.stuck_stickers, src)
+	target.register_event(/event/destroyed, src, nameof(src::on_host_destroyed()))
 	attach_visual(px, py)
 	if(user)
 		add_fingerprint(user)
@@ -100,7 +117,8 @@
 	announce_stick(target, user)
 	log_stick(target, user)
 
-// Plain stickers become an invisible marker in stuck_to's contents, with the art shown as an overlay.
+// Plain stickers stay invisible, inert markers in nullspace; the art is an inset-clipped overlay on
+// stuck_to, with mouse_opacity 0 so clicks pass through to stuck_to instead of hitting the sticker.
 /obj/item/weapon/sticker/proc/attach_visual(px, py)
 	var/image/I = image(icon, stuck_to, icon_state)
 	I.pixel_x = px
@@ -109,6 +127,7 @@
 	stuck_overlay = I
 	stuck_to.overlays += I
 	stuck_to.sticker_gains_keep_together(src)
+	mouse_opacity = 0
 	invisibility = INVISIBILITY_MAXIMUM
 
 /obj/item/weapon/sticker/proc/announce_stick(atom/target, mob/user)
@@ -140,28 +159,17 @@
 	stick_to(hit_atom, user)
 
 // Destructive removal: fire or acetone. Plain stickers can't be hand-peeled, so this always destroys them.
-/obj/item/weapon/sticker/proc/fall_off()
+/obj/item/weapon/sticker/proc/destroy_while_stuck()
 	if(!stuck_to)
 		return
 	qdel(src)
 
-/obj/item/weapon/sticker/fire_act(datum/gas_mixture/air, exposed_temperature, exposed_volume)
-	if(stuck_to && exposed_temperature > T0C + 120)
-		fall_off()
-		return TRUE
-	return ..()
-
-// A burning mob destroys whatever stickers are stuck to it.
-/mob/living/ignite()
-	. = ..()
-	if(.)
-		clear_stuck_stickers()
-
 /mob/living/proc/clear_stuck_stickers()
-	for(var/obj/item/weapon/sticker/S in src)
-		S.fall_off()
+	if(!stuck_stickers)
+		return
+	for(var/obj/item/weapon/sticker/S in stuck_stickers.Copy())
+		S.destroy_while_stuck()
 
-// Shared dispenser base for the sticky note pad, the decorative sticker pack and the ribbon box.
 /obj/item/weapon/storage/fancy/sticker_dispenser
 	name = "sticker dispenser"
 	icon = 'icons/obj/stickers.dmi'
@@ -187,11 +195,12 @@
 	if(!S)
 		to_chat(user, "<span class='notice'>\The [src] is empty.</span>")
 		return
-	user.put_in_hands(S)
-	to_chat(user, "<span class='notice'>You take \a [S] from \the [src].</span>")
-	update_icon()
+	remove_from_storage(S, null)
+	if(user.put_in_hands(S))
+		to_chat(user, "<span class='notice'>You take \a [S] from \the [src].</span>")
+	else
+		to_chat(user, "<span class='notice'>\The [S] falls out of \the [src] since your hands are full.</span>")
 
-// Decorative stickers: cosmetic flavour, no mechanical effect beyond being stuck somewhere.
 /obj/item/weapon/sticker/decorative
 	name = "gold star sticker"
 	desc = "A shiny gold star. Good job!"
