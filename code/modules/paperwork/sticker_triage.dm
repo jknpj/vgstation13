@@ -123,11 +123,11 @@
 
 /obj/item/weapon/triage_tagger/attack_self(mob/user)
 	var/choice = show_radial_menu(user, user, list(
-		list("Minor", "triage_minor"),
-		list("Delayed", "triage_delayed"),
-		list("Immediate", "triage_immediate"),
-		list("Deceased", "triage_deceased"),
-	), 'icons/obj/stickers.dmi')
+		list("Minor", image('icons/obj/stickers.dmi', "triage_minor")),
+		list("Delayed", image('icons/obj/stickers.dmi', "triage_delayed")),
+		list("Immediate", image('icons/obj/stickers.dmi', "triage_immediate")),
+		list("Deceased", image('icons/obj/stickers.dmi', "triage_deceased")),
+	))
 	if(!choice)
 		return
 	selected_level_name = choice
