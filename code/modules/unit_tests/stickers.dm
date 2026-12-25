@@ -161,6 +161,18 @@
 	TEST_ASSERT_EQUAL(pad.contents.len, slots_before + 1, "Clicking a loose sticky note onto its pad did not refill it.")
 	TEST_ASSERT_EQUAL(note.loc, pad, "Clicking a loose sticky note onto its pad did not move it into the pad's contents.")
 
+/datum/unit_test/stickers/postit_pad_accepts_near_full_refill/start()
+	var/mob/living/carbon/human/user = allocate(/mob/living/carbon/human)
+	var/obj/item/weapon/storage/fancy/sticker_dispenser/postit_pad/pad = allocate(/obj/item/weapon/storage/fancy/sticker_dispenser/postit_pad)
+
+	pad.take_one(user) // pad is now at 19/20; user holds the 20th note
+	var/obj/item/weapon/sticker/note/note = user.get_active_hand()
+	TEST_ASSERT_EQUAL(pad.contents.len, 19, "Test setup failed to bring the pad down to 19/20 notes.")
+
+	TEST_ASSERT(pad.can_be_inserted(note, 1), "A sticky note pad at 19/20 refused accepting its 20th note back.")
+	TEST_ASSERT(pad.handle_item_insertion(note), "Clicking a loose sticky note onto a pad at 19/20 did not insert it.")
+	TEST_ASSERT_EQUAL(pad.contents.len, 20, "Inserting the 20th note into a pad at 19/20 did not fill it back up.")
+
 /datum/unit_test/stickers/triage_examine_shows_level/start()
 	var/obj/item/weapon/sticker/note/triage/tag = allocate(/obj/item/weapon/sticker/note/triage)
 	tag.set_level_by_name("Immediate")

@@ -102,6 +102,8 @@ var/global/stuck_sticker_count = 0
 		var/obj/item/weapon/storage/fancy/sticker_dispenser/D = target
 		if(D.can_be_inserted(src, 1))
 			return 0
+		D.can_be_inserted(src, 0) // show the dispenser's own refusal (full, wrong type, ...) instead of a sticking one
+		return 1
 	afterattack(target, user, proximity_flag, click_parameters)
 	return 1
 
@@ -228,6 +230,12 @@ var/global/stuck_sticker_count = 0
 	starting_materials = list(MAT_CARDBOARD = 50)
 	var/full_icon_state = "postit_pad"
 	var/empty_icon_state = "postit_pad_empty"
+
+// Every item a dispenser holds is W_CLASS_TINY, so its weight cap just needs to match its slot count
+// (the storage base default of 14 was refusing refills on a near-full 20-slot pad).
+/obj/item/weapon/storage/fancy/sticker_dispenser/New()
+	..()
+	max_combined_w_class = storage_slots
 
 /obj/item/weapon/storage/fancy/sticker_dispenser/update_icon()
 	icon_state = contents.len ? full_icon_state : empty_icon_state
