@@ -7,12 +7,14 @@
 
 /obj/item/weapon/sticker/note/examine(mob/user)
 	..()
-	if(info)
-		to_chat(user, "<span class='notice'>It reads: \"[html_decode(info)]\"</span>")
-	else
-		to_chat(user, "<span class='notice'>It's blank.</span>")
+	to_chat(user, note_text_line())
 	if(stamped_with)
 		to_chat(user, "<span class='notice'>It's stamped: [stamped_with].</span>")
+
+/obj/item/weapon/sticker/note/proc/note_text_line()
+	if(info)
+		return "<span class='notice'>It reads: \"[html_decode(info)]\"</span>"
+	return "<span class='notice'>It's blank.</span>"
 
 // Unlike a plain sticker, a note stays a real, visible, clickable object in stuck_to's vis_contents
 // instead of an invisible marker behind an overlay, so it can still be written on, stamped, read and
@@ -92,6 +94,9 @@
 			icon_state = "postit_writing"
 
 /obj/item/weapon/sticker/note/proc/stamp_note(obj/item/weapon/stamp/S, mob/user)
+	if(stamped_with)
+		to_chat(user, "<span class='warning'>\The [src] is already stamped.</span>")
+		return
 	if(istype(S, /obj/item/weapon/stamp/denied))
 		stamped_with = "DENIED"
 		icon_state = "postit_denied"

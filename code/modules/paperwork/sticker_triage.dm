@@ -86,7 +86,10 @@
 
 /obj/item/weapon/sticker/note/triage/examine(mob/user)
 	..()
-	to_chat(user, "<span class='notice'>Triage priority: [level_name()].</span>")
+	to_chat(user, triage_text_line())
+
+/obj/item/weapon/sticker/note/triage/proc/triage_text_line()
+	return "<span class='notice'>Triage priority: [level_name()].</span>"
 
 // An empty, non-help click on a stuck tag cycles its level instead of reaching through to its host.
 /obj/item/weapon/sticker/note/triage/attack_hand(mob/user)

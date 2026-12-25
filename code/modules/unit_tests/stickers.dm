@@ -118,6 +118,52 @@
 		tag_count++
 	TEST_ASSERT_EQUAL(tag_count, 1, "An already-tagged mob ended up with more than one triage tag.")
 
+/datum/unit_test/stickers/note_examine_shows_written_text/start()
+	var/obj/item/weapon/sticker/note/note = allocate(/obj/item/weapon/sticker/note)
+	note.set_note_text("Meet at the bar")
+
+	TEST_ASSERT(findtext(note.note_text_line(), "Meet at the bar"), "A sticky note's examine text did not contain what was written on it.")
+
+/datum/unit_test/stickers/note_second_stamp_refused/start()
+	var/obj/item/weapon/sticker/note/note = allocate(/obj/item/weapon/sticker/note)
+	var/obj/item/weapon/stamp/denied/first_stamp = allocate(/obj/item/weapon/stamp/denied)
+	var/obj/item/weapon/stamp/captain/second_stamp = allocate(/obj/item/weapon/stamp/captain)
+
+	note.stamp_note(first_stamp, null)
+	TEST_ASSERT_EQUAL(note.icon_state, "postit_denied", "Stamping a blank sticky note did not set its icon.")
+
+	note.stamp_note(second_stamp, null)
+	TEST_ASSERT_EQUAL(note.stamped_with, "DENIED", "Stamping an already-stamped sticky note overwrote its stamp.")
+	TEST_ASSERT_EQUAL(note.icon_state, "postit_denied", "Stamping an already-stamped sticky note changed its icon.")
+
+/datum/unit_test/stickers/note_text_no_double_encoding/start()
+	var/obj/item/weapon/sticker/note/note = allocate(/obj/item/weapon/sticker/note)
+
+	note.set_note_text("it's a test")
+	TEST_ASSERT_EQUAL(html_decode(note.info), "it's a test", "Writing an apostrophe onto a sticky note did not round-trip through encode/decode intact.")
+
+	note.set_note_text(html_decode(note.info))
+	TEST_ASSERT_EQUAL(html_decode(note.info), "it's a test", "Re-writing a sticky note with its own decoded text double-encoded the apostrophe.")
+
+/datum/unit_test/stickers/postit_pad_refill/start()
+	var/mob/living/carbon/human/user = allocate(/mob/living/carbon/human)
+	var/obj/item/weapon/storage/fancy/sticker_dispenser/postit_pad/pad = allocate(/obj/item/weapon/storage/fancy/sticker_dispenser/postit_pad)
+	var/obj/item/weapon/sticker/note/note = allocate(/obj/item/weapon/sticker/note)
+	pad.take_one(user) // the pad spawns full; free up a slot to refill
+	var/slots_before = pad.contents.len
+
+	TEST_ASSERT(pad.handle_item_insertion(note), "Clicking a loose sticky note onto its pad with room to spare did not insert it.")
+	TEST_ASSERT_EQUAL(pad.contents.len, slots_before + 1, "Clicking a loose sticky note onto its pad did not refill it.")
+	TEST_ASSERT_EQUAL(note.loc, pad, "Clicking a loose sticky note onto its pad did not move it into the pad's contents.")
+
+/datum/unit_test/stickers/triage_examine_shows_level/start()
+	var/obj/item/weapon/sticker/note/triage/tag = allocate(/obj/item/weapon/sticker/note/triage)
+	tag.set_level_by_name("Immediate")
+
+	var/line = tag.triage_text_line()
+	TEST_ASSERT(findtext(line, "Immediate"), "A triage tag's examine text did not show its priority level.")
+	TEST_ASSERT(!findtext(line, "triage tag"), "A triage tag's examine text redundantly repeated its own name.")
+
 /datum/unit_test/stickers/bug_sticker_detective_frequency_lock/start()
 	var/obj/item/weapon/sticker/bug/detective/bug = allocate(/obj/item/weapon/sticker/bug/detective)
 
