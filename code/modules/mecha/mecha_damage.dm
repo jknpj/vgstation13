@@ -305,7 +305,6 @@
 	user.do_attack_animation(src, W)
 	take_melee_hit(W.force, W.damtype, user, W)
 
-/// A melee-class hit: an armour module may take it, otherwise the deflection roll and the damage apply.
 /obj/mecha/proc/take_melee_hit(damage, damage_type, mob/attacker, atom/source)
 	for(var/obj/item/mecha_parts/mecha_equipment/E in equipment)
 		if(E.on_mech_melee_hit(damage, damage_type, attacker, source))

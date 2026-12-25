@@ -431,7 +431,6 @@
 
 	var/icon/last_charged_icon
 	var/icon/gauge_icon
-	/// What gauge_icon shows, so an unchanged gauge is not redrawn.
 	var/gauge_state
 	/// The icon last drawn on the button, so a spell that changes its hud_state does not keep the old one.
 	var/last_spell_icon
@@ -507,7 +506,6 @@
 	if(spell.silenced)
 		overlays += image(icon = icon, icon_state = "silence")
 
-/// Draws the spell's gauge, if it has one, with the mech readout's gauge drawing.
 /obj/abstract/screen/spell/proc/update_gauge()
 	var/spell/mech/mech_spell = spell
 	var/obj/abstract/screen/movable/spell_master/mech/master = spellmaster

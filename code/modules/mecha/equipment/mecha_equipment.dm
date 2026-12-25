@@ -21,7 +21,7 @@
 	var/is_activateable = TRUE
 	var/toggleable = FALSE //whether the cockpit should offer an on/off button
 	var/spell/mech/linked_spell //Default action is to make the make it the active equipment
-	var/list/extra_spells //Additional ability buttons
+	var/list/extra_spells
 
 /obj/item/mecha_parts/mecha_equipment/proc/get_cooldown_remaining()
 	if(!chassis)
@@ -265,15 +265,13 @@
 /obj/item/mecha_parts/mecha_equipment/proc/on_mech_domove(direction)
 	return FALSE
 
-/// Takes the move before any module's on_mech_domove, whatever the order the modules were fitted in.
+/// Before any on_mech_domove, whatever the fitting order.
 /obj/item/mecha_parts/mecha_equipment/proc/intercept_domove(direction)
 	return FALSE
 
-/// The pilot has just left the chassis.
 /obj/item/mecha_parts/mecha_equipment/proc/on_pilot_vacate(mob/living/pilot)
 	return
 
-/// A boost of the chassis has just ended against target.
 /obj/item/mecha_parts/mecha_equipment/proc/on_boost_impact(atom/target, thrust, assault)
 	return
 
@@ -281,7 +279,6 @@
 /obj/item/mecha_parts/mecha_equipment/proc/get_mecha_charge()
 	return null
 
-/// Parts the module holds that can be pried out in maintenance, as part name = part.
 /obj/item/mecha_parts/mecha_equipment/proc/get_pryable_parts()
 	return null
 

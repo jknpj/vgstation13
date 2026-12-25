@@ -515,7 +515,6 @@
 		if(H.foot_impact(src,rand(5,7)))
 			to_chat(H, "<span class='userdanger'>Ouch! That hurts!</span>")
 
-/// Whether dismantle_wall() takes the wall down.
 /turf/simulated/wall/proc/can_dismantle()
 	return TRUE
 

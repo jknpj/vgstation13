@@ -7,14 +7,10 @@
 	var/boost_dir
 	var/steps_left = 0
 	var/step_delay = MECHA_BOOST_SLOWEST_STEP
-	/// Our exhaust underlays, each mapped to the exosuit it was added to.
 	var/list/exhausts = list()
 	var/image/assault_exhaust
-	/// The colour of the burnt gas, for the exhaust.
 	var/exhaust_colour = "#ffffff"
-	/// Thrust of the burn carrying the exosuit.
 	var/burn_thrust = 0
-	/// world.time the last Assault Boost ended, and the thrust it carried.
 	var/last_assault_end
 	var/last_assault_thrust = 0
 
@@ -41,13 +37,12 @@
 	var/oxygen = total ? round(100 * fuel[GAS_OXYGEN] / total) : 0
 	return "\[[holder.fuel_tank.name]: [round(fuel.return_pressure())] kPa, [plasma]% plasma, [oxygen]% oxygen\]"
 
-/// Burns the charge in place, with no turf to feed the fire. Returns the thermal energy the burn released.
+/// Burns the charge in place, with no turf to feed the fire.
 /datum/mecha_booster/proc/burn(datum/gas_mixture/charge)
 	var/energy_before = charge.temperature * charge.heat_capacity()
 	charge.zburn(null, TRUE)
 	return charge.temperature * charge.heat_capacity() - energy_before
 
-/// The colours of the gases in the mix, weighted by moles. White if it has none.
 /datum/mecha_booster/proc/get_gas_colour(datum/gas_mixture/mix)
 	var/colour = "#ffffff"
 	var/total = 0
@@ -60,7 +55,6 @@
 		total += moles
 	return colour
 
-/// Puts an exhaust underlay on the exosuit, pointing along the boost. Lasts duration ds, or until hide_exhaust.
 /datum/mecha_booster/proc/show_exhaust(obj/mecha/M, state, direction, duration)
 	var/image/I = image('icons/mecha/mecha_equipment.dmi', icon_state = state, dir = direction)
 	I.color = exhaust_colour
@@ -79,21 +73,19 @@
 		addtimer(new /callback(src, nameof(src::hide_exhaust()), I), duration)
 	return I
 
-/// Takes our own exhaust underlay off its exosuit.
 /datum/mecha_booster/proc/hide_exhaust(image/I)
 	var/obj/mecha/M = exhausts[I]
 	exhausts -= I
 	if(M)
 		M.underlays -= I
 
-/// The burn's energy against the best mix's, from 0 to 1. Scales with the fuel energy the burn itself uses, so tuning ZAS doesn't change it.
+/// Scales with the fuel energy the burn itself uses, so tuning ZAS doesn't change it.
 /datum/mecha_booster/proc/get_thrust(released, charge_moles)
 	var/reference = charge_moles * MECHA_BOOST_REFERENCE_ENERGY * ZAS_fuel_energy_release_rate / MECHA_BOOST_REFERENCE_FUEL_RELEASE
 	if(reference <= 0)
 		return 0
 	return clamp(released / reference, 0, 1)
 
-/// How the thrusters sound for a burn of this thrust.
 /datum/mecha_booster/proc/get_thruster_noise(thrust)
 	if(thrust >= MECHA_BOOST_ROAR_THRUST)
 		return "roar!"
@@ -103,7 +95,6 @@
 		return "cough and sputter."
 	return "fizzle out."
 
-/// Thrust of the last Assault Boost if it ended within window deciseconds, else 0.
 /datum/mecha_booster/proc/get_recent_assault_thrust(window)
 	if(isnull(last_assault_end) || world.time - last_assault_end > window)
 		return 0
@@ -231,7 +222,6 @@
 	steps_left--
 	addtimer(new /callback(src, nameof(src::boost_step())), step_delay)
 
-/// What stops a step into the turf: the turf itself, or the first dense thing on it.
 /datum/mecha_booster/proc/get_blocker(turf/next)
 	if(!next)
 		return
@@ -247,7 +237,6 @@
 		if(L.density)
 			return L
 
-/// Ends the boost against target, and lets the chassis' equipment react to it.
 /datum/mecha_booster/proc/hit(atom/target)
 	var/obj/mecha/M = boost_chassis
 	var/assault = !!assault_exhaust
@@ -281,7 +270,6 @@
 /spell/mech/booster
 	still_recharging_msg = "<span class='notice'>The thrusters are still cooling.</span>"
 	var/datum/mecha_booster/booster
-	/// Thrust of the last burn, null before the first.
 	var/last_thrust
 
 /// Unlike other modules, a boost's cooldown is its own, so it is enforced here.
@@ -299,14 +287,12 @@
 
 /spell/mech/booster/Destroy()
 	booster = null
-	charge_counter = charge_cooldown_max //ends the cooldown loop
+	charge_counter = charge_cooldown_max
 	..()
 
-/// The boost's own cooldown drives the button, not the module's.
 /spell/mech/booster/sync_equipment_cooldown()
 	return
 
-/// The fuel left, against a full tank, and red once there isn't a whole Assault Boost left.
 /spell/mech/booster/get_button_gauge()
 	var/datum/gas_mixture/fuel = booster?.get_fuel()
 	if(!fuel)
@@ -314,7 +300,6 @@
 	var/moles = fuel.total_moles()
 	return list(clamp(moles / MECHA_BOOST_FULL_TANK_MOLES, 0, 1), moles < MECHA_ASSAULT_BOOST_CHARGE ? MECH_READOUT_CRITICAL : MECHA_BOOST_FUEL_COLOUR)
 
-/// The cooldown starts when the boost burns, and depends on how well it burnt.
 /spell/mech/booster/proc/start_cooldown(duration, thrust)
 	var/recharging = charge_counter < charge_cooldown_max
 	charge_cooldown_max = duration
@@ -371,7 +356,6 @@
 	set popup_menu = 0
 	cast_boost_spell(/spell/mech/booster/assault, usr)
 
-/// Casts the boost's ability button for the pilot.
 /obj/mecha/proc/cast_boost_spell(spell_type, mob/user)
 	if(user != occupant)
 		return
@@ -382,7 +366,6 @@
 			return
 	occupant_message("No boosters installed.", TRUE)
 
-/// Bolts a tank into the fitted booster. FALSE if there is none.
 /obj/mecha/proc/load_fuel_tank(obj/item/weapon/tank/T, mob/user)
 	var/obj/item/mecha_parts/mecha_equipment/booster/B = get_equipment(/obj/item/mecha_parts/mecha_equipment/booster)
 	if(!B)
@@ -390,7 +373,6 @@
 	B.load_tank(T, user)
 	return TRUE
 
-/// Shows the boost verbs only while a booster module is fitted.
 /obj/mecha/proc/update_boost_verbs()
 	if(get_equipment(/obj/item/mecha_parts/mecha_equipment/booster))
 		addVerb(/obj/mecha/verb/quick_boost)

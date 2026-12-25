@@ -191,7 +191,6 @@
 */
 	return
 
-/// Pries a part out of a fitted module in maintenance. Returns TRUE if it came out.
 /obj/mecha/proc/pry_equipment_part(obj/part)
 	var/obj/item/mecha_parts/mecha_equipment/E = part?.loc
 	if(!(E in equipment))

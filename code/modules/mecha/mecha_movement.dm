@@ -14,7 +14,6 @@
 		return 0
 	return domove(direction)
 
-/// Whether the pilot may not move the exosuit right now. Tells the pilot why.
 /obj/mecha/proc/movement_locked()
 	if(connected_port)
 		occupant_message("Unable to move while connected to the air system port.", TRUE)
@@ -115,7 +114,7 @@
 		if(!A.anchored)
 			step(obstacle, src.dir)
 
-/// Damages and knocks down a mob the exosuit runs into. Returns TRUE if it was knocked down, so the exosuit can plough on.
+/// Returns TRUE if the mob was knocked down.
 /obj/mecha/proc/ram_mob(mob/living/L, damage = 5)
 	if(L.flags & INVULNERABLE)
 		return FALSE

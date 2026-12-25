@@ -124,7 +124,6 @@
 			M.client.eye = M.client.mob
 			M.client.perspective = MOB_PERSPECTIVE
 
-/// Bursts the closet apart, spilling whatever is inside it.
 /obj/structure/closet/proc/burst_open()
 	broken = 1
 	if(has_electronics)

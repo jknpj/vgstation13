@@ -9,11 +9,9 @@
 	origin_tech = Tc_MATERIALS + "=4;" + Tc_COMBAT + "=4"
 	max_projectiles = MECHA_PILE_BUNKER_MAGAZINE
 	projectile_energy_cost = MECHA_PILE_BUNKER_STAKE_COST
-	/// TRUE while the hydraulics are cycling shut, before the bunker is armed.
 	var/arming = FALSE
 	/// Tells each wind-up's timer apart, so one from a cancelled wind-up cannot finish a later one.
 	var/arming_id = 0
-	/// Which still of the wind-up the Arm button shows while arming.
 	var/arming_frame = 1
 	var/armed = FALSE
 	var/mob/living/armed_by
@@ -22,7 +20,7 @@
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/New()
 	..()
 	pr_pile_bunker = new /datum/global_iterator/mecha_pile_bunker(list(src), FALSE)
-	update_arm_button() //The magazine is only filled once the parent New has run
+	update_arm_button()
 
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/Destroy()
 	disarm(TRUE)
@@ -40,7 +38,6 @@
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/on_pilot_vacate(mob/living/pilot)
 	disarm(TRUE)
 
-/// The Arm button shows the module's cooldown too.
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/start_cooldown(delay_mult = 1)
 	..()
 	for(var/spell/mech/S in extra_spells)
@@ -85,14 +82,12 @@
 		playsound(chassis, 'sound/mecha/pilebunker_rearm.ogg', 50, 1)
 	update_stake_icon()
 
-/// The click or the arming that finds no stake to use.
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/proc/empty_click()
 	if(world.time - chassis.last_message <= OCCUPANT_MESSAGE_INTERVAL)
 		return
 	playsound(chassis, 'sound/mecha/pilebunker_empty.ogg', 50, 1)
 	occupant_message("<span class='warning'>The magazine is empty.</span>")
 
-/// Arms the bunker, or disarms it if it is armed or arming.
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/proc/toggle_arm()
 	if(armed || arming)
 		disarm()
@@ -126,7 +121,6 @@
 	update_equip_info()
 	return TRUE
 
-/// Moves the Arm button on to the next frame of the wind-up, unless the wind-up it belongs to is over.
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/proc/step_arming(id, frame)
 	if(!arming || id != arming_id)
 		return
@@ -149,7 +143,6 @@
 	occupant_message("The bunker locks shut, a stake chambered.")
 	update_equip_info()
 
-/// Stands the bunker down. Silent when the pilot is gone or the bunker is leaving the exosuit.
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/proc/disarm(silent = FALSE)
 	var/was_armed = armed || arming
 	armed = FALSE
@@ -162,7 +155,6 @@
 		occupant_message("The bunker's hydraulics ease off and the stake settles.")
 	update_equip_info()
 
-/// Whether a stake could do anything to the target. Invulnerable things refuse, and no stake is spent on them.
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/proc/can_strike(atom/target)
 	if(target.flags & INVULNERABLE)
 		return FALSE
@@ -199,17 +191,14 @@
 		return
 	strike(target)
 
-/// An Assault Boost that ends against something drives the stake into it, if the bunker is armed.
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/on_boost_impact(atom/target, thrust, assault)
 	if(assault && armed && chassis.occupant)
 		action(target)
 
-/// The thrust of an Assault Boost that has only just ended, 0 if none.
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/proc/get_combo_thrust()
 	var/obj/item/mecha_parts/mecha_equipment/booster/B = chassis.get_equipment(/obj/item/mecha_parts/mecha_equipment/booster)
 	return B ? B.booster.get_recent_assault_thrust(MECHA_PILE_BUNKER_COMBO_WINDOW) : 0
 
-/// The cardinal direction of the blow: toward the target, or the way the exosuit faces if the target is diagonal.
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/proc/get_strike_dir(atom/target)
 	var/strike_dir = get_dir(chassis, target)
 	if(strike_dir & (strike_dir - 1))
@@ -257,7 +246,6 @@
 		var/distance = rand(MECHA_PILE_BUNKER_THROW_MIN, MECHA_PILE_BUNKER_THROW_MAX)
 		L.throw_at(get_ranged_target_turf(L, strike_dir, distance), distance, 1)
 
-/// The exosuit takes the stake as a melee hit, so an armour module and its own deflection and absorption apply.
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/proc/strike_mech(obj/mecha/M, mob/living/pilot, damage)
 	if(M.occupant)
 		shake_camera(M.occupant, 5, 1)
@@ -279,7 +267,7 @@
 		D.health = 0
 		D.try_break()
 	else if(istype(O, /obj/structure/closet/crate/secure/loot))
-		O.mech_drill_act(2) //keeps the crate's anti-tamper trap
+		O.mech_drill_act(2)
 	else if(istype(O, /obj/structure/closet/statue))
 		var/obj/structure/closet/statue/S = O
 		S.health -= damage
@@ -295,7 +283,6 @@
 	else
 		O.mech_drill_act(2)
 
-/// A wall gives way to one stake. A reinforced wall loses its cover to the first and gives way to the second.
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/proc/strike_wall(turf/simulated/wall/W)
 	var/turf/simulated/wall/r_wall/R = W
 	if(istype(R) && R.has_cover())
@@ -330,7 +317,6 @@
 	P?.toggle_arm()
 	return TRUE
 
-/// The button's icon follows the bunker: empty, arming (a still per wind-up step), armed, or unarmed.
 /spell/mech/pile_bunker/arm/proc/update_state()
 	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = linked_equipment
 	if(!P)

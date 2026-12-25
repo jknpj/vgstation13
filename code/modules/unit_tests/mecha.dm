@@ -1264,7 +1264,6 @@
 //Plasma fraction (rest oxygen) that burns best, from the zburn sweep.
 #define MECHA_TEST_BEST_PLASMA 0.55
 
-/// Puts a tank holding a fresh mix of the given fractions into the booster.
 /datum/unit_test/proc/unit_test_mecha_tank(obj/item/mecha_parts/mecha_equipment/booster/B, plasma_fraction, nitrogen_fraction = 0, moles = 20)
 	if(!B.fuel_tank)
 		B.fuel_tank = allocate(/obj/item/weapon/tank/plasma, B)
@@ -1467,7 +1466,6 @@
 	if(M.loc != get_step(T, EAST))
 		TEST_FAIL("The best mix did not move the exosuit.")
 	var/max_tiles = MECHA_ASSAULT_BOOST_MIN_TILES + MECHA_ASSAULT_BOOST_EXTRA_TILES
-	//The first step is taken, so the rest of the planned tiles are left.
 	if(B.booster.steps_left != max_tiles - 1 || B.booster.step_delay != MECHA_BOOST_FASTEST_STEP)
 		TEST_FAIL("The best mix left [B.booster.steps_left] steps at [B.booster.step_delay] ds per step instead of [max_tiles - 1] at [MECHA_BOOST_FASTEST_STEP].")
 	var/spell/mech/booster/assault/S = locate() in B.extra_spells
@@ -1718,7 +1716,6 @@
 	B.booster.assault()
 	if(locate(/obj/effect/fire) in T)
 		TEST_FAIL("A fizzled boost set the air on fire.")
-	//Control: the same air does ignite from a boost that burns.
 	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
 	B.booster.end_boost()
 	B.booster.assault()
@@ -1727,7 +1724,6 @@
 	B.booster.end_boost()
 	M.occupant = null
 
-/// The underlays of the atom with the given icon state.
 /datum/unit_test/proc/unit_test_underlays(atom/A, icon_state)
 	var/list/found = list()
 	for(var/I in A.underlays)
@@ -1886,7 +1882,6 @@
 		TEST_FAIL("The tooltip's cooldown line does not match the spell's cooldown: [tooltip].")
 	M.occupant = null
 
-/// The colour of the first of the underlays, or "missing".
 /datum/unit_test/proc/unit_test_exhaust_colour(list/exhaust)
 	if(!exhaust.len)
 		return "missing"
@@ -1935,7 +1930,6 @@
 		B.booster.hide_exhaust(I)
 	M.occupant = null
 
-/// Fires an Assault Boost into a human standing in its path and returns the brute damage the ram did.
 /datum/unit_test/proc/unit_test_mecha_ram(obj/mecha/M, obj/item/mecha_parts/mecha_equipment/booster/B, turf/T)
 	var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human, get_step(T, EAST))
 	M.dir = EAST
@@ -1960,7 +1954,6 @@
 		TEST_FAIL("An Assault Boost at about 25% thrust rammed for [damage] brute instead of [expected].")
 	M.occupant = null
 
-/// A combat exosuit facing east with a pile bunker and a pilot aboard, the bunker armed unless asked not to.
 /datum/unit_test/proc/unit_test_pile_bunker(turf/T, armed = TRUE)
 	var/obj/mecha/combat/gygax/M = allocate(/obj/mecha/combat/gygax, T)
 	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = allocate(/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker, M)
@@ -1971,7 +1964,6 @@
 		P.finish_arming(M.occupant, P.arming_id)
 	return P
 
-/// Ends the bunker's cooldown and arms it again, as if the pilot had waited and re-armed.
 /datum/unit_test/proc/unit_test_pile_bunker_rearm(obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P)
 	P.chassis.equipment_cooldowns.Cut()
 	P.set_ready_state(TRUE)
@@ -2455,7 +2447,6 @@
 		TEST_FAIL("A strike straight after a full-thrust boost did [combo_loss] damage against [plain_loss] without the combo.")
 	M.occupant = null
 
-/// Seats a pilot in a Ripley with a booster, so the boost buttons exist.
 /datum/unit_test/proc/unit_test_booster_buttons(turf/T)
 	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
 	M.occupant = allocate(/mob/living/carbon/human, T)
@@ -2558,29 +2549,24 @@
 	unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_unarmed", "a rearmed bunker")
 	M.occupant = null
 
-/// Checks the Arm spell's state and what its button actually shows.
 /datum/unit_test/proc/unit_test_pile_bunker_button_is(spell/mech/S, state, when)
-	//The button is drawn from a state name, or an image of one when the module's icon file differs from the button's.
 	var/shown = S.connected_button.last_spell_icon
 	var/shown_state = istype(shown, /image) ? shown:icon_state : shown
 	if(S.hud_state != state || shown_state != state)
 		TEST_FAIL("The Arm button for [when] showed [shown_state] with spell state [S.hud_state] instead of [state].")
 
-/// A Gygax with a pile bunker and a fuelled booster, facing east.
 /datum/unit_test/proc/unit_test_bunker_booster(turf/T, armed = TRUE, plasma_fraction = MECHA_TEST_BEST_PLASMA)
 	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T, armed)
 	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, P.chassis)
 	unit_test_mecha_tank(B, plasma_fraction)
 	return P
 
-/// Steps a burn along by hand until it ends.
 /datum/unit_test/proc/unit_test_finish_boost(obj/item/mecha_parts/mecha_equipment/booster/B)
 	for(var/i in 1 to 12)
 		if(!B.booster.boost_chassis)
 			return
 		B.booster.boost_step()
 
-/// A target two tiles east, so the burn's first step is free and the second ends against it.
 /datum/unit_test/proc/unit_test_boost_into(obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P, assault = TRUE)
 	var/obj/item/mecha_parts/mecha_equipment/booster/B = P.chassis.get_equipment(/obj/item/mecha_parts/mecha_equipment/booster)
 	if(assault)
@@ -2624,7 +2610,6 @@
 
 /datum/unit_test/mecha_pile_bunker_boost_no_strike_unless_ready/start()
 	var/turf/T = get_test_centre()
-	//Disarmed bunker
 	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_bunker_booster(T, FALSE)
 	var/obj/mecha/combat/gygax/target = allocate(/obj/mecha/combat/gygax, get_step(get_step(T, EAST), EAST))
 	var/health_before = target.health
@@ -2632,7 +2617,6 @@
 	if(P.projectiles != MECHA_PILE_BUNKER_MAGAZINE || target.health != health_before)
 		TEST_FAIL("A disarmed bunker struck at the end of an Assault Boost.")
 	P.chassis.occupant = null
-	//Quick Boost
 	var/turf/T2 = get_step(T, SOUTH)
 	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/Q = unit_test_bunker_booster(T2)
 	var/obj/mecha/combat/gygax/target2 = allocate(/obj/mecha/combat/gygax, get_step(get_step(T2, EAST), EAST))
@@ -2641,7 +2625,6 @@
 	if(Q.projectiles != MECHA_PILE_BUNKER_MAGAZINE || target2.health != health_before)
 		TEST_FAIL("An armed bunker struck at the end of a Quick Boost.")
 	Q.chassis.occupant = null
-	//Fizzle
 	var/turf/T3 = get_step(T, NORTH)
 	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/F = unit_test_bunker_booster(T3, TRUE, 0)
 	var/obj/mecha/combat/gygax/target3 = allocate(/obj/mecha/combat/gygax, get_step(T3, EAST))
@@ -2694,7 +2677,6 @@
 		unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_arming[frame]", "wind-up step [frame]")
 	P.finish_arming(M.occupant, id)
 	unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_armed", "the end of the wind-up")
-	//A step from a cancelled wind-up changes nothing, whether it is stale or the bunker has stood down.
 	P.disarm()
 	P.arm()
 	P.step_arming(id, 3)
