@@ -2436,7 +2436,7 @@
 		return
 	unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_unarmed", "a fresh bunker")
 	P.arm()
-	unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_arming", "the wind-up")
+	unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_arming1", "the start of the wind-up")
 	P.finish_arming(M.occupant)
 	unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_armed", "an armed bunker")
 	P.disarm()
@@ -2573,4 +2573,33 @@
 	if(!P.armed)
 		TEST_FAIL("The current wind-up's own timer did not arm the bunker.")
 	P.chassis.occupant = null
+/datum/unit_test/mecha_pile_bunker_arm_button_steps_through_windup/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/combat/gygax/M = allocate(/obj/mecha/combat/gygax, T)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = allocate(/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker, M)
+	var/spell/mech/S = P.extra_spells[1]
+	if(!S.connected_button)
+		TEST_FAIL("The Arm button was not on the pilot's HUD.")
+		M.occupant = null
+		return
+	P.arm()
+	var/id = P.arming_id
+	unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_arming1", "the first wind-up step")
+	for(var/frame in 2 to 4)
+		P.step_arming(id, frame)
+		unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_arming[frame]", "wind-up step [frame]")
+	P.finish_arming(M.occupant, id)
+	unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_armed", "the end of the wind-up")
+	//A step from a cancelled wind-up changes nothing, whether it is stale or the bunker has stood down.
+	P.disarm()
+	P.arm()
+	P.step_arming(id, 3)
+	unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_arming1", "a stale wind-up step")
+	P.step_arming(P.arming_id, 2)
+	P.disarm()
+	unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_unarmed", "a wind-up stood down halfway")
+	P.step_arming(P.arming_id, 4)
+	unit_test_pile_bunker_button_is(S, "mecha_pile_bunker_unarmed", "a step after the wind-up was stood down")
+	M.occupant = null
 #undef MECHA_TEST_BEST_PLASMA

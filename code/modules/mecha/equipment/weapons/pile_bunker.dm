@@ -13,6 +13,8 @@
 	var/arming = FALSE
 	/// Tells each wind-up's timer apart, so one from a cancelled wind-up cannot finish a later one.
 	var/arming_id = 0
+	/// Which still of the wind-up the Arm button shows while arming.
+	var/arming_frame = 1
 	var/armed = FALSE
 	var/mob/living/armed_by
 	var/datum/global_iterator/pr_pile_bunker
@@ -109,15 +111,26 @@
 		occupant_message("<span class='warning'>The hydraulics have too little power to cycle.</span>", TRUE)
 		return FALSE
 	arming = TRUE
+	arming_id++
+	arming_frame = 1
 	update_arm_button()
 	if(chassis.selected != src)
 		chassis.equip_module(src)
 	playsound(chassis, 'sound/mecha/pilebunker_arm.ogg', 50, 1)
 	occupant_message("The hydraulics whine as the breech cycles shut.")
-	arming_id++
+	var/list/frame_starts = MECHA_PILE_BUNKER_ARM_FRAME_STARTS
+	for(var/frame in 2 to frame_starts.len)
+		addtimer(new /callback(src, nameof(src::step_arming()), arming_id, frame), frame_starts[frame])
 	addtimer(new /callback(src, nameof(src::finish_arming()), chassis.occupant, arming_id), MECHA_PILE_BUNKER_ARM_TIME)
 	update_equip_info()
 	return TRUE
+
+/// Moves the Arm button on to the next frame of the wind-up, unless the wind-up it belongs to is over.
+/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/proc/step_arming(id, frame)
+	if(!arming || id != arming_id)
+		return
+	arming_frame = frame
+	update_arm_button()
 
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/proc/finish_arming(mob/living/pilot, id)
 	if(!arming || (!isnull(id) && id != arming_id))
@@ -322,7 +335,7 @@
 	P?.toggle_arm()
 	return TRUE
 
-/// The button's icon follows the bunker: empty, arming (loops until the wind-up ends), armed, or unarmed.
+/// The button's icon follows the bunker: empty, arming (a still per wind-up step), armed, or unarmed.
 /spell/mech/pile_bunker/arm/proc/update_state()
 	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = linked_equipment
 	if(!P)
@@ -330,7 +343,7 @@
 	if(P.projectiles <= 0)
 		hud_state = "mecha_pile_bunker_empty"
 	else if(P.arming)
-		hud_state = "mecha_pile_bunker_arming"
+		hud_state = "mecha_pile_bunker_arming[P.arming_frame]"
 	else if(P.armed)
 		hud_state = "mecha_pile_bunker_armed"
 	else

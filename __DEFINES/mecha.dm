@@ -97,6 +97,8 @@
 #define MECHA_PILE_BUNKER_STAKE_COST 400
 /// Deciseconds of hydraulic wind-up before an armed bunker is ready.
 #define MECHA_PILE_BUNKER_ARM_TIME (0.6 SECONDS)
+/// When each still of the Arm button's wind-up starts, from the start of the wind-up.
+#define MECHA_PILE_BUNKER_ARM_FRAME_STARTS list(0, 0.1 SECONDS, 0.3 SECONDS, 0.5 SECONDS)
 /// Deciseconds between strikes. The bunker disarms after each.
 #define MECHA_PILE_BUNKER_COOLDOWN (3 SECONDS)
 /// Cell charge units drawn each second while armed, a bit over a walking step's worth every few steps.
