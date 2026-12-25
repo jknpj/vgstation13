@@ -31,6 +31,7 @@
 	if(!action_checks(attacker))
 		return FALSE
 	chassis.log_message("Attacked by [source]. Attacker - [attacker]")
+	chassis.log_attacked_by(attacker, "attacked", source)
 	if(prob(chassis.deflect_chance*deflect_coeff))
 		to_chat(attacker, "<span class='warning'>\The [source] bounces off [chassis] armor.</span>")
 		chassis.log_append_to_last("Armor saved.")
