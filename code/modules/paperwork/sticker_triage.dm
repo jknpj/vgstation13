@@ -1,9 +1,3 @@
-/*
- * Triage tags: a sticky note subtype for marking a patient's priority during mass casualty response.
- * A mob keeps at most one: sticking a second tag onto an already-tagged mob just updates the level of
- * the tag it already has, instead of piling up duplicates.
- */
-
 #define TRIAGE_MINOR 1
 #define TRIAGE_DELAYED 2
 #define TRIAGE_IMMEDIATE 3
@@ -32,6 +26,27 @@
 			name = "minor triage tag"
 			icon_state = "triage_minor"
 
+/obj/item/weapon/sticker/note/triage/proc/set_level_by_name(level_name)
+	switch(level_name)
+		if("Delayed")
+			set_level(TRIAGE_DELAYED)
+		if("Immediate")
+			set_level(TRIAGE_IMMEDIATE)
+		if("Deceased")
+			set_level(TRIAGE_DECEASED)
+		else
+			set_level(TRIAGE_MINOR)
+
+/obj/item/weapon/sticker/note/triage/proc/level_name()
+	switch(triage_level)
+		if(TRIAGE_DELAYED)
+			return "Delayed"
+		if(TRIAGE_IMMEDIATE)
+			return "Immediate"
+		if(TRIAGE_DECEASED)
+			return "Deceased"
+	return "Minor"
+
 /obj/item/weapon/sticker/note/triage/get_stick_refusal(atom/target, mob/user)
 	. = ..()
 	if(.)
@@ -39,8 +54,14 @@
 	if(!isliving(target))
 		return "anything but a living creature"
 
+// A mob keeps at most one triage tag: sticking a second one onto an already-tagged mob just updates
+// the level of the tag it already has. Looked up through stuck_stickers, since triage tags are no
+// longer in target's contents (see stickers.dm).
 /obj/item/weapon/sticker/note/triage/stick_to(atom/target, mob/user, click_parameters)
-	var/obj/item/weapon/sticker/note/triage/existing = locate() in target
+	var/obj/item/weapon/sticker/note/triage/existing
+	for(var/obj/item/weapon/sticker/note/triage/T in target.stuck_stickers)
+		existing = T
+		break
 	if(existing && existing != src)
 		existing.set_level(triage_level)
 		log_triage_tag(user, existing)
@@ -54,7 +75,7 @@
 /obj/item/weapon/sticker/note/triage/proc/log_triage_tag(mob/user, obj/item/weapon/sticker/note/triage/tag)
 	if(!user || !tag.stuck_to)
 		return
-	log_game("[key_name_admin(user)] marked [key_name(tag.stuck_to)] with a [tag.name].")
+	log_game("[key_name(user)] marked [key_name(tag.stuck_to)] with a [tag.name].")
 
 // The icon always reflects the triage level, not the written text.
 /obj/item/weapon/sticker/note/triage/update_note_icon()
@@ -64,8 +85,8 @@
 	to_chat(user, "<span class='warning'>Stamps don't stick to \the [src].</span>")
 
 /obj/item/weapon/sticker/note/triage/examine(mob/user)
-	. = ..()
-	. += "<span class='notice'>Triage level: [name].</span>"
+	..()
+	to_chat(user, "<span class='notice'>Triage priority: [level_name()].</span>")
 
 // An empty, non-help click on a stuck tag cycles its level instead of reaching through to its host.
 /obj/item/weapon/sticker/note/triage/attack_hand(mob/user)
@@ -78,7 +99,7 @@
 	var/static/list/order = list(TRIAGE_MINOR, TRIAGE_DELAYED, TRIAGE_IMMEDIATE, TRIAGE_DECEASED)
 	var/i = order.Find(triage_level)
 	set_level(order[(i % order.len) + 1])
-	to_chat(user, "<span class='notice'>You turn \the [src] to [name].</span>")
+	to_chat(user, "<span class='notice'>You turn \the [src] to [level_name()] priority.</span>")
 	add_fingerprint(user)
 	log_triage_tag(user, src)
 
@@ -89,9 +110,10 @@
 	icon_state = "triage_tagger"
 	w_class = W_CLASS_TINY
 	throwforce = 0
-	starting_materials = list(MAT_CARDBOARD = 2)
-	w_type = RECYK_WOOD
-	var/selected_level = TRIAGE_MINOR
+	starting_materials = list(MAT_PLASTIC = 20)
+	w_type = RECYK_PLASTIC
+	melt_temperature = MELTPOINT_PLASTIC
+	var/selected_level_name = "Minor"
 
 /obj/item/weapon/triage_tagger/attack_self(mob/user)
 	var/choice = show_radial_menu(user, user, list(
@@ -102,32 +124,30 @@
 	), 'icons/obj/stickers.dmi')
 	if(!choice)
 		return
-	selected_level = text_to_triage_level(choice)
+	selected_level_name = choice
 	to_chat(user, "<span class='notice'>You set \the [src] to mark patients as [choice].</span>")
 
-/obj/item/weapon/triage_tagger/proc/text_to_triage_level(choice)
-	switch(choice)
-		if("Delayed")
-			return TRIAGE_DELAYED
-		if("Immediate")
-			return TRIAGE_IMMEDIATE
-		if("Deceased")
-			return TRIAGE_DECEASED
-	return TRIAGE_MINOR
-
-// Triage tagging is never a weapon attack: skip the normal combat step entirely, like stickers do.
+// Triage tagging is never a weapon attack, like stickers; but only hijack clicks on living targets,
+// so the tagger itself can still be dropped into bags or placed on tables normally.
 /obj/item/weapon/triage_tagger/preattack(atom/target, mob/user, proximity_flag, click_parameters)
+	if(!isliving(target))
+		return ..()
 	afterattack(target, user, proximity_flag, click_parameters)
 	return 1
 
 /obj/item/weapon/triage_tagger/afterattack(atom/target, mob/user, proximity_flag, click_parameters)
 	if(!proximity_flag || !user.Adjacent(target))
 		return
-	var/obj/item/weapon/sticker/note/triage/tag = new(user)
+	var/obj/item/weapon/sticker/note/triage/tag = new(null)
 	var/refusal = tag.get_stick_refusal(target, user)
 	if(refusal)
 		to_chat(user, "<span class='warning'>You can't tag [refusal]!</span>")
 		qdel(tag)
 		return
-	tag.set_level(selected_level)
+	tag.set_level_by_name(selected_level_name)
 	tag.stick_to(target, user, click_parameters)
+
+#undef TRIAGE_MINOR
+#undef TRIAGE_DELAYED
+#undef TRIAGE_IMMEDIATE
+#undef TRIAGE_DECEASED

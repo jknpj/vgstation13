@@ -283,7 +283,7 @@
 	)
 
 /obj/item/weapon/storage/box/syndie_kit/bug_stickers
-	name = "Audio Bug Stickers"
+	name = "box (AB)"
 	items_to_spawn = list(/obj/item/weapon/sticker/bug = 4)
 
 /obj/item/weapon/storage/box/syndie_kit/conversion

@@ -9,10 +9,42 @@
 	sticker.stick_to(target, null)
 
 	TEST_ASSERT_EQUAL(sticker.stuck_to, target, "Sticking a decorative sticker onto an obj did not record stuck_to.")
-	TEST_ASSERT_EQUAL(sticker.loc, target, "Sticking a decorative sticker onto an obj did not move it into the obj's contents.")
+	TEST_ASSERT_NULL(sticker.loc, "A stuck decorative sticker was not moved into nullspace.")
+	TEST_ASSERT(target.stuck_stickers && (sticker in target.stuck_stickers), "Sticking a decorative sticker onto an obj did not register it with the target.")
 	TEST_ASSERT_NOTNULL(sticker.stuck_overlay, "Sticking a decorative sticker onto an obj did not keep a reference to its overlay.")
 	TEST_ASSERT_EQUAL(target.overlays.len, overlay_count_before + 1, "Sticking a decorative sticker onto an obj did not add an overlay to the obj.")
 	TEST_ASSERT_EQUAL(sticker.invisibility, INVISIBILITY_MAXIMUM, "A stuck decorative sticker was not made invisible.")
+	TEST_ASSERT_EQUAL(sticker.mouse_opacity, 0, "A stuck decorative sticker could still be clicked directly instead of passing clicks through to its host.")
+
+/datum/unit_test/stickers/held_hand_sticking_empties_hand/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	var/mob/living/carbon/human/user = allocate(/mob/living/carbon/human)
+	var/obj/item/weapon/sticker/decorative/heart/sticker = allocate(/obj/item/weapon/sticker/decorative/heart)
+
+	user.put_in_hands(sticker)
+	TEST_ASSERT_EQUAL(user.get_active_hand(), sticker, "Test setup failed to put the sticker in the user's hand.")
+
+	sticker.stick_to(target, user)
+
+	TEST_ASSERT_EQUAL(sticker.stuck_to, target, "Sticking a held sticker did not record stuck_to.")
+	TEST_ASSERT_NULL(user.get_active_hand(), "Sticking a sticker from a user's hand did not empty that hand.")
+
+/datum/unit_test/stickers/dispenser_refill/start()
+	var/mob/living/carbon/human/user = allocate(/mob/living/carbon/human)
+	var/obj/item/weapon/storage/fancy/sticker_dispenser/sticker_pack/pack = allocate(/obj/item/weapon/storage/fancy/sticker_dispenser/sticker_pack)
+	var/obj/item/weapon/sticker/decorative/heart/sticker = allocate(/obj/item/weapon/sticker/decorative/heart)
+	pack.take_one(user) // the pack spawns full; free up a slot to refill
+	var/slots_before = pack.contents.len
+
+	var/resolved = sticker.preattack(pack, user, 1, null)
+	TEST_ASSERT_EQUAL(resolved, 0, "preattack() unexpectedly handled a sticker click onto a dispenser with room to spare.")
+
+	// attackby() itself reads the global usr for an unrelated, pre-existing check (breakable.dm's
+	// valid_item_attack) that has no stand-in outside a real click, so this exercises the same tail
+	// call (handle_item_insertion) attackby makes once past the dispenser's old blanket sticker refusal.
+	TEST_ASSERT(pack.handle_item_insertion(sticker), "Clicking a loose sticker onto its dispenser with room to spare did not insert it.")
+	TEST_ASSERT_EQUAL(pack.contents.len, slots_before + 1, "Clicking a loose sticker onto its dispenser did not refill it.")
+	TEST_ASSERT_EQUAL(sticker.loc, pack, "Clicking a loose sticker onto its dispenser did not move it into the dispenser's contents.")
 
 /datum/unit_test/stickers/acetone_removal/start()
 	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
@@ -49,7 +81,7 @@
 	TEST_ASSERT_EQUAL(subject.name, "1st-Place Test Dummy", "Sticking a 1st place ribbon onto a mob did not add its name prefix.")
 	TEST_ASSERT_EQUAL(subject.sticker_ribbon, ribbon, "Sticking a ribbon onto a mob did not record it as the mob's active ribbon.")
 
-	ribbon.fall_off()
+	ribbon.destroy_while_stuck()
 	TEST_ASSERT_EQUAL(subject.name, "Test Dummy", "Removing a ribbon did not restore the mob's original name.")
 	TEST_ASSERT_NULL(subject.sticker_ribbon, "Removing a ribbon did not clear the mob's active ribbon reference.")
 
@@ -61,7 +93,7 @@
 	ribbon.stick_to(target, null)
 	TEST_ASSERT_EQUAL(target.name, "1st-Place crate", "Sticking a 1st place ribbon onto an obj did not add its name prefix.")
 
-	ribbon.fall_off()
+	ribbon.destroy_while_stuck()
 	TEST_ASSERT_EQUAL(target.name, "crate", "Removing a ribbon did not restore the obj's original name.")
 	TEST_ASSERT_NULL(target.sticker_ribbon, "Removing a ribbon did not clear the obj's active ribbon reference.")
 
@@ -70,19 +102,19 @@
 	var/obj/item/weapon/sticker/note/triage/first = allocate(/obj/item/weapon/sticker/note/triage)
 	var/obj/item/weapon/sticker/note/triage/second = allocate(/obj/item/weapon/sticker/note/triage)
 
-	first.set_level(TRIAGE_MINOR)
+	first.set_level_by_name("Minor")
 	first.stick_to(subject, null)
 	TEST_ASSERT_EQUAL(first.stuck_to, subject, "Sticking a triage tag onto a mob did not record stuck_to.")
 
-	second.set_level(TRIAGE_IMMEDIATE)
+	second.set_level_by_name("Immediate")
 	second.stick_to(subject, null)
 
 	TEST_ASSERT(QDELETED(second), "Sticking a second triage tag onto an already-tagged mob did not consume the new tag.")
-	TEST_ASSERT_EQUAL(first.triage_level, TRIAGE_IMMEDIATE, "Sticking a second triage tag onto an already-tagged mob did not update the existing tag's level.")
+	TEST_ASSERT_EQUAL(first.level_name(), "Immediate", "Sticking a second triage tag onto an already-tagged mob did not update the existing tag's level.")
 	TEST_ASSERT_EQUAL(first.icon_state, "triage_immediate", "Updating an existing triage tag's level did not update its icon.")
 
 	var/tag_count = 0
-	for(var/obj/item/weapon/sticker/note/triage/T in subject)
+	for(var/obj/item/weapon/sticker/note/triage/T in subject.stuck_stickers)
 		tag_count++
 	TEST_ASSERT_EQUAL(tag_count, 1, "An already-tagged mob ended up with more than one triage tag.")
 
@@ -111,14 +143,10 @@
 
 	bug.stick_to(host, null)
 	var/obj/item/device/radio/bug_sticker/unit_test/radio = bug.internal_radio
-	TEST_ASSERT(radio.broadcasting, "An audio bug sticker's internal radio was not set to broadcast.")
+	TEST_ASSERT(radio.broadcasting, "An audio bug sticker's internal radio was not switched on while stuck.")
 	TEST_ASSERT(!radio.listening, "An audio bug sticker's internal radio could still act as a speaker.")
+	TEST_ASSERT_EQUAL(get_turf(radio), get_turf(host), "An audio bug's internal radio was not placed on its host's turf.")
 
-	var/datum/speech/speech = allocate(/datum/speech)
-	speech.speaker = speaker
-	speech.name = "[speaker]"
-	speech.message = "testing, one, two, three"
+	speaker.say("testing, one, two, three")
 
-	radio.Hear(speech)
-
-	TEST_ASSERT_EQUAL(radio.talk_into_calls, 1, "An audio bug's internal radio did not rebroadcast speech heard near its host.")
+	TEST_ASSERT_EQUAL(radio.talk_into_calls, 1, "An audio bug's internal radio did not rebroadcast speech heard near its host through the real say pipeline.")

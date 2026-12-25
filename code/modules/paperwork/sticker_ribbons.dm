@@ -1,26 +1,22 @@
-/*
- * Award ribbons: stick to a mob or an object and add a name prefix until the ribbon comes off.
- * vg has no existing name-prefix system (only the label suffix in handlabeler.dm), so this is a small,
- * self-contained one: sticker_name_prefix is cut back out of name before being replaced or cleared, the
- * same way /atom/proc/remove_label() cuts its suffix back out in handlabeler.dm. It lives on /atom (like
- * labeled) rather than /mob/living, since a ribbon can stick to a plain object too; a prefix and a label
- * suffix don't collide since one is glued to the front of name and the other to the back.
- */
-
+// vg has no existing name-prefix system (only the label suffix in handlabeler.dm), so this is a small,
+// self-contained one. It lives on /atom (like labeled) rather than /mob/living, since a ribbon can stick
+// to a plain object too; a prefix and a label suffix don't collide since one is glued to the front of
+// name and the other to the back.
 /atom/var/sticker_name_prefix = ""
 /atom/var/obj/item/weapon/sticker/ribbon/sticker_ribbon
 
 /atom/proc/set_sticker_name_prefix(prefix)
-	if(sticker_name_prefix)
-		name = replacetext(name, sticker_name_prefix, "")
+	clear_sticker_name_prefix()
 	sticker_name_prefix = prefix
 	if(prefix)
 		name = "[prefix][name]"
 
+// Only strips a leading match, the same way remove_label() cuts its suffix back out in handlabeler.dm,
+// so this can't eat a copy of the prefix text that happens to also appear elsewhere in the name.
 /atom/proc/clear_sticker_name_prefix()
-	if(sticker_name_prefix)
-		name = replacetext(name, sticker_name_prefix, "")
-		sticker_name_prefix = ""
+	if(sticker_name_prefix && findtextEx(name, sticker_name_prefix) == 1)
+		name = copytext(name, length(sticker_name_prefix) + 1)
+	sticker_name_prefix = ""
 
 /obj/item/weapon/sticker/ribbon
 	name = "ribbon"
@@ -40,7 +36,7 @@
 	if(!stuck_to)
 		return
 	if(stuck_to.sticker_ribbon && stuck_to.sticker_ribbon != src)
-		stuck_to.sticker_ribbon.fall_off()
+		stuck_to.sticker_ribbon.destroy_while_stuck()
 	stuck_to.sticker_ribbon = src
 	stuck_to.set_sticker_name_prefix(prefix)
 
@@ -70,7 +66,7 @@
 
 /obj/item/weapon/sticker/ribbon/participant
 	name = "participation ribbon"
-	desc = "A ribbon for showing up, which is most of the battle."
+	desc = "A plain ribbon handed out to everyone who entered."
 	icon_state = "ribbon_participant"
 	prefix = "Participant "
 
@@ -88,10 +84,12 @@
 	empty_icon_state = "ribbon_box"
 	storage_slots = 12
 	can_only_hold = list("/obj/item/weapon/sticker/ribbon")
+	icon_type = "ribbon"
+	box_type = "box"
 
 /obj/item/weapon/storage/fancy/sticker_dispenser/ribbon_box/New()
 	..()
 	for(var/i in 1 to storage_slots)
-		var/ribbon_type = pick(subtypesof(/obj/item/weapon/sticker/ribbon))
+		var/ribbon_type = pick(typesof(/obj/item/weapon/sticker/ribbon))
 		new ribbon_type(src)
 	update_icon()
