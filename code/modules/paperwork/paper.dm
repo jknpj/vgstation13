@@ -68,7 +68,7 @@
 		icon_state += "_words"
 
 /obj/item/weapon/paper/examine(mob/user)
-	if(user.can_read_paper(src))
+	if(user.can_read_paper(stuck_to || src))
 		show_text(user)
 	else
 		..() //Only show a regular description if it is too far away to read.
