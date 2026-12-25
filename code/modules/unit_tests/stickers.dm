@@ -234,6 +234,16 @@
 
 	TEST_ASSERT_EQUAL(radio.talk_into_calls, 1, "An audio bug's internal radio did not rebroadcast speech heard near its host through the real say pipeline.")
 
+/datum/unit_test/stickers/refuses_sticking_onto_stuck_paper/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	var/obj/item/weapon/paper/host_paper = allocate(/obj/item/weapon/paper)
+	var/obj/item/weapon/sticker/decorative/heart/sticker = allocate(/obj/item/weapon/sticker/decorative/heart)
+
+	host_paper.stick_to(target, null)
+	var/refusal = sticker.get_stick_refusal(host_paper, null)
+
+	TEST_ASSERT(refusal, "A sticker was not refused when clicked onto an already-stuck paper.")
+
 /datum/unit_test/stickers/cap_refuses_ninth/start()
 	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
 	for(var/i in 1 to 8)

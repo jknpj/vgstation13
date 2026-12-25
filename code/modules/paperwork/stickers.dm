@@ -176,6 +176,10 @@ var/global/stuck_sticker_count = 0
 		return "a sticker"
 	if(istype(target, /obj/item/weapon/storage/fancy/sticker_dispenser))
 		return "the dispenser"
+	if(istype(target, /obj/item/weapon))
+		var/obj/item/weapon/W = target
+		if(W.stuck_to)
+			return "something already stuck down"
 	if(!ignore_cap && length(target.stuck_stickers) >= STICKER_MAX_PER_HOST)
 		return "any more stickers"
 	return null
