@@ -175,7 +175,12 @@
 	M.use_power(MECHA_BOOST_IGNITION_POWER)
 	var/exhaust_temperature = charge.temperature
 	origin.assume_air(charge)
-	playsound(M, 'sound/weapons/rocket.ogg', 50, FALSE)
+	if(thrust < MECHA_BOOST_FIZZLE_THRUST)
+		playsound(M, 'sound/mecha/boost_fizzle.ogg', 50, FALSE)
+	else if(spell_type == /spell/mech/booster/assault)
+		playsound(M, 'sound/mecha/boost_assault.ogg', 50, FALSE)
+	else
+		playsound(M, 'sound/mecha/boost_quick.ogg', 50, FALSE)
 	holder.log_message("[boost_name] fired at [round(thrust * 100, 1)]% thrust.")
 	holder.update_equip_info()
 	update_fuel_gauge()

@@ -77,8 +77,16 @@
 	toggle_arm()
 
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/rearm()
+	var/stakes_before = projectiles
 	..()
+	if(projectiles > stakes_before)
+		playsound(chassis, 'sound/mecha/pilebunker_rearm.ogg', 50, 1)
 	update_stake_icon()
+
+/// The click or the arming that finds no stake to use.
+/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/proc/empty_click()
+	playsound(chassis, 'sound/mecha/pilebunker_empty.ogg', 50, 1)
+	occupant_message("<span class='warning'>The magazine is empty.</span>", TRUE)
 
 /// Arms the bunker, or disarms it if it is armed or arming.
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/proc/toggle_arm()
@@ -91,7 +99,7 @@
 	if(!chassis || !chassis.occupant || chassis.state || crit_fail)
 		return FALSE
 	if(projectiles <= 0)
-		occupant_message("<span class='warning'>The magazine is empty.</span>", TRUE)
+		empty_click()
 		return FALSE
 	if(!is_ready())
 		occupant_message("<span class='warning'>The hydraulics are still recharging.</span>", TRUE)
@@ -103,7 +111,7 @@
 	update_arm_button()
 	if(chassis.selected != src)
 		chassis.equip_module(src)
-	playsound(chassis, 'sound/mecha/hydraulic.ogg', 50, 1)
+	playsound(chassis, 'sound/mecha/pilebunker_arm.ogg', 50, 1)
 	occupant_message("The hydraulics whine as the breech cycles shut.")
 	addtimer(new /callback(src, nameof(src::finish_arming()), chassis.occupant), MECHA_PILE_BUNKER_ARM_TIME)
 	update_equip_info()
@@ -156,6 +164,9 @@
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/action(atom/target)
 	if(!target || !chassis)
 		return
+	if(projectiles <= 0)
+		empty_click()
+		return
 	if(!armed)
 		occupant_message("<span class='warning'>[arming ? "The breech is still cycling." : "The bunker's breech is cold. Arm it first."]</span>", TRUE)
 		return
@@ -187,7 +198,7 @@
 	update_stake_icon()
 	disarm(TRUE)
 	start_cooldown()
-	playsound(T, 'sound/weapons/heavysmash.ogg', 100, 1)
+	playsound(T, 'sound/effects/immovablerod_clong.ogg', 100, 1)
 	spark(T)
 	anim(location = T, a_icon = 'icons/mecha/mecha_equipment.dmi', a_icon_state = "mecha_pile_strike", sleeptime = MECHA_PILE_BUNKER_STRIKE_TIME, direction = strike_dir)
 	shake_camera(pilot, 3, 1)
