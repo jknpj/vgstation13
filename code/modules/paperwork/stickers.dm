@@ -76,20 +76,16 @@ var/global/stuck_sticker_count = 0
 	detach_from_host()
 	user.put_in_hands(src)
 
+// Callers only reach this with current_glue_state == GLUE_STATE_TEMP; see glued_paperwork.dm's attack_hand().
 /obj/item/weapon/proc/try_peel_glued(mob/user)
 	if(!stuck_to)
 		return FALSE
-	if(current_glue_state != GLUE_STATE_TEMP)
-		if(user)
-			to_chat(user, "<span class='warning'>\The [src] is stuck fast to \the [stuck_to]. Only something that dissolves or burns through the glue will free it.</span>")
-		return TRUE
 	var/atom/host = stuck_to
 	detach_from_host()
 	unglue()
-	if(user)
-		user.put_in_hands(src)
-		to_chat(user, "<span class='notice'>You peel \the [src] off \the [host].</span>")
-		add_fingerprint(user)
+	user.put_in_hands(src)
+	to_chat(user, "<span class='notice'>You peel \the [src] off \the [host].</span>")
+	add_fingerprint(user)
 	return TRUE
 
 /obj/item/weapon/proc/attempt_glue_stick(atom/target, mob/user, click_parameters)
