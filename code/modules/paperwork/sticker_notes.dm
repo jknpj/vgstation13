@@ -17,9 +17,8 @@
 	return "<span class='notice'>It's blank.</span>"
 
 // Notes stay clickable (for writing, stamping and peeling), unlike other stuck stickers.
-/obj/item/weapon/sticker/note/attach_visual(px, py)
-	..()
-	mouse_opacity = initial(mouse_opacity)
+/obj/item/weapon/sticker/note/stuck_is_clickable()
+	return TRUE
 
 /obj/item/weapon/sticker/note/attack_hand(mob/user)
 	if(stuck_to && user.a_intent == I_HELP)

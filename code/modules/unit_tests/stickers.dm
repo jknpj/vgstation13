@@ -13,6 +13,26 @@
 	TEST_ASSERT(sticker in target.vis_contents, "Sticking a decorative sticker onto an obj did not add it to the obj's vis_contents.")
 	TEST_ASSERT_EQUAL(sticker.mouse_opacity, 0, "A stuck decorative sticker could still be clicked directly instead of passing clicks through to its host.")
 
+// BLEND_INSET_OVERLAY isn't hit-tested by the client regardless of mouse_opacity, so a non-clickable
+// stuck item has to use it to stay clipped, while a clickable one can't use it at all.
+/datum/unit_test/stickers/non_clickable_sticker_uses_inset_blend/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	var/obj/item/weapon/sticker/decorative/heart/sticker = allocate(/obj/item/weapon/sticker/decorative/heart)
+
+	sticker.stick_to(target, null)
+
+	TEST_ASSERT_EQUAL(sticker.blend_mode, BLEND_INSET_OVERLAY, "A stuck decorative sticker was not clipped to its host with BLEND_INSET_OVERLAY.")
+	TEST_ASSERT_EQUAL(sticker.mouse_opacity, 0, "A stuck decorative sticker was clickable.")
+
+/datum/unit_test/stickers/clickable_note_uses_default_blend/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	var/obj/item/weapon/sticker/note/note = allocate(/obj/item/weapon/sticker/note)
+
+	note.stick_to(target, null)
+
+	TEST_ASSERT_EQUAL(note.blend_mode, BLEND_DEFAULT, "A stuck sticky note used BLEND_INSET_OVERLAY, which the client never hit-tests, instead of BLEND_DEFAULT.")
+	TEST_ASSERT_EQUAL(note.mouse_opacity, 1, "A stuck sticky note was not clickable.")
+
 /datum/unit_test/stickers/survives_host_update_icon/start()
 	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
 	var/obj/item/weapon/sticker/decorative/heart/sticker = allocate(/obj/item/weapon/sticker/decorative/heart)

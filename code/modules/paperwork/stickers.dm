@@ -17,6 +17,14 @@ var/global/stuck_sticker_count = 0
 // or just frees it. Glued paperwork turns this off: dissolving the glue shouldn't destroy the paper.
 /obj/item/weapon/var/unstick_destroys = TRUE
 
+// How far from the clicked pixel a stuck item's art is allowed to drift. Paperwork draws itself at half
+// scale, so it needs a tighter clamp than a plain sticker to keep the shrunk art inside the host's icon.
+/obj/item/weapon/var/stick_art_halfsize = STICKER_ART_HALFSIZE
+
+// Whether this item stays clickable (mouse_opacity > 0) while stuck, instead of just being decoration.
+/obj/item/weapon/proc/stuck_is_clickable()
+	return FALSE
+
 // A stuck item is in nullspace, so range checks have to use its host instead.
 /obj/item/weapon/Adjacent(atom/neighbor, recurse = 1)
 	if(stuck_to)
@@ -192,7 +200,7 @@ var/global/stuck_sticker_count = 0
 	if(click_parameters)
 		var/list/pl = params2list(click_parameters)
 		if(pl["icon-x"] && pl["icon-y"])
-			var/max_offset = WORLD_ICON_SIZE/2 - STICKER_ART_HALFSIZE
+			var/max_offset = WORLD_ICON_SIZE/2 - stick_art_halfsize
 			px = clamp(text2num(pl["icon-x"]) - WORLD_ICON_SIZE/2, -max_offset, max_offset)
 			py = clamp(text2num(pl["icon-y"]) - WORLD_ICON_SIZE/2, -max_offset, max_offset)
 	if(user && loc == user)
@@ -220,12 +228,18 @@ var/global/stuck_sticker_count = 0
 /obj/item/weapon/proc/attach_visual(px, py)
 	pixel_x = px
 	pixel_y = py
-	blend_mode = BLEND_INSET_OVERLAY
+	if(stuck_is_clickable())
+		// BLEND_INSET_OVERLAY isn't hit-tested by the client at all (confirmed live), regardless of
+		// mouse_opacity, so anything that needs to stay clickable while stuck can't use it.
+		blend_mode = BLEND_DEFAULT
+		mouse_opacity = initial(mouse_opacity)
+	else
+		blend_mode = BLEND_INSET_OVERLAY
+		mouse_opacity = 0
 	vis_flags |= VIS_INHERIT_PLANE
 	layer = FLOAT_LAYER
 	stuck_to.sticker_vis_add(src)
 	stuck_to.sticker_gains_keep_together(src)
-	mouse_opacity = 0
 
 /obj/item/weapon/proc/announce_stick(atom/target, mob/user)
 	if(!user)
