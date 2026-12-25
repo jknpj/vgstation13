@@ -265,6 +265,22 @@
 	TEST_ASSERT_EQUAL(first.level_name(), "Immediate", "The triage tagger did not update an existing tag's level on a host at the sticker cap.")
 	TEST_ASSERT_EQUAL(length(subject.stuck_stickers), 8, "Updating an existing triage tag on a capped host changed its sticker count.")
 
+// Can't assert pixels from a unit test; this only proves the sticker gets the layer/plane/flag setup that live
+// client testing showed renders and stays clickable on a turf (FLOAT_LAYER, VIS_INHERIT_PLANE, BLEND_INSET_OVERLAY,
+// and critically no KEEP_TOGETHER on the turf, which was confirmed live to make BYOND drop the sticker from
+// rendering entirely regardless of layer/plane/blend_mode).
+/datum/unit_test/stickers/turf_host_renders_without_keep_together/start()
+	var/turf/target = get_test_centre()
+	var/obj/item/weapon/sticker/decorative/heart/sticker = allocate(/obj/item/weapon/sticker/decorative/heart)
+
+	sticker.stick_to(target, null)
+
+	TEST_ASSERT_EQUAL(sticker.layer, FLOAT_LAYER, "A sticker stuck to a turf did not float above the turf's own layer.")
+	TEST_ASSERT(sticker.vis_flags & VIS_INHERIT_PLANE, "A sticker stuck to a turf did not inherit the turf's plane.")
+	TEST_ASSERT_EQUAL(sticker.blend_mode, BLEND_INSET_OVERLAY, "A sticker stuck to a turf was not clipped to its host with BLEND_INSET_OVERLAY.")
+	TEST_ASSERT(!(target.appearance_flags & KEEP_TOGETHER), "Sticking a sticker onto a turf set KEEP_TOGETHER on it, which makes BYOND drop the sticker from rendering.")
+	TEST_ASSERT(sticker in target.vis_contents, "Sticking a sticker onto a turf did not add it to the turf's vis_contents.")
+
 /datum/unit_test/stickers/heat_destroys_stuck_stickers/start()
 	var/turf/target = get_test_centre()
 	var/obj/item/weapon/sticker/decorative/heart/sticker = allocate(/obj/item/weapon/sticker/decorative/heart)

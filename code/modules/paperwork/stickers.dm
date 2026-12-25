@@ -62,12 +62,21 @@ var/global/stuck_sticker_count = 0
 	user.put_in_hands(src)
 
 // Atoms whose type already has KEEP_TOGETHER are skipped, since removing our source would clear a flag we never added.
+// Turfs are skipped entirely: KEEP_TOGETHER on a turf makes BYOND drop its vis_contents children from rendering
+// outright (confirmed live, isolated from FLOAT_LAYER/blend_mode/plane - a bare color+transform marker added to a
+// stuck sticker was fully invisible with KEEP_TOGETHER on the turf and rendered correctly with it off). A turf's own
+// layer never changes at runtime the way a movable's does (doors opening, items being picked up), so it doesn't need
+// the grouping FLOAT_LAYER normally relies on to float above a host whose layer shifts.
 /atom/proc/sticker_gains_keep_together(obj/item/weapon/sticker/S)
+	if(isturf(src))
+		return
 	if(initial(appearance_flags) & KEEP_TOGETHER)
 		return
 	ADD_KEEP_TOGETHER(src, "sticker_\ref[S]")
 
 /atom/proc/sticker_loses_keep_together(obj/item/weapon/sticker/S)
+	if(isturf(src))
+		return
 	if(initial(appearance_flags) & KEEP_TOGETHER)
 		return
 	REMOVE_KEEP_TOGETHER(src, "sticker_\ref[S]")
@@ -149,7 +158,9 @@ var/global/stuck_sticker_count = 0
 
 // vis_contents, not overlays: stuck_to's own update_icon() (closets, lockers, ...) wipes overlays but not vis_contents.
 // FLOAT_LAYER on a vis_contents child floats it above its parent's layer rather than inheriting it outright, so it
-// stays on top inside the KEEP_TOGETHER group even as stuck_to's own layer changes.
+// stays on top inside the KEEP_TOGETHER group even as stuck_to's own layer changes (doors opening, items picked up).
+// Turfs don't get that KEEP_TOGETHER grouping (see sticker_gains_keep_together) but still render fine under
+// FLOAT_LAYER, since a turf's own layer is never reassigned at runtime the way a movable's is.
 /obj/item/weapon/sticker/proc/attach_visual(px, py)
 	pixel_x = px
 	pixel_y = py
