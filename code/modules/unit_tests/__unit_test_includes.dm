@@ -89,6 +89,7 @@
 #include "spiders.dm"
 #include "sqlite_prefs.dm"
 #include "state_laws.dm"
+#include "sticker_bug.dm"
 #include "stickers.dm"
 #include "suffocation.dm"
 #include "supermatter_airflow.dm"

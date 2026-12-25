@@ -143,11 +143,11 @@
 				src.detected |= DETECT_ANALYZER
 				break
 
-		if(!(detected & DETECT_BUG_STICKER)) //Search for audio bug stickers
-			for(var/obj/item/weapon/sticker/bug/B in active_bug_stickers)
-				if(B.stuck_to && get_dist(our_turf, get_turf(B.stuck_to)) <= 8)
-					src.detected |= DETECT_BUG_STICKER
-					break
+		for(var/obj/item/weapon/sticker/bug/B in active_bug_stickers) //Search for audio bug stickers
+			var/turf/bug_turf = get_turf(B.stuck_to)
+			if(bug_turf && get_dist(our_turf, bug_turf) <= 8)
+				src.detected |= DETECT_BUG_STICKER
+				break
 
 		src.update_icon()
 		sleep(DETECT_TICKER_PERIOD)

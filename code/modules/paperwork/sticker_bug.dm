@@ -1,4 +1,4 @@
-// Active (stuck) bug stickers, for the multitool's proximity scan; see multitool.dm.
+// Stuck bug stickers; multitool.dm's proximity detector scans this list.
 var/global/list/active_bug_stickers = list()
 
 /obj/item/device/radio/bug_sticker
@@ -7,10 +7,22 @@ var/global/list/active_bug_stickers = list()
 	w_class = W_CLASS_TINY
 	listening = FALSE
 	freerange = TRUE
+	var/obj/item/weapon/sticker/bug/owner_sticker
 
 /obj/item/device/radio/bug_sticker/New()
 	..()
 	set_frequency(BUG_FREQ)
+
+// Stuck, it's a real anchored item on a turf, so a trash bag could otherwise scoop it up.
+/obj/item/device/radio/bug_sticker/can_be_stored(var/obj/item/weapon/storage/S)
+	return FALSE
+
+// Destroying the radio directly (explosion, singularity) takes the whole bug with it.
+/obj/item/device/radio/bug_sticker/ex_act(severity)
+	if(owner_sticker)
+		qdel(owner_sticker)
+	else
+		qdel(src)
 
 // A forged href could otherwise reach the radio's inherited Topic() and flip it into a speaker.
 /obj/item/device/radio/bug_sticker/Topic(href, href_list)
@@ -50,13 +62,16 @@ var/global/list/bug_sticker_disguises
 /obj/item/weapon/sticker/bug/New()
 	..()
 	internal_radio = new internal_radio_type(src)
+	internal_radio.owner_sticker = src
 
+// detach_from_host() (called by the base class's Destroy()) is idempotent on a null stuck_to,
+// so calling it here first keeps on_unstuck() running exactly once.
 /obj/item/weapon/sticker/bug/Destroy()
-	. = ..()
+	detach_from_host()
 	QDEL_NULL(internal_radio)
+	return ..()
 
-// The radio needs a real turf for Hear()/talk_into() (get_turf() can't resolve through the sticker's
-// nullspace loc), so it's kept anchored on stuck_to's turf and resynced periodically.
+// get_turf() can't resolve through the sticker's nullspace loc, so the radio stays anchored on stuck_to's turf instead.
 /obj/item/weapon/sticker/bug/on_stuck(mob/user)
 	active_bug_stickers += src
 	internal_radio.anchored = TRUE
@@ -64,22 +79,36 @@ var/global/list/bug_sticker_disguises
 	internal_radio.mouse_opacity = 0
 	internal_radio.forceMove(get_turf(stuck_to))
 	processing_objects += src
+	if(ismovable(stuck_to))
+		var/atom/movable/host = stuck_to
+		host.register_event(/event/moved, src, nameof(src::on_host_moved()))
 	update_radio_power()
 	if(user)
 		log_game("[key_name(user)] placed \a [src] on [describe_bug_location(stuck_to)], broadcasting on [format_frequency(internal_radio.frequency)].")
 
-// /event/moved never fires on stuck_to for a mob riding inside a container (buckled seat, closet, ...)
-// when the container itself moves, so a periodic resync is the only reliable way to track it.
+// Fallback for a host riding inside a moved container, where stuck_to itself never fires /event/moved.
 /obj/item/weapon/sticker/bug/process()
+	if(QDELETED(internal_radio))
+		qdel(src)
+		return
 	if(!stuck_to)
 		return
+	resync_radio()
+
+/obj/item/weapon/sticker/bug/proc/resync_radio()
 	var/turf/T = get_turf(stuck_to)
 	if(T && internal_radio.loc != T)
 		internal_radio.forceMove(T)
 
+/obj/item/weapon/sticker/bug/proc/on_host_moved(atom/movable/mover)
+	resync_radio()
+
 /obj/item/weapon/sticker/bug/on_unstuck(atom/host)
 	active_bug_stickers -= src
 	processing_objects -= src
+	if(ismovable(host))
+		var/atom/movable/AM = host
+		AM.unregister_event(/event/moved, src, nameof(src::on_host_moved()))
 	update_radio_power()
 
 /obj/item/weapon/sticker/bug/proc/can_set_frequency()
