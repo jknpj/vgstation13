@@ -455,6 +455,19 @@
 
 	TEST_ASSERT_EQUAL(paper.stuck_to, target, "Writing on a stuck paper with a pen detached it from its host.")
 
+// ashify_item() used to spawn the ash at get_turf(src), which is null for a stuck (nullspace) item.
+/datum/unit_test/stickers/burning_stuck_paper_ashes_on_host_turf/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	var/turf/target_turf = get_turf(target)
+	var/mob/living/carbon/human/user = allocate(/mob/living/carbon/human)
+	var/obj/item/weapon/paper/paper = allocate(/obj/item/weapon/paper)
+
+	paper.stick_to(target, null)
+	paper.ashify_item(user)
+
+	TEST_ASSERT(QDELETED(paper), "Burning a stuck paper did not consume it.")
+	TEST_ASSERT(locate(/obj/effect/decal/cleanable/ash) in target_turf, "Burning a stuck paper did not leave its ashes on the host's turf.")
+
 /datum/unit_test/stickers/paper_transform_reset_after_unstick/start()
 	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
 	var/obj/item/weapon/paper/paper = allocate(/obj/item/weapon/paper)

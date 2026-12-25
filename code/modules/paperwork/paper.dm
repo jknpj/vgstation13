@@ -421,6 +421,11 @@
 	return ..()
 
 /obj/item/proc/ashify_item(mob/user)
+	// A stuck item (paperwork) has a null loc, so the ash has to spawn on its host's turf instead of its own.
+	var/atom/host
+	if(istype(src, /obj/item/weapon))
+		var/obj/item/weapon/W = src
+		host = W.stuck_to
 	var/prot = 0
 	if(ishuman(user))
 		var/mob/living/carbon/human/H = user
@@ -437,7 +442,11 @@
 				"<span class='notice'>[user] tries to burn the [src.name], but burns \his hand trying!</span>", \
 				"<span class='warning'>You try to burn the [src.name], but burn your hand trying!</span>")
 			return //you fail before even managing to burn it!
-	if(prot) //user is human and is protected from fire, let's make them a badass
+	if(host)
+		user.visible_message( \
+			"<span class='warning'>[user] sets fire to the [src.name], burning it down to a heap of ashes.</span>", \
+			"<span class='warning'>You set fire to the [src.name], burning it down to a heap of ashes.</span>")
+	else if(prot) //user is human and is protected from fire, let's make them a badass
 		user.visible_message( \
 			"<span class='warning'>[user] holds up the [src.name] and sets it on fire, holding it in \his hand as it burns down to ashes. Damn, \he's cold.</span>", \
 			"<span class='warning'>You hold up the [src.name] and set it on fire, holding it in your hand as it burns down to ashes. Damn, you're cold.</span>")
@@ -446,7 +455,7 @@
 			"<span class='warning'>[user] holds up the [src.name] and sets it on fire, reducing it to a heap of ashes.</span>", \
 			"<span class='warning'>You hold up the [src.name] and set it on fire, reducing it to a heap of ashes.</span>")
 	var/ashtype = ashtype()
-	new ashtype(get_turf(src)) //not using ashify() since it calls for src.loc rather than get_turf(src), and requires the object to be on fire also
+	new ashtype(get_turf(host || src)) //not using ashify() since it calls for src.loc rather than get_turf(src), and requires the object to be on fire also
 	qdel(src)
 	return
 
