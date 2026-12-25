@@ -1,23 +1,10 @@
-/atom/var/sticker_name_prefix = ""
 /atom/var/obj/item/weapon/sticker/ribbon/sticker_ribbon
-
-/atom/proc/set_sticker_name_prefix(prefix)
-	clear_sticker_name_prefix()
-	sticker_name_prefix = prefix
-	if(prefix)
-		name = "[prefix][name]"
-
-// Only strips a leading match, so the same text elsewhere in the name survives.
-/atom/proc/clear_sticker_name_prefix()
-	if(sticker_name_prefix && findtextEx(name, sticker_name_prefix) == 1)
-		name = copytext(name, length(sticker_name_prefix) + 1)
-	sticker_name_prefix = ""
 
 /obj/item/weapon/sticker/ribbon
 	name = "ribbon"
 	desc = "A small award ribbon with a pin backing."
 	icon_state = "ribbon"
-	var/prefix = "Decorated "
+	var/ribbon_label = "Decorated"
 
 /obj/item/weapon/sticker/ribbon/get_stick_refusal(atom/target, mob/user)
 	. = ..()
@@ -26,40 +13,56 @@
 	if(!isliving(target) && !isobj(target))
 		return "anything but a living creature or an object"
 
+// Matches the string set_labeled() with default args would produce, so a plain name compare tells
+// us whether a hand labeler relabelled the host since this ribbon stuck.
+/obj/item/weapon/sticker/ribbon/proc/label_suffix()
+	return " ([ribbon_label])"
+
 /obj/item/weapon/sticker/ribbon/on_stuck(mob/user)
 	if(stuck_to.sticker_ribbon && stuck_to.sticker_ribbon != src)
 		stuck_to.sticker_ribbon.destroy_while_stuck()
 	stuck_to.sticker_ribbon = src
-	stuck_to.set_sticker_name_prefix(prefix)
+	stuck_to.set_labeled(ribbon_label)
 
 /obj/item/weapon/sticker/ribbon/on_unstuck(atom/host)
-	if(host.sticker_ribbon == src)
-		host.clear_sticker_name_prefix()
-		host.sticker_ribbon = null
+	if(host.sticker_ribbon != src)
+		return
+	host.sticker_ribbon = null
+	if(host.labeled == label_suffix())
+		host.remove_label()
+
+// A hand labeler relabelling a ribboned host goes through here too (set_labeled calls remove_label
+// on the old label first); that destroys the ribbon, but the new label applies after and survives.
+/atom/remove_label()
+	if(sticker_ribbon && labeled == sticker_ribbon.label_suffix())
+		var/obj/item/weapon/sticker/ribbon/ribbon = sticker_ribbon
+		sticker_ribbon = null
+		ribbon.destroy_while_stuck()
+	..()
 
 /obj/item/weapon/sticker/ribbon/first_place
 	name = "1st place ribbon"
 	desc = "A blue ribbon for first place."
 	icon_state = "ribbon_1st"
-	prefix = "1st-Place "
+	ribbon_label = "1st Place"
 
 /obj/item/weapon/sticker/ribbon/second_place
 	name = "2nd place ribbon"
 	desc = "A red ribbon for second place."
 	icon_state = "ribbon_2nd"
-	prefix = "2nd-Place "
+	ribbon_label = "2nd Place"
 
 /obj/item/weapon/sticker/ribbon/third_place
 	name = "3rd place ribbon"
 	desc = "A white ribbon for third place."
 	icon_state = "ribbon_3rd"
-	prefix = "3rd-Place "
+	ribbon_label = "3rd Place"
 
 /obj/item/weapon/sticker/ribbon/participant
 	name = "participation ribbon"
 	desc = "A plain ribbon handed out to everyone who entered."
 	icon_state = "ribbon_participant"
-	prefix = "Participant "
+	ribbon_label = "Participant"
 
 /obj/item/weapon/storage/fancy/sticker_dispenser/ribbon_box
 	name = "ribbon box"

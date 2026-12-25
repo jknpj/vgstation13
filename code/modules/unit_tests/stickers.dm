@@ -131,31 +131,73 @@
 	TEST_ASSERT(length(note.info) <= 128, "A sticky note's text was not capped to the 128 character budget (got [length(note.info)] characters).")
 	TEST_ASSERT_EQUAL(note.icon_state, "postit_writing", "Writing plain text on a sticky note did not switch it to the written icon state.")
 
-/datum/unit_test/stickers/ribbon_name_prefix/start()
-	var/mob/living/carbon/human/subject = allocate(/mob/living/carbon/human)
-	var/obj/item/weapon/sticker/ribbon/first_place/ribbon = allocate(/obj/item/weapon/sticker/ribbon/first_place)
-	subject.real_name = "Test Dummy"
-	subject.name = "Test Dummy"
-
-	ribbon.stick_to(subject, null)
-	TEST_ASSERT_EQUAL(subject.name, "1st-Place Test Dummy", "Sticking a 1st place ribbon onto a mob did not add its name prefix.")
-	TEST_ASSERT_EQUAL(subject.sticker_ribbon, ribbon, "Sticking a ribbon onto a mob did not record it as the mob's active ribbon.")
-
-	ribbon.destroy_while_stuck()
-	TEST_ASSERT_EQUAL(subject.name, "Test Dummy", "Removing a ribbon did not restore the mob's original name.")
-	TEST_ASSERT_NULL(subject.sticker_ribbon, "Removing a ribbon did not clear the mob's active ribbon reference.")
-
-/datum/unit_test/stickers/ribbon_name_prefix_obj/start()
+/datum/unit_test/stickers/ribbon_label_obj/start()
 	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
 	var/obj/item/weapon/sticker/ribbon/first_place/ribbon = allocate(/obj/item/weapon/sticker/ribbon/first_place)
 	target.name = "crate"
 
 	ribbon.stick_to(target, null)
-	TEST_ASSERT_EQUAL(target.name, "1st-Place crate", "Sticking a 1st place ribbon onto an obj did not add its name prefix.")
+	TEST_ASSERT_EQUAL(target.name, "crate (1st Place)", "Sticking a 1st place ribbon onto an obj did not append its label.")
+	TEST_ASSERT_EQUAL(target.sticker_ribbon, ribbon, "Sticking a ribbon onto an obj did not record it as the obj's active ribbon.")
 
 	ribbon.destroy_while_stuck()
 	TEST_ASSERT_EQUAL(target.name, "crate", "Removing a ribbon did not restore the obj's original name.")
 	TEST_ASSERT_NULL(target.sticker_ribbon, "Removing a ribbon did not clear the obj's active ribbon reference.")
+	TEST_ASSERT_NULL(target.labeled, "Removing a ribbon did not clear the obj's labeled var.")
+
+/datum/unit_test/stickers/ribbon_label_human/start()
+	var/mob/living/carbon/human/subject = allocate(/mob/living/carbon/human)
+	var/obj/item/weapon/sticker/ribbon/first_place/ribbon = allocate(/obj/item/weapon/sticker/ribbon/first_place)
+
+	ribbon.stick_to(subject, null)
+	TEST_ASSERT(findtext(subject.name, "(1st Place)"), "Sticking a 1st place ribbon onto a human did not append its label.")
+
+	var/name_after_stick = subject.name
+	subject.update_name()
+	TEST_ASSERT_EQUAL(subject.name, name_after_stick, "Recomputing a human's name while ribboned lost or doubled the ribbon's label.")
+
+	ribbon.destroy_while_stuck()
+	TEST_ASSERT(!findtext(subject.name, "(1st Place)"), "Removing a ribbon from a human left its label in the name.")
+	TEST_ASSERT_NULL(subject.sticker_ribbon, "Removing a ribbon from a human did not clear the active ribbon reference.")
+
+/datum/unit_test/stickers/ribbon_second_replaces_first/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	var/obj/item/weapon/sticker/ribbon/first_place/first = allocate(/obj/item/weapon/sticker/ribbon/first_place)
+	var/obj/item/weapon/sticker/ribbon/second_place/second = allocate(/obj/item/weapon/sticker/ribbon/second_place)
+	target.name = "crate"
+
+	first.stick_to(target, null)
+	second.stick_to(target, null)
+
+	TEST_ASSERT(QDELETED(first), "Sticking a second ribbon did not destroy the first.")
+	TEST_ASSERT_EQUAL(target.sticker_ribbon, second, "Sticking a second ribbon did not become the obj's active ribbon.")
+	TEST_ASSERT_EQUAL(target.name, "crate (2nd Place)", "Sticking a second ribbon left the first ribbon's label behind.")
+
+/datum/unit_test/stickers/ribbon_remove_label_destroys_ribbon/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	var/obj/item/weapon/sticker/ribbon/first_place/ribbon = allocate(/obj/item/weapon/sticker/ribbon/first_place)
+	target.name = "crate"
+
+	ribbon.stick_to(target, null)
+	target.remove_label()
+
+	TEST_ASSERT(QDELETED(ribbon), "Removing a host's label while ribboned did not destroy the ribbon.")
+	TEST_ASSERT_NULL(target.sticker_ribbon, "Removing a host's label did not clear the active ribbon reference.")
+	TEST_ASSERT_EQUAL(target.name, "crate", "Removing a host's label while ribboned left the label text behind.")
+
+// set_labeled() clears the old label through remove_label() first, which destroys the ribbon;
+// the new label is applied right after and must survive that.
+/datum/unit_test/stickers/ribbon_relabel_survives_ribbon_removal/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	var/obj/item/weapon/sticker/ribbon/first_place/ribbon = allocate(/obj/item/weapon/sticker/ribbon/first_place)
+	target.name = "crate"
+
+	ribbon.stick_to(target, null)
+	target.set_labeled("Spare Parts")
+
+	TEST_ASSERT(QDELETED(ribbon), "Relabeling a ribboned host did not destroy the ribbon.")
+	TEST_ASSERT_NULL(target.sticker_ribbon, "Relabeling a ribboned host did not clear the active ribbon reference.")
+	TEST_ASSERT_EQUAL(target.name, "crate (Spare Parts)", "Relabeling a ribboned host wiped the new label instead of applying it.")
 
 /datum/unit_test/stickers/triage_one_tag_per_mob/start()
 	var/mob/living/carbon/human/subject = allocate(/mob/living/carbon/human)
