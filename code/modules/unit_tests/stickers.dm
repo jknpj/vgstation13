@@ -330,10 +330,8 @@
 	TEST_ASSERT_EQUAL(first.level_name(), "Immediate", "The triage tagger did not update an existing tag's level on a host at the sticker cap.")
 	TEST_ASSERT_EQUAL(length(subject.stuck_stickers), 8, "Updating an existing triage tag on a capped host changed its sticker count.")
 
-// Can't assert pixels from a unit test; this only proves the sticker gets the layer/plane/flag setup that live
-// client testing showed renders and stays clickable on a turf (FLOAT_LAYER, VIS_INHERIT_PLANE, BLEND_INSET_OVERLAY,
-// and critically no KEEP_TOGETHER on the turf, which was confirmed live to make BYOND drop the sticker from
-// rendering entirely regardless of layer/plane/blend_mode).
+// Can't assert pixels from a unit test; this checks the layer/plane/flag setup that live client testing
+// confirmed renders on a turf (critically, no KEEP_TOGETHER on the turf itself, which drops the sticker entirely).
 /datum/unit_test/stickers/turf_host_renders_without_keep_together/start()
 	var/turf/target = get_test_centre()
 	var/obj/item/weapon/sticker/decorative/heart/sticker = allocate(/obj/item/weapon/sticker/decorative/heart)
@@ -397,6 +395,26 @@
 	TEST_ASSERT_NULL(paper.stuck_to, "An unglued paper stuck to a target it was merely clicked onto.")
 	TEST_ASSERT_EQUAL(user.get_active_hand(), paper, "Clicking a target with an unglued paper removed it from the user's hand.")
 
+/datum/unit_test/stickers/glued_photo_sticks_and_peels/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	var/mob/living/carbon/human/user = allocate(/mob/living/carbon/human)
+	var/obj/item/weapon/photo/photo = allocate(/obj/item/weapon/photo)
+
+	user.put_in_hands(photo)
+	photo.glue_act(1 SECONDS, GLUE_STATE_TEMP)
+	var/resolved = photo.preattack(target, user, 1, null)
+
+	TEST_ASSERT(resolved, "Clicking a glued photo onto a closet did not report the click as handled.")
+	TEST_ASSERT_EQUAL(photo.stuck_to, target, "Clicking a glued photo onto a closet did not stick it.")
+	TEST_ASSERT(photo in target.stuck_stickers, "Sticking a glued photo onto a closet did not register it with the target.")
+
+	user.a_intent = I_HELP
+	photo.attack_hand(user)
+
+	TEST_ASSERT_NULL(photo.stuck_to, "A help-intent empty-hand click did not peel a temp-glued photo off its host.")
+	TEST_ASSERT_EQUAL(user.get_active_hand(), photo, "Peeling a temp-glued photo did not put it back in the user's hand.")
+	TEST_ASSERT_EQUAL(photo.current_glue_state, GLUE_STATE_NONE, "Peeling a temp-glued photo did not consume its glue.")
+
 /datum/unit_test/stickers/temp_glued_paper_peels_and_consumes_glue/start()
 	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
 	var/mob/living/carbon/human/user = allocate(/mob/living/carbon/human)
@@ -445,6 +463,7 @@
 /datum/unit_test/stickers/stuck_paper_still_writable_by_pen/start()
 	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
 	var/mob/living/carbon/human/user = allocate(/mob/living/carbon/human)
+	var/mob/living/carbon/human/far_user = allocate(/mob/living/carbon/human, run_loc_top_right)
 	var/obj/item/weapon/paper/paper = allocate(/obj/item/weapon/paper)
 	var/obj/item/weapon/pen/pen = allocate(/obj/item/weapon/pen)
 
@@ -454,6 +473,22 @@
 	paper.attackby(pen, user)
 
 	TEST_ASSERT_EQUAL(paper.stuck_to, target, "Writing on a stuck paper with a pen detached it from its host.")
+	TEST_ASSERT(paper.Adjacent(user, 1), "A stuck paper's Adjacent() check refused an adjacent user, which blocks the write Topic gate.")
+	TEST_ASSERT(!paper.Adjacent(far_user, 1), "A stuck paper's Adjacent() check allowed a user several tiles away to pass the write Topic gate.")
+
+// examine() used to always report a stuck paper as too far away, since it checked Adjacent() against
+// get_turf(src), which is null for a nullspace item.
+/datum/unit_test/stickers/can_read_paper_range_check_uses_host/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	var/mob/living/carbon/human/user = allocate(/mob/living/carbon/human)
+	var/mob/living/carbon/human/far_user = allocate(/mob/living/carbon/human, run_loc_top_right)
+	var/obj/item/weapon/paper/paper = allocate(/obj/item/weapon/paper)
+
+	paper.stick_to(target, null)
+
+	TEST_ASSERT(user.can_read_paper(paper.stuck_to || paper), "An adjacent user could not read a stuck paper using the fixed range check.")
+	TEST_ASSERT(!user.can_read_paper(paper), "can_read_paper() unexpectedly succeeded against a stuck paper's own (nullspace) location.")
+	TEST_ASSERT(!far_user.can_read_paper(paper.stuck_to || paper), "A user several tiles away could read a stuck paper.")
 
 // ashify_item() used to spawn the ash at get_turf(src), which is null for a stuck (nullspace) item.
 /datum/unit_test/stickers/burning_stuck_paper_ashes_on_host_turf/start()
@@ -476,8 +511,7 @@
 	TEST_ASSERT_EQUAL(paper.transform.a, 0.5, "Sticking a paper onto a host did not apply its half-scale transform.")
 
 	paper.detach_from_host()
-	// BYOND reads back a fresh identity matrix instead of null once transform has ever been set, so check its
-	// scale rather than comparing the matrix reference/value directly.
+	// BYOND returns a fresh identity matrix instead of null once transform has been set, so check scale instead.
 	TEST_ASSERT_EQUAL(paper.transform.a, 1, "Detaching a stuck paper did not reset its transform.")
 
 /datum/unit_test/stickers/deleting_stuck_paper_cleans_host/start()
