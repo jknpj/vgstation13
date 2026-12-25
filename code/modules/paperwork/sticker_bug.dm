@@ -24,8 +24,6 @@ var/global/list/active_bug_stickers = list()
 	else
 		qdel(src)
 
-// Symmetric to the sticker's own Destroy(): if the radio dies some other way, don't leave the sticker
-// pointing at a deleted radio.
 /obj/item/device/radio/bug_sticker/Destroy()
 	if(owner_sticker)
 		owner_sticker.internal_radio = null
@@ -72,8 +70,7 @@ var/global/list/bug_sticker_disguises
 	internal_radio = new internal_radio_type(src)
 	internal_radio.owner_sticker = src
 
-// Detach first, while the radio still exists for on_unstuck(). Clear the radio's back-reference before qdel-ing
-// it, so the two don't keep each other alive via their mutual refs.
+// Detach first, while the radio still exists for on_unstuck().
 /obj/item/weapon/sticker/bug/Destroy()
 	detach_from_host()
 	if(internal_radio)
@@ -125,8 +122,6 @@ var/global/list/bug_sticker_disguises
 	return TRUE
 
 /obj/item/weapon/sticker/bug/proc/update_radio_power()
-	// Null if the radio was destroyed out from under the sticker (e.g. qdel'd directly); on_unstuck() still
-	// calls this while the sticker itself tears down in that case.
 	if(!internal_radio)
 		return
 	internal_radio.broadcasting = stuck_to && powered_on

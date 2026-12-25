@@ -7,7 +7,7 @@
 // Lets heat sources skip walking turf contents when nothing anywhere is stuck.
 var/global/stuck_sticker_count = 0
 
-// Shared by stickers and glued paperwork. Lives on /obj/item/weapon since /obj/item/stickybomb already has its own unrelated stuck_to/stick_to/unstick.
+// Shared by stickers and glued paperwork. Not on /obj/item, where stickybomb has its own stuck_to.
 /obj/item/weapon/var/atom/stuck_to
 // FALSE for paperwork: acetone should free it rather than destroy it.
 /obj/item/weapon/var/unstick_destroys = TRUE
@@ -45,7 +45,6 @@ var/global/stuck_sticker_count = 0
 	var/atom/host = stuck_to
 	stuck_to = null
 	host.sticker_vis_remove(src)
-	// Matches the gain skipped in attach_visual() for a clickable item: never call one without the other.
 	if(!stuck_is_clickable())
 		host.sticker_loses_keep_together(src)
 	LAZYREMOVE(host.stuck_stickers, src)
@@ -63,11 +62,7 @@ var/global/stuck_sticker_count = 0
 
 /obj/item/weapon/proc/on_host_destroyed(atom/thing)
 	if(!unstick_destroys)
-		var/turf/T = get_turf(thing)
-		detach_from_host()
-		forceMove(T)
-		current_glue_state = GLUE_STATE_NONE
-		cant_drop = FALSE
+		dissolve_while_stuck()
 		return
 	qdel(src)
 
@@ -77,7 +72,6 @@ var/global/stuck_sticker_count = 0
 	detach_from_host()
 	user.put_in_hands(src)
 
-// Callers only reach this with current_glue_state == GLUE_STATE_TEMP; see glued_paperwork.dm's attack_hand().
 /obj/item/weapon/proc/try_peel_glued(mob/user)
 	if(!stuck_to)
 		return FALSE
@@ -199,7 +193,7 @@ var/global/stuck_sticker_count = 0
 			py = clamp(text2num(pl["icon-y"]) - WORLD_ICON_SIZE/2, -max_offset, max_offset)
 	if(user && loc == user)
 		var/prior_cant_drop = cant_drop
-		cant_drop = FALSE // whatever got us stuck (e.g. glue) no longer applies once we're off in nullspace
+		cant_drop = FALSE // glued paperwork can't otherwise leave the hand
 		if(!user.drop_item(src, null, force_drop = FALSE, failmsg = TRUE))
 			cant_drop = prior_cant_drop
 			return
@@ -216,7 +210,8 @@ var/global/stuck_sticker_count = 0
 	log_stick(target, user)
 	on_stuck(user)
 
-// vis_contents rather than overlays, since many update_icon() procs wipe overlays. FLOAT_LAYER keeps it above the host even when the host's layer changes.
+// vis_contents rather than overlays, since many update_icon() procs wipe overlays.
+// FLOAT_LAYER keeps it above the host even when the host's layer changes.
 /obj/item/weapon/proc/attach_visual(px, py)
 	pixel_x = px
 	pixel_y = py
@@ -231,7 +226,6 @@ var/global/stuck_sticker_count = 0
 	vis_flags |= VIS_INHERIT_PLANE
 	layer = FLOAT_LAYER
 	stuck_to.sticker_vis_add(src)
-	// Clickable items aren't blend-clipped, so they don't need KEEP_TOGETHER on the host either.
 	if(!clickable)
 		stuck_to.sticker_gains_keep_together(src)
 

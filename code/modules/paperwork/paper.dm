@@ -421,7 +421,6 @@
 	return ..()
 
 /obj/item/proc/ashify_item(mob/user)
-	// A stuck item (paperwork) has a null loc, so the ash has to spawn on its host's turf instead of its own.
 	var/atom/host
 	if(istype(src, /obj/item/weapon))
 		var/obj/item/weapon/W = src
