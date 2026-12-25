@@ -271,6 +271,10 @@
 /obj/item/mecha_parts/mecha_equipment/proc/on_pilot_vacate(mob/living/pilot)
 	return
 
+/// A boost of the chassis has just ended against target.
+/obj/item/mecha_parts/mecha_equipment/proc/on_boost_impact(atom/target, thrust, assault)
+	return
+
 // Return a charge to override the chassis cell reading, or null to use the cell.
 /obj/item/mecha_parts/mecha_equipment/proc/get_mecha_charge()
 	return null

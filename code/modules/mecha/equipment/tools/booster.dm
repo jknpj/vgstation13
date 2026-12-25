@@ -214,7 +214,7 @@
 	for(var/mob/living/L in next)
 		if(L.density)
 			boost_chassis.ram_mob(L, round(mix(MECHA_BOOST_RAM_MIN_DAMAGE, MECHA_BOOST_RAM_MAX_DAMAGE, burn_thrust), 1))
-			end_boost()
+			hit(L)
 			return
 	var/old_dir = boost_chassis.dir
 	var/turf/vacated = get_turf(boost_chassis)
@@ -222,13 +222,30 @@
 	var/moved = step(boost_chassis, boost_dir)
 	boost_chassis.dir = old_dir
 	if(!moved)
-		end_boost()
+		hit(get_blocker(next))
 		return
 	if(boost_chassis.visholder)
 		boost_chassis.handle_vis_offset()
 	anim(vacated, a_icon = 'icons/mecha/mecha_equipment.dmi', a_icon_state = "mecha_boost_wake", sleeptime = MECHA_BOOST_WAKE_TIME, col = exhaust_colour)
 	steps_left--
 	addtimer(new /callback(src, nameof(src::boost_step())), step_delay)
+
+/// What stops a step into the turf: the turf itself, or the first dense thing on it.
+/datum/mecha_booster/proc/get_blocker(turf/next)
+	if(next.density)
+		return next
+	for(var/atom/movable/A in next)
+		if(A.density)
+			return A
+
+/// Ends the boost against target, and lets the chassis' equipment react to it.
+/datum/mecha_booster/proc/hit(atom/target)
+	var/obj/mecha/M = boost_chassis
+	var/assault = !!assault_exhaust
+	var/thrust = burn_thrust
+	end_boost()
+	if(target && !QDELETED(target) && !QDELETED(M))
+		M.on_boost_impact(target, thrust, assault)
 
 /datum/mecha_booster/proc/end_boost()
 	if(!boost_chassis)
@@ -359,6 +376,10 @@
 	else
 		removeVerb(/obj/mecha/verb/quick_boost)
 		removeVerb(/obj/mecha/verb/assault_boost)
+
+/obj/mecha/proc/on_boost_impact(atom/target, thrust, assault)
+	for(var/obj/item/mecha_parts/mecha_equipment/E in equipment)
+		E.on_boost_impact(target, thrust, assault)
 
 /obj/item/mecha_parts/mecha_equipment/booster
 	name = "\improper Exosuit Booster Module"

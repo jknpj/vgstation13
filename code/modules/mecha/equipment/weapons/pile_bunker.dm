@@ -11,6 +11,8 @@
 	projectile_energy_cost = MECHA_PILE_BUNKER_STAKE_COST
 	/// TRUE while the hydraulics are cycling shut, before the bunker is armed.
 	var/arming = FALSE
+	/// Tells each wind-up's timer apart, so one from a cancelled wind-up cannot finish a later one.
+	var/arming_id = 0
 	var/armed = FALSE
 	var/mob/living/armed_by
 	var/datum/global_iterator/pr_pile_bunker
@@ -112,12 +114,13 @@
 		chassis.equip_module(src)
 	playsound(chassis, 'sound/mecha/pilebunker_arm.ogg', 50, 1)
 	occupant_message("The hydraulics whine as the breech cycles shut.")
-	addtimer(new /callback(src, nameof(src::finish_arming()), chassis.occupant), MECHA_PILE_BUNKER_ARM_TIME)
+	arming_id++
+	addtimer(new /callback(src, nameof(src::finish_arming()), chassis.occupant, arming_id), MECHA_PILE_BUNKER_ARM_TIME)
 	update_equip_info()
 	return TRUE
 
-/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/proc/finish_arming(mob/living/pilot)
-	if(!arming)
+/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/proc/finish_arming(mob/living/pilot, id)
+	if(!arming || (!isnull(id) && id != arming_id))
 		return
 	arming = FALSE
 	if(!chassis || chassis.occupant != pilot || pilot.stat != CONSCIOUS || projectiles <= 0 || !chassis.has_charge(MECHA_PILE_BUNKER_ARMED_DRAIN))
@@ -178,6 +181,11 @@
 		occupant_message("<span class='warning'>The stake finds nothing it can bite into.</span>", TRUE)
 		return
 	strike(target)
+
+/// An Assault Boost that ends against something drives the stake into it, if the bunker is armed.
+/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/on_boost_impact(atom/target, thrust, assault)
+	if(assault && armed)
+		action(target)
 
 /// The thrust of an Assault Boost that has only just ended, 0 if none.
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/proc/get_combo_thrust()
@@ -314,7 +322,7 @@
 	P?.toggle_arm()
 	return TRUE
 
-/// The button's icon follows the bunker: empty, arming (plays once), armed, or unarmed.
+/// The button's icon follows the bunker: empty, arming (loops until the wind-up ends), armed, or unarmed.
 /spell/mech/pile_bunker/arm/proc/update_state()
 	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = linked_equipment
 	if(!P)

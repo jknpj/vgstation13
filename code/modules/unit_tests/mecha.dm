@@ -2464,4 +2464,113 @@
 	if(S.hud_state != state || shown_state != state)
 		TEST_FAIL("The Arm button for [when] showed [shown_state] with spell state [S.hud_state] instead of [state].")
 
+/// A Gygax with a pile bunker and a fuelled booster, facing east.
+/datum/unit_test/proc/unit_test_bunker_booster(turf/T, armed = TRUE, plasma_fraction = MECHA_TEST_BEST_PLASMA)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T, armed)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, P.chassis)
+	unit_test_mecha_tank(B, plasma_fraction)
+	return P
+
+/// Steps a burn along by hand until it ends.
+/datum/unit_test/proc/unit_test_finish_boost(obj/item/mecha_parts/mecha_equipment/booster/B)
+	for(var/i in 1 to 12)
+		if(!B.booster.boost_chassis)
+			return
+		B.booster.boost_step()
+
+/// A target two tiles east, so the burn's first step is free and the second ends against it.
+/datum/unit_test/proc/unit_test_boost_into(obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P, assault = TRUE)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = P.chassis.get_equipment(/obj/item/mecha_parts/mecha_equipment/booster)
+	if(assault)
+		B.booster.assault()
+	else
+		B.booster.arm_quick()
+		B.booster.try_quick(EAST)
+	unit_test_finish_boost(B)
+
+/datum/unit_test/mecha_pile_bunker_boost_strikes_rammed_mob/start()
+	var/turf/T = get_test_centre()
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_bunker_booster(T)
+	allocate(/mob/living/carbon/human, get_step(get_step(T, EAST), EAST))
+	unit_test_boost_into(P)
+	if(P.projectiles != MECHA_PILE_BUNKER_MAGAZINE - 1 || P.armed)
+		TEST_FAIL("An Assault Boost that rammed a mob left [P.projectiles] stakes and armed [P.armed] instead of striking it.")
+	P.chassis.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_boost_strikes_wall/start()
+	var/turf/T = get_test_centre()
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_bunker_booster(T)
+	var/turf/W = get_step(get_step(T, EAST), EAST)
+	W.ChangeTurf(/turf/simulated/wall)
+	unit_test_boost_into(P)
+	if(istype(get_step(get_step(T, EAST), EAST), /turf/simulated/wall) || P.projectiles != MECHA_PILE_BUNKER_MAGAZINE - 1)
+		TEST_FAIL("An Assault Boost that hit a wall did not stake it down ([P.projectiles] stakes left).")
+	P.chassis.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_boost_strikes_mech_with_combo/start()
+	var/turf/T = get_test_centre()
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_bunker_booster(T)
+	var/obj/mecha/combat/gygax/target = allocate(/obj/mecha/combat/gygax, get_step(get_step(T, EAST), EAST))
+	target.deflect_chance = 0
+	target.damage_absorption = list("brute" = 1)
+	var/health_before = target.health
+	unit_test_boost_into(P)
+	var/loss = health_before - target.health
+	if(P.projectiles != MECHA_PILE_BUNKER_MAGAZINE - 1 || loss < MECHA_PILE_BUNKER_MECH_DAMAGE * (1 + MECHA_PILE_BUNKER_COMBO_BONUS * 0.9))
+		TEST_FAIL("An Assault Boost into a mech took [loss] health and spent [MECHA_PILE_BUNKER_MAGAZINE - P.projectiles] stakes instead of a combo strike.")
+	P.chassis.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_boost_no_strike_unless_ready/start()
+	var/turf/T = get_test_centre()
+	//Disarmed bunker
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_bunker_booster(T, FALSE)
+	var/obj/mecha/combat/gygax/target = allocate(/obj/mecha/combat/gygax, get_step(get_step(T, EAST), EAST))
+	var/health_before = target.health
+	unit_test_boost_into(P)
+	if(P.projectiles != MECHA_PILE_BUNKER_MAGAZINE || target.health != health_before)
+		TEST_FAIL("A disarmed bunker struck at the end of an Assault Boost.")
+	P.chassis.occupant = null
+	//Quick Boost
+	var/turf/T2 = get_step(T, SOUTH)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/Q = unit_test_bunker_booster(T2)
+	var/obj/mecha/combat/gygax/target2 = allocate(/obj/mecha/combat/gygax, get_step(get_step(T2, EAST), EAST))
+	health_before = target2.health
+	unit_test_boost_into(Q, FALSE)
+	if(Q.projectiles != MECHA_PILE_BUNKER_MAGAZINE || target2.health != health_before)
+		TEST_FAIL("An armed bunker struck at the end of a Quick Boost.")
+	Q.chassis.occupant = null
+	//Fizzle
+	var/turf/T3 = get_step(T, NORTH)
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/F = unit_test_bunker_booster(T3, TRUE, 0)
+	var/obj/mecha/combat/gygax/target3 = allocate(/obj/mecha/combat/gygax, get_step(T3, EAST))
+	health_before = target3.health
+	unit_test_boost_into(F)
+	if(F.projectiles != MECHA_PILE_BUNKER_MAGAZINE || target3.health != health_before)
+		TEST_FAIL("An armed bunker struck after a fizzled Assault Boost.")
+	F.chassis.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_boost_refuses_invulnerable/start()
+	var/turf/T = get_test_centre()
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_bunker_booster(T)
+	get_step(get_step(T, EAST), EAST).ChangeTurf(/turf/simulated/wall/invulnerable)
+	unit_test_boost_into(P)
+	if(P.projectiles != MECHA_PILE_BUNKER_MAGAZINE || !istype(get_step(get_step(T, EAST), EAST), /turf/simulated/wall/invulnerable))
+		TEST_FAIL("An Assault Boost against an invulnerable wall spent a stake ([P.projectiles] left) or broke it.")
+	P.chassis.occupant = null
+
+/datum/unit_test/mecha_pile_bunker_stale_arming_timer_is_ignored/start()
+	var/turf/T = get_test_centre()
+	var/obj/item/mecha_parts/mecha_equipment/weapon/ballistic/pile_bunker/P = unit_test_pile_bunker(T, FALSE)
+	var/mob/living/pilot = P.chassis.occupant
+	P.arm()
+	var/first = P.arming_id
+	P.disarm()
+	P.arm()
+	P.finish_arming(pilot, first)
+	if(P.armed || !P.arming)
+		TEST_FAIL("A timer from a cancelled wind-up finished the next one (armed [P.armed], arming [P.arming]).")
+	P.finish_arming(pilot, P.arming_id)
+	if(!P.armed)
+		TEST_FAIL("The current wind-up's own timer did not arm the bunker.")
+	P.chassis.occupant = null
 #undef MECHA_TEST_BEST_PLASMA
