@@ -221,7 +221,7 @@
 	update_stake_icon()
 	disarm(TRUE)
 	start_cooldown()
-	playsound(T, 'sound/effects/immovablerod_clong.ogg', 100, 1)
+	playsound(T, 'sound/mecha/pilebunker_strike.ogg', 100, 1)
 	spark(T)
 	anim(location = T, a_icon = 'icons/mecha/mecha_equipment.dmi', a_icon_state = "mecha_pile_strike", sleeptime = MECHA_PILE_BUNKER_STRIKE_TIME, direction = strike_dir)
 	shake_camera(pilot, 3, 1)
