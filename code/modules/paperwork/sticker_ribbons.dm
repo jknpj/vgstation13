@@ -1,4 +1,3 @@
-// Small self-contained name-prefix system (vg only has handlabeler.dm's suffix); lives on /atom since a ribbon can stick to a plain object too.
 /atom/var/sticker_name_prefix = ""
 /atom/var/obj/item/weapon/sticker/ribbon/sticker_ribbon
 
@@ -8,7 +7,7 @@
 	if(prefix)
 		name = "[prefix][name]"
 
-// Only strips a leading match, like remove_label()'s suffix cut in handlabeler.dm, so it can't eat a copy elsewhere in the name.
+// Only strips a leading match, so the same text elsewhere in the name survives.
 /atom/proc/clear_sticker_name_prefix()
 	if(sticker_name_prefix && findtextEx(name, sticker_name_prefix) == 1)
 		name = copytext(name, length(sticker_name_prefix) + 1)

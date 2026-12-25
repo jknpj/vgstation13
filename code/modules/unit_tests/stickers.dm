@@ -423,3 +423,13 @@
 	// BYOND reads back a fresh identity matrix instead of null once transform has ever been set, so check its
 	// scale rather than comparing the matrix reference/value directly.
 	TEST_ASSERT_EQUAL(paper.transform.a, 1, "Detaching a stuck paper did not reset its transform.")
+
+/datum/unit_test/stickers/deleting_stuck_paper_cleans_host/start()
+	var/obj/structure/closet/crate/target = allocate(/obj/structure/closet/crate)
+	var/obj/item/weapon/paper/paper = allocate(/obj/item/weapon/paper)
+
+	paper.stick_to(target, null)
+	qdel(paper)
+
+	TEST_ASSERT(!length(target.stuck_stickers), "Deleting a stuck paper left it in its host's stuck_stickers.")
+	TEST_ASSERT(!(paper in target.vis_contents), "Deleting a stuck paper left it in its host's vis_contents.")

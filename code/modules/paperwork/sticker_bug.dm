@@ -64,8 +64,7 @@ var/global/list/bug_sticker_disguises
 	internal_radio = new internal_radio_type(src)
 	internal_radio.owner_sticker = src
 
-// detach_from_host() (called by the base class's Destroy()) is idempotent on a null stuck_to,
-// so calling it here first keeps on_unstuck() running exactly once.
+// Detach first, while the radio still exists for on_unstuck().
 /obj/item/weapon/sticker/bug/Destroy()
 	detach_from_host()
 	QDEL_NULL(internal_radio)

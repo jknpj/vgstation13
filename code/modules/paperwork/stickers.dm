@@ -7,21 +7,17 @@
 // Lets heat sources skip walking turf contents when nothing anywhere is stuck.
 var/global/stuck_sticker_count = 0
 
-// Generic "stickable" layer: any /obj/item/weapon that ends up in stuck_stickers (plain stickers, and
-// glued paperwork) uses these vars and procs, so the attach/detach/removal machinery isn't duplicated
-// per type. Scoped to /obj/item/weapon rather than /obj/item: /obj/item/stickybomb already has its own,
-// unrelated stuck_to/stick_to/unstick under plain /obj/item.
+// Shared by stickers and glued paperwork. Lives on /obj/item/weapon because /obj/item/stickybomb
+// already has its own unrelated stuck_to/stick_to/unstick.
 /obj/item/weapon/var/atom/stuck_to
-
-// Whether a destructive removal (acetone, fire/heat) deletes this item outright, like a plain sticker,
-// or just frees it. Glued paperwork turns this off: dissolving the glue shouldn't destroy the paper.
+// FALSE for paperwork: acetone should free it rather than destroy it.
 /obj/item/weapon/var/unstick_destroys = TRUE
-
-// How far from the clicked pixel a stuck item's art is allowed to drift. Paperwork draws itself at half
-// scale, so it needs a tighter clamp than a plain sticker to keep the shrunk art inside the host's icon.
 /obj/item/weapon/var/stick_art_halfsize = STICKER_ART_HALFSIZE
 
-// Whether this item stays clickable (mouse_opacity > 0) while stuck, instead of just being decoration.
+/obj/item/weapon/Destroy()
+	detach_from_host()
+	return ..()
+
 /obj/item/weapon/proc/stuck_is_clickable()
 	return FALSE
 
@@ -31,7 +27,7 @@ var/global/stuck_sticker_count = 0
 		return stuck_to.Adjacent(neighbor)
 	return ..()
 
-// The temp-glue timer must not silently free a stuck item; it stays stuck until peeled, dissolved, or burned.
+// The school glue timer must not drop a stuck item off on its own.
 /obj/item/weapon/unglue()
 	if(stuck_to)
 		return 0
@@ -73,7 +69,6 @@ var/global/stuck_sticker_count = 0
 	detach_from_host()
 	user.put_in_hands(src)
 
-// Only ever applies to temp-glued paperwork; plain stickers use their own note/peel implementation instead.
 /obj/item/weapon/proc/try_peel_glued(mob/user)
 	if(!stuck_to)
 		return FALSE
@@ -90,7 +85,6 @@ var/global/stuck_sticker_count = 0
 		add_fingerprint(user)
 	return TRUE
 
-// Lets a glued item (paperwork) stick itself to whatever gets clicked instead of its normal click behaviour.
 /obj/item/weapon/proc/attempt_glue_stick(atom/target, mob/user, click_parameters)
 	if(current_glue_state == GLUE_STATE_NONE || stuck_to)
 		return FALSE
@@ -104,12 +98,8 @@ var/global/stuck_sticker_count = 0
 	stick_to(target, user, click_parameters)
 	return TRUE
 
-// Atoms whose type already has KEEP_TOGETHER are skipped, since removing our source would clear a flag we never added.
-// Turfs are skipped entirely: KEEP_TOGETHER on a turf makes BYOND drop its vis_contents children from rendering
-// outright (confirmed live, isolated from FLOAT_LAYER/blend_mode/plane - a bare color+transform marker added to a
-// stuck sticker was fully invisible with KEEP_TOGETHER on the turf and rendered correctly with it off). A turf's own
-// layer never changes at runtime the way a movable's does (doors opening, items being picked up), so it doesn't need
-// the grouping FLOAT_LAYER normally relies on to float above a host whose layer shifts.
+// Skipped for turfs, whose vis_contents BYOND stops drawing under KEEP_TOGETHER, and for types that
+// already have the flag, since removing our source would clear a flag we never added.
 /atom/proc/sticker_gains_keep_together(obj/item/S)
 	if(isturf(src))
 		return
@@ -153,10 +143,6 @@ var/global/stuck_sticker_count = 0
 	w_type = RECYK_WOOD
 	attack_verb = list("flicks")
 	var/stick_chance_on_throw = 50
-
-/obj/item/weapon/sticker/Destroy()
-	detach_from_host()
-	return ..()
 
 /obj/item/weapon/sticker/preattack(atom/target, mob/user, proximity_flag, click_parameters)
 	if(istype(target, /obj/item/weapon/storage/fancy/sticker_dispenser))
@@ -220,17 +206,13 @@ var/global/stuck_sticker_count = 0
 	log_stick(target, user)
 	on_stuck(user)
 
-// vis_contents, not overlays: stuck_to's own update_icon() (closets, lockers, ...) wipes overlays but not vis_contents.
-// FLOAT_LAYER on a vis_contents child floats it above its parent's layer rather than inheriting it outright, so it
-// stays on top inside the KEEP_TOGETHER group even as stuck_to's own layer changes (doors opening, items picked up).
-// Turfs don't get that KEEP_TOGETHER grouping (see sticker_gains_keep_together) but still render fine under
-// FLOAT_LAYER, since a turf's own layer is never reassigned at runtime the way a movable's is.
+// vis_contents rather than overlays, since many update_icon() procs wipe overlays. FLOAT_LAYER keeps it
+// above the host even when the host's layer changes (doors opening, items picked up).
 /obj/item/weapon/proc/attach_visual(px, py)
 	pixel_x = px
 	pixel_y = py
 	if(stuck_is_clickable())
-		// BLEND_INSET_OVERLAY isn't hit-tested by the client at all (confirmed live), regardless of
-		// mouse_opacity, so anything that needs to stay clickable while stuck can't use it.
+		// The client never hit-tests inset-blended appearances, so clickable items can't be clipped.
 		blend_mode = BLEND_DEFAULT
 		mouse_opacity = initial(mouse_opacity)
 	else
@@ -273,10 +255,7 @@ var/global/stuck_sticker_count = 0
 		return
 	qdel(src)
 
-// Acetone splashes dissolve glue instead of deleting outright, unless unstick_destroys says otherwise
-// (plain stickers, ribbons, triage tags: dissolving removes them just like fire does).
-// Resets current_glue_state directly rather than going through unglue(), since that only ever clears
-// GLUE_STATE_TEMP on its own - acetone has to strip GLUE_STATE_PERMA too.
+// Sets the glue state directly because unglue() only clears school glue, and acetone strips superglue too.
 /obj/item/weapon/proc/dissolve_while_stuck()
 	if(unstick_destroys)
 		destroy_while_stuck()
@@ -295,14 +274,13 @@ var/global/stuck_sticker_count = 0
 	for(var/obj/item/weapon/S in stuck_stickers.Copy())
 		S.destroy_while_stuck()
 
-// Acetone equivalent of clear_stuck_stickers(): dissolves instead of destroying.
 /mob/living/proc/dissolve_stuck_stickers()
 	if(!stuck_stickers)
 		return
 	for(var/obj/item/weapon/S in stuck_stickers.Copy())
 		S.dissolve_while_stuck()
 
-// Called every fire tick; stuck_sticker_count lets it skip walking the turf's contents when nothing anywhere is stuck.
+// Runs every fire tick, so it bails out early when nothing anywhere is stuck.
 /turf/proc/destroy_heat_stuck_stickers(temperature)
 	if(!stuck_sticker_count || temperature <= T0C + 120)
 		return
@@ -322,8 +300,7 @@ var/global/stuck_sticker_count = 0
 	var/full_icon_state = "postit_pad"
 	var/empty_icon_state = "postit_pad_empty"
 
-// Every item a dispenser holds is W_CLASS_TINY, so its weight cap just needs to match its slot count
-// (the storage base default of 14 was refusing refills on a near-full 20-slot pad).
+// Dispensers only hold tiny items, so the weight cap just matches the slot count.
 /obj/item/weapon/storage/fancy/sticker_dispenser/New()
 	..()
 	max_combined_w_class = storage_slots
