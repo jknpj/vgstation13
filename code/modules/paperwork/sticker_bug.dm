@@ -58,9 +58,9 @@ var/global/list/bug_sticker_disguises
 	return "[A] ([formatJumpTo(get_turf(A))])"
 
 /obj/item/weapon/sticker/bug
-	name = "gold star sticker"
-	desc = "A shiny gold star. Good job!"
-	icon_state = "gold_star"
+	name = "silver star sticker"
+	desc = "A shiny silver star. Nice work!"
+	icon_state = "silver_star"
 	var/internal_radio_type = /obj/item/device/radio/bug_sticker
 	var/obj/item/device/radio/bug_sticker/internal_radio
 	var/powered_on = TRUE

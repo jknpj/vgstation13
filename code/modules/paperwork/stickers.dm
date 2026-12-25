@@ -133,7 +133,7 @@ var/global/stuck_sticker_count = 0
 	name = "sticker"
 	desc = "A small adhesive sticker."
 	icon = 'icons/obj/stickers.dmi'
-	icon_state = "gold_star"
+	icon_state = "silver_star"
 	w_class = W_CLASS_TINY
 	throwforce = 0
 	throw_speed = 3
@@ -340,9 +340,9 @@ var/global/stuck_sticker_count = 0
 		to_chat(user, "<span class='notice'>\The [S] falls out of \the [src] since your hands are full.</span>")
 
 /obj/item/weapon/sticker/decorative
-	name = "gold star sticker"
-	desc = "A shiny gold star. Good job!"
-	icon_state = "gold_star"
+	name = "silver star sticker"
+	desc = "A shiny silver star. Nice work!"
+	icon_state = "silver_star"
 
 /obj/item/weapon/sticker/decorative/heart
 	name = "heart sticker"
