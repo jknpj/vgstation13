@@ -13,11 +13,11 @@ var/global/list/active_bug_stickers = list()
 	..()
 	set_frequency(BUG_FREQ)
 
-// Stuck, it's a real anchored item on a turf, so a trash bag could otherwise scoop it up.
+// Anchored on a turf while stuck; a trash bag could otherwise scoop it up.
 /obj/item/device/radio/bug_sticker/can_be_stored(var/obj/item/weapon/storage/S)
 	return FALSE
 
-// Destroying the radio directly (explosion, singularity) takes the whole bug with it.
+// Destroying the radio takes the whole bug with it.
 /obj/item/device/radio/bug_sticker/ex_act(severity)
 	if(owner_sticker)
 		qdel(owner_sticker)

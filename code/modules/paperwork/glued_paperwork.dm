@@ -1,4 +1,4 @@
-#define PAPERWORK_STICK_HALFSIZE 12
+#define PAPERWORK_STICK_HALFSIZE 8
 
 /obj/item/weapon/paper
 	unstick_destroys = FALSE

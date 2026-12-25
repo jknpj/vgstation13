@@ -7,8 +7,7 @@
 // Lets heat sources skip walking turf contents when nothing anywhere is stuck.
 var/global/stuck_sticker_count = 0
 
-// Shared by stickers and glued paperwork. Lives on /obj/item/weapon because /obj/item/stickybomb
-// already has its own unrelated stuck_to/stick_to/unstick.
+// Shared by stickers and glued paperwork. Lives on /obj/item/weapon since /obj/item/stickybomb already has its own unrelated stuck_to/stick_to/unstick.
 /obj/item/weapon/var/atom/stuck_to
 // FALSE for paperwork: acetone should free it rather than destroy it.
 /obj/item/weapon/var/unstick_destroys = TRUE
@@ -46,7 +45,9 @@ var/global/stuck_sticker_count = 0
 	var/atom/host = stuck_to
 	stuck_to = null
 	host.sticker_vis_remove(src)
-	host.sticker_loses_keep_together(src)
+	// Matches the gain skipped in attach_visual() for a clickable item: never call one without the other.
+	if(!stuck_is_clickable())
+		host.sticker_loses_keep_together(src)
 	LAZYREMOVE(host.stuck_stickers, src)
 	host.unregister_event(/event/destroyed, src, nameof(src::on_host_destroyed()))
 	stuck_sticker_count--
@@ -184,7 +185,7 @@ var/global/stuck_sticker_count = 0
 		if(W.stuck_to)
 			return "something already stuck down"
 	if(!ignore_cap && length(target.stuck_stickers) >= STICKER_MAX_PER_HOST)
-		return "any more stickers"
+		return "anything else"
 	return null
 
 /obj/item/weapon/proc/stick_to(atom/target, mob/user, click_parameters)
@@ -197,8 +198,10 @@ var/global/stuck_sticker_count = 0
 			px = clamp(text2num(pl["icon-x"]) - WORLD_ICON_SIZE/2, -max_offset, max_offset)
 			py = clamp(text2num(pl["icon-y"]) - WORLD_ICON_SIZE/2, -max_offset, max_offset)
 	if(user && loc == user)
+		var/prior_cant_drop = cant_drop
 		cant_drop = FALSE // whatever got us stuck (e.g. glue) no longer applies once we're off in nullspace
 		if(!user.drop_item(src, null, force_drop = FALSE, failmsg = TRUE))
+			cant_drop = prior_cant_drop
 			return
 	stuck_to = target
 	forceMove(null)
@@ -213,12 +216,12 @@ var/global/stuck_sticker_count = 0
 	log_stick(target, user)
 	on_stuck(user)
 
-// vis_contents rather than overlays, since many update_icon() procs wipe overlays. FLOAT_LAYER keeps it
-// above the host even when the host's layer changes (doors opening, items picked up).
+// vis_contents rather than overlays, since many update_icon() procs wipe overlays. FLOAT_LAYER keeps it above the host even when the host's layer changes.
 /obj/item/weapon/proc/attach_visual(px, py)
 	pixel_x = px
 	pixel_y = py
-	if(stuck_is_clickable())
+	var/clickable = stuck_is_clickable()
+	if(clickable)
 		// The client never hit-tests inset-blended appearances, so clickable items can't be clipped.
 		blend_mode = BLEND_DEFAULT
 		mouse_opacity = initial(mouse_opacity)
@@ -228,7 +231,9 @@ var/global/stuck_sticker_count = 0
 	vis_flags |= VIS_INHERIT_PLANE
 	layer = FLOAT_LAYER
 	stuck_to.sticker_vis_add(src)
-	stuck_to.sticker_gains_keep_together(src)
+	// Clickable items aren't blend-clipped, so they don't need KEEP_TOGETHER on the host either.
+	if(!clickable)
+		stuck_to.sticker_gains_keep_together(src)
 
 /obj/item/weapon/proc/announce_stick(atom/target, mob/user)
 	if(!user)
@@ -244,7 +249,7 @@ var/global/stuck_sticker_count = 0
 /obj/item/weapon/proc/log_stick(atom/target, mob/user)
 	if(!user || !ismob(target))
 		return
-	add_logs(user, target, "stuck a sticker onto", object = name)
+	add_logs(user, target, "stuck [src] onto")
 
 // throw_impact can run more than once per throw; stuck_to guards against sticking twice.
 /obj/item/weapon/sticker/throw_impact(atom/hit_atom, speed, mob/user)
