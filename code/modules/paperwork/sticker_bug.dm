@@ -125,6 +125,10 @@ var/global/list/bug_sticker_disguises
 	return TRUE
 
 /obj/item/weapon/sticker/bug/proc/update_radio_power()
+	// Null if the radio was destroyed out from under the sticker (e.g. qdel'd directly); on_unstuck() still
+	// calls this while the sticker itself tears down in that case.
+	if(!internal_radio)
+		return
 	internal_radio.broadcasting = stuck_to && powered_on
 
 /obj/item/weapon/sticker/bug/attack_self(mob/user)
