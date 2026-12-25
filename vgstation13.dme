@@ -1887,6 +1887,7 @@
 #include "code\modules\mecha\equipment\passive\passive.dm"
 #include "code\modules\mecha\equipment\tools\armor_boosters.dm"
 #include "code\modules\mecha\equipment\tools\ayy.dm"
+#include "code\modules\mecha\equipment\tools\booster.dm"
 #include "code\modules\mecha\equipment\tools\cable_layer.dm"
 #include "code\modules\mecha\equipment\tools\collector.dm"
 #include "code\modules\mecha\equipment\tools\drill.dm"

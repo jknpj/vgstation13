@@ -55,6 +55,10 @@
 			to_chat(user, "You tighten the securing bolts.")
 			W.playtoolsound(src, 50)
 		return
+	else if(istype(W, /obj/item/weapon/tank) && state == STATE_BOLTSOPENED && get_equipment(/obj/item/mecha_parts/mecha_equipment/booster))
+		var/obj/item/mecha_parts/mecha_equipment/booster/B = get_equipment(/obj/item/mecha_parts/mecha_equipment/booster)
+		B.load_tank(W, user)
+		return
 	else if(iscrowbar(W))
 		if(state==STATE_BOLTSOPENED)
 			var/list/removable_components = list()
@@ -64,6 +68,12 @@
 				removable_components += "exosuit tracking beacon"
 			if(electropack)
 				removable_components += "electropack"
+			var/list/pryable_parts = list()
+			for(var/obj/item/mecha_parts/mecha_equipment/E in equipment)
+				var/list/parts = E.get_pryable_parts()
+				for(var/part_name in parts)
+					removable_components += part_name
+					pryable_parts[part_name] = parts[part_name]
 			var/obj/remove = input(user, "Which component do you want to pry out?", "Remove Component") as null|anything in removable_components
 			if(!remove)
 				return
@@ -86,6 +96,9 @@
 					electropack.forceMove(loc)
 					mech_parts.Remove(electropack)
 					electropack = null
+				else
+					if(!pry_equipment_part(pryable_parts[remove]))
+						return
 			playsound(src, 'sound/items/Deconstruct.ogg', 50, 1)
 			to_chat(user, "<span class='notice'>You pry out \the [remove] from \the [src].</span>")
 			src.log_message("Internal component removed - [remove]")
@@ -179,6 +192,15 @@
 			src.check_for_internal_damage(list(MECHA_INT_TEMP_CONTROL,MECHA_INT_TANK_BREACH,MECHA_INT_CONTROL_LOST))
 */
 	return
+
+/// Pries a part out of a fitted module in maintenance. Returns TRUE if it came out.
+/obj/mecha/proc/pry_equipment_part(obj/part)
+	var/obj/item/mecha_parts/mecha_equipment/E = part?.loc
+	if(!(E in equipment))
+		return FALSE
+	part.forceMove(loc)
+	E.on_part_pried(part)
+	return TRUE
 
 /*
 /obj/mecha/attack_ai(var/mob/living/silicon/ai/user as mob)

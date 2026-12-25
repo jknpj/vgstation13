@@ -37,11 +37,11 @@
 /obj/mecha/working/clarke/check_for_support()
 	return 1
 
-/obj/mecha/working/clarke/relaymove()
+/obj/mecha/working/clarke/movement_locked()
 	if(scrubber_port)
 		occupant_message("Unable to move while connected to the air system port.", TRUE)
-		return 0
-	..()
+		return TRUE
+	return ..()
 
 /obj/mecha/working/clarke/mechturn(direction)
 	dir = direction

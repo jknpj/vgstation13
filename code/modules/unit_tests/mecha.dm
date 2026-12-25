@@ -1058,3 +1058,475 @@
 	if(P.probing)
 		TEST_FAIL("The failed probe left its probing flag set.")
 	A.go_out()
+
+//Plasma fraction (rest oxygen) that burns best, from the zburn sweep.
+#define MECHA_TEST_BEST_PLASMA 0.55
+
+/// Puts a tank holding a fresh mix of the given fractions into the booster.
+/datum/unit_test/proc/unit_test_mecha_tank(obj/item/mecha_parts/mecha_equipment/booster/B, plasma_fraction, nitrogen_fraction = 0, moles = 20)
+	if(!B.fuel_tank)
+		B.fuel_tank = allocate(/obj/item/weapon/tank/plasma, B)
+	var/datum/gas_mixture/mix = new
+	mix.volume = B.fuel_tank.air_contents.volume
+	QDEL_NULL(B.fuel_tank.air_contents)
+	mix.temperature = T20C
+	mix.adjust_multi(GAS_PLASMA, moles * plasma_fraction, GAS_OXYGEN, moles * (1 - plasma_fraction - nitrogen_fraction), GAS_NITROGEN, moles * nitrogen_fraction)
+	B.fuel_tank.air_contents = mix
+
+/datum/unit_test/mecha_booster_needs_tank/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	M.dir = EAST
+	if(B.booster.assault())
+		TEST_FAIL("A booster with no fuel tank fired an Assault Boost.")
+	if(M.loc != T)
+		TEST_FAIL("The exosuit moved without a fuel tank.")
+	M.occupant = null
+
+/datum/unit_test/mecha_booster_loads_tank_in_maintenance/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human, T)
+	var/obj/item/weapon/tank/plasma/PT = allocate(/obj/item/weapon/tank/plasma, T)
+	H.put_in_hands(PT)
+	M.attackby(PT, H)
+	if(B.fuel_tank)
+		TEST_FAIL("A tank was loaded into a booster while the exosuit was not in maintenance.")
+	M.state = STATE_BOLTSOPENED
+	M.attackby(PT, H)
+	if(B.fuel_tank != PT || PT.loc != B)
+		TEST_FAIL("A tank was not loaded into the booster in maintenance.")
+	var/obj/item/weapon/tank/plasma/PT2 = allocate(/obj/item/weapon/tank/plasma, T)
+	H.put_in_hands(PT2)
+	M.attackby(PT2, H)
+	if(B.fuel_tank != PT || PT2.loc == B)
+		TEST_FAIL("A second tank replaced the loaded one.")
+	var/list/pryable = B.get_pryable_parts()
+	if(!pryable || pryable["[B.name] fuel tank"] != PT)
+		TEST_FAIL("The loaded tank was not offered as a part to pry out.")
+	if(!M.pry_equipment_part(PT))
+		TEST_FAIL("Prying the fuel tank out of the booster failed.")
+	if(B.fuel_tank || PT.loc != T)
+		TEST_FAIL("The pried-out tank is still in the booster or not on the turf.")
+
+/datum/unit_test/mecha_booster_destroy_drops_tank/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	var/obj/item/weapon/tank/PT = B.fuel_tank
+	qdel(B)
+	if(QDELETED(PT) || PT.loc != T)
+		TEST_FAIL("Destroying the booster did not drop its fuel tank on the turf.")
+
+/datum/unit_test/mecha_assault_boost_moves_and_burns_fuel/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	M.dir = EAST
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	var/moles_before = B.fuel_tank.air_contents.total_moles()
+	if(!B.booster.assault())
+		TEST_FAIL("A fuelled booster refused to fire an Assault Boost.")
+	if(M.loc != get_step(T, EAST))
+		TEST_FAIL("The first boost step did not move the exosuit one tile east.")
+	if(M.active_boost != B.booster)
+		TEST_FAIL("The exosuit did not record the boost carrying it.")
+	if(abs(moles_before - B.fuel_tank.air_contents.total_moles() - MECHA_ASSAULT_BOOST_CHARGE) > 0.001)
+		TEST_FAIL("The Assault Boost did not take exactly [MECHA_ASSAULT_BOOST_CHARGE] moles from the fuel tank.")
+	B.booster.end_boost()
+	if(M.active_boost)
+		TEST_FAIL("Ending the boost left the exosuit marked as boosting.")
+	M.occupant = null
+
+/datum/unit_test/mecha_quick_boost_strafes/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	M.dir = NORTH
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	if(!B.booster.arm_quick())
+		TEST_FAIL("A fuelled booster refused to arm a Quick Boost.")
+	M.domove(EAST)
+	if(M.loc != get_step(T, EAST))
+		TEST_FAIL("The Quick Boost did not move the exosuit one tile east.")
+	if(M.dir != NORTH)
+		TEST_FAIL("The Quick Boost turned the exosuit.")
+	var/turf/boosted = M.loc
+	if(M.domove(WEST) || M.loc != boosted)
+		TEST_FAIL("The exosuit accepted a move while the boost was carrying it.")
+	B.booster.end_boost()
+	M.occupant = null
+
+/datum/unit_test/mecha_ram_mob_knocks_down/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human, get_step(T, EAST))
+	if(!M.ram_mob(H))
+		TEST_FAIL("Ramming a human did not report a knockdown.")
+	if(H.knockdown <= 0)
+		TEST_FAIL("The rammed human was not knocked down.")
+
+/datum/unit_test/mecha_booster_spells_follow_module/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human, T)
+	M.occupant = H
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	if(!B.extra_spells || B.extra_spells.len != 2)
+		TEST_FAIL("The booster did not create its two ability buttons.")
+		M.occupant = null
+		return
+	var/list/spells = B.extra_spells.Copy()
+	for(var/spell/S in spells)
+		if(!(S in H.spell_list))
+			TEST_FAIL("[S.name] did not reach the pilot when the booster was attached.")
+	B.detach(T)
+	for(var/spell/S in spells)
+		if(S in H.spell_list)
+			TEST_FAIL("[S.name] stayed on the pilot after the booster was detached.")
+	if(B.extra_spells)
+		TEST_FAIL("The detached booster kept its ability buttons.")
+	M.occupant = null
+
+/datum/unit_test/mecha_durand_defence_blocks_boost/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/combat/durand/M = allocate(/obj/mecha/combat/durand, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	M.dir = EAST
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	M.defence = FALSE
+	if(!B.booster.assault())
+		TEST_FAIL("A fuelled Durand outside defence mode refused an Assault Boost.")
+	B.booster.end_boost()
+	M.forceMove(T)
+	M.defence = TRUE
+	if(B.booster.assault())
+		TEST_FAIL("A Durand in defence mode fired an Assault Boost.")
+	if(M.loc != T)
+		TEST_FAIL("A Durand in defence mode moved.")
+	M.occupant = null
+
+/datum/unit_test/mecha_marauder_rejects_booster/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/combat/marauder/M = allocate(/obj/mecha/combat/marauder, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, T)
+	if(B.can_attach(M))
+		TEST_FAIL("A Marauder accepted a booster module.")
+
+/datum/unit_test/mecha_boost_verbs_follow_module/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	if((/obj/mecha/verb/quick_boost in M.verbs) || (/obj/mecha/verb/assault_boost in M.verbs))
+		TEST_FAIL("An exosuit without a booster offered the boost verbs.")
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	if(!(/obj/mecha/verb/quick_boost in M.verbs) || !(/obj/mecha/verb/assault_boost in M.verbs))
+		TEST_FAIL("Fitting a booster did not offer the boost verbs.")
+	B.detach(T)
+	if((/obj/mecha/verb/quick_boost in M.verbs) || (/obj/mecha/verb/assault_boost in M.verbs))
+		TEST_FAIL("Removing the booster left the boost verbs.")
+
+/datum/unit_test/mecha_boost_verb_casts_spell/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human, T)
+	M.occupant = H
+	M.dir = EAST
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	M.refresh_spells()
+	var/spell/mech/booster/assault/S = locate() in B.extra_spells
+	usr = H
+	M.assault_boost()
+	usr = null
+	if(M.loc != get_step(T, EAST))
+		TEST_FAIL("The Assault Boost verb did not move the exosuit east.")
+	if(S.charge_counter)
+		TEST_FAIL("The Assault Boost verb did not start the button's cooldown.")
+	B.booster.end_boost()
+	M.occupant = null
+
+/datum/unit_test/mecha_boost_good_mix_full_thrust/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	M.dir = EAST
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	B.booster.assault()
+	if(M.loc != get_step(T, EAST))
+		TEST_FAIL("The best mix did not move the exosuit.")
+	var/max_tiles = MECHA_ASSAULT_BOOST_MIN_TILES + MECHA_ASSAULT_BOOST_EXTRA_TILES
+	//The first step is taken, so the rest of the planned tiles are left.
+	if(B.booster.steps_left != max_tiles - 1 || B.booster.step_delay != MECHA_BOOST_FASTEST_STEP)
+		TEST_FAIL("The best mix left [B.booster.steps_left] steps at [B.booster.step_delay] ds per step instead of [max_tiles - 1] at [MECHA_BOOST_FASTEST_STEP].")
+	var/spell/mech/booster/assault/S = locate() in B.extra_spells
+	var/slowest_for_95 = MECHA_ASSAULT_BOOST_MIN_COOLDOWN + 0.05 * (MECHA_ASSAULT_BOOST_MAX_COOLDOWN - MECHA_ASSAULT_BOOST_MIN_COOLDOWN)
+	if(S.charge_cooldown_max > slowest_for_95)
+		TEST_FAIL("The best mix gave a [S.charge_cooldown_max] ds cooldown, so its thrust is under 95% (limit [slowest_for_95] ds).")
+	B.booster.end_boost()
+	M.occupant = null
+
+/datum/unit_test/mecha_boost_diluted_mix_less_thrust/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	M.dir = EAST
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA * 0.5, 0.5)
+	B.booster.assault()
+	var/max_tiles = MECHA_ASSAULT_BOOST_MIN_TILES + MECHA_ASSAULT_BOOST_EXTRA_TILES
+	//Thrust is about 0.254: 5 tiles, 2 ds a step, with the first step taken.
+	if(B.booster.steps_left != 4 || B.booster.step_delay != 2)
+		TEST_FAIL("A mix diluted with nitrogen left [B.booster.steps_left] steps at [B.booster.step_delay] ds per step instead of 4 at 2 (max [max_tiles] tiles).")
+	var/spell/mech/booster/assault/S = locate() in B.extra_spells
+	//100 ds at no thrust, 40 at full: 84.76 rounds to 85, where flooring gives 84.
+	if(S.charge_cooldown_max != 85)
+		TEST_FAIL("A mix at about 25% thrust gave a [S.charge_cooldown_max] ds cooldown instead of 85.")
+	B.booster.end_boost()
+	M.occupant = null
+
+/datum/unit_test/mecha_boost_pure_oxygen_fizzles/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	M.dir = EAST
+	unit_test_mecha_tank(B, 0)
+	var/moles_before = B.fuel_tank.air_contents.total_moles()
+	B.booster.assault()
+	if(M.loc != T || M.active_boost)
+		TEST_FAIL("Pure oxygen moved the exosuit.")
+	if(B.booster.steps_left)
+		TEST_FAIL("Pure oxygen left [B.booster.steps_left] steps instead of fizzling.")
+	if(abs(moles_before - B.fuel_tank.air_contents.total_moles() - MECHA_ASSAULT_BOOST_CHARGE) > 0.001)
+		TEST_FAIL("The fizzled boost did not still burn its charge.")
+	M.occupant = null
+
+/datum/unit_test/mecha_boost_vents_exhaust/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	M.dir = EAST
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	var/datum/gas_mixture/air = T.return_air()
+	var/carbon_before = air[GAS_CARBON]
+	B.booster.assault()
+	if(air[GAS_CARBON] <= carbon_before)
+		TEST_FAIL("The boost's exhaust did not reach the tile the exosuit left.")
+	B.booster.end_boost()
+	M.occupant = null
+
+/datum/unit_test/mecha_boost_cooldown_follows_mix/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	M.dir = EAST
+	var/spell/mech/booster/assault/S = locate() in B.extra_spells
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	B.booster.assault()
+	B.booster.end_boost()
+	M.forceMove(T)
+	if(S.charge_cooldown_max != MECHA_ASSAULT_BOOST_MIN_COOLDOWN || S.charge_counter >= S.charge_cooldown_max)
+		TEST_FAIL("The best mix gave a [S.charge_cooldown_max] ds cooldown with [S.charge_counter] elapsed instead of [MECHA_ASSAULT_BOOST_MIN_COOLDOWN].")
+	var/best_cooldown = S.charge_cooldown_max
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA * 0.5, 0.5)
+	B.booster.assault()
+	B.booster.end_boost()
+	M.forceMove(T)
+	if(S.charge_cooldown_max <= best_cooldown)
+		TEST_FAIL("A diluted mix did not give a longer cooldown than the best mix.")
+	unit_test_mecha_tank(B, 0)
+	B.booster.assault()
+	if(S.charge_cooldown_max != MECHA_ASSAULT_BOOST_MAX_COOLDOWN)
+		TEST_FAIL("A fizzle gave a [S.charge_cooldown_max] ds cooldown instead of [MECHA_ASSAULT_BOOST_MAX_COOLDOWN].")
+	M.occupant = null
+
+/datum/unit_test/mecha_quick_arm_takes_no_cooldown/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human, T)
+	M.occupant = H
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	M.refresh_spells()
+	var/spell/mech/booster/quick/S = locate() in B.extra_spells
+	S.perform(H)
+	if(!B.booster.quick_armed_until)
+		TEST_FAIL("The Quick Boost button did not arm the boost.")
+	if(S.charge_counter != S.charge_cooldown_max)
+		TEST_FAIL("Arming the Quick Boost started a cooldown.")
+	M.occupant = null
+
+/datum/unit_test/mecha_booster_spell_destroy_ends_cooldown/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	M.dir = EAST
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	var/spell/mech/booster/assault/S = locate() in B.extra_spells
+	B.booster.assault()
+	B.booster.end_boost()
+	if(S.charge_counter >= S.charge_cooldown_max)
+		TEST_FAIL("The spell was not cooling down before the module was destroyed.")
+	qdel(B)
+	if(S.charge_counter < S.charge_cooldown_max)
+		TEST_FAIL("Destroying the module left its spell mid-cooldown.")
+	M.occupant = null
+
+/datum/unit_test/mecha_tank_loads_despite_other_modules/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	allocate(/obj/item/mecha_parts/mecha_equipment/anticcw_armor_booster, M)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human, T)
+	var/obj/item/weapon/tank/plasma/PT = allocate(/obj/item/weapon/tank/plasma, T)
+	H.put_in_hands(PT)
+	M.state = STATE_BOLTSOPENED
+	M.attackby(PT, H)
+	if(B.fuel_tank != PT)
+		TEST_FAIL("A module fitted before the booster swallowed the tank.")
+
+/datum/unit_test/mecha_fizzle_vents_without_sparking/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	M.dir = EAST
+	var/datum/gas_mixture/air = T.return_air()
+	air.adjust_multi(GAS_PLASMA, 20, GAS_OXYGEN, 20)
+	unit_test_mecha_tank(B, 0)
+	B.booster.assault()
+	if(locate(/obj/effect/fire) in T)
+		TEST_FAIL("A fizzled boost set the air on fire.")
+	//Control: the same air does ignite from a boost that burns.
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	B.booster.end_boost()
+	B.booster.assault()
+	if(!(locate(/obj/effect/fire) in T))
+		TEST_FAIL("The test air did not ignite from a good boost, so the fizzle check proves nothing.")
+	B.booster.end_boost()
+	M.occupant = null
+
+/// The underlays of the atom with the given icon state.
+/datum/unit_test/proc/unit_test_underlays(atom/A, icon_state)
+	var/list/found = list()
+	for(var/I in A.underlays)
+		if(I:icon_state == icon_state)
+			found += I
+	return found
+
+/datum/unit_test/mecha_assault_exhaust_underlay/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	M.dir = NORTH
+	M.underlays += image('icons/mecha/mecha_equipment.dmi', icon_state = "mecha_equip")
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	B.booster.assault()
+	var/list/exhaust = unit_test_underlays(M, "mecha_boost_assault")
+	if(exhaust.len != 1)
+		TEST_FAIL("An Assault Boost put [exhaust.len] exhaust underlays on the exosuit instead of one.")
+	else
+		var/I = exhaust[1]
+		if(I:dir != NORTH || I:pixel_y != -MECHA_BOOST_EXHAUST_END || I:pixel_x)
+			TEST_FAIL("The exhaust is not placed behind a northward boost (dir [I:dir], offset [I:pixel_x],[I:pixel_y]).")
+	if(M.dir != NORTH)
+		TEST_FAIL("The exhaust turned the exosuit.")
+	B.booster.end_boost()
+	if(unit_test_underlays(M, "mecha_boost_assault").len)
+		TEST_FAIL("Ending the boost left its exhaust underlay.")
+	if(unit_test_underlays(M, "mecha_equip").len != 1 || M.underlays.len != 1)
+		TEST_FAIL("Removing the exhaust touched another underlay.")
+	M.occupant = null
+
+/datum/unit_test/mecha_quick_exhaust_underlay_hides/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	M.dir = NORTH
+	M.underlays += image('icons/mecha/mecha_equipment.dmi', icon_state = "mecha_equip")
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	B.booster.arm_quick()
+	M.domove(EAST)
+	var/list/exhaust = unit_test_underlays(M, "mecha_boost_quick")
+	if(exhaust.len != 1)
+		TEST_FAIL("A Quick Boost put [exhaust.len] exhaust underlays on the exosuit instead of one.")
+	else
+		var/I = exhaust[1]
+		if(I:dir != EAST || I:pixel_x != -MECHA_BOOST_EXHAUST_SIDE || I:pixel_y)
+			TEST_FAIL("The exhaust is not placed behind an eastward boost (dir [I:dir], offset [I:pixel_x],[I:pixel_y]).")
+	for(var/image/I in B.booster.exhausts)
+		B.booster.hide_exhaust(I)
+	if(unit_test_underlays(M, "mecha_boost_quick").len)
+		TEST_FAIL("Hiding the exhaust left the Quick Boost underlay.")
+	if(unit_test_underlays(M, "mecha_equip").len != 1 || M.underlays.len != 1)
+		TEST_FAIL("Hiding the exhaust touched another underlay.")
+	B.booster.end_boost()
+	M.occupant = null
+
+/datum/unit_test/mecha_fizzle_exhaust_underlay/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	M.dir = EAST
+	unit_test_mecha_tank(B, 0)
+	B.booster.assault()
+	if(M.loc != T)
+		TEST_FAIL("A fizzle moved the exosuit.")
+	var/list/exhaust = unit_test_underlays(M, "mecha_boost_fizzle")
+	if(exhaust.len != 1)
+		TEST_FAIL("A fizzle put [exhaust.len] fizzle underlays on the exosuit instead of one.")
+	else
+		var/I = exhaust[1]
+		if(I:dir != EAST)
+			TEST_FAIL("The fizzle underlay faces [I:dir] instead of the boost direction.")
+	for(var/image/I in B.booster.exhausts)
+		B.booster.hide_exhaust(I)
+	M.occupant = null
+
+/datum/unit_test/mecha_booster_destroy_hides_exhaust/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	M.dir = EAST
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	B.booster.assault()
+	qdel(B)
+	if(M.underlays.len)
+		TEST_FAIL("Destroying the booster mid-boost left [M.underlays.len] underlays on the exosuit.")
+	M.occupant = null
+
+/datum/unit_test/mecha_boost_thrust_ignores_fire_tuning/start()
+	var/turf/T = get_test_centre()
+	var/obj/mecha/working/ripley/M = allocate(/obj/mecha/working/ripley, T)
+	var/obj/item/mecha_parts/mecha_equipment/booster/B = allocate(/obj/item/mecha_parts/mecha_equipment/booster, M)
+	M.occupant = allocate(/mob/living/carbon/human, T)
+	M.dir = EAST
+	unit_test_mecha_tank(B, MECHA_TEST_BEST_PLASMA)
+	var/spell/mech/booster/assault/S = locate() in B.extra_spells
+	var/original = ZAS_fuel_energy_release_rate
+	ZAS_fuel_energy_release_rate = 550000
+	B.booster.assault()
+	var/cooldown = S.charge_cooldown_max
+	var/steps = B.booster.steps_left
+	ZAS_fuel_energy_release_rate = original
+	B.booster.end_boost()
+	if(cooldown != MECHA_ASSAULT_BOOST_MIN_COOLDOWN || steps != MECHA_ASSAULT_BOOST_MIN_TILES + MECHA_ASSAULT_BOOST_EXTRA_TILES - 1)
+		TEST_FAIL("With the fuel energy release at 550000 the best mix gave a [cooldown] ds cooldown and [steps] steps left, instead of full thrust.")
+	M.occupant = null
+
+#undef MECHA_TEST_BEST_PLASMA
