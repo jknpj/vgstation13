@@ -61,12 +61,6 @@
 	icon_state = "ribbon_participant"
 	prefix = "Participant "
 
-/obj/item/weapon/sticker/ribbon/voted
-	name = "\"I Voted!\" sticker"
-	desc = "A small sticker for exercising your democratic rights."
-	icon_state = "voted"
-	prefix = "I Voted! "
-
 /obj/item/weapon/storage/fancy/sticker_dispenser/ribbon_box
 	name = "ribbon box"
 	desc = "A box of assorted award ribbons."
