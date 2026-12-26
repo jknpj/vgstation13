@@ -123,12 +123,19 @@
 	melt_temperature = MELTPOINT_PLASTIC
 	var/selected_level_name = "Minor"
 
+// The tag art is small, so draw it at double size in the radial.
+/obj/item/weapon/triage_tagger/proc/radial_icon(icon_state)
+	var/image/I = image('icons/obj/stickers.dmi', icon_state)
+	I.appearance_flags |= PIXEL_SCALE
+	I.transform = matrix(2, 0, 0, 0, 2, 0)
+	return I
+
 /obj/item/weapon/triage_tagger/attack_self(mob/user)
 	var/choice = show_radial_menu(user, user, list(
-		list("Minor", image('icons/obj/stickers.dmi', "triage_minor")),
-		list("Delayed", image('icons/obj/stickers.dmi', "triage_delayed")),
-		list("Immediate", image('icons/obj/stickers.dmi', "triage_immediate")),
-		list("Deceased", image('icons/obj/stickers.dmi', "triage_deceased")),
+		list("Minor", radial_icon("triage_minor")),
+		list("Delayed", radial_icon("triage_delayed")),
+		list("Immediate", radial_icon("triage_immediate")),
+		list("Deceased", radial_icon("triage_deceased")),
 	))
 	if(!choice)
 		return
