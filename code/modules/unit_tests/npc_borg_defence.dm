@@ -374,6 +374,19 @@
 	TEST_ASSERT_EQUAL(npc_test_shots(B), 1, "the off-axis shot is taken once the line is clear")
 	cleanup()
 
+/datum/unit_test/npc_defence/holds_fire_with_mech_behind_target/start()
+	setup()
+	var/mob/living/brood = make(NPC_TEST_BROOD, 3)
+	var/obj/mecha/working/ripley/mech = make(/obj/mecha/working/ripley, 5)
+	TEST_ASSERT_EQUAL(npc_line_of_fire_clear(B.body, brood), FALSE, "a mech behind the target blocks the line of fire")
+	B.tick()
+	TEST_ASSERT_EQUAL(npc_test_shots(B), 0, "no shot with a mech behind the target")
+	made -= mech
+	qdel(mech)
+	B.tick()
+	TEST_ASSERT_EQUAL(npc_test_shots(B), 1, "shot is taken once the mech is gone")
+	cleanup()
+
 /datum/unit_test/npc_defence/objects_on_the_end_tiles_block/start()
 	setup()
 	var/mob/living/brood = make(NPC_TEST_BROOD, 4)

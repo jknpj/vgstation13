@@ -441,9 +441,12 @@ var/global/list/npc_tgui_machine_types = list(/obj/machinery/chem_dispenser, /ob
 	var/datum/tgui/ui = new(body, M)
 	ui.process_status()
 	var/interactive = (ui.status == UI_INTERACTIVE)
+	var/acted = FALSE
 	if(interactive)
-		M.ui_act(params[1], params, ui, ui.state)
+		acted = M.ui_act(params[1], params, ui, ui.state) ? TRUE : FALSE
 	qdel(ui)
+	if(acted && SStgui)
+		SStgui.update_uis(M)
 	body.unset_machine()
 	return interactive ? TRUE : api_refuse("[M]'s interface does not respond to [body]")
 

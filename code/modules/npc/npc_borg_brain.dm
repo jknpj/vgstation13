@@ -113,7 +113,7 @@
 		if(H.stat == DEAD || H.z != body.z)
 			continue
 		// A mob that can do no harm (a goldgrub: no melee damage, no ranged attack) is no reason to run.
-		if(!npc_hostile_can_hurt(H))
+		if(!(H.melee_damage_upper > 0 || H.ranged || H.projectiletype))
 			continue
 		// A retaliating animal (a goat, a bear in a pen) is no threat until this unit is its enemy.
 		if(istype(H, /mob/living/simple_animal/hostile/retaliate))
@@ -223,9 +223,6 @@
 			depth[N] = depth[T] + 1
 			queue.Add(N)
 	return null
-
-/proc/npc_hostile_can_hurt(var/mob/living/simple_animal/hostile/H)
-	return H.melee_damage_upper > 0 || H.ranged || H.projectiletype
 
 /datum/npc_borg_brain/proc/do_retreat()
 	if(!job)

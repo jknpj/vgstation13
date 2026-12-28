@@ -80,6 +80,8 @@ var/global/list/npc_threat_table = list(
 				var/mob/living/simple_animal/hostile/other = L
 				if(!istype(other) || npc_threat_class(other) != NPC_THREAT_ENGAGE)
 					return FALSE
+			else if(istype(A, /obj/mecha))
+				return FALSE
 			else if(A.density && !reached)
 				return FALSE
 		if(T == end)

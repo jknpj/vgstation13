@@ -577,7 +577,8 @@
 					if(detour_round(next_turf))
 						return FALSE
 					// A push must never put somebody into a machine that takes in whoever is pushed against it.
-					if(npc_turf_free(get_step(next_turf, get_dir(body, next_turf))))
+					var/turf/behind = get_step(next_turf, get_dir(body, next_turf))
+					if(behind && npc_turf_free(behind) && !body.area_is_forbidden(behind) && !npc_turf_moves_objects(behind) && npc_can_step(in_way, next_turf, behind, null, TRUE))
 						api_step(next_turf)
 				step_failed(next_turf)
 				return FALSE

@@ -1412,7 +1412,6 @@
 		abort_pill_batch("[buffered]u would make pills over [NPC_MED_PILL_MAX_UNITS]u")
 		return
 	if(brain.actor.api_npc_act(chem_master, list("createpill_multiple" = "[pill_count]")) != NPC_ACT_DONE)
-		pipeline_fail("ChemMaster refused createpill_multiple")
 		abort_pill_batch(brain.actor.last_error)
 		return
 	pipeline_tries = 0
