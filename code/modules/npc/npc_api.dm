@@ -575,7 +575,7 @@ var/global/list/npc_tgui_machine_types = list(/obj/machinery/chem_dispenser, /ob
 	bag.MouseDropFrom(target)
 	return TRUE
 
-/datum/npc_actor/proc/api_surgery_step(var/obj/item/tool, var/mob/living/carbon/human/patient, var/zone_name)
+/datum/npc_actor/proc/api_surgery_step(var/obj/item/tool, var/mob/living/carbon/human/patient, var/zone_name, var/allow_awake = FALSE)
 	clear_walk_error()
 	if(!api_can_act() || busy || !istype(tool) || !istype(patient) || !zone_name)
 		return FALSE
@@ -585,7 +585,7 @@ var/global/list/npc_tgui_machine_types = list(/obj/machinery/chem_dispenser, /ob
 		return api_refuse("[patient] is out of reach")
 	if(!npc_med_on_surgery_surface(patient))
 		return api_refuse("[patient] is not on an operating table or surgery roller")
-	if(!npc_med_patient_anesthetized(patient))
+	if(!allow_awake && !npc_med_patient_anesthetized(patient))
 		return api_refuse("[patient] is conscious and not anesthetized")
 	body.a_intent = I_HELP
 	if(!api_set_zone(zone_name))

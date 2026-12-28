@@ -20,6 +20,16 @@
 	category = "Console Boards"
 	build_path = /obj/item/weapon/circuitboard/operating
 
+/datum/design/npc_surgery
+	name = "Circuit Design (Surgical Order Console)"
+	desc = "Allows for the construction of circuit boards used to build a Surgical Order Console for autonomous Surgeon units."
+	id = "npc_surgery"
+	req_tech = list(Tc_PROGRAMMING = NPC_CONSOLE_TECH_PROG, Tc_BIOTECH = NPC_SURG_CONSOLE_TECH_BIO)
+	build_type = IMPRINTER
+	materials = list(MAT_GLASS = NPC_CONSOLE_BOARD_GLASS, SACID = NPC_CONSOLE_BOARD_ACID)
+	category = "Console Boards"
+	build_path = /obj/item/weapon/circuitboard/npc_surgery
+
 ///datum/design/pandemic
 //	name = "Circuit Design (PanD.E.M.I.C. 2200)"
 //	desc = "Allows for the construction of circuit boards used to build a PanD.E.M.I.C. 2200 Console."

@@ -2119,7 +2119,7 @@
 	surgery_prev_sig = npc_med_limb_surgery_sig(patient, surgery_zone)
 	surgery_step_is_clamp = istype(plan["step"], /datum/surgery_step/generic/clamp_bleeders) ? TRUE : FALSE
 	surgery_step_active = TRUE
-	if(!brain.actor.api_surgery_step(plan["tool"], patient, surgery_zone))
+	if(!brain.actor.api_surgery_step(plan["tool"], patient, plan["zone"], surgery_closing_only && O.open > 0))
 		surgery_step_active = FALSE
 		surgery_fails++
 		if(surgery_fails >= NPC_MED_SURGERY_FAIL_LIMIT)

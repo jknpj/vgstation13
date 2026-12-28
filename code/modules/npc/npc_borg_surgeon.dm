@@ -1,0 +1,691 @@
+/datum/npc_surgery_order
+	var/id = 0
+	var/mob/living/carbon/human/patient = null
+	var/op_id = null
+	var/zone = null
+	var/ordered_by = null
+	var/status = NPC_SURG_ORDER_QUEUED
+	var/status_detail = null
+	var/datum/npc_borg_brain/assigned_brain = null
+	var/created_at = 0
+	var/finished_at = 0
+	var/started_cut = FALSE
+	var/target_gender = null
+
+/datum/npc_surgery_order/Destroy()
+	patient = null
+	assigned_brain = null
+	return ..()
+
+/proc/npc_surg_operations()
+	return list(
+		NPC_SURG_OP_TRAUMA = list(
+			"name" = "Trauma Repair",
+			"desc" = "Repairs fractures, internal bleeding, damaged organs, embedded items, or brain damage.",
+			"needs_zone" = FALSE,
+			"destructive" = FALSE,
+		),
+		NPC_SURG_OP_EYES = list(
+			"name" = "Eye Surgery",
+			"desc" = "Restores damaged eyes and corrects blindness or nearsightedness.",
+			"needs_zone" = FALSE,
+			"destructive" = FALSE,
+		),
+		NPC_SURG_OP_FACE = list(
+			"name" = "Facial Reconstruction",
+			"desc" = "Repairs a disfigured face and damaged vocal cords.",
+			"needs_zone" = FALSE,
+			"destructive" = FALSE,
+		),
+		NPC_SURG_OP_REMOVE_EMBRYO = list(
+			"name" = "Remove Alien Embryo",
+			"desc" = "Opens the ribcage and extracts an alien larva from the chest.",
+			"needs_zone" = FALSE,
+			"destructive" = FALSE,
+		),
+		NPC_SURG_OP_REMOVE_IMPLANT = list(
+			"name" = "Remove Implant / Object",
+			"desc" = "Extracts an implant or hidden object from the selected limb.",
+			"needs_zone" = TRUE,
+			"destructive" = FALSE,
+		),
+		NPC_SURG_OP_PREP_STUMP = list(
+			"name" = "Prepare Amputation Stump",
+			"desc" = "Prepares a missing limb stump so a prosthetic or replacement limb can be attached.",
+			"needs_zone" = TRUE,
+			"destructive" = FALSE,
+		),
+		NPC_SURG_OP_AMPUTATE = list(
+			"name" = "Amputate Limb",
+			"desc" = "Severs the selected arm, hand, leg, or foot.",
+			"needs_zone" = TRUE,
+			"destructive" = TRUE,
+		),
+		NPC_SURG_OP_GENDER = list(
+			"name" = "Gender Reassignment",
+			"desc" = "Performs groin reshaping surgery.",
+			"needs_zone" = FALSE,
+			"destructive" = FALSE,
+		),
+	)
+
+/proc/npc_surg_order_zone(var/op_id, var/zone)
+	switch(op_id)
+		if(NPC_SURG_OP_EYES)
+			return NPC_SURG_ZONE_EYES
+		if(NPC_SURG_OP_FACE)
+			return NPC_SURG_ZONE_MOUTH
+		if(NPC_SURG_OP_REMOVE_EMBRYO)
+			return LIMB_CHEST
+		if(NPC_SURG_OP_GENDER)
+			return LIMB_GROIN
+	return zone
+
+/proc/npc_surg_validate_order(var/mob/living/carbon/human/H, var/op_id, var/zone = null)
+	if(!istype(H) || H.gcDestroyed)
+		return "patient is gone"
+	if(H.stat == DEAD)
+		return "patient is dead"
+	if(npc_med_is_forbidden_atom(H))
+		return "patient is in a restricted area"
+	if(!npc_med_is_medbay_area(get_area(H)))
+		return "patient must be inside Medbay"
+	var/list/ops = npc_surg_operations()
+	if(!(op_id in ops))
+		return "unknown operation"
+	var/resolved_zone = npc_surg_order_zone(op_id, zone)
+	switch(op_id)
+		if(NPC_SURG_OP_TRAUMA)
+			if(resolved_zone)
+				var/datum/organ/external/TO = H.get_organ(resolved_zone)
+				if(!TO || (TO.status & (ORGAN_ROBOT | ORGAN_PEG | ORGAN_DESTROYED)))
+					return "invalid limb for trauma repair"
+			return null
+		if(NPC_SURG_OP_EYES)
+			if(!H.internal_organs_by_name || !H.internal_organs_by_name["eyes"])
+				return "patient has no eyes"
+			return null
+		if(NPC_SURG_OP_FACE)
+			if(!H.get_organ(LIMB_HEAD))
+				return "patient has no head"
+			return null
+		if(NPC_SURG_OP_REMOVE_EMBRYO)
+			if(!(locate(/obj/item/alien_embryo) in H))
+				return "no alien embryo detected"
+			return null
+		if(NPC_SURG_OP_REMOVE_IMPLANT)
+			if(!resolved_zone)
+				return "select a limb"
+			var/datum/organ/external/IO = H.get_organ(resolved_zone)
+			if(!IO || (IO.status & ORGAN_DESTROYED))
+				return "invalid limb"
+			if(!length(IO.implants) && !IO.hidden)
+				return "no implant or embedded object in that limb"
+			var/datum/organ/internal/brain/sponge = H.internal_organs_by_name ? H.internal_organs_by_name["brain"] : null
+			// `cavity/implant_removal` refuses while brain damage is present (`implant.dm:185`).
+			if(sponge && sponge.damage > 0)
+				return "repair brain damage first before removing implants"
+			return null
+		if(NPC_SURG_OP_PREP_STUMP)
+			if(!resolved_zone)
+				return "select a missing limb"
+			var/datum/organ/external/SO = H.get_organ(resolved_zone)
+			if(!SO || SO.name == LIMB_HEAD)
+				return "cannot prepare that stump"
+			if(!(SO.status & ORGAN_DESTROYED))
+				return "limb is not missing"
+			if(SO.status & ORGAN_ATTACHABLE)
+				return "stump is already prepared"
+			if(SO.parent && (SO.parent.status & ORGAN_DESTROYED))
+				return "prepare the parent limb first"
+			return null
+		if(NPC_SURG_OP_AMPUTATE)
+			if(!resolved_zone || (resolved_zone in list(LIMB_HEAD, LIMB_CHEST, LIMB_GROIN)))
+				return "cannot amputate head, chest, or groin"
+			var/datum/organ/external/AO = H.get_organ(resolved_zone)
+			if(!AO || (AO.status & ORGAN_DESTROYED))
+				return "limb is already missing"
+			return null
+		if(NPC_SURG_OP_GENDER)
+			if(H.species && (H.species.anatomy_flags & NO_SKIN))
+				return "patient cannot undergo gender reassignment"
+			if(!H.get_organ(LIMB_GROIN))
+				return "patient has no groin"
+			return null
+	return "unsupported operation"
+
+/proc/npc_surg_order_open(var/mob/living/carbon/human/H, var/op_id, var/zone = null)
+	if(!istype(H) || H.gcDestroyed || H.stat == DEAD)
+		return FALSE
+	if(op_id == NPC_SURG_OP_EYES && H.op_stage && H.op_stage.eyes > 0)
+		return TRUE
+	if(op_id == NPC_SURG_OP_FACE && H.op_stage && H.op_stage.face > 0)
+		return TRUE
+	var/resolved_zone = npc_surg_order_zone(op_id, zone)
+	var/datum/organ/external/O = resolved_zone ? H.get_organ(resolved_zone) : null
+	if(!O)
+		return FALSE
+	if(op_id == NPC_SURG_OP_PREP_STUMP)
+		return ((O.status & ORGAN_DESTROYED) && !(O.status & ORGAN_ATTACHABLE) && (O.open > 0 || (O.status & ORGAN_CUT_AWAY))) ? TRUE : FALSE
+	return (O.open > 0) ? TRUE : FALSE
+
+/proc/npc_surg_plan_order_step(var/mob/living/silicon/robot/U, var/mob/living/carbon/human/H, var/datum/npc_surgery_order/order, var/closing_only = FALSE)
+	if(!istype(U) || !istype(H) || !order)
+		return null
+	var/resolved_zone = npc_surg_order_zone(order.op_id, order.zone)
+	var/list/open_types = list(
+		/datum/surgery_step/generic/incision_manager,
+		/datum/surgery_step/generic/cut_with_laser,
+		/datum/surgery_step/generic/cut_open,
+		/datum/surgery_step/generic/retract_skin,
+		/datum/surgery_step/open_encased/saw,
+		/datum/surgery_step/open_encased/retract,
+	)
+	var/list/close_types = list(
+		/datum/surgery_step/open_encased/close,
+		/datum/surgery_step/open_encased/mend,
+		/datum/surgery_step/generic/cauterize,
+	)
+	switch(order.op_id)
+		if(NPC_SURG_OP_TRAUMA)
+			var/target_zone = resolved_zone
+			if(!target_zone)
+				var/datum/organ/external/TL = npc_med_find_surgery_limb(H)
+				target_zone = TL ? TL.name : null
+			return target_zone ? npc_med_plan_surgery_step(U, H, target_zone, closing_only) : null
+		if(NPC_SURG_OP_REMOVE_EMBRYO)
+			return npc_med_plan_surgery_step(U, H, LIMB_CHEST, closing_only)
+		if(NPC_SURG_OP_EYES)
+			// `eye/cauterize` only runs at stage 3 (`eye.dm:148`), so closing advances stages 1-2 first.
+			if(H.op_stage.eyes == NPC_SURG_STAGE_EYES_DONE)
+				return _npc_med_pick_step_in_types(U, H, NPC_SURG_ZONE_EYES, list(/datum/surgery_step/eye/cauterize))
+			if(H.op_stage.eyes == 2)
+				return _npc_med_pick_step_in_types(U, H, NPC_SURG_ZONE_EYES, list(/datum/surgery_step/eye/mend_eyes))
+			if(H.op_stage.eyes == 1)
+				return _npc_med_pick_step_in_types(U, H, NPC_SURG_ZONE_EYES, list(/datum/surgery_step/eye/lift_eyes))
+			if(!closing_only && !order.started_cut)
+				return _npc_med_pick_step_in_types(U, H, NPC_SURG_ZONE_EYES, list(/datum/surgery_step/eye/cut_open))
+			return null
+		if(NPC_SURG_OP_FACE)
+			if(closing_only)
+				return H.op_stage.face > 0 ? _npc_med_pick_step_in_types(U, H, NPC_SURG_ZONE_MOUTH, list(/datum/surgery_step/face/cauterize)) : null
+			if(H.op_stage.face == NPC_SURG_STAGE_FACE_DONE)
+				return _npc_med_pick_step_in_types(U, H, NPC_SURG_ZONE_MOUTH, list(/datum/surgery_step/face/cauterize))
+			if(H.op_stage.face == 2)
+				return _npc_med_pick_step_in_types(U, H, NPC_SURG_ZONE_MOUTH, list(/datum/surgery_step/face/fix_face))
+			if(H.op_stage.face == 1)
+				return _npc_med_pick_step_in_types(U, H, NPC_SURG_ZONE_MOUTH, list(/datum/surgery_step/face/mend_vocal))
+			if(!order.started_cut)
+				return _npc_med_pick_step_in_types(U, H, NPC_SURG_ZONE_MOUTH, list(/datum/surgery_step/generic/cut_face))
+			return null
+		if(NPC_SURG_OP_REMOVE_IMPLANT)
+			var/datum/organ/external/IO = resolved_zone ? H.get_organ(resolved_zone) : null
+			if(!IO || (IO.status & ORGAN_DESTROYED))
+				return null
+			var/need_open = IO.encased ? NPC_MED_SURGERY_OPEN_ENCASED : NPC_MED_SURGERY_OPEN_RETRACTED
+			if(!closing_only && (length(IO.implants) || IO.hidden))
+				if(IO.open >= need_open && !(IO.status & ORGAN_BLEEDING))
+					var/list/rem = _npc_med_pick_step_in_types(U, H, resolved_zone, list(/datum/surgery_step/cavity/implant_removal))
+					if(rem)
+						return rem
+				if(IO.open > 0 && (IO.status & ORGAN_BLEEDING))
+					var/list/clamp = _npc_med_pick_step_in_types(U, H, resolved_zone, list(/datum/surgery_step/generic/clamp_bleeders))
+					if(clamp)
+						return clamp
+				if(IO.open < need_open)
+					return _npc_med_pick_step_in_types(U, H, resolved_zone, open_types)
+			if(IO.open > 0)
+				return _npc_med_pick_step_in_types(U, H, resolved_zone, close_types)
+			return null
+		if(NPC_SURG_OP_PREP_STUMP)
+			var/datum/organ/external/SO = resolved_zone ? H.get_organ(resolved_zone) : null
+			if(!SO || !(SO.status & ORGAN_DESTROYED) || (SO.status & ORGAN_ATTACHABLE))
+				return null
+			if(SO.open == NPC_MED_SURGERY_OPEN_ENCASED)
+				return _npc_med_pick_step_in_types(U, H, resolved_zone, list(/datum/surgery_step/limb/prepare))
+			if(SO.status & ORGAN_CUT_AWAY)
+				return _npc_med_pick_step_in_types(U, H, resolved_zone, list(/datum/surgery_step/limb/mend))
+			if(!closing_only)
+				return _npc_med_pick_step_in_types(U, H, resolved_zone, list(/datum/surgery_step/limb/cut))
+			return null
+		if(NPC_SURG_OP_AMPUTATE)
+			if(closing_only)
+				return null
+			var/datum/organ/external/AO = resolved_zone ? H.get_organ(resolved_zone) : null
+			if(!AO || (AO.status & ORGAN_DESTROYED))
+				return null
+			return _npc_med_pick_step_in_types(U, H, resolved_zone, list(/datum/surgery_step/generic/cut_limb))
+		if(NPC_SURG_OP_GENDER)
+			var/datum/organ/external/GO = H.get_organ(LIMB_GROIN)
+			if(!GO || (GO.status & ORGAN_DESTROYED))
+				return null
+			if(!closing_only && order.target_gender && H.gender != order.target_gender)
+				if(H.op_stage.genitals == NPC_SURG_STAGE_GENITALS_READY)
+					var/list/resh = _npc_med_pick_step_in_types(U, H, LIMB_GROIN, list(/datum/surgery_step/reshape_genitals))
+					if(resh)
+						return resh
+				if(GO.open >= NPC_MED_SURGERY_OPEN_RETRACTED && !H.op_stage.genitals)
+					var/list/prep = _npc_med_pick_step_in_types(U, H, LIMB_GROIN, list(/datum/surgery_step/prepare_genitals))
+					if(prep)
+						return prep
+				if(GO.open > 0 && (GO.status & ORGAN_BLEEDING))
+					var/list/clamp = _npc_med_pick_step_in_types(U, H, LIMB_GROIN, list(/datum/surgery_step/generic/clamp_bleeders))
+					if(clamp)
+						return clamp
+				if(GO.open < NPC_MED_SURGERY_OPEN_RETRACTED)
+					return _npc_med_pick_step_in_types(U, H, LIMB_GROIN, open_types)
+			if(GO.open > 0)
+				return _npc_med_pick_step_in_types(U, H, LIMB_GROIN, list(/datum/surgery_step/generic/cauterize))
+			return null
+	return null
+
+/datum/npc_borg_job/surgeon
+	job_id = "surgeon"
+	job_name = "Surgeon"
+	job_desc = "Operates on anesthetized patients in Medbay according to the Surgical Order Console, and handles trauma surgery when idle (strictly excluding Virology)."
+	required_module_name = MEDICAL_MODULE
+
+	var/turf/home_turf = null
+	var/atom/optable = null
+	var/datum/npc_surgery_order/active_order = null
+	var/mob/living/carbon/human/patient = null
+	var/state = SURG_STATE_RESOLVE
+	var/resolved = FALSE
+	var/next_resolve_time = 0
+	var/next_patient_scan = 0
+	var/steps_done = 0
+	var/fails = 0
+	var/closing_only = FALSE
+	var/step_is_clamp = FALSE
+	var/prev_sig = null
+	var/retry_time = 0
+	var/list/warned = list()
+	var/return_route_len = 0
+	var/return_route_time = 0
+	var/obj/machinery/recharge_station/npc_dock/return_route_dock = null
+
+/datum/npc_borg_job/surgeon/Destroy()
+	if(body && !body.gcDestroyed && patient && body.pulling == patient)
+		body.stop_pulling()
+	release_order()
+	if(body && !body.gcDestroyed)
+		body.forbidden_areas = null
+	home_turf = null
+	optable = null
+	warned = null
+	return_route_dock = null
+	return ..()
+
+/datum/npc_borg_job/surgeon/trace_job()
+	return job_id
+
+/datum/npc_borg_job/surgeon/trace_phase()
+	return state
+
+/datum/npc_borg_job/surgeon/station_job_type()
+	return /datum/job/doctor
+
+/datum/npc_borg_job/surgeon/on_deployed()
+	if(!body || body.gcDestroyed)
+		return
+	body.forbidden_areas = npc_med_forbidden_areas()
+	body.a_intent = I_HELP
+	if(brain && brain.actor)
+		brain.actor.api_set_zone(LIMB_CHEST)
+
+/datum/npc_borg_job/surgeon/proc/warn_once(var/key, var/message)
+	if(warned[key])
+		return
+	warned[key] = TRUE
+	message_admins("[NPC_TRACE_PREFIX] unit [body ? body.name : "?"] [message]")
+
+/datum/npc_borg_job/surgeon/deploy_check(var/turf/T)
+	if(!T)
+		return "no spawn turf"
+	if(!npc_med_find_home_turf(T.z))
+		return "no non-virology medbay floor on z[T.z]"
+	if(!npc_med_find_optable(T.z))
+		return "no operating table or surgery roller on z[T.z]"
+	return null
+
+/datum/npc_borg_job/surgeon/proc/resolve()
+	var/z = body ? body.z : 0
+	if(!z)
+		return FALSE
+	if(resolved && home_turf && !home_turf.gcDestroyed && optable && !optable.gcDestroyed)
+		next_resolve_time = world.time + NPC_MED_RESOLVE_RETRY
+		return TRUE
+	if(resolved && world.time < next_resolve_time)
+		return FALSE
+	resolved = TRUE
+	next_resolve_time = world.time + NPC_MED_RESOLVE_RETRY
+	body.forbidden_areas = npc_med_forbidden_areas()
+	home_turf = npc_med_find_home_turf(z)
+	optable = npc_med_find_optable(z, get_turf(body), brain, patient)
+	return (home_turf && optable) ? TRUE : FALSE
+
+/datum/npc_borg_job/surgeon/proc/is_patient_open()
+	if(!active_order || !patient || patient.gcDestroyed)
+		return FALSE
+	return npc_surg_order_open(patient, active_order.op_id, active_order.zone)
+
+/datum/npc_borg_job/surgeon/proc/release_order(var/new_status = null, var/detail = null)
+	if(body && !body.gcDestroyed && patient && body.pulling == patient && brain && brain.actor)
+		brain.actor.api_release()
+	if(patient)
+		npc_release_box(patient, brain)
+	if(active_order)
+		if(active_order.id > 0)
+			if(new_status)
+				active_order.status = new_status
+				active_order.status_detail = detail
+				if(new_status in list(NPC_SURG_ORDER_DONE, NPC_SURG_ORDER_FAILED, NPC_SURG_ORDER_CANCELED))
+					active_order.finished_at = world.time
+			else if(active_order.status == NPC_SURG_ORDER_ACTIVE)
+				active_order.status = NPC_SURG_ORDER_QUEUED
+				active_order.status_detail = null
+			active_order.assigned_brain = null
+		else
+			qdel(active_order)
+	active_order = null
+	patient = null
+	steps_done = 0
+	fails = 0
+	closing_only = FALSE
+	step_is_clamp = FALSE
+	prev_sig = null
+	retry_time = 0
+
+/datum/npc_borg_job/surgeon/proc/claim_order(var/datum/npc_surgery_order/order)
+	active_order = order
+	patient = order.patient
+	order.assigned_brain = brain
+	order.status = NPC_SURG_ORDER_ACTIVE
+	order.status_detail = null
+	if(order.op_id == NPC_SURG_OP_GENDER && !order.target_gender && patient)
+		order.target_gender = (patient.gender == FEMALE) ? MALE : FEMALE
+	steps_done = 0
+	fails = 0
+	closing_only = FALSE
+	step_is_clamp = FALSE
+	prev_sig = null
+	retry_time = 0
+	npc_claim_box(patient, brain)
+
+/datum/npc_borg_job/surgeon/proc/hold_open_patient(var/reason)
+	warn_once("surg_open_[ref(patient)]", "CANNOT CLOSE the open incision on [patient ? patient.name : "its patient"] ([reason]); staying with the patient. A surgeon is needed.")
+	retry_time = world.time + NPC_MED_SURGERY_RETRY
+
+/datum/npc_borg_job/surgeon/proc/pick_queued_order()
+	if(!SSnpc_units || !SSnpc_units.dispatcher || !body)
+		return null
+	var/list/orders = SSnpc_units.dispatcher.surgery_orders
+	for(var/i = length(orders) to 1 step -1)
+		var/datum/npc_surgery_order/O = orders[i]
+		if(!O || O.gcDestroyed)
+			orders.Cut(i, i + 1)
+			continue
+		if((O.status in list(NPC_SURG_ORDER_QUEUED, NPC_SURG_ORDER_WAITING)) && (!O.patient || O.patient.gcDestroyed || O.patient.stat == DEAD || npc_med_is_forbidden_atom(O.patient)))
+			O.status = NPC_SURG_ORDER_FAILED
+			O.status_detail = "patient unavailable"
+			O.finished_at = world.time
+	for(var/datum/npc_surgery_order/O in orders)
+		if(!(O.status in list(NPC_SURG_ORDER_QUEUED, NPC_SURG_ORDER_WAITING)))
+			continue
+		if(O.assigned_brain && O.assigned_brain != brain)
+			continue
+		var/mob/living/carbon/human/H = O.patient
+		if(!H || H.z != body.z || !npc_med_is_medbay_area(get_area(H)))
+			continue
+		if(npc_box_taken(H, brain))
+			continue
+		var/is_open = npc_surg_order_open(H, O.op_id, O.zone)
+		if(!is_open && !npc_med_patient_anesthetized(H))
+			O.status = NPC_SURG_ORDER_WAITING
+			O.status_detail = "waiting for anaesthesia"
+			continue
+		var/err = npc_surg_validate_order(H, O.op_id, O.zone)
+		if(err && !is_open)
+			O.status = NPC_SURG_ORDER_FAILED
+			O.status_detail = err
+			O.finished_at = world.time
+			continue
+		return O
+	return null
+
+/datum/npc_borg_job/surgeon/proc/pick_trauma_order()
+	var/mob/living/carbon/human/best = null
+	var/best_on_table = FALSE
+	var/best_prio = 0
+	for(var/mob/living/carbon/human/H in living_mob_list)
+		if(H.gcDestroyed || H.z != body.z || H.stat == DEAD)
+			continue
+		if(!npc_med_is_medbay_area(get_area(H)) || npc_med_is_forbidden_atom(H))
+			continue
+		if(npc_box_taken(H, brain))
+			continue
+		if(brain && brain.memory && brain.memory.is_blacklisted(H))
+			continue
+		var/datum/organ/external/limb = npc_med_find_surgery_limb(H)
+		if(!limb)
+			continue
+		if(limb.open <= 0 && !npc_med_patient_anesthetized(H))
+			continue
+		var/on_table = npc_med_on_surgery_surface(H)
+		var/prio = (limb.open > 0) ? NPC_MED_SURGERY_PRIO_OPEN : NPC_MED_SURGERY_PRIO_OTHER
+		if(!best || (on_table && !best_on_table) || (on_table == best_on_table && prio > best_prio))
+			best = H
+			best_on_table = on_table
+			best_prio = prio
+	if(!best)
+		return null
+	var/datum/organ/external/target_limb = npc_med_find_surgery_limb(best)
+	var/datum/npc_surgery_order/O = new()
+	O.patient = best
+	O.op_id = NPC_SURG_OP_TRAUMA
+	O.zone = target_limb ? target_limb.name : null
+	O.ordered_by = "autonomous triage"
+	O.created_at = world.time
+	return O
+
+/datum/npc_borg_job/surgeon/work()
+	if(stopped() || !brain.actor)
+		return
+	if(body.forbidden_areas != npc_med_forbidden_areas() && !length(body.forbidden_areas))
+		body.forbidden_areas = npc_med_forbidden_areas()
+	switch(state)
+		if(SURG_STATE_RESOLVE)
+			st_resolve()
+		if(SURG_STATE_IDLE)
+			st_idle()
+		if(SURG_STATE_SETUP)
+			st_setup()
+		if(SURG_STATE_STEP)
+			st_step()
+
+/datum/npc_borg_job/surgeon/proc/st_resolve()
+	resolve()
+	state = SURG_STATE_IDLE
+
+/datum/npc_borg_job/surgeon/proc/st_idle()
+	if(!resolved)
+		resolve()
+	var/datum/npc_surgery_order/queued = pick_queued_order()
+	if(queued)
+		claim_order(queued)
+		state = SURG_STATE_SETUP
+		return
+	if(world.time < next_patient_scan)
+		return
+	next_patient_scan = world.time + NPC_MED_SCAN_INTERVAL
+	var/datum/npc_surgery_order/trauma = pick_trauma_order()
+	if(trauma)
+		claim_order(trauma)
+		state = SURG_STATE_SETUP
+
+/datum/npc_borg_job/surgeon/proc/st_setup()
+	if(!active_order || !patient || patient.gcDestroyed || patient.stat == DEAD || npc_med_is_forbidden_atom(patient))
+		release_order(NPC_SURG_ORDER_FAILED, "patient unavailable")
+		state = SURG_STATE_IDLE
+		return
+	var/is_open = is_patient_open()
+	if(active_order.status == NPC_SURG_ORDER_CANCELED)
+		if(!is_open)
+			release_order(NPC_SURG_ORDER_CANCELED, active_order.status_detail)
+			state = SURG_STATE_IDLE
+			return
+		closing_only = TRUE
+	if(world.time < retry_time)
+		return
+	var/done_zone = npc_surg_order_zone(active_order.op_id, active_order.zone)
+	var/datum/organ/external/done_organ = done_zone ? patient.get_organ(done_zone) : null
+	var/is_done = FALSE
+	switch(active_order.op_id)
+		if(NPC_SURG_OP_TRAUMA)
+			is_done = done_organ ? (!npc_med_limb_needs_surgery(patient, done_organ) && done_organ.open <= 0) : !npc_med_find_surgery_limb(patient)
+		if(NPC_SURG_OP_EYES)
+			is_done = active_order.started_cut && patient.op_stage.eyes == 0
+		if(NPC_SURG_OP_FACE)
+			is_done = active_order.started_cut && patient.op_stage.face == 0
+		if(NPC_SURG_OP_REMOVE_EMBRYO)
+			is_done = !(locate(/obj/item/alien_embryo) in patient) && (!done_organ || done_organ.open <= 0)
+		if(NPC_SURG_OP_REMOVE_IMPLANT)
+			is_done = done_organ && !length(done_organ.implants) && !done_organ.hidden && done_organ.open <= 0
+		if(NPC_SURG_OP_PREP_STUMP)
+			is_done = done_organ && (done_organ.status & ORGAN_ATTACHABLE) && done_organ.open <= 0
+		if(NPC_SURG_OP_AMPUTATE)
+			is_done = done_organ && (done_organ.status & ORGAN_DESTROYED)
+		if(NPC_SURG_OP_GENDER)
+			is_done = active_order.target_gender && patient.gender == active_order.target_gender && !patient.op_stage.genitals && (!done_organ || done_organ.open <= 0)
+	if(is_done)
+		release_order(NPC_SURG_ORDER_DONE, "completed")
+		state = SURG_STATE_IDLE
+		return
+	if(!npc_med_patient_anesthetized(patient))
+		if(!is_open)
+			warn_once("surg_awake_[ref(patient)]", "[patient.name] is conscious; waiting for anaesthesia before operating.")
+			release_order(NPC_SURG_ORDER_WAITING, "waiting for anaesthesia")
+			state = SURG_STATE_IDLE
+			return
+		warn_once("surg_woke_[ref(patient)]", "[patient.name] woke with an open incision; closing it without anaesthesia.")
+		closing_only = TRUE
+	if(!optable || optable.gcDestroyed)
+		optable = npc_med_find_optable(body.z, get_turf(body), brain, patient)
+	if(!optable || optable.gcDestroyed)
+		if(is_open)
+			hold_open_patient("no operating table")
+			return
+		release_order(NPC_SURG_ORDER_FAILED, "no operating table available")
+		state = SURG_STATE_IDLE
+		return
+	if(!npc_med_on_surgery_surface(patient))
+		if(!npc_med_patient_can_be_moved(patient))
+			if(is_open)
+				hold_open_patient("patient left the table")
+				return
+			release_order(NPC_SURG_ORDER_WAITING, "waiting for patient on table")
+			state = SURG_STATE_IDLE
+			return
+		if(!body.Adjacent(patient))
+			if(body.pulling == patient)
+				brain.actor.api_release()
+			brain.actor.api_walk_beside(patient, NPC_ROUTE_WALK)
+			return
+		if(!body.Adjacent(optable))
+			if(body.pulling != patient && !brain.actor.api_pull(patient))
+				if(is_open)
+					hold_open_patient("could not pull patient to table")
+					return
+				release_order(NPC_SURG_ORDER_FAILED, "could not pull patient to table")
+				state = SURG_STATE_IDLE
+				return
+			brain.actor.api_walk_beside(optable, NPC_ROUTE_WALK)
+			return
+		brain.actor.api_drag_into(optable, patient)
+		return
+	if(!npc_in_reach(body, patient))
+		brain.actor.api_walk_beside(patient, NPC_ROUTE_WALK)
+		return
+	if(steps_done >= NPC_MED_SURGERY_MAX_STEPS || fails >= NPC_MED_SURGERY_FAIL_LIMIT)
+		closing_only = TRUE
+		if(!is_open)
+			release_order(NPC_SURG_ORDER_FAILED, "surgery safety cap reached")
+			state = SURG_STATE_IDLE
+			return
+	var/list/plan = npc_surg_plan_order_step(body, patient, active_order, closing_only)
+	if(!plan)
+		if(is_open && !closing_only)
+			closing_only = TRUE
+			plan = npc_surg_plan_order_step(body, patient, active_order, TRUE)
+		if(!plan)
+			if(is_open)
+				hold_open_patient("no closing step available")
+				return
+			release_order(NPC_SURG_ORDER_DONE, "completed")
+			state = SURG_STATE_IDLE
+			return
+	if(is_open && fails >= NPC_MED_SURGERY_FAIL_LIMIT)
+		hold_open_patient("closing the wound keeps failing")
+	var/plan_zone = plan["zone"]
+	prev_sig = npc_med_limb_surgery_sig(patient, plan_zone)
+	step_is_clamp = istype(plan["step"], /datum/surgery_step/generic/clamp_bleeders) ? TRUE : FALSE
+	if(!brain.actor.api_surgery_step(plan["tool"], patient, plan_zone, closing_only && is_open))
+		fails++
+		if(fails >= NPC_MED_SURGERY_FAIL_LIMIT)
+			closing_only = TRUE
+		return
+	state = SURG_STATE_STEP
+
+/datum/npc_borg_job/surgeon/proc/st_step()
+	if(brain.actor.busy)
+		return
+	if(!active_order || !patient || patient.gcDestroyed)
+		release_order(NPC_SURG_ORDER_FAILED, "patient lost during operation")
+		state = SURG_STATE_IDLE
+		return
+	var/zone = npc_surg_order_zone(active_order.op_id, active_order.zone)
+	if(active_order.op_id == NPC_SURG_OP_EYES && patient.op_stage.eyes > 0)
+		active_order.started_cut = TRUE
+	else if(active_order.op_id == NPC_SURG_OP_FACE && patient.op_stage.face > 0)
+		active_order.started_cut = TRUE
+	var/cur_sig = zone ? npc_med_limb_surgery_sig(patient, zone) : ""
+	var/progressed = (cur_sig != prev_sig) ? TRUE : FALSE
+	if(!progressed && step_is_clamp && zone && !npc_med_limb_is_bleeding(patient, zone))
+		progressed = TRUE
+	if(progressed)
+		steps_done++
+	else
+		fails++
+		if(fails >= NPC_MED_SURGERY_FAIL_LIMIT)
+			warn_once("surg_fail_[ref(patient)]", "surgery on [patient.name] hit failure limit ([fails]); switching to close.")
+			closing_only = TRUE
+	state = SURG_STATE_SETUP
+
+/datum/npc_borg_job/surgeon/at_recharge_area()
+	return body && home_z() && body.z == home_z()
+
+/datum/npc_borg_job/surgeon/home_z()
+	if(body && body.npc_dock && !body.npc_dock.gcDestroyed)
+		return body.npc_dock.z
+	return body ? body.z : 0
+
+/datum/npc_borg_job/surgeon/retreat_turf()
+	return home_turf
+
+/datum/npc_borg_job/surgeon/return_time_ds()
+	if(!body || !body.npc_dock)
+		return 0
+	if(body.z == body.npc_dock.z)
+		var/obj/machinery/recharge_station/npc_dock/dock = body.npc_dock
+		if(return_route_dock != dock || world.time >= return_route_time + NPC_RETURN_ROUTE_REFRESH)
+			return_route_dock = dock
+			return_route_time = world.time
+			var/turf/stand = npc_standable_near(get_turf(dock))
+			var/list/route = (stand && isturf(body.loc)) ? npc_find_path(body, stand, NPC_PATH_NODE_LIMIT, body) : null
+			return_route_len = length(route)
+		var/tiles = return_route_len ? return_route_len : get_dist(body, dock) * NPC_DIG_DETOUR_FACTOR
+		return tiles * NPC_RETURN_DS_PER_TILE
+	return 0
+
+/datum/npc_borg_job/surgeon/defers_recharge()
+	return is_patient_open()

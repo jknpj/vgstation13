@@ -812,6 +812,8 @@ var/global/list/npc_med_reactions_by_result = null
 		return FALSE
 	if(O.open > 0 || O.stage > 0 || (O.status & ORGAN_BROKEN))
 		return TRUE
+	if(O.name == LIMB_CHEST && (locate(/obj/item/alien_embryo) in H))
+		return TRUE
 	if(npc_med_limb_has_damaged_organ(O) || npc_med_limb_has_internal_bleed(O) || npc_med_limb_has_embedded(O))
 		return TRUE
 	return FALSE
@@ -852,7 +854,10 @@ var/global/list/npc_med_reactions_by_result = null
 	var/emb = length(O.implants)
 	if(O.hidden)
 		emb++
-	return "[O.open]|[O.stage]|[!!(O.status & ORGAN_BROKEN)]|[has_int_dmg]|[int_wounds]|[emb]|[O.cavity]"
+	var/has_embryo = (O.name == LIMB_CHEST && (locate(/obj/item/alien_embryo) in H)) ? TRUE : FALSE
+	var/datum/organ/internal/brain/sponge = H.internal_organs_by_name["brain"]
+	var/brain_dmg = sponge ? sponge.damage : 0
+	return "[O.open]|[O.stage]|[!!(O.status & ORGAN_BROKEN)]|[!!(O.status & (ORGAN_CUT_AWAY|ORGAN_ATTACHABLE|ORGAN_DESTROYED))]|[has_int_dmg]|[int_wounds]|[emb]|[O.cavity]|[has_embryo]|[brain_dmg]|[H.gender]|[H.op_stage.eyes]|[H.op_stage.face]|[H.op_stage.genitals]"
 
 /proc/npc_med_limb_is_bleeding(var/mob/living/carbon/human/H, var/zone_name)
 	if(!istype(H) || !zone_name)
@@ -913,12 +918,16 @@ var/global/list/npc_med_reactions_by_result = null
 	var/has_organ_dmg = npc_med_limb_has_damaged_organ(O)
 	var/has_embedded = npc_med_limb_has_embedded(O)
 	var/has_bleed = npc_med_limb_has_internal_bleed(O)
-	var/need_deep = (!closing_only && (has_organ_dmg || has_embedded)) ? TRUE : FALSE
+	var/has_embryo = (O.name == LIMB_CHEST && (locate(/obj/item/alien_embryo) in H)) ? TRUE : FALSE
+	var/need_deep = (!closing_only && (has_organ_dmg || has_embedded || has_embryo)) ? TRUE : FALSE
 	var/need_mid = (!closing_only && (need_deep || has_bleed || (O.status & ORGAN_BROKEN) || O.stage > 0 || O.cavity)) ? TRUE : FALSE
 	var/need_open = need_deep ? (O.encased ? NPC_MED_SURGERY_OPEN_ENCASED : NPC_MED_SURGERY_OPEN_RETRACTED) : (need_mid ? NPC_MED_SURGERY_OPEN_RETRACTED : 0)
 
 	if(need_mid)
 		var/list/repair_types = list(
+			/datum/surgery_step/brain/hematoma,
+			/datum/surgery_step/brain/bone_chips,
+			/datum/surgery_step/internal/remove_embryo,
 			/datum/surgery_step/internal/fix_organ,
 			/datum/surgery_step/fix_vein,
 			/datum/surgery_step/glue_bone,

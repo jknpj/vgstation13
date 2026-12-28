@@ -1,0 +1,426 @@
+#define NPC_TEST_SURG_CLEAR 5
+#define NPC_TEST_SURG_MAX_STEPS 60
+#define NPC_TEST_SURG_OP_OFFSET 1
+
+/proc/npc_test_surgeon(var/turf/T, var/initial_state = SURG_STATE_IDLE)
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.pick_module(MEDICAL_MODULE)
+	var/datum/npc_borg_brain/B = new(U, /datum/npc_borg_job/surgeon)
+	U.npc_brain = B
+	B.actor.sync_dig = TRUE
+	B.actor.api_set_zone(LIMB_CHEST)
+	var/datum/npc_borg_job/surgeon/S = B.job
+	S.on_deployed()
+	S.home_turf = T
+	S.resolved = TRUE
+	S.next_resolve_time = world.time + NPC_MED_RESOLVE_RETRY
+	S.state = initial_state
+	return S
+
+/proc/npc_test_surg_table(var/turf/T, var/datum/npc_borg_job/surgeon/S)
+	var/obj/machinery/optable/OT = new(locate(T.x + NPC_TEST_SURG_OP_OFFSET, T.y, T.z))
+	OT.stat = 0
+	S.optable = OT
+	return OT
+
+/proc/npc_test_surg_queue(var/obj/machinery/computer/npc_surgery/C, var/mob/user, var/mob/living/carbon/human/H, var/op_id, var/zone = null)
+	var/datum/tgui/ui = new(user, C, "NpcSurgeryConsole", C.name)
+	ui.status = UI_INTERACTIVE
+	var/result = C.perform_action(user, "queue_order", list("patient_ref" = ref(H), "op_id" = op_id, "zone" = zone))
+	qdel(ui)
+	return result
+
+/proc/npc_test_surg_run(var/datum/npc_borg_job/surgeon/S, var/datum/npc_surgery_order/order, var/steps = NPC_TEST_SURG_MAX_STEPS)
+	for(var/i = 1 to steps)
+		S.next_patient_scan = 0
+		S.retry_time = 0
+		S.body.attack_delayer.next_allowed = 0
+		S.work()
+		if(order && (order.status in list(NPC_SURG_ORDER_DONE, NPC_SURG_ORDER_FAILED, NPC_SURG_ORDER_CANCELED)))
+			break
+
+/datum/unit_test/npc_surg_console_access_and_validation/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.surgery_orders = list()
+
+	var/obj/machinery/computer/npc_surgery/C = new(T)
+	C.stat = 0
+	var/mob/living/carbon/human/outsider = npc_test_console_user(locate(T.x - 1, T.y, T.z), list())
+	var/mob/living/carbon/human/surgeon_user = npc_test_console_user(locate(T.x - 1, T.y + 1, T.z), list(access_surgery))
+	var/mob/living/carbon/human/cmo_user = npc_test_console_user(locate(T.x - 1, T.y - 1, T.z), list(access_cmo))
+	var/mob/living/carbon/human/patient = new(locate(T.x + 1, T.y, T.z))
+	var/obj/item/device/multitool/tool = new(T)
+
+	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, outsider, patient, NPC_SURG_OP_EYES), FALSE, "outsider cannot queue surgery")
+	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, surgeon_user, patient, NPC_SURG_OP_EYES), TRUE, "surgery access can queue eye surgery")
+	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, surgeon_user, patient, NPC_SURG_OP_EYES), FALSE, "duplicate active order is refused")
+	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, cmo_user, patient, NPC_SURG_OP_AMPUTATE, LIMB_HEAD), FALSE, "cannot amputate head")
+	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, cmo_user, patient, NPC_SURG_OP_AMPUTATE, LIMB_CHEST), FALSE, "cannot amputate chest")
+	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, cmo_user, patient, NPC_SURG_OP_PREP_STUMP, LIMB_LEFT_ARM), FALSE, "cannot prep intact limb as stump")
+
+	C.emag_act(outsider)
+	TEST_ASSERT_EQUAL(C.allowed(outsider), TRUE, "emagged console lets outsider in")
+	C.attackby(tool, outsider)
+	TEST_ASSERT_EQUAL(C.emagged, TRUE, "unauthorized multitool does not reset emag")
+	C.attackby(tool, cmo_user)
+	TEST_ASSERT_EQUAL(C.emagged, FALSE, "authorized multitool resets emag")
+
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		for(var/datum/npc_surgery_order/O in SSnpc_units.dispatcher.surgery_orders)
+			qdel(O)
+		SSnpc_units.dispatcher.surgery_orders = list()
+	qdel(tool)
+	qdel(patient)
+	qdel(cmo_user)
+	qdel(surgeon_user)
+	qdel(outsider)
+	qdel(C)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+
+/datum/unit_test/npc_surg_eye_operation_end_to_end/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.surgery_orders = list()
+
+	var/datum/npc_borg_job/surgeon/S = npc_test_surgeon(T)
+	var/obj/machinery/optable/OT = npc_test_surg_table(T, S)
+	var/obj/machinery/computer/npc_surgery/C = new(locate(T.x - 1, T.y, T.z))
+	C.stat = 0
+	var/mob/living/carbon/human/doc = npc_test_console_user(locate(T.x - 1, T.y + 1, T.z), list(access_surgery))
+	var/mob/living/carbon/human/H = new(OT.loc)
+	H.sleeping = 10
+	H.lying = TRUE
+	H.resting = TRUE
+	H.disabilities |= NEARSIGHTED
+	var/datum/organ/internal/eyes = H.internal_organs_by_name["eyes"]
+	eyes.damage = 15
+
+	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, doc, H, NPC_SURG_OP_EYES), TRUE, "eye surgery order queued")
+	var/datum/npc_surgery_order/order = SSnpc_units.dispatcher.surgery_orders[1]
+	npc_test_surg_run(S, order)
+
+	TEST_ASSERT_EQUAL(order.status, NPC_SURG_ORDER_DONE, "eye surgery order completes")
+	TEST_ASSERT_EQUAL(H.op_stage.eyes, 0, "eye incision is closed")
+	TEST_ASSERT_EQUAL(eyes.damage, 0, "eye damage is repaired")
+	TEST_ASSERT_EQUAL((H.disabilities & NEARSIGHTED) ? TRUE : FALSE, FALSE, "nearsightedness is cured")
+
+	qdel(order)
+	SSnpc_units.dispatcher.surgery_orders = list()
+	qdel(H)
+	qdel(doc)
+	qdel(C)
+	qdel(OT)
+	qdel(S.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+
+/datum/unit_test/npc_surg_face_reconstruction_end_to_end/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.surgery_orders = list()
+
+	var/datum/npc_borg_job/surgeon/S = npc_test_surgeon(T)
+	var/obj/machinery/optable/OT = npc_test_surg_table(T, S)
+	var/obj/machinery/computer/npc_surgery/C = new(locate(T.x - 1, T.y, T.z))
+	C.stat = 0
+	var/mob/living/carbon/human/doc = npc_test_console_user(locate(T.x - 1, T.y + 1, T.z), list(access_surgery))
+	var/mob/living/carbon/human/H = new(OT.loc)
+	H.sleeping = 10
+	H.lying = TRUE
+	H.resting = TRUE
+	var/datum/organ/external/head/HO = H.get_organ(LIMB_HEAD)
+	HO.disfigured = TRUE
+
+	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, doc, H, NPC_SURG_OP_FACE), TRUE, "face reconstruction order queued")
+	var/datum/npc_surgery_order/order = SSnpc_units.dispatcher.surgery_orders[1]
+	npc_test_surg_run(S, order)
+
+	TEST_ASSERT_EQUAL(order.status, NPC_SURG_ORDER_DONE, "face reconstruction completes")
+	TEST_ASSERT_EQUAL(H.op_stage.face, 0, "face incision is closed")
+	TEST_ASSERT_EQUAL(HO.disfigured ? TRUE : FALSE, FALSE, "face is no longer disfigured")
+
+	qdel(order)
+	SSnpc_units.dispatcher.surgery_orders = list()
+	qdel(H)
+	qdel(doc)
+	qdel(C)
+	qdel(OT)
+	qdel(S.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+
+/datum/unit_test/npc_surg_amputate_and_prep_stump/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.surgery_orders = list()
+
+	var/datum/npc_borg_job/surgeon/S = npc_test_surgeon(T)
+	var/obj/machinery/optable/OT = npc_test_surg_table(T, S)
+	var/obj/machinery/computer/npc_surgery/C = new(locate(T.x - 1, T.y, T.z))
+	C.stat = 0
+	var/mob/living/carbon/human/doc = npc_test_console_user(locate(T.x - 1, T.y + 1, T.z), list(access_surgery))
+	var/mob/living/carbon/human/H = new(OT.loc)
+	H.sleeping = 10
+	H.lying = TRUE
+	H.resting = TRUE
+	var/datum/organ/external/arm = H.get_organ(LIMB_LEFT_ARM)
+
+	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, doc, H, NPC_SURG_OP_AMPUTATE, LIMB_LEFT_ARM), TRUE, "amputation queued")
+	var/datum/npc_surgery_order/amp = SSnpc_units.dispatcher.surgery_orders[1]
+	npc_test_surg_run(S, amp)
+	TEST_ASSERT_EQUAL(amp.status, NPC_SURG_ORDER_DONE, "amputation completes")
+	TEST_ASSERT_EQUAL((arm.status & ORGAN_DESTROYED) ? TRUE : FALSE, TRUE, "arm is destroyed after amputation")
+
+	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, doc, H, NPC_SURG_OP_PREP_STUMP, LIMB_LEFT_ARM), TRUE, "stump prep queued")
+	var/datum/npc_surgery_order/prep = SSnpc_units.dispatcher.surgery_orders[2]
+	npc_test_surg_run(S, prep)
+	TEST_ASSERT_EQUAL(prep.status, NPC_SURG_ORDER_DONE, "stump prep completes")
+	TEST_ASSERT_EQUAL((arm.status & ORGAN_ATTACHABLE) ? TRUE : FALSE, TRUE, "stump is ready for attachment")
+	TEST_ASSERT_EQUAL(arm.open, 0, "stump is closed")
+
+	qdel(prep)
+	qdel(amp)
+	SSnpc_units.dispatcher.surgery_orders = list()
+	qdel(H)
+	qdel(doc)
+	qdel(C)
+	qdel(OT)
+	qdel(S.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+
+/datum/unit_test/npc_surg_refuses_awake_and_closes_if_woken/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.surgery_orders = list()
+
+	var/datum/npc_borg_job/surgeon/S = npc_test_surgeon(T)
+	var/obj/machinery/optable/OT = npc_test_surg_table(T, S)
+	var/obj/machinery/computer/npc_surgery/C = new(locate(T.x - 1, T.y, T.z))
+	C.stat = 0
+	var/mob/living/carbon/human/doc = npc_test_console_user(locate(T.x - 1, T.y + 1, T.z), list(access_surgery))
+	var/mob/living/carbon/human/H = new(OT.loc)
+	H.sleeping = 0
+
+	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, doc, H, NPC_SURG_OP_EYES), TRUE, "eye order queued on awake patient")
+	var/datum/npc_surgery_order/order = SSnpc_units.dispatcher.surgery_orders[1]
+	S.work()
+	TEST_ASSERT_EQUAL(order.status, NPC_SURG_ORDER_WAITING, "awake patient waits for anaesthesia")
+	TEST_ASSERT_EQUAL(H.op_stage.eyes, 0, "surgeon never cuts an awake patient")
+
+	// Patient with an already-open face incision who wakes up: closed without blacklisting.
+	H.op_stage.face = 1
+	H.lying = TRUE
+	H.resting = TRUE
+	H.resting = TRUE
+	H.lying = TRUE
+	var/datum/npc_surgery_order/open_order = new()
+	open_order.id = SSnpc_units.dispatcher.next_surgery_order_id++
+	open_order.patient = H
+	open_order.op_id = NPC_SURG_OP_FACE
+	open_order.zone = NPC_SURG_ZONE_MOUTH
+	open_order.started_cut = TRUE
+	open_order.ordered_by = doc.name
+	SSnpc_units.dispatcher.surgery_orders.Add(open_order)
+	S.claim_order(open_order)
+	S.state = SURG_STATE_SETUP
+	npc_test_surg_run(S, open_order, 20)
+	TEST_ASSERT_EQUAL((!H.op_stage.face || S.patient == H) ? TRUE : FALSE, TRUE, "woken patient with open incision is closed or kept claimed")
+	TEST_ASSERT_EQUAL(S.brain.memory.is_blacklisted(H), FALSE, "patient with open incision is never blacklisted")
+
+	qdel(open_order)
+	qdel(order)
+	SSnpc_units.dispatcher.surgery_orders = list()
+	qdel(H)
+	qdel(doc)
+	qdel(C)
+	qdel(OT)
+	qdel(S.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+
+/datum/unit_test/npc_surg_gender_and_embryo_and_implant/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.surgery_orders = list()
+
+	var/datum/npc_borg_job/surgeon/S = npc_test_surgeon(T)
+	var/obj/machinery/optable/OT = npc_test_surg_table(T, S)
+	var/obj/machinery/computer/npc_surgery/C = new(locate(T.x - 1, T.y, T.z))
+	C.stat = 0
+	var/mob/living/carbon/human/doc = npc_test_console_user(locate(T.x - 1, T.y + 1, T.z), list(access_surgery))
+	var/mob/living/carbon/human/H = new(OT.loc)
+	H.sleeping = 20
+	H.lying = TRUE
+	H.resting = TRUE
+	H.setGender(MALE)
+
+	// Gender reassignment
+	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, doc, H, NPC_SURG_OP_GENDER), TRUE, "gender order queued")
+	var/datum/npc_surgery_order/g_order = SSnpc_units.dispatcher.surgery_orders[1]
+	npc_test_surg_run(S, g_order)
+	TEST_ASSERT_EQUAL(g_order.status, NPC_SURG_ORDER_DONE, "gender surgery completes")
+	TEST_ASSERT_EQUAL(H.gender, FEMALE, "gender flipped from male to female")
+	TEST_ASSERT_EQUAL(H.get_organ(LIMB_GROIN).open, 0, "groin is closed")
+
+	// Alien embryo removal
+	new /obj/item/alien_embryo(H)
+	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, doc, H, NPC_SURG_OP_REMOVE_EMBRYO), TRUE, "embryo removal queued")
+	var/datum/npc_surgery_order/e_order = SSnpc_units.dispatcher.surgery_orders[2]
+	npc_test_surg_run(S, e_order)
+	TEST_ASSERT_EQUAL(e_order.status, NPC_SURG_ORDER_DONE, "embryo removal completes")
+	TEST_ASSERT_EQUAL((locate(/obj/item/alien_embryo) in H) ? TRUE : FALSE, FALSE, "embryo removed from patient")
+	TEST_ASSERT_EQUAL(H.get_organ(LIMB_CHEST).open, 0, "chest is closed after embryo removal")
+
+	// Implant removal
+	var/datum/organ/external/leg = H.get_organ(LIMB_RIGHT_LEG)
+	var/obj/item/weapon/implant/tracking/imp = new(H)
+	leg.implants += imp
+	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, doc, H, NPC_SURG_OP_REMOVE_IMPLANT, LIMB_RIGHT_LEG), TRUE, "implant removal queued")
+	var/datum/npc_surgery_order/i_order = SSnpc_units.dispatcher.surgery_orders[3]
+	npc_test_surg_run(S, i_order)
+	TEST_ASSERT_EQUAL(i_order.status, NPC_SURG_ORDER_DONE, "implant removal completes")
+	TEST_ASSERT_EQUAL(length(leg.implants), 0, "implant removed from limb")
+	TEST_ASSERT_EQUAL(leg.open, 0, "limb is closed after implant removal")
+
+	qdel(imp)
+	qdel(i_order)
+	qdel(e_order)
+	qdel(g_order)
+	SSnpc_units.dispatcher.surgery_orders = list()
+	qdel(H)
+	qdel(doc)
+	qdel(C)
+	qdel(OT)
+	qdel(S.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+
+/datum/unit_test/npc_surg_autonomous_trauma_never_elective/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.surgery_orders = list()
+
+	var/datum/npc_borg_job/surgeon/S = npc_test_surgeon(T)
+	var/obj/machinery/optable/OT = npc_test_surg_table(T, S)
+	var/mob/living/carbon/human/H = new(OT.loc)
+	H.sleeping = 20
+	H.lying = TRUE
+	H.resting = TRUE
+	H.setGender(MALE)
+	var/datum/organ/external/leg = H.get_organ(LIMB_RIGHT_LEG)
+	leg.fracture()
+
+	for(var/i = 1 to NPC_TEST_SURG_MAX_STEPS)
+		S.next_patient_scan = 0
+		S.retry_time = 0
+		S.body.attack_delayer.next_allowed = 0
+		S.work()
+		if(!(leg.status & ORGAN_BROKEN) && leg.open == 0)
+			break
+
+	TEST_ASSERT_EQUAL((leg.status & ORGAN_BROKEN) ? TRUE : FALSE, FALSE, "surgeon autonomously repairs broken bone")
+	TEST_ASSERT_EQUAL(leg.open, 0, "incision is closed after autonomous repair")
+	TEST_ASSERT_EQUAL(H.gender, MALE, "surgeon never performs elective gender change autonomously")
+	TEST_ASSERT_EQUAL((leg.status & ORGAN_DESTROYED) ? TRUE : FALSE, FALSE, "surgeon never amputates autonomously")
+
+	qdel(H)
+	qdel(OT)
+	qdel(S.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+
+/datum/unit_test/npc_surg_cancel_order_and_virology_ban/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.surgery_orders = list()
+
+	var/datum/npc_borg_job/surgeon/S = npc_test_surgeon(T)
+	var/obj/machinery/optable/OT = npc_test_surg_table(T, S)
+	var/obj/machinery/computer/npc_surgery/C = new(locate(T.x - 1, T.y, T.z))
+	C.stat = 0
+	var/mob/living/carbon/human/doc = npc_test_console_user(locate(T.x - 1, T.y + 1, T.z), list(access_surgery))
+	var/mob/living/carbon/human/H = new(OT.loc)
+	H.sleeping = 10
+	H.lying = TRUE
+	H.resting = TRUE
+
+	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, doc, H, NPC_SURG_OP_EYES), TRUE, "eye order queued")
+	var/datum/npc_surgery_order/order = SSnpc_units.dispatcher.surgery_orders[1]
+	TEST_ASSERT_EQUAL(C.perform_action(doc, "cancel_order", list("order_id" = order.id)), TRUE, "order canceled via console")
+	TEST_ASSERT_EQUAL(order.status, NPC_SURG_ORDER_CANCELED, "order marked canceled")
+	S.work()
+	TEST_ASSERT_EQUAL(H.op_stage.eyes, 0, "canceled order is never started")
+
+	var/turf/viro_turf = locate(T.x + 2, T.y, T.z)
+	var/list/viro_rec = list()
+	var/area/viro = new /area/medical/virology()
+	npc_test_make(viro_turf, viro_turf.type, viro, viro_rec)
+	var/mob/living/carbon/human/viro_patient = new(viro_turf)
+	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, doc, viro_patient, NPC_SURG_OP_EYES), FALSE, "virology patient is refused by console")
+	qdel(viro_patient)
+	npc_test_restore(viro_rec, viro)
+
+	qdel(order)
+	SSnpc_units.dispatcher.surgery_orders = list()
+	qdel(H)
+	qdel(doc)
+	qdel(C)
+	qdel(OT)
+	qdel(S.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+
+#undef NPC_TEST_SURG_CLEAR
+#undef NPC_TEST_SURG_MAX_STEPS
+#undef NPC_TEST_SURG_OP_OFFSET

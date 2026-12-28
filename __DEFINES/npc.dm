@@ -409,3 +409,32 @@
 #define NPC_MED_CRYO_STAGE_CRYOXADONE "cryoxadone"
 /// The machines test that the key is set, not what it holds.
 #define NPC_HREF_ON "1"
+
+#define SURG_STATE_RESOLVE "resolving"
+#define SURG_STATE_IDLE "standing by"
+#define SURG_STATE_SETUP "preparing surgery"
+#define SURG_STATE_STEP "operating"
+
+#define NPC_SURG_OP_TRAUMA "trauma"
+#define NPC_SURG_OP_EYES "eyes"
+#define NPC_SURG_OP_FACE "face"
+#define NPC_SURG_OP_REMOVE_EMBRYO "remove_embryo"
+#define NPC_SURG_OP_REMOVE_IMPLANT "remove_implant"
+#define NPC_SURG_OP_PREP_STUMP "prep_stump"
+#define NPC_SURG_OP_AMPUTATE "amputate"
+#define NPC_SURG_OP_GENDER "gender"
+
+#define NPC_SURG_ORDER_QUEUED "queued"
+#define NPC_SURG_ORDER_WAITING "waiting"
+#define NPC_SURG_ORDER_ACTIVE "in_progress"
+#define NPC_SURG_ORDER_DONE "done"
+#define NPC_SURG_ORDER_FAILED "failed"
+#define NPC_SURG_ORDER_CANCELED "canceled"
+
+#define NPC_SURG_MAX_ORDERS 24
+#define NPC_SURG_CONSOLE_TECH_BIO 2
+#define NPC_SURG_STAGE_EYES_DONE 3
+#define NPC_SURG_STAGE_FACE_DONE 3
+#define NPC_SURG_STAGE_GENITALS_READY 1
+#define NPC_SURG_ZONE_EYES "eyes"
+#define NPC_SURG_ZONE_MOUTH "mouth"
