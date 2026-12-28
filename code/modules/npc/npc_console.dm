@@ -182,38 +182,39 @@ var/global/list/npc_console_icon_cache = list()
 	data["department_needs"] = needs_data
 
 	var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
-	var/list/hauler_targets_data = list()
-	var/list/hauler_quotas_data = list()
+	var/list/mat_options = npc_hauler_material_options()
+	var/list/loc_options = npc_hauler_location_options(src.z)
+	var/list/hauler_materials_data = list()
+	for(var/mat_id in mat_options)
+		hauler_materials_data.Add(list(list(
+			"id" = mat_id,
+			"label" = mat_options[mat_id],
+		)))
+	var/list/hauler_locations_data = list()
+	for(var/loc_id in loc_options)
+		hauler_locations_data.Add(list(list(
+			"id" = loc_id,
+			"label" = loc_options[loc_id],
+		)))
+	var/list/hauler_rules_data = list()
 	if(D)
-		var/list/target_labels = list(
-			NPC_HAULER_DEPT_SCIENCE = "Science",
-			NPC_HAULER_DEPT_MECHANICS = "Mechanics",
-			NPC_HAULER_DEPT_ENGINEERING = "Engineering",
-			NPC_HAULER_DEPT_CARGO = "Cargo",
-		)
-		for(var/dept in target_labels)
-			hauler_targets_data.Add(list(list(
-				"id" = dept,
-				"label" = target_labels[dept],
-				"enabled" = D.hauler_general_targets[dept] ? TRUE : FALSE,
+		for(var/datum/npc_hauler_rule/R in D.hauler_rules)
+			var/loc_label = (R.location in loc_options) ? loc_options[R.location] : R.location
+			hauler_rules_data.Add(list(list(
+				"id" = R.id,
+				"material_id" = R.material_type ? "[R.material_type]" : NPC_HAULER_MAT_OTHER,
+				"material_label" = R.material_label,
+				"location_id" = R.location,
+				"location_label" = loc_label,
+				"limit" = R.limit,
+				"unlimited" = (R.limit == NPC_HAULER_LIMIT_UNLIMITED) ? TRUE : FALSE,
+				"delivered" = R.delivered,
 			)))
-		var/list/quota_labels = list(
-			NPC_HAULER_DEPT_MEDICAL = "Medical",
-			NPC_HAULER_DEPT_SCIENCE = "Science",
-			NPC_HAULER_DEPT_MECHANICS = "Mechanics",
-		)
-		for(var/dept in quota_labels)
-			var/lim = D.hauler_plasma_limits[dept]
-			hauler_quotas_data.Add(list(list(
-				"id" = dept,
-				"label" = quota_labels[dept],
-				"limit" = lim,
-				"unlimited" = (lim == NPC_HAULER_PLASMA_UNLIMITED) ? TRUE : FALSE,
-				"delivered" = D.hauler_plasma_delivered[dept],
-			)))
-	data["hauler_general_targets"] = hauler_targets_data
-	data["hauler_plasma_quotas"] = hauler_quotas_data
-	data["hauler_plasma_max_limit"] = NPC_HAULER_PLASMA_MAX_LIMIT
+	data["hauler_materials"] = hauler_materials_data
+	data["hauler_locations"] = hauler_locations_data
+	data["hauler_rules"] = hauler_rules_data
+	data["hauler_limit_max"] = NPC_HAULER_LIMIT_MAX
+	data["hauler_max_rules"] = NPC_HAULER_MAX_RULES
 
 	var/list/units_data = list()
 	var/list/shown = list()
@@ -237,7 +238,7 @@ var/global/list/npc_console_icon_cache = list()
 		last_notice = null
 		last_notice_is_error = FALSE
 		return TRUE
-	if(action in list("hauler_toggle_target", "hauler_set_plasma_limit", "hauler_reset_plasma"))
+	if(action in list("hauler_add_rule", "hauler_remove_rule", "hauler_move_rule", "hauler_set_rule_limit", "hauler_reset_counts", "hauler_reset_defaults"))
 		if(!allowed(user))
 			to_chat(user, "<span class='warning'>Access Denied.</span>")
 			return FALSE
@@ -246,47 +247,102 @@ var/global/list/npc_console_icon_cache = list()
 			set_notice(user, "NPC dispatcher is unavailable.", TRUE)
 			return FALSE
 		switch(action)
-			if("hauler_toggle_target")
-				var/dept = params ? params["dept"] : null
-				if(!istext(dept) || !(dept in D.hauler_general_targets))
-					set_notice(user, "Unknown hauler target: [dept].", TRUE)
+			if("hauler_add_rule")
+				if(length(D.hauler_rules) >= NPC_HAULER_MAX_RULES)
+					set_notice(user, "Maximum of [NPC_HAULER_MAX_RULES] delivery rules reached.", TRUE)
 					return FALSE
-				var/next_state = !D.hauler_general_targets[dept]
-				D.hauler_general_targets[dept] = next_state
-				set_notice(user, "Hauler general deliveries to [capitalize(dept)] [next_state ? "enabled" : "disabled"].", FALSE)
-				log_game("[NPC_TRACE_PREFIX] [key_name(user)] set hauler general target [dept]=[next_state] via console.")
+				var/list/mat_options = npc_hauler_material_options()
+				var/list/loc_options = npc_hauler_location_options(src.z)
+				var/mat_id = params ? params["material"] : null
+				var/loc_id = params ? params["location"] : null
+				if(!istext(mat_id) || !(mat_id in mat_options))
+					set_notice(user, "Unknown material: [mat_id].", TRUE)
+					return FALSE
+				if(!istext(loc_id) || !(loc_id in loc_options))
+					set_notice(user, "Unknown delivery location: [loc_id].", TRUE)
+					return FALSE
+				var/mat_path = (mat_id == NPC_HAULER_MAT_OTHER) ? null : text2path(mat_id)
+				if(mat_id != NPC_HAULER_MAT_OTHER && !ispath(mat_path, /obj/item/stack/sheet))
+					set_notice(user, "Invalid sheet type: [mat_id].", TRUE)
+					return FALSE
+				var/new_limit = NPC_HAULER_LIMIT_UNLIMITED
+				if(!params["unlimited"])
+					var/raw_limit = text2num("[params["limit"]]")
+					if(isnull(raw_limit))
+						raw_limit = NPC_HAULER_DEFAULT_NEW_LIMIT
+					new_limit = clamp(round(raw_limit), 0, NPC_HAULER_LIMIT_MAX)
+				var/datum/npc_hauler_rule/R = new()
+				R.id = D.next_hauler_rule_id++
+				R.material_type = mat_path
+				R.material_label = mat_options[mat_id]
+				R.location = loc_id
+				R.limit = new_limit
+				D.hauler_rules.Add(R)
+				set_notice(user, "Added rule: [R.material_label] -> [loc_options[loc_id]] ([new_limit == NPC_HAULER_LIMIT_UNLIMITED ? "Unlimited" : "[new_limit] sheets"]).", FALSE)
+				log_game("[NPC_TRACE_PREFIX] [key_name(user)] added hauler rule [R.id]: [R.material_label] -> [loc_id] ([new_limit]) via console.")
 				return TRUE
-			if("hauler_set_plasma_limit")
-				var/dept = params ? params["dept"] : null
-				if(!istext(dept) || !(dept in D.hauler_plasma_limits))
-					set_notice(user, "Unknown plasma quota department: [dept].", TRUE)
+			if("hauler_remove_rule")
+				var/rid = params ? text2num("[params["rule_id"]]") : null
+				for(var/datum/npc_hauler_rule/R in D.hauler_rules)
+					if(R.id == rid)
+						D.hauler_rules.Remove(R)
+						var/rlabel = "[R.material_label] -> [R.location]"
+						qdel(R)
+						set_notice(user, "Removed rule: [rlabel].", FALSE)
+						log_game("[NPC_TRACE_PREFIX] [key_name(user)] removed hauler rule [rid] via console.")
+						return TRUE
+				set_notice(user, "Delivery rule not found.", TRUE)
+				return FALSE
+			if("hauler_move_rule")
+				var/rid = params ? text2num("[params["rule_id"]]") : null
+				var/move_dir = params ? params["dir"] : null
+				var/found_idx = 0
+				for(var/i = 1 to length(D.hauler_rules))
+					var/datum/npc_hauler_rule/R = D.hauler_rules[i]
+					if(R.id == rid)
+						found_idx = i
+						break
+				if(!found_idx)
+					set_notice(user, "Delivery rule not found.", TRUE)
+					return FALSE
+				var/swap_idx = (move_dir == "up") ? found_idx - 1 : ((move_dir == "down") ? found_idx + 1 : 0)
+				if(swap_idx < 1 || swap_idx > length(D.hauler_rules))
+					return FALSE
+				D.hauler_rules.Swap(found_idx, swap_idx)
+				return TRUE
+			if("hauler_set_rule_limit")
+				var/rid = params ? text2num("[params["rule_id"]]") : null
+				var/datum/npc_hauler_rule/target_rule = null
+				for(var/datum/npc_hauler_rule/R in D.hauler_rules)
+					if(R.id == rid)
+						target_rule = R
+						break
+				if(!target_rule)
+					set_notice(user, "Delivery rule not found.", TRUE)
 					return FALSE
 				if(params["unlimited"])
-					D.hauler_plasma_limits[dept] = NPC_HAULER_PLASMA_UNLIMITED
-					set_notice(user, "Set plasma quota for [capitalize(dept)] to Unlimited.", FALSE)
-					log_game("[NPC_TRACE_PREFIX] [key_name(user)] set plasma quota [dept]=unlimited via console.")
+					target_rule.limit = NPC_HAULER_LIMIT_UNLIMITED
+					set_notice(user, "Set limit for [target_rule.material_label] -> [target_rule.location] to Unlimited.", FALSE)
+					log_game("[NPC_TRACE_PREFIX] [key_name(user)] set hauler rule [rid] limit=unlimited via console.")
 					return TRUE
 				var/raw_limit = text2num("[params["limit"]]")
 				if(isnull(raw_limit))
-					switch(dept)
-						if(NPC_HAULER_DEPT_MEDICAL)
-							raw_limit = NPC_HAULER_PLASMA_DEFAULT_MEDICAL
-						if(NPC_HAULER_DEPT_SCIENCE)
-							raw_limit = NPC_HAULER_PLASMA_DEFAULT_SCIENCE
-						if(NPC_HAULER_DEPT_MECHANICS)
-							raw_limit = NPC_HAULER_PLASMA_DEFAULT_MECHANICS
-						else
-							raw_limit = 0
-				var/clamped = clamp(round(raw_limit), 0, NPC_HAULER_PLASMA_MAX_LIMIT)
-				D.hauler_plasma_limits[dept] = clamped
-				set_notice(user, "Set plasma quota for [capitalize(dept)] to [clamped] sheets.", FALSE)
-				log_game("[NPC_TRACE_PREFIX] [key_name(user)] set plasma quota [dept]=[clamped] via console.")
+					raw_limit = NPC_HAULER_DEFAULT_NEW_LIMIT
+				var/clamped = clamp(round(raw_limit), 0, NPC_HAULER_LIMIT_MAX)
+				target_rule.limit = clamped
+				set_notice(user, "Set limit for [target_rule.material_label] -> [target_rule.location] to [clamped] sheets.", FALSE)
+				log_game("[NPC_TRACE_PREFIX] [key_name(user)] set hauler rule [rid] limit=[clamped] via console.")
 				return TRUE
-			if("hauler_reset_plasma")
-				for(var/dept in D.hauler_plasma_delivered)
-					D.hauler_plasma_delivered[dept] = 0
-				set_notice(user, "Reset plasma delivery counts.", FALSE)
-				log_game("[NPC_TRACE_PREFIX] [key_name(user)] reset hauler plasma counts via console.")
+			if("hauler_reset_counts")
+				for(var/datum/npc_hauler_rule/R in D.hauler_rules)
+					R.delivered = 0
+				set_notice(user, "Reset all delivery rule counters.", FALSE)
+				log_game("[NPC_TRACE_PREFIX] [key_name(user)] reset hauler rule counts via console.")
+				return TRUE
+			if("hauler_reset_defaults")
+				D.reset_hauler_rules()
+				set_notice(user, "Restored default hauler delivery rules.", FALSE)
+				log_game("[NPC_TRACE_PREFIX] [key_name(user)] restored default hauler rules via console.")
 				return TRUE
 	if(!(action in list("assign_job", "pause", "resume", "recall", "hold_fire")))
 		return FALSE

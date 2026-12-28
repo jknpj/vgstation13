@@ -187,6 +187,14 @@ var/datum/subsystem/npc_units/SSnpc_units
 			A.last_path_ms = 0
 			A.path_queue_failed(goal, S.blocked_by_movable)
 
+/datum/npc_hauler_rule
+	var/id = 0
+	var/material_type = null
+	var/material_label = "All Other Materials"
+	var/location = null
+	var/limit = NPC_HAULER_LIMIT_UNLIMITED
+	var/delivered = 0
+
 /datum/npc_dispatcher
 	var/list/claims = list()
 	var/list/claim_deadline = list()
@@ -205,26 +213,16 @@ var/datum/subsystem/npc_units/SSnpc_units
 	var/list/med_doctor_calls = list()
 	var/list/surgery_orders = list()
 	var/next_surgery_order_id = 1
-	var/list/hauler_general_targets = list(
-		NPC_HAULER_DEPT_SCIENCE = TRUE,
-		NPC_HAULER_DEPT_MECHANICS = TRUE,
-		NPC_HAULER_DEPT_ENGINEERING = FALSE,
-		NPC_HAULER_DEPT_CARGO = FALSE,
-	)
-	var/list/hauler_plasma_limits = list(
-		NPC_HAULER_DEPT_MEDICAL = NPC_HAULER_PLASMA_DEFAULT_MEDICAL,
-		NPC_HAULER_DEPT_SCIENCE = NPC_HAULER_PLASMA_DEFAULT_SCIENCE,
-		NPC_HAULER_DEPT_MECHANICS = NPC_HAULER_PLASMA_DEFAULT_MECHANICS,
-	)
-	var/list/hauler_plasma_delivered = list(
-		NPC_HAULER_DEPT_MEDICAL = 0,
-		NPC_HAULER_DEPT_SCIENCE = 0,
-		NPC_HAULER_DEPT_MECHANICS = 0,
-	)
+	var/list/hauler_rules = list()
+	var/next_hauler_rule_id = 1
 	#if UNIT_TESTS_ENABLED
 	/// Test seam: lets a fixture line count without building map areas.
 	var/allow_any_line_area = FALSE
 	#endif
+
+/datum/npc_dispatcher/New()
+	..()
+	reset_hauler_rules()
 
 /datum/npc_dispatcher/Destroy()
 	claims = null
@@ -239,28 +237,58 @@ var/datum/subsystem/npc_units/SSnpc_units
 	med_crit_holds = null
 	med_doctor_calls = null
 	surgery_orders = null
-	hauler_general_targets = null
-	hauler_plasma_limits = null
-	hauler_plasma_delivered = null
+	QDEL_LIST_NULL(hauler_rules)
 	return ..()
 
-/datum/npc_dispatcher/proc/hauler_plasma_remaining(var/dept)
-	if(!(dept in hauler_plasma_limits))
-		return 0
-	var/lim = hauler_plasma_limits[dept]
-	if(lim == NPC_HAULER_PLASMA_UNLIMITED)
-		return NPC_HAULER_PLASMA_UNLIMITED
-	return max(0, lim - hauler_plasma_delivered[dept])
+/datum/npc_dispatcher/proc/reset_hauler_rules()
+	QDEL_LIST(hauler_rules)
+	hauler_rules = list()
+	next_hauler_rule_id = 1
+	var/list/defaults = list(
+		list(/obj/item/stack/sheet/mineral/plasma, "Plasma", NPC_HAULER_LOC_MEDICAL, NPC_HAULER_PLASMA_DEFAULT_MEDICAL),
+		list(/obj/item/stack/sheet/mineral/plasma, "Plasma", NPC_HAULER_LOC_SCIENCE, NPC_HAULER_PLASMA_DEFAULT_SCIENCE),
+		list(/obj/item/stack/sheet/mineral/plasma, "Plasma", NPC_HAULER_LOC_MECHANICS, NPC_HAULER_PLASMA_DEFAULT_MECHANICS),
+		list(null, "All Other Materials", NPC_HAULER_LOC_SCIENCE, NPC_HAULER_LIMIT_UNLIMITED),
+		list(null, "All Other Materials", NPC_HAULER_LOC_MECHANICS, NPC_HAULER_LIMIT_UNLIMITED),
+	)
+	for(var/list/entry in defaults)
+		var/datum/npc_hauler_rule/R = new()
+		R.id = next_hauler_rule_id++
+		R.material_type = entry[1]
+		R.material_label = entry[2]
+		R.location = entry[3]
+		R.limit = entry[4]
+		hauler_rules.Add(R)
 
-/datum/npc_dispatcher/proc/hauler_next_plasma_dept()
-	for(var/dept in list(NPC_HAULER_DEPT_MEDICAL, NPC_HAULER_DEPT_SCIENCE, NPC_HAULER_DEPT_MECHANICS))
-		if(hauler_plasma_remaining(dept) != 0)
-			return dept
+/datum/npc_dispatcher/proc/hauler_material_group(var/sheet_type)
+	if(!sheet_type)
+		return NPC_HAULER_MAT_OTHER
+	for(var/datum/npc_hauler_rule/R in hauler_rules)
+		if(R.material_type && ispath(sheet_type, R.material_type))
+			return R.material_type
+	return NPC_HAULER_MAT_OTHER
+
+/datum/npc_dispatcher/proc/hauler_rule_remaining(var/datum/npc_hauler_rule/R)
+	if(!R || R.limit == 0)
+		return 0
+	if(R.limit == NPC_HAULER_LIMIT_UNLIMITED)
+		return NPC_HAULER_LIMIT_UNLIMITED
+	return max(0, R.limit - R.delivered)
+
+/datum/npc_dispatcher/proc/hauler_next_finite_rule(var/mat_group)
+	for(var/datum/npc_hauler_rule/R in hauler_rules)
+		var/matches = (mat_group == NPC_HAULER_MAT_OTHER) ? isnull(R.material_type) : (R.material_type == mat_group)
+		if(matches && hauler_rule_remaining(R) > 0)
+			return R
 	return null
 
-/datum/npc_dispatcher/proc/record_hauler_plasma_delivery(var/dept, var/sheets)
-	if(sheets > 0 && (dept in hauler_plasma_delivered))
-		hauler_plasma_delivered[dept] += sheets
+/datum/npc_dispatcher/proc/record_hauler_rule_delivery(var/rule_id, var/sheets)
+	if(sheets <= 0 || !rule_id)
+		return
+	for(var/datum/npc_hauler_rule/R in hauler_rules)
+		if(R.id == rule_id)
+			R.delivered += sheets
+			return
 
 /datum/npc_dispatcher/proc/remember_component(var/list/reached)
 	if(!length(reached))

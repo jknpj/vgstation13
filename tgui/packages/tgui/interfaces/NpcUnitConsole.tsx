@@ -1,10 +1,12 @@
 // Copyright (c) 2026 /vg/station coders
 // SPDX-License-Identifier: MIT
 
+import { useState } from 'react';
 import {
   Box,
   Button,
   Divider,
+  Dropdown,
   Flex,
   LabeledList,
   NoticeBox,
@@ -31,15 +33,17 @@ type DepartmentNeed = {
   count: number;
 };
 
-type HaulerGeneralTarget = {
+type HaulerOption = {
   id: string;
   label: string;
-  enabled: Flag;
 };
 
-type HaulerPlasmaQuota = {
-  id: string;
-  label: string;
+type HaulerRule = {
+  id: number;
+  material_id: string;
+  material_label: string;
+  location_id: string;
+  location_label: string;
   limit: number;
   unlimited: Flag;
   delivered: number;
@@ -82,9 +86,11 @@ type Data = {
   last_notice_is_error: Flag;
   jobs: JobOption[];
   department_needs: DepartmentNeed[];
-  hauler_general_targets: HaulerGeneralTarget[];
-  hauler_plasma_quotas: HaulerPlasmaQuota[];
-  hauler_plasma_max_limit: number;
+  hauler_materials: HaulerOption[];
+  hauler_locations: HaulerOption[];
+  hauler_rules: HaulerRule[];
+  hauler_limit_max: number;
+  hauler_max_rules: number;
   units: NpcUnit[];
 };
 
@@ -346,12 +352,25 @@ export const NpcUnitConsole = () => {
     last_notice_is_error,
     jobs = [],
     department_needs = [],
-    hauler_general_targets = [],
-    hauler_plasma_quotas = [],
-    hauler_plasma_max_limit = 500,
+    hauler_materials = [],
+    hauler_locations = [],
+    hauler_rules = [],
+    hauler_limit_max = 500,
+    hauler_max_rules = 20,
     units = [],
   } = data;
   const canControl = Boolean(can_control);
+  const [newMatId, setNewMatId] = useState('*');
+  const [newLocId, setNewLocId] = useState('@science');
+  const [newLimit, setNewLimit] = useState(20);
+  const [newUnlimited, setNewUnlimited] = useState(false);
+
+  const matOptions = hauler_materials.map((m) => m.label);
+  const locOptions = hauler_locations.map((l) => l.label);
+  const selectedMat =
+    hauler_materials.find((m) => m.id === newMatId) || hauler_materials[0];
+  const selectedLoc =
+    hauler_locations.find((l) => l.id === newLocId) || hauler_locations[0];
 
   return (
     <Window width={620} height={540}>
@@ -394,95 +413,195 @@ export const NpcUnitConsole = () => {
           </Section>
         ) : null}
 
-        {hauler_general_targets.length > 0 ||
-        hauler_plasma_quotas.length > 0 ? (
+        {hauler_materials.length > 0 && hauler_locations.length > 0 ? (
           <Section
-            title="Hauler Delivery Setup"
+            title="Hauler Delivery Rules"
             buttons={
-              <Button
-                icon="undo"
-                disabled={!canControl}
-                tooltip="Reset round-total plasma delivery counters to 0."
-                onClick={() => act('hauler_reset_plasma')}
-              >
-                Reset Counts
-              </Button>
+              <>
+                <Button
+                  icon="undo"
+                  disabled={!canControl}
+                  tooltip="Reset all rule delivery counters to 0."
+                  onClick={() => act('hauler_reset_counts')}
+                >
+                  Reset Counts
+                </Button>
+                <Button
+                  icon="sync"
+                  disabled={!canControl}
+                  tooltip="Restore the default delivery rules."
+                  onClick={() => act('hauler_reset_defaults')}
+                >
+                  Reset Defaults
+                </Button>
+              </>
             }
           >
-            <LabeledList>
-              {hauler_general_targets.length > 0 ? (
-                <LabeledList.Item label="General Materials">
-                  <Stack wrap>
-                    {hauler_general_targets.map((target) => (
-                      <Stack.Item key={target.id}>
-                        <Button.Checkbox
-                          checked={Boolean(target.enabled)}
+            <Box color="label" mb={0.5} fontSize={0.9}>
+              Finite limits run top-to-bottom per material; Unlimited rules
+              rotate; overflow goes to Cargo.
+            </Box>
+            {hauler_rules.length === 0 ? (
+              <Box color="label" mb={1}>
+                No delivery rules configured (all materials go to Cargo).
+              </Box>
+            ) : (
+              <Stack vertical g={0.5} mb={1}>
+                {hauler_rules.map((rule, idx) => (
+                  <Stack.Item key={rule.id}>
+                    <Flex align="center" justify="space-between">
+                      <Flex.Item grow>
+                        <Button
+                          icon="arrow-up"
+                          disabled={!canControl || idx === 0}
+                          onClick={() =>
+                            act('hauler_move_rule', {
+                              rule_id: rule.id,
+                              dir: 'up',
+                            })
+                          }
+                        />
+                        <Button
+                          icon="arrow-down"
+                          disabled={
+                            !canControl || idx === hauler_rules.length - 1
+                          }
+                          onClick={() =>
+                            act('hauler_move_rule', {
+                              rule_id: rule.id,
+                              dir: 'down',
+                            })
+                          }
+                        />{' '}
+                        <Box bold inline>
+                          {rule.material_label}
+                        </Box>{' '}
+                        -&gt; {rule.location_label}{' '}
+                        <Box color="label" inline>
+                          ({rule.delivered} /{' '}
+                          {rule.unlimited ? 'Unlimited' : rule.limit})
+                        </Box>
+                      </Flex.Item>
+                      <Flex.Item>
+                        <NumberInput
+                          minValue={0}
+                          maxValue={hauler_limit_max}
+                          step={5}
+                          value={rule.unlimited ? 0 : rule.limit}
+                          unit="sheets"
+                          disabled={!canControl || Boolean(rule.unlimited)}
+                          onChange={(value) =>
+                            act('hauler_set_rule_limit', {
+                              rule_id: rule.id,
+                              limit: value,
+                            })
+                          }
+                        />{' '}
+                        <Button
+                          selected={Boolean(rule.unlimited)}
                           disabled={!canControl}
                           onClick={() =>
-                            act('hauler_toggle_target', { dept: target.id })
+                            act('hauler_set_rule_limit', {
+                              rule_id: rule.id,
+                              unlimited: !rule.unlimited,
+                            })
                           }
                         >
-                          {target.label}
-                        </Button.Checkbox>
-                      </Stack.Item>
-                    ))}
-                  </Stack>
-                </LabeledList.Item>
-              ) : null}
-              {hauler_plasma_quotas.length > 0 ? (
-                <LabeledList.Item label="Plasma Quotas">
-                  <Box color="label" mb={0.5} fontSize={0.9}>
-                    Order: Medical -&gt; Science -&gt; Mechanics -&gt; Cargo
-                    overflow
-                  </Box>
-                  <Stack vertical g={0.5}>
-                    {hauler_plasma_quotas.map((q) => (
-                      <Stack.Item key={q.id}>
-                        <Flex align="center" justify="space-between">
-                          <Flex.Item width="160px">
-                            <Box bold inline>
-                              {q.label}
-                            </Box>{' '}
-                            <Box color="label" inline>
-                              ({q.delivered} /{' '}
-                              {q.unlimited ? 'Unlimited' : q.limit})
-                            </Box>
-                          </Flex.Item>
-                          <Flex.Item>
-                            <NumberInput
-                              minValue={0}
-                              maxValue={hauler_plasma_max_limit}
-                              step={5}
-                              value={q.unlimited ? 0 : q.limit}
-                              unit="sheets"
-                              disabled={!canControl || Boolean(q.unlimited)}
-                              onChange={(value) =>
-                                act('hauler_set_plasma_limit', {
-                                  dept: q.id,
-                                  limit: value,
-                                })
-                              }
-                            />{' '}
-                            <Button
-                              selected={Boolean(q.unlimited)}
-                              disabled={!canControl}
-                              onClick={() =>
-                                act('hauler_set_plasma_limit', {
-                                  dept: q.id,
-                                  unlimited: !q.unlimited,
-                                })
-                              }
-                            >
-                              Unlimited
-                            </Button>
-                          </Flex.Item>
-                        </Flex>
-                      </Stack.Item>
-                    ))}
-                  </Stack>
-                </LabeledList.Item>
-              ) : null}
-            </LabeledList>
+                          Unlimited
+                        </Button>{' '}
+                        <Button
+                          icon="times"
+                          color="bad"
+                          disabled={!canControl}
+                          tooltip="Remove rule"
+                          onClick={() =>
+                            act('hauler_remove_rule', { rule_id: rule.id })
+                          }
+                        />
+                      </Flex.Item>
+                    </Flex>
+                  </Stack.Item>
+                ))}
+              </Stack>
+            )}
+            {canControl ? (
+              <>
+                <Divider />
+                <Flex align="center" wrap g={0.5}>
+                  <Flex.Item>
+                    <Dropdown
+                      width="150px"
+                      options={matOptions}
+                      selected={selectedMat ? selectedMat.label : ''}
+                      onSelected={(label) => {
+                        const match = hauler_materials.find(
+                          (m) => m.label === label,
+                        );
+                        if (match) {
+                          setNewMatId(match.id);
+                        }
+                      }}
+                    />
+                  </Flex.Item>
+                  <Flex.Item>-&gt;</Flex.Item>
+                  <Flex.Item>
+                    <Dropdown
+                      width="160px"
+                      options={locOptions}
+                      selected={selectedLoc ? selectedLoc.label : ''}
+                      onSelected={(label) => {
+                        const match = hauler_locations.find(
+                          (l) => l.label === label,
+                        );
+                        if (match) {
+                          setNewLocId(match.id);
+                        }
+                      }}
+                    />
+                  </Flex.Item>
+                  <Flex.Item>
+                    <NumberInput
+                      minValue={0}
+                      maxValue={hauler_limit_max}
+                      step={5}
+                      value={newLimit}
+                      unit="sheets"
+                      disabled={newUnlimited}
+                      onChange={(value) => setNewLimit(value)}
+                    />
+                  </Flex.Item>
+                  <Flex.Item>
+                    <Button.Checkbox
+                      checked={newUnlimited}
+                      onClick={() => setNewUnlimited(!newUnlimited)}
+                    >
+                      Unlimited
+                    </Button.Checkbox>
+                  </Flex.Item>
+                  <Flex.Item>
+                    <Button
+                      icon="plus"
+                      color="good"
+                      disabled={
+                        !selectedMat ||
+                        !selectedLoc ||
+                        hauler_rules.length >= hauler_max_rules
+                      }
+                      onClick={() =>
+                        act('hauler_add_rule', {
+                          material: selectedMat.id,
+                          location: selectedLoc.id,
+                          limit: newLimit,
+                          unlimited: newUnlimited,
+                        })
+                      }
+                    >
+                      Add Rule
+                    </Button>
+                  </Flex.Item>
+                </Flex>
+              </>
+            ) : null}
           </Section>
         ) : null}
 

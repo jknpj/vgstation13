@@ -1,7 +1,7 @@
 /datum/npc_borg_job/hauler
 	job_id = "hauler"
 	job_name = "Material Hauler"
-	job_desc = "Collects smelted material sheets from the mining outpost, configures MULEbots to deliver crates to Science and Mechanics, and delivers plasma sheets separately to Medical."
+	job_desc = "Collects smelted material sheets from the mining outpost and configures MULEbots to deliver them according to the console's delivery rules."
 	required_module_name = SUPPLY_MODULE
 
 	var/obj/docking_port/destination/station_port = null
@@ -25,11 +25,11 @@
 	var/obj/machinery/bot/mulebot/target_mule = null
 	var/obj/machinery/navbeacon/target_mule_beacon = null
 	var/target_mule_dest = null
-	var/target_mule_dept = null
+	var/target_mule_rule_id = 0
+	var/target_mule_advances_rotation = FALSE
 	var/mule_dest_index = 1
 	var/mule_verify_thinks = 0
-	var/prefer_plasma_next = FALSE
-	var/target_mule_is_plasma = FALSE
+	var/batch_group_index = 1
 
 	var/list/consoles = null
 	var/turf/shuttle_board_turf = null
@@ -103,8 +103,8 @@
 	target_mule = null
 	target_mule_beacon = null
 	target_mule_dest = null
-	target_mule_dept = null
-	target_mule_is_plasma = FALSE
+	target_mule_rule_id = 0
+	target_mule_advances_rotation = FALSE
 	mule_verify_thinks = 0
 
 /datum/npc_borg_job/hauler/proc/warn_once(var/key, var/message)
@@ -213,13 +213,14 @@
 		return FALSE
 	return brain.actor.hold_module(B)
 
-/datum/npc_borg_job/hauler/proc/snatcher_sheet_count(var/filter = NPC_SHEET_ANY)
+/datum/npc_borg_job/hauler/proc/snatcher_sheet_count(var/mat_group = null)
 	var/obj/item/weapon/storage/bag/sheetsnatcher/B = snatcher()
 	if(!B)
 		return 0
+	var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
 	var/total = 0
 	for(var/obj/item/stack/sheet/S in B.contents)
-		if(filter == NPC_SHEET_ANY || (filter == NPC_SHEET_PLASMA) == istype(S, /obj/item/stack/sheet/mineral/plasma))
+		if(!mat_group || (D ? D.hauler_material_group(S.type) : NPC_HAULER_MAT_OTHER) == mat_group)
 			total += S.amount
 	return total
 
@@ -231,30 +232,45 @@
 		return TRUE
 	return B.get_sum_w_class() + W_CLASS_MEDIUM > B.max_combined_w_class
 
-/datum/npc_borg_job/hauler/proc/crate_sheet_count(var/filter = NPC_SHEET_ANY)
+/datum/npc_borg_job/hauler/proc/crate_sheet_count(var/mat_group = null)
 	if(!crate || crate.gcDestroyed)
 		return 0
+	var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
 	var/total = 0
 	if(crate.opened)
 		var/turf/CT = get_turf(crate)
 		if(CT)
 			for(var/obj/item/stack/sheet/S in CT)
-				if(filter == NPC_SHEET_ANY || (filter == NPC_SHEET_PLASMA) == istype(S, /obj/item/stack/sheet/mineral/plasma))
+				if(!mat_group || (D ? D.hauler_material_group(S.type) : NPC_HAULER_MAT_OTHER) == mat_group)
 					total += S.amount
 		return total
 	for(var/obj/item/stack/sheet/S in crate.contents)
-		if(filter == NPC_SHEET_ANY || (filter == NPC_SHEET_PLASMA) == istype(S, /obj/item/stack/sheet/mineral/plasma))
+		if(!mat_group || (D ? D.hauler_material_group(S.type) : NPC_HAULER_MAT_OTHER) == mat_group)
 			total += S.amount
 	return total
 
 /datum/npc_borg_job/hauler/proc/crate_has_room()
 	return crate && !crate.gcDestroyed && length(crate.contents) < crate.storage_capacity
 
-/datum/npc_borg_job/hauler/proc/total_carried_sheets(var/filter = NPC_SHEET_ANY)
-	return crate_sheet_count(filter) + snatcher_sheet_count(filter)
+/datum/npc_borg_job/hauler/proc/total_carried_sheets(var/mat_group = null)
+	return crate_sheet_count(mat_group) + snatcher_sheet_count(mat_group)
 
-/datum/npc_borg_job/hauler/proc/is_plasma_load()
-	return (total_carried_sheets(NPC_SHEET_PLASMA) > 0 && total_carried_sheets(NPC_SHEET_NON_PLASMA) == 0) ? TRUE : FALSE
+/datum/npc_borg_job/hauler/proc/carried_material_group()
+	var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
+	if(crate && !crate.gcDestroyed)
+		if(crate.opened)
+			var/turf/CT = get_turf(crate)
+			if(CT)
+				for(var/obj/item/stack/sheet/S in CT)
+					return D ? D.hauler_material_group(S.type) : NPC_HAULER_MAT_OTHER
+		else
+			for(var/obj/item/stack/sheet/S in crate.contents)
+				return D ? D.hauler_material_group(S.type) : NPC_HAULER_MAT_OTHER
+	var/obj/item/weapon/storage/bag/sheetsnatcher/B = snatcher()
+	if(B)
+		for(var/obj/item/stack/sheet/S in B.contents)
+			return D ? D.hauler_material_group(S.type) : NPC_HAULER_MAT_OTHER
+	return null
 
 /datum/npc_borg_job/hauler/proc/has_full_load()
 	if(crate && !crate.gcDestroyed)
@@ -370,23 +386,36 @@
 		return
 
 	validate_crate()
-	var/want_filter = NPC_SHEET_NON_PLASMA
-	if(total_carried_sheets(NPC_SHEET_NON_PLASMA) > 0)
-		want_filter = NPC_SHEET_NON_PLASMA
-	else if(is_plasma_load())
-		want_filter = NPC_SHEET_PLASMA
-	else
-		var/has_plasma = !!(find_loose_sheet(NPC_SHEET_PLASMA) || next_releasable_stack_type(NPC_SHEET_PLASMA))
-		var/has_general = !!(find_loose_sheet(NPC_SHEET_NON_PLASMA) || next_releasable_stack_type(NPC_SHEET_NON_PLASMA))
-		if(has_plasma && has_general)
-			want_filter = prefer_plasma_next ? NPC_SHEET_PLASMA : NPC_SHEET_NON_PLASMA
-		else if(has_plasma)
-			want_filter = NPC_SHEET_PLASMA
+	var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
+	var/want_group = carried_material_group()
+	if(!want_group)
+		var/list/available = list()
+		var/list/belt_turfs = npc_stacker_output_turfs(stacker)
+		for(var/turf/BT in belt_turfs)
+			for(var/obj/item/stack/sheet/S in BT)
+				var/g = D ? D.hauler_material_group(S.type) : NPC_HAULER_MAT_OTHER
+				if(!(g in available))
+					available.Add(g)
+		if(output_turf)
+			for(var/obj/item/stack/sheet/S in range(NPC_HAULER_SHEET_RADIUS, output_turf))
+				var/g = D ? D.hauler_material_group(S.type) : NPC_HAULER_MAT_OTHER
+				if(!(g in available))
+					available.Add(g)
+		if(stacker && !stacker.gcDestroyed && length(stacker.stacks))
+			for(var/typepath in stacker.stacks)
+				var/obj/item/stack/ST_buf = stacker.stacks[typepath]
+				if(!ST_buf || ST_buf.amount <= 0)
+					continue
+				var/g = D ? D.hauler_material_group(ST_buf.type) : NPC_HAULER_MAT_OTHER
+				if(!(g in available))
+					available.Add(g)
+		if(length(available))
+			want_group = available[((max(batch_group_index, 1) - 1) % length(available)) + 1]
 		else
-			want_filter = NPC_SHEET_NON_PLASMA
+			want_group = NPC_HAULER_MAT_OTHER
 	if(!crate && world.time >= crate_scan_retry_at)
 		var/turf/crate_anchor = output_turf || outpost_turf
-		var/empty_only = (total_carried_sheets() == 0 && want_filter == NPC_SHEET_PLASMA)
+		var/empty_only = (total_carried_sheets() == 0 && want_group != NPC_HAULER_MAT_OTHER)
 		crate = npc_find_crate_near(crate_anchor, outpost_z, NPC_HAULER_CRATE_RADIUS, brain, FALSE, empty_only)
 		if(crate)
 			npc_claim_box(crate, brain)
@@ -399,12 +428,10 @@
 		set_state(HAULER_STATE_PACK)
 		return
 
-	var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
-	var/plasma_dept = (want_filter == NPC_SHEET_PLASMA && D) ? D.hauler_next_plasma_dept() : null
-	var/plasma_remaining = plasma_dept ? D.hauler_plasma_remaining(plasma_dept) : 0
-	var/plasma_cap = (plasma_remaining > 0) ? plasma_remaining : 0
-	var/plasma_cap_met = (want_filter == NPC_SHEET_PLASMA && plasma_cap > 0 && total_carried_sheets(NPC_SHEET_PLASMA) >= plasma_cap) ? TRUE : FALSE
-	var/obj/item/stack/sheet/target_sheet = plasma_cap_met ? null : find_loose_sheet(want_filter)
+	var/datum/npc_hauler_rule/cap_rule = D ? D.hauler_next_finite_rule(want_group) : null
+	var/batch_cap = cap_rule ? D.hauler_rule_remaining(cap_rule) : 0
+	var/cap_met = (batch_cap > 0 && total_carried_sheets(want_group) >= batch_cap) ? TRUE : FALSE
+	var/obj/item/stack/sheet/target_sheet = cap_met ? null : find_loose_sheet(want_group)
 	if(target_sheet)
 		var/turf/ST = get_turf(target_sheet)
 		if(npc_turf_moves_objects(ST))
@@ -422,10 +449,11 @@
 			var/obj/item/weapon/storage/bag/sheetsnatcher/B = snatcher()
 			var/mixed_tile = FALSE
 			for(var/obj/item/stack/sheet/other in ST)
-				if((want_filter == NPC_SHEET_PLASMA) != istype(other, /obj/item/stack/sheet/mineral/plasma))
+				var/other_group = D ? D.hauler_material_group(other.type) : NPC_HAULER_MAT_OTHER
+				if(other_group != want_group)
 					mixed_tile = TRUE
 					break
-			var/single_pickup = mixed_tile || (want_filter == NPC_SHEET_PLASMA && plasma_cap > 0)
+			var/single_pickup = mixed_tile || (batch_cap > 0)
 			var/desired_mode = single_pickup ? FALSE : TRUE
 			if(B && (!!B.collection_mode != desired_mode))
 				var/mob/old_usr = usr
@@ -441,8 +469,8 @@
 			ensure_stacker_belt_on()
 			return
 
-	if(!target_sheet && !plasma_cap_met && !snatcher_is_full() && stacker && length(stacker.stacks) && stacker_console && !(stacker_console.stat & (NOPOWER|BROKEN|FORCEDISABLE)) && world.time >= stacker_release_retry_at)
-		var/release_type = next_releasable_stack_type(want_filter)
+	if(!target_sheet && !cap_met && !snatcher_is_full() && stacker && length(stacker.stacks) && stacker_console && !(stacker_console.stat & (NOPOWER|BROKEN|FORCEDISABLE)) && world.time >= stacker_release_retry_at)
+		var/release_type = next_releasable_stack_type(want_group)
 		if(release_type)
 			if(!ensure_stacker_belt_on())
 				return
@@ -461,7 +489,7 @@
 
 	var/carried = total_carried_sheets()
 	if(carried > 0)
-		if(has_full_load() || plasma_cap_met || (!target_sheet && carried >= NPC_HAULER_DISPATCH_SHEETS) || (!target_sheet && world.time >= last_collected_at + NPC_HAULER_BATCH_WAIT_DS))
+		if(has_full_load() || cap_met || (!target_sheet && carried >= NPC_HAULER_DISPATCH_SHEETS) || (!target_sheet && world.time >= last_collected_at + NPC_HAULER_BATCH_WAIT_DS))
 			set_state(HAULER_STATE_TO_STATION)
 			return
 
@@ -595,27 +623,26 @@
 		var/obj/machinery/bot/mulebot/M = npc_find_available_mulebot(delivery_turf || get_turf(body), station_z, brain)
 		if(!M)
 			return FALSE
-		var/crate_plasma = (crate_sheet_count(NPC_SHEET_PLASMA) > 0 && crate_sheet_count(NPC_SHEET_NON_PLASMA) == 0) ? TRUE : FALSE
+		var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
+		var/crate_group = carried_material_group() || NPC_HAULER_MAT_OTHER
+		var/datum/npc_hauler_rule/finite_rule = D ? D.hauler_next_finite_rule(crate_group) : null
+		var/list/picked_out = list()
 		var/obj/machinery/navbeacon/dest_B = null
-		if(crate_plasma)
-			var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
-			var/next_dept = D ? D.hauler_next_plasma_dept() : NPC_HAULER_DEPT_MEDICAL
-			if(next_dept == NPC_HAULER_DEPT_MEDICAL)
-				dest_B = npc_pick_mulebot_beacon(M, mule_dest_index, brain.memory, TRUE, NPC_HAULER_DEPT_MEDICAL)
-				if(!dest_B && medical_delivery_turf && !medical_delivery_turf.gcDestroyed && !brain.memory.is_blacklisted(medical_delivery_turf))
-					return FALSE
-			if(!dest_B && next_dept)
-				dest_B = npc_pick_mulebot_beacon(M, mule_dest_index, brain.memory, TRUE)
-		else
-			dest_B = npc_pick_mulebot_beacon(M, mule_dest_index, brain.memory, FALSE)
+		if(finite_rule && finite_rule.location == NPC_HAULER_LOC_MEDICAL)
+			dest_B = npc_pick_mulebot_beacon(M, mule_dest_index, brain.memory, crate_group, finite_rule, picked_out)
+			if(!dest_B && medical_delivery_turf && !medical_delivery_turf.gcDestroyed && !brain.memory.is_blacklisted(medical_delivery_turf))
+				return FALSE
+		if(!dest_B)
+			dest_B = npc_pick_mulebot_beacon(M, mule_dest_index, brain.memory, crate_group, null, picked_out)
 		if(!dest_B)
 			return FALSE
+		var/datum/npc_hauler_rule/chosen_rule = picked_out["rule"]
 		npc_claim_box(M, brain)
 		target_mule = M
 		target_mule_beacon = dest_B
 		target_mule_dest = dest_B.location
-		target_mule_dept = npc_mule_beacon_dept(dest_B)
-		target_mule_is_plasma = crate_plasma
+		target_mule_rule_id = chosen_rule ? chosen_rule.id : 0
+		target_mule_advances_rotation = (!chosen_rule || chosen_rule.limit == NPC_HAULER_LIMIT_UNLIMITED) ? TRUE : FALSE
 
 	if(body.pulling != crate)
 		if(!npc_in_reach(body, crate))
@@ -699,15 +726,14 @@
 
 /datum/npc_borg_job/hauler/proc/complete_mule_delivery()
 	var/moved_sheets = crate_sheet_count()
-	var/was_plasma = target_mule_is_plasma
-	var/sent_dept = target_mule_dept
-	if(was_plasma && sent_dept && SSnpc_units && SSnpc_units.dispatcher)
-		SSnpc_units.dispatcher.record_hauler_plasma_delivery(sent_dept, moved_sheets)
+	var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
+	if(target_mule_rule_id && D)
+		D.record_hauler_rule_delivery(target_mule_rule_id, moved_sheets)
 	deliveries++
 	mule_deliveries++
-	if(!was_plasma)
+	if(target_mule_advances_rotation)
 		mule_dest_index++
-	prefer_plasma_next = !was_plasma
+	batch_group_index++
 	log_game("[NPC_TRACE_PREFIX] delivery: unit=[body.name] mode=mulebot dest=[target_mule_dest ? target_mule_dest : "-"] sheets=[moved_sheets]")
 	if(crate)
 		npc_release_box(crate, brain)
@@ -724,10 +750,18 @@
 	set_state(HAULER_STATE_TO_OUTPOST)
 
 /datum/npc_borg_job/hauler/proc/deliver_direct()
-	var/plasma_load = is_plasma_load()
 	var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
-	var/wants_medical = plasma_load && (!D || D.hauler_next_plasma_dept() == NPC_HAULER_DEPT_MEDICAL)
-	var/use_medical = (wants_medical && medical_delivery_turf && !medical_delivery_turf.gcDestroyed && !brain.memory.is_blacklisted(medical_delivery_turf))
+	var/load_group = carried_material_group()
+	var/datum/npc_hauler_rule/med_rule = (load_group && D) ? D.hauler_next_finite_rule(load_group) : null
+	if(med_rule && med_rule.location != NPC_HAULER_LOC_MEDICAL)
+		med_rule = null
+	if(!med_rule && load_group && D)
+		for(var/datum/npc_hauler_rule/R in D.hauler_rules)
+			var/matches = (load_group == NPC_HAULER_MAT_OTHER) ? isnull(R.material_type) : (R.material_type == load_group)
+			if(matches && R.limit == NPC_HAULER_LIMIT_UNLIMITED && R.location == NPC_HAULER_LOC_MEDICAL)
+				med_rule = R
+				break
+	var/use_medical = (med_rule && medical_delivery_turf && !medical_delivery_turf.gcDestroyed && !brain.memory.is_blacklisted(medical_delivery_turf))
 	var/turf/target_spot = use_medical ? medical_delivery_turf : (delivery_turf || station_dock_turf)
 	if(!target_spot)
 		set_state(HAULER_STATE_STANDBY)
@@ -741,10 +775,10 @@
 		var/snatcher_sheets = snatcher_sheet_count()
 		if(snatcher_sheets > 0)
 			brain.actor.api_use_in_hand(snatcher())
-		if(use_medical && D)
-			D.record_hauler_plasma_delivery(NPC_HAULER_DEPT_MEDICAL, snatcher_sheets)
+		if(use_medical && med_rule && D)
+			D.record_hauler_rule_delivery(med_rule.id, snatcher_sheets)
 		deliveries++
-		prefer_plasma_next = !plasma_load
+		batch_group_index++
 		log_game("[NPC_TRACE_PREFIX] delivery: unit=[body.name] mode=snatcher_only at=([target_spot.x],[target_spot.y],[target_spot.z]) sheets=[snatcher_sheets]")
 		set_state(HAULER_STATE_TO_OUTPOST)
 		return
@@ -818,10 +852,10 @@
 		if(away && brain.actor.api_step(away))
 			return
 		// Last resort: leave the crate open rather than suck the sheets back inside it.
-		if(use_medical && D)
-			D.record_hauler_plasma_delivery(NPC_HAULER_DEPT_MEDICAL, dropped_count)
+		if(use_medical && med_rule && D)
+			D.record_hauler_rule_delivery(med_rule.id, dropped_count)
 		deliveries++
-		prefer_plasma_next = !plasma_load
+		batch_group_index++
 		log_game("[NPC_TRACE_PREFIX] delivery: unit=[body.name] mode=crate_left_open at=([CT.x],[CT.y],[CT.z]) sheets=[dropped_count]")
 		release_crate_claim()
 		set_state(HAULER_STATE_TO_OUTPOST)
@@ -845,10 +879,10 @@
 			brain.actor.api_release()
 		brain.actor.api_click_empty(crate)
 		if(crate.opened)
-			if(use_medical && D)
-				D.record_hauler_plasma_delivery(NPC_HAULER_DEPT_MEDICAL, dropped_count)
+			if(use_medical && med_rule && D)
+				D.record_hauler_rule_delivery(med_rule.id, dropped_count)
 			deliveries++
-			prefer_plasma_next = !plasma_load
+			batch_group_index++
 			log_game("[NPC_TRACE_PREFIX] delivery: unit=[body.name] mode=crate_close_failed at=([CT.x],[CT.y],[CT.z]) sheets=[dropped_count]")
 			release_crate_claim()
 			set_state(HAULER_STATE_TO_OUTPOST)
@@ -856,16 +890,16 @@
 
 	if(body.pulling != crate && npc_in_reach(body, crate))
 		brain.actor.api_pull(crate)
-	if(use_medical && D)
-		D.record_hauler_plasma_delivery(NPC_HAULER_DEPT_MEDICAL, dropped_count)
+	if(use_medical && med_rule && D)
+		D.record_hauler_rule_delivery(med_rule.id, dropped_count)
 	deliveries++
-	prefer_plasma_next = !plasma_load
+	batch_group_index++
 	log_game("[NPC_TRACE_PREFIX] delivery: unit=[body.name] mode=crate_direct at=([CT.x],[CT.y],[CT.z]) sheets=[dropped_count]")
 	set_state(HAULER_STATE_TO_OUTPOST)
 
 /datum/npc_borg_job/hauler/proc/finish_unload_blocked(var/turf/CT, var/dropped_count)
 	deliveries++
-	prefer_plasma_next = !is_plasma_load()
+	batch_group_index++
 	log_game("[NPC_TRACE_PREFIX] delivery: unit=[body.name] mode=crate_exit_blocked at=([CT.x],[CT.y],[CT.z]) sheets=[dropped_count]")
 	release_crate_claim()
 	set_state(HAULER_STATE_TO_OUTPOST)
@@ -874,10 +908,11 @@
 	if(world.time >= next_resolve_time)
 		set_state(HAULER_STATE_RESOLVE)
 
-/datum/npc_borg_job/hauler/proc/find_loose_sheet(var/filter = NPC_SHEET_ANY)
+/datum/npc_borg_job/hauler/proc/find_loose_sheet(var/mat_group = null)
 	var/obj/item/weapon/storage/bag/sheetsnatcher/B = snatcher()
 	if(!B || snatcher_is_full())
 		return null
+	var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
 	var/turf/open_crate_turf = (crate && !crate.gcDestroyed && crate.opened) ? get_turf(crate) : null
 	var/obj/item/stack/sheet/best = null
 	var/list/belt_turfs = npc_stacker_output_turfs(stacker)
@@ -885,7 +920,7 @@
 		if(T == open_crate_turf)
 			continue
 		for(var/obj/item/stack/sheet/S in T)
-			if(filter != NPC_SHEET_ANY && (filter == NPC_SHEET_PLASMA) != istype(S, /obj/item/stack/sheet/mineral/plasma))
+			if(mat_group && (D ? D.hauler_material_group(S.type) : NPC_HAULER_MAT_OTHER) != mat_group)
 				continue
 			if(brain.memory && brain.memory.is_blacklisted(S))
 				continue
@@ -897,7 +932,7 @@
 	if(!output_turf)
 		return null
 	for(var/obj/item/stack/sheet/S in range(NPC_HAULER_SHEET_RADIUS, output_turf))
-		if(filter != NPC_SHEET_ANY && (filter == NPC_SHEET_PLASMA) != istype(S, /obj/item/stack/sheet/mineral/plasma))
+		if(mat_group && (D ? D.hauler_material_group(S.type) : NPC_HAULER_MAT_OTHER) != mat_group)
 			continue
 		var/turf/ST = get_turf(S)
 		if(ST == open_crate_turf)
@@ -910,16 +945,17 @@
 			best = S
 	return best
 
-/datum/npc_borg_job/hauler/proc/next_releasable_stack_type(var/filter = NPC_SHEET_ANY)
+/datum/npc_borg_job/hauler/proc/next_releasable_stack_type(var/mat_group = null)
 	if(!stacker || stacker.gcDestroyed || !length(stacker.stacks))
 		return null
+	var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
 	var/idle_elapsed = (world.time >= last_collected_at + NPC_HAULER_STACKER_IDLE_DS)
 	var/carried = total_carried_sheets()
 	for(var/typepath in stacker.stacks)
 		var/obj/item/stack/ST = stacker.stacks[typepath]
 		if(!ST || ST.amount <= 0)
 			continue
-		if(filter != NPC_SHEET_ANY && (filter == NPC_SHEET_PLASMA) != istype(ST, /obj/item/stack/sheet/mineral/plasma))
+		if(mat_group && (D ? D.hauler_material_group(ST.type) : NPC_HAULER_MAT_OTHER) != mat_group)
 			continue
 		if(ST.amount >= NPC_HAULER_STACKER_RELEASE_MIN || idle_elapsed || carried > 0)
 			return typepath

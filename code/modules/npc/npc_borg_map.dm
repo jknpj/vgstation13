@@ -882,7 +882,44 @@
 		return NPC_HAULER_DEPT_ENGINEERING
 	return null
 
-/proc/npc_pick_mulebot_beacon(var/obj/machinery/bot/mulebot/M, var/rotation_index = 1, var/datum/npc_memory/memory = null, var/is_plasma = FALSE, var/plasma_dept = null)
+/proc/npc_hauler_material_options()
+	var/list/options = list()
+	options[NPC_HAULER_MAT_OTHER] = "All Other Materials"
+	for(var/R in subtypesof(/datum/smelting_recipe))
+		var/datum/smelting_recipe/recipe = R
+		var/yield_type = initial(recipe.yieldtype)
+		var/recipe_name = initial(recipe.name)
+		if(!ispath(yield_type, /obj/item/stack/sheet) || !istext(recipe_name) || !length(recipe_name))
+			continue
+		var/key = "[yield_type]"
+		if(!(key in options))
+			options[key] = capitalize(recipe_name)
+	return options
+
+/proc/npc_hauler_location_options(var/z)
+	var/list/options = list(
+		NPC_HAULER_LOC_MEDICAL = "Medical (Auto)",
+		NPC_HAULER_LOC_SCIENCE = "Science (Auto)",
+		NPC_HAULER_LOC_MECHANICS = "Mechanics (Auto)",
+		NPC_HAULER_LOC_ENGINEERING = "Engineering (Auto)",
+		NPC_HAULER_LOC_CARGO = "Cargo (Auto)",
+	)
+	var/list/names = list()
+	for(var/obj/machinery/navbeacon/N in navbeacons)
+		if(N.gcDestroyed || !isturf(N.loc) || (z && N.z != z))
+			continue
+		if(!N.codes || !N.codes["delivery"] || !istext(N.location) || !length(N.location))
+			continue
+		if(npc_med_is_forbidden_area(get_area(N)))
+			continue
+		if(!(N.location in names))
+			names.Add(N.location)
+	names = sortList(names)
+	for(var/loc_name in names)
+		options[loc_name] = loc_name
+	return options
+
+/proc/npc_pick_mulebot_beacon(var/obj/machinery/bot/mulebot/M, var/rotation_index = 1, var/datum/npc_memory/memory = null, var/mat_group = NPC_HAULER_MAT_OTHER, var/datum/npc_hauler_rule/forced_rule = null, var/list/out_rule = null)
 	if(!M || M.gcDestroyed || !isturf(M.loc))
 		return null
 	var/area/mule_area = get_area(M)
@@ -904,6 +941,7 @@
 		NPC_HAULER_DEPT_ENGINEERING = list(),
 		NPC_HAULER_DEPT_CARGO = list(),
 	)
+	var/list/by_name = list()
 
 	for(var/obj/machinery/navbeacon/N in navbeacons)
 		if(N.gcDestroyed || !isturf(N.loc) || N.z != M.z || N.freq != M.beacon_freq)
@@ -922,47 +960,95 @@
 		if(dept && (dept in by_dept))
 			var/list/bucket = by_dept[dept]
 			bucket.Add(N)
+		if(!(N.location in by_name))
+			by_name[N.location] = list()
+		var/list/named_bucket = by_name[N.location]
+		named_bucket.Add(N)
 
-	var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
-	if(is_plasma)
-		if(plasma_dept)
-			var/list/forced_pool = by_dept[plasma_dept]
-			if(!length(forced_pool))
-				return null
-			return forced_pool[((max(rotation_index, 1) - 1) % length(forced_pool)) + 1]
-		for(var/dept in list(NPC_HAULER_DEPT_MEDICAL, NPC_HAULER_DEPT_SCIENCE, NPC_HAULER_DEPT_MECHANICS))
-			if(D && D.hauler_plasma_remaining(dept) == 0)
-				continue
-			var/list/dept_pool = by_dept[dept]
-			if(length(dept_pool))
-				return dept_pool[((max(rotation_index, 1) - 1) % length(dept_pool)) + 1]
-		var/list/cargo_overflow = by_dept[NPC_HAULER_DEPT_CARGO]
-		if(!in_cargo && length(cargo_overflow))
-			return cargo_overflow[((max(rotation_index, 1) - 1) % length(cargo_overflow)) + 1]
-		return null
+	if(forced_rule)
+		var/list/f_beacons = list()
+		switch(forced_rule.location)
+			if(NPC_HAULER_LOC_MEDICAL)
+				f_beacons = by_dept[NPC_HAULER_DEPT_MEDICAL]
+			if(NPC_HAULER_LOC_SCIENCE)
+				f_beacons = by_dept[NPC_HAULER_DEPT_SCIENCE]
+			if(NPC_HAULER_LOC_MECHANICS)
+				f_beacons = by_dept[NPC_HAULER_DEPT_MECHANICS]
+			if(NPC_HAULER_LOC_ENGINEERING)
+				f_beacons = by_dept[NPC_HAULER_DEPT_ENGINEERING]
+			if(NPC_HAULER_LOC_CARGO)
+				f_beacons = in_cargo ? list() : by_dept[NPC_HAULER_DEPT_CARGO]
+			else
+				var/list/raw_f = by_name[forced_rule.location]
+				if(length(raw_f))
+					for(var/obj/machinery/navbeacon/FN in raw_f)
+						if(in_cargo && npc_mule_beacon_dept(FN) == NPC_HAULER_DEPT_CARGO)
+							continue
+						f_beacons.Add(FN)
+		if(!length(f_beacons))
+			return null
+		if(islist(out_rule))
+			out_rule["rule"] = forced_rule
+		return f_beacons[((max(rotation_index, 1) - 1) % length(f_beacons)) + 1]
 
 	var/list/cargo_pool = by_dept[NPC_HAULER_DEPT_CARGO]
-	if(!in_cargo && length(cargo_pool))
+	if(!in_cargo && mat_group == NPC_HAULER_MAT_OTHER && length(cargo_pool))
 		return cargo_pool[((max(rotation_index, 1) - 1) % length(cargo_pool)) + 1]
 
-	var/list/active_pools = list()
-	var/max_len = 0
-	for(var/dept in list(NPC_HAULER_DEPT_SCIENCE, NPC_HAULER_DEPT_MECHANICS, NPC_HAULER_DEPT_ENGINEERING, NPC_HAULER_DEPT_CARGO))
-		if(dept == NPC_HAULER_DEPT_CARGO && in_cargo)
-			continue
-		var/enabled = D ? D.hauler_general_targets[dept] : (dept == NPC_HAULER_DEPT_SCIENCE || dept == NPC_HAULER_DEPT_MECHANICS)
-		if(!enabled)
-			continue
-		var/list/dept_beacons = by_dept[dept]
-		if(length(dept_beacons))
-			active_pools.Add(list(dept_beacons))
-			if(length(dept_beacons) > max_len)
-				max_len = length(dept_beacons)
-	if(!length(active_pools))
-		return null
-	var/list/combined = list()
-	// Interleave pairwise across enabled departments so none starves when another has more beacons.
-	for(var/i = 1 to max_len)
-		for(var/list/pool in active_pools)
-			combined.Add(pool[((i - 1) % length(pool)) + 1])
-	return combined[((max(rotation_index, 1) - 1) % length(combined)) + 1]
+	var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
+	if(D)
+		var/list/unlimited_entries = list()
+		var/max_len = 0
+		for(var/datum/npc_hauler_rule/R in D.hauler_rules)
+			var/matches = (mat_group == NPC_HAULER_MAT_OTHER) ? isnull(R.material_type) : (R.material_type == mat_group)
+			if(!matches)
+				continue
+			var/rem = D.hauler_rule_remaining(R)
+			if(rem == 0)
+				continue
+			var/list/r_beacons = list()
+			switch(R.location)
+				if(NPC_HAULER_LOC_MEDICAL)
+					r_beacons = by_dept[NPC_HAULER_DEPT_MEDICAL]
+				if(NPC_HAULER_LOC_SCIENCE)
+					r_beacons = by_dept[NPC_HAULER_DEPT_SCIENCE]
+				if(NPC_HAULER_LOC_MECHANICS)
+					r_beacons = by_dept[NPC_HAULER_DEPT_MECHANICS]
+				if(NPC_HAULER_LOC_ENGINEERING)
+					r_beacons = by_dept[NPC_HAULER_DEPT_ENGINEERING]
+				if(NPC_HAULER_LOC_CARGO)
+					r_beacons = in_cargo ? list() : by_dept[NPC_HAULER_DEPT_CARGO]
+				else
+					var/list/raw_r = by_name[R.location]
+					if(length(raw_r))
+						for(var/obj/machinery/navbeacon/RN in raw_r)
+							if(in_cargo && npc_mule_beacon_dept(RN) == NPC_HAULER_DEPT_CARGO)
+								continue
+							r_beacons.Add(RN)
+			if(!length(r_beacons))
+				continue
+			if(rem > 0)
+				if(islist(out_rule))
+					out_rule["rule"] = R
+				return r_beacons[((max(rotation_index, 1) - 1) % length(r_beacons)) + 1]
+			unlimited_entries.Add(list(list(R, r_beacons)))
+			if(length(r_beacons) > max_len)
+				max_len = length(r_beacons)
+
+		if(length(unlimited_entries))
+			var/list/combined_beacons = list()
+			var/list/combined_rules = list()
+			// Interleave pairwise across matching Unlimited rules so none starves when another has more beacons.
+			for(var/i = 1 to max_len)
+				for(var/list/entry in unlimited_entries)
+					var/list/eb = entry[2]
+					combined_beacons.Add(eb[((i - 1) % length(eb)) + 1])
+					combined_rules.Add(entry[1])
+			var/idx = ((max(rotation_index, 1) - 1) % length(combined_beacons)) + 1
+			if(islist(out_rule))
+				out_rule["rule"] = combined_rules[idx]
+			return combined_beacons[idx]
+
+	if(!in_cargo && length(cargo_pool))
+		return cargo_pool[((max(rotation_index, 1) - 1) % length(cargo_pool)) + 1]
+	return null
