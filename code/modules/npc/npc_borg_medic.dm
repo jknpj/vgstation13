@@ -3,6 +3,7 @@
 	job_name = "Medical Officer"
 	job_desc = "Triages and treats injured crew in Medbay with medical kits, hypospray, sleepers, and IV drips (strictly excluding Virology)."
 	required_module_name = MEDICAL_MODULE
+	station_job_path = /datum/job/doctor
 
 	var/turf/home_turf = null
 	var/obj/machinery/sleeper/sleeper = null
@@ -155,9 +156,6 @@
 
 /datum/npc_borg_job/medic/trace_phase()
 	return state
-
-/datum/npc_borg_job/medic/station_job_type()
-	return /datum/job/doctor
 
 /datum/npc_borg_job/medic/on_deployed()
 	if(!body || body.gcDestroyed)

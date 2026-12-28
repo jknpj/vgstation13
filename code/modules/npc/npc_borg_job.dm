@@ -5,6 +5,7 @@
 	var/job_name = "Idle"
 	var/job_desc = "No job assigned."
 	var/required_module_name = null
+	var/station_job_path = null
 
 /datum/npc_borg_job/New(var/datum/npc_borg_brain/new_brain)
 	brain = new_brain
@@ -72,7 +73,7 @@
 	return required_module_name
 
 /datum/npc_borg_job/proc/station_job_type()
-	return null
+	return station_job_path
 
 /datum/npc_borg_job/proc/on_deployed()
 	return

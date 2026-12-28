@@ -5,6 +5,7 @@ import { useState } from 'react';
 import {
   Box,
   Button,
+  Collapsible,
   Divider,
   Dropdown,
   Flex,
@@ -400,12 +401,20 @@ export const NpcUnitConsole = () => {
         ) : null}
 
         {department_needs.length > 0 ? (
-          <Section title="Unfilled Station Jobs">
+          <Section title="Unfilled Automaton Roles">
             <Stack wrap>
               {department_needs.map((need) => (
                 <Stack.Item key={need.job}>
-                  <Box color="label">
-                    {need.job} x{need.count}
+                  <Box
+                    inline
+                    backgroundColor="rgba(255, 255, 255, 0.06)"
+                    px={0.8}
+                    py={0.3}
+                  >
+                    {need.job}{' '}
+                    <Box inline bold color="good">
+                      {need.count} open
+                    </Box>
                   </Box>
                 </Stack.Item>
               ))}
@@ -413,8 +422,21 @@ export const NpcUnitConsole = () => {
           </Section>
         ) : null}
 
+        {!units.length ? (
+          <NoticeBox>No autonomous units detected.</NoticeBox>
+        ) : (
+          units.map((unit) => (
+            <UnitCard
+              key={unit.ref}
+              unit={unit}
+              jobs={jobs}
+              canControl={canControl}
+            />
+          ))
+        )}
+
         {hauler_materials.length > 0 && hauler_locations.length > 0 ? (
-          <Section
+          <Collapsible
             title="Hauler Delivery Rules"
             buttons={
               <>
@@ -602,21 +624,8 @@ export const NpcUnitConsole = () => {
                 </Flex>
               </>
             ) : null}
-          </Section>
+          </Collapsible>
         ) : null}
-
-        {!units.length ? (
-          <NoticeBox>No autonomous units detected.</NoticeBox>
-        ) : (
-          units.map((unit) => (
-            <UnitCard
-              key={unit.ref}
-              unit={unit}
-              jobs={jobs}
-              canControl={canControl}
-            />
-          ))
-        )}
       </Window.Content>
     </Window>
   );

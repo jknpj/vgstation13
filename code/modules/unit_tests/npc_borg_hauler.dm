@@ -983,6 +983,13 @@
 	TEST_ASSERT_EQUAL(length(D.hauler_rules), 5, "")
 
 	D.reset_hauler_rules()
+
+	if(job_master && length(job_master.occupations))
+		var/list/needs = D.department_needs()
+		TEST_ASSERT_EQUAL(("Captain" in needs), FALSE, "department_needs must exclude non-automaton role Captain")
+		TEST_ASSERT_EQUAL(("Assistant" in needs), FALSE, "department_needs must exclude non-automaton role Assistant")
+		TEST_ASSERT_EQUAL(("Clown" in needs), FALSE, "department_needs must exclude non-automaton role Clown")
+
 	if(radio_controller)
 		radio_controller.remove_object(S, S.frequency)
 		radio_controller.remove_object(NB_qm, NB_qm.freq)

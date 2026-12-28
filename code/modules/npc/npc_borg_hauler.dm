@@ -3,6 +3,7 @@
 	job_name = "Material Hauler"
 	job_desc = "Collects smelted material sheets from the mining outpost and configures MULEbots to deliver them according to the console's delivery rules."
 	required_module_name = SUPPLY_MODULE
+	station_job_path = /datum/job/cargo_tech
 
 	var/obj/docking_port/destination/station_port = null
 	var/obj/docking_port/destination/outpost_port = null
@@ -85,9 +86,6 @@
 
 /datum/npc_borg_job/hauler/trace_phase()
 	return state
-
-/datum/npc_borg_job/hauler/station_job_type()
-	return /datum/job/cargo_tech
 
 /datum/npc_borg_job/hauler/proc/set_state(var/new_state)
 	state = new_state

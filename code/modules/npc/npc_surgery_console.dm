@@ -118,7 +118,7 @@
 				"patient_name" = O.patient ? O.patient.real_name : (O.patient_name || "Unknown"),
 				"op_id" = O.op_id,
 				"op_name" = op_info ? op_info["name"] : O.op_id,
-				"zone" = O.zone,
+				"zone" = O.zone ? parse_zone(O.zone) : null,
 				"status" = O.status,
 				"status_detail" = O.status_detail,
 				"ordered_by" = O.ordered_by,

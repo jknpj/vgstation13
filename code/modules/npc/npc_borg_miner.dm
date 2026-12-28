@@ -3,6 +3,7 @@
 	job_name = "Shaft Miner"
 	job_desc = "Mines asteroid ore, hauls boxes to the outpost processing line, and turns the smelter on."
 	required_module_name = SUPPLY_MODULE
+	station_job_path = /datum/job/mining
 	var/obj/docking_port/destination/station_port = null
 	var/obj/docking_port/destination/outpost_port = null
 	var/station_z = 0
@@ -1365,9 +1366,6 @@
 /datum/npc_borg_job/miner/on_recharged()
 	recharge_unblocks = 0
 	set_state(MINER_STATE_GEAR)
-
-/datum/npc_borg_job/miner/station_job_type()
-	return /datum/job/mining
 
 /datum/npc_borg_job/miner/home_zs()
 	var/list/zs = list()

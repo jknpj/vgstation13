@@ -544,7 +544,23 @@ var/datum/subsystem/npc_units/SSnpc_units
 	var/list/out = list()
 	if(!job_master)
 		return out
+	var/list/coverable = list()
+	var/list/jobs = npc_registered_jobs()
+	for(var/id in jobs)
+		var/datum/npc_borg_job/T = jobs[id]
+		var/job_path = initial(T.station_job_path)
+		if(job_path && !(job_path in coverable))
+			coverable.Add(job_path)
+	if(!length(coverable))
+		return out
 	for(var/datum/job/J in job_master.occupations)
+		var/matched = FALSE
+		for(var/job_path in coverable)
+			if(istype(J, job_path))
+				matched = TRUE
+				break
+		if(!matched)
+			continue
 		var/total = J.get_total_positions()
 		if(total < 0)
 			continue

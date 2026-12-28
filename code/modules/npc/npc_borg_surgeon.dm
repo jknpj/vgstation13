@@ -285,6 +285,7 @@
 	job_name = "Surgeon"
 	job_desc = "Operates on anesthetized patients in Medbay according to the Surgical Order Console, and handles trauma surgery when idle (strictly excluding Virology)."
 	required_module_name = MEDICAL_MODULE
+	station_job_path = /datum/job/doctor
 
 	var/turf/home_turf = null
 	var/atom/optable = null
@@ -322,9 +323,6 @@
 
 /datum/npc_borg_job/surgeon/trace_phase()
 	return state
-
-/datum/npc_borg_job/surgeon/station_job_type()
-	return /datum/job/doctor
 
 /datum/npc_borg_job/surgeon/on_deployed()
 	if(!body || body.gcDestroyed)

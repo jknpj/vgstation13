@@ -97,7 +97,7 @@ var/list/admin_verbs_admin = list(
 	/client/proc/show_heatmaps,
 	/datum/admins/proc/procedural_generation_panel,
 	/datum/admins/proc/sector_modifier_panel,
-	/client/proc/npc_borg_spawn,		/*deploys an autonomous unit (NPC units, phase 1)*/
+	/client/proc/npc_borg_spawn,
 	/client/proc/npc_borg_despawn,
 	/client/proc/npc_borg_status,
 	/client/proc/npc_borg_spawn_dock
