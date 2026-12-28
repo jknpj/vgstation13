@@ -639,7 +639,7 @@
 		if(!npc_med_cryo_is_cold(cryo_cell))
 			warn_once("cryo_warm_[ref(cryo_cell)]", "refused warm cryo cell [cryo_cell.name] (freezer/gas setup out of scope).")
 			cryo_refused_for_patient = TRUE
-		else if(npc_med_cryo_mix_volume(cryo_cell) > 0 && (!cryo_cell.occupant || cryo_cell.occupant == patient) && npc_med_patient_can_be_moved(patient))
+		else if(npc_med_cryo_mix_volume(cryo_cell) > 0 && (!cryo_cell.panel_open || cryo_cell.on || cryo_cell.occupant == patient) && (!cryo_cell.occupant || cryo_cell.occupant == patient) && npc_med_patient_can_be_moved(patient))
 			set_state(MED_STATE_CRYO_ON)
 			return
 		else if(!cryo_cell.occupant && npc_med_cryo_mix_volume(cryo_cell) <= 0 && cryo_stock_due())
@@ -664,7 +664,7 @@
 	if(sleeper && !sleeper.gcDestroyed && !(sleeper.stat & (NOPOWER|BROKEN|FORCEDISABLE)) && (!sleeper.occupant || sleeper.occupant == patient) && (!sleeper_crit_refused || patient.health >= NPC_MED_CRIT_HEALTH) && npc_med_total_damage(patient) >= NPC_MED_SLEEPER_DONE_DAMAGE && npc_med_patient_can_be_moved(patient) && (sleeper.occupant == patient || pick_sleeper_chem()))
 		set_state(MED_STATE_SLEEPER)
 		return
-	if(!cryo_refused_for_patient && cryo_cell && !cryo_cell.gcDestroyed && npc_med_cryo_is_cold(cryo_cell) && npc_med_cryo_mix_volume(cryo_cell) > 0 && (!cryo_cell.occupant || cryo_cell.occupant == patient) && npc_med_total_damage(patient) >= NPC_MED_TREAT_DAMAGE && npc_med_patient_can_be_moved(patient))
+	if(!cryo_refused_for_patient && cryo_cell && !cryo_cell.gcDestroyed && npc_med_cryo_is_cold(cryo_cell) && npc_med_cryo_mix_volume(cryo_cell) > 0 && (!cryo_cell.panel_open || cryo_cell.on || cryo_cell.occupant == patient) && (!cryo_cell.occupant || cryo_cell.occupant == patient) && npc_med_total_damage(patient) >= NPC_MED_TREAT_DAMAGE && npc_med_patient_can_be_moved(patient))
 		set_state(MED_STATE_CRYO_ON)
 		return
 	// Somebody up and about is treated where they stand, never hauled into a machine.
@@ -771,7 +771,7 @@
 		set_state(MED_STATE_SLEEPER)
 		return
 
-	if(!cryo_refused_for_patient && cryo_cell && !cryo_cell.gcDestroyed && npc_med_cryo_is_cold(cryo_cell) && npc_med_cryo_mix_volume(cryo_cell) > 0 && (!cryo_cell.occupant || cryo_cell.occupant == patient) && npc_med_patient_can_be_moved(patient))
+	if(!cryo_refused_for_patient && cryo_cell && !cryo_cell.gcDestroyed && npc_med_cryo_is_cold(cryo_cell) && npc_med_cryo_mix_volume(cryo_cell) > 0 && (!cryo_cell.panel_open || cryo_cell.on || cryo_cell.occupant == patient) && (!cryo_cell.occupant || cryo_cell.occupant == patient) && npc_med_patient_can_be_moved(patient))
 		set_state(MED_STATE_CRYO_ON)
 		return
 
@@ -789,7 +789,7 @@
 	hold_critical()
 
 /datum/npc_borg_job/medic/proc/care_sig()
-	return "[sleeper ? "[jointext(sleeper.available_options, ",")]/[sleeper.works_in_crit]" : ""]|[cryo_cell ? "[npc_med_cryo_is_cold(cryo_cell)]/[ref(cryo_cell.beaker)]/[npc_med_cryo_mix_volume(cryo_cell) > 0]" : ""]"
+	return "[sleeper ? "[jointext(sleeper.available_options, ",")]/[sleeper.works_in_crit]" : ""]|[cryo_cell ? "[npc_med_cryo_is_cold(cryo_cell)]/[ref(cryo_cell.beaker)]/[npc_med_cryo_mix_volume(cryo_cell) > 0]/[cryo_cell.panel_open ? TRUE : FALSE]" : ""]"
 
 /// Nothing more can be done for a critical patient: the unit says so, sees to others and comes back.
 /datum/npc_borg_job/medic/proc/hold_critical()
@@ -1873,7 +1873,7 @@
 
 	if(!npc_med_cryo_is_cold(cryo_cell))
 		warn_once("cryo_warm_[ref(cryo_cell)]", "refused to start warm cryo cell [cryo_cell.name] (freezer/gas setup out of scope).")
-	else if(!cryo_cell.on)
+	else if(!cryo_cell.on && !cryo_cell.panel_open)
 		brain.actor.api_ui(cryo_cell, list("switchOn" = NPC_HREF_ON))
 
 	reset_cryo_batch()
@@ -1896,6 +1896,11 @@
 	if(cryo_cell.occupant != patient)
 		if(!npc_med_cryo_is_cold(cryo_cell))
 			warn_once("cryo_warm_[ref(cryo_cell)]", "refused warm cryo cell [cryo_cell.name] (freezer/gas setup out of scope).")
+			cryo_refused_for_patient = TRUE
+			set_state(MED_STATE_TRIAGE)
+			return
+		if(cryo_cell.panel_open && !cryo_cell.on)
+			warn_once("cryo_panel_[ref(cryo_cell)]", "refused cryo cell [cryo_cell.name] with open maintenance panel.")
 			cryo_refused_for_patient = TRUE
 			set_state(MED_STATE_TRIAGE)
 			return
@@ -1939,13 +1944,23 @@
 		return
 
 	if(!cryo_cell.on)
+		if(cryo_cell.panel_open)
+			warn_once("cryo_panel_[ref(cryo_cell)]", "cryo cell [cryo_cell.name] has its maintenance panel open; ejecting [patient.name].")
+			if(patient.health <= NPC_MED_CRIT_HEALTH)
+				cryo_refused_for_patient = TRUE
+			if(cryo_eject("panel open"))
+				if(!cryo_refused_for_patient)
+					release_patient()
+				set_state(MED_STATE_TRIAGE)
+			return
 		if(!npc_med_cryo_is_cold(cryo_cell))
 			warn_once("cryo_warm_[ref(cryo_cell)]", "refused to start warm cryo cell [cryo_cell.name] (freezer/gas setup out of scope).")
 			cryo_refused_for_patient = TRUE
 			set_state(MED_STATE_TRIAGE)
 			return
 		brain.actor.api_ui(cryo_cell, list("switchOn" = NPC_HREF_ON))
-		return
+		if(cryo_cell.on)
+			return
 
 	var/cur_dmg = npc_med_total_damage(patient) + patient.getCloneLoss()
 	if(cryo_patient_last_dmg < 0 || cur_dmg < cryo_patient_last_dmg)
@@ -2269,10 +2284,14 @@
 		return
 
 	// The "clone" link carries the record itself.
+	var/list/busy_before = list()
+	for(var/obj/machinery/cloning/clonepod/P in cloning_console.pods)
+		if(P && !P.gcDestroyed && (length(P.occupants) || P.working))
+			busy_before[P] = TRUE
 	clone_target_name = R.dna ? R.dna.real_name : clone_target_name
 	brain.actor.api_ui(cloning_console, list("clone" = "\ref[R]"))
 
-	var/obj/machinery/cloning/clonepod/active_pod = npc_med_find_active_clone_pod(cloning_console)
+	var/obj/machinery/cloning/clonepod/active_pod = npc_med_find_active_clone_pod(cloning_console, busy_before)
 	if(active_pod)
 		clone_pod = active_pod
 		clone_wait_start = world.time

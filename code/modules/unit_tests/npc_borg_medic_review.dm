@@ -632,6 +632,38 @@
 	qdel(J.body)
 	npc_test_clear(T, 5)
 
+/datum/unit_test/npc_med_cryo_open_panel_ejects_patient/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/list/fixture = npc_test_med_stalled_cryo(T, J, NPC_MED_CRYO_VOLUME)
+	var/obj/machinery/atmospherics/unary/cryo_cell/CRYO = fixture[1]
+	var/mob/living/carbon/human/H = fixture[2]
+	CRYO.on = FALSE
+	CRYO.panel_open = TRUE
+	J.cryo_patient_start_time = world.time
+
+	J.work()
+
+	TEST_ASSERT_EQUAL(CRYO.occupant, null, "a patient in a cryo cell with an open maintenance panel must be ejected immediately")
+	TEST_ASSERT_EQUAL(J.state, MED_STATE_TRIAGE, "the unit returns to triage after ejecting from an open-panel cryo cell")
+
+	J.set_patient(H)
+	J.set_state(MED_STATE_CRYO_ON)
+	J.work()
+
+	TEST_ASSERT_EQUAL(CRYO.occupant, null, "an open-panel cryo cell must not be loaded again")
+	TEST_ASSERT_EQUAL(J.cryo_refused_for_patient, TRUE, "the open-panel cryo cell is refused for the patient")
+
+	qdel(H)
+	qdel(CRYO)
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
 /datum/unit_test/npc_console_emag_is_visible_and_reversible/start()
 	var/turf/T = npc_test_spot(0, 0)
 	if(!T)
@@ -1574,6 +1606,56 @@
 	dead.mind = null
 	qdel(dead)
 	qdel(POD)
+	qdel(CC)
+	qdel(J.body)
+	npc_test_clear(T, 5)
+
+/datum/unit_test/npc_med_clone_tracks_started_pod/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/list/cloning = npc_test_med_cloning(T, J)
+	var/obj/machinery/computer/cloning/CC = cloning[1]
+	var/obj/machinery/cloning/clonepod/POD1 = cloning[2]
+	var/mob/living/carbon/human/other_clone = new(POD1)
+	POD1.occupants += other_clone
+	POD1.working = TRUE
+	var/obj/machinery/cloning/clonepod/POD2 = new(locate(T.x + 1, T.y + 1, T.z))
+	POD2.stat = 0
+	POD2.biomass = NPC_MED_CLONE_BIOMASS
+	CC.pods += POD2
+	var/mob/living/carbon/human/dead = new(locate(T.x, T.y + 1, T.z))
+	dead.death()
+	var/datum/dna2/record/own = npc_test_med_clone_record(CC, dead, "thedead2")
+	own.dna = dead.dna.Clone()
+	var/datum/mind/dead_mind = dead.mind
+
+	J.set_corpse(dead)
+	J.clone_target_ckey = own.ckey
+	J.set_state(MED_STATE_CLONE_START)
+	J.work()
+
+	TEST_ASSERT_EQUAL(length(POD2.occupants), 1, "the second pod must be growing the clone")
+	TEST_ASSERT_EQUAL(J.state, MED_STATE_CLONE_WAIT, "the unit waits on the clone it started")
+	TEST_ASSERT_EQUAL(J.clone_pod, POD2, "the unit must track the pod it started, not the already-busy pod")
+
+	for(var/mob/living/grown in POD2.occupants)
+		grown.mind = null
+		grown.ckey = null
+		POD2.occupants -= grown
+		qdel(grown)
+	POD1.occupants -= other_clone
+	qdel(other_clone)
+	if(dead_mind)
+		dead_mind.current = null
+	dead.mind = null
+	qdel(dead)
+	qdel(POD2)
+	qdel(POD1)
 	qdel(CC)
 	qdel(J.body)
 	npc_test_clear(T, 5)

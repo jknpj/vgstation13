@@ -485,6 +485,8 @@ var/datum/subsystem/npc_units/SSnpc_units
 /datum/npc_dispatcher/proc/note_deployment(var/datum/npc_borg_job/npc_job = null)
 	if(!job_master)
 		return
+	if(npc_job && npc_job.body && !npc_job.body.is_filler())
+		return
 	var/job_type = npc_job ? npc_job.station_job_type() : /datum/job/mining
 	if(!job_type)
 		return

@@ -614,6 +614,8 @@ var/global/list/npc_med_reactions_by_result = null
 			continue
 		if(C.stat & (NOPOWER|BROKEN|FORCEDISABLE))
 			continue
+		if(C.panel_open && !C.on && C.occupant != patient)
+			continue
 		if(npc_med_is_forbidden_atom(C) || !npc_med_is_medbay_area(get_area(C)))
 			continue
 		if(C.occupant && C.occupant != patient)
@@ -1051,11 +1053,11 @@ var/global/list/npc_med_reactions_by_result = null
 		return P
 	return null
 
-/proc/npc_med_find_active_clone_pod(var/obj/machinery/computer/cloning/C)
+/proc/npc_med_find_active_clone_pod(var/obj/machinery/computer/cloning/C, var/list/exclude = null)
 	if(!istype(C) || C.gcDestroyed)
 		return null
 	for(var/obj/machinery/cloning/clonepod/P in C.pods)
-		if(!P || P.gcDestroyed || npc_med_is_forbidden_atom(P))
+		if(!P || P.gcDestroyed || npc_med_is_forbidden_atom(P) || (exclude && exclude[P]))
 			continue
 		if(length(P.occupants) > 0 || P.working)
 			return P

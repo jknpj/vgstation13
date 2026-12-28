@@ -3457,6 +3457,18 @@
 	TEST_ASSERT_EQUAL(late.npc_brain.manual_recall, TRUE, "and is recalled when a further player joins")
 	cleanup()
 
+/datum/unit_test/npc_borg_recall/crew_unit_keeps_filler_baseline/start()
+	setup(1, 1)
+	mining.current_positions++
+	var/mob/living/silicon/robot/npc_unit/filler = units[1]
+	var/mob/living/silicon/robot/npc_unit/crew_unit = units[2]
+	D.note_deployment(crew_unit.npc_brain.job)
+	players(0)
+	TEST_ASSERT_EQUAL(npc_test_recalled_count(units), 1, "a crew-built unit job change must not reset the filler recall baseline")
+	TEST_ASSERT_EQUAL(filler.npc_brain.manual_recall, TRUE, "the filler is recalled for the player who joined")
+	TEST_ASSERT_EQUAL(crew_unit.npc_brain.manual_recall, FALSE, "the crew-built unit is never recalled")
+	cleanup()
+
 /datum/unit_test/npc_borg_recall/skips_halted_filler/start()
 	setup(1)
 	var/mob/living/silicon/robot/npc_unit/U = units[1]
