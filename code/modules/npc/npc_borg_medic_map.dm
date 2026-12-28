@@ -9,18 +9,6 @@
 /proc/npc_med_is_forbidden_area(var/area/A)
 	return A && is_type_in_list(A, npc_med_forbidden_areas()) ? TRUE : FALSE
 
-/proc/npc_med_reagents_have_virus(var/datum/reagents/R)
-	if(!R || !length(R.reagent_list))
-		return FALSE
-	if(R.has_reagent(VACCINE))
-		return TRUE
-	for(var/datum/reagent/RG in R.reagent_list)
-		if(RG.id != BLOOD || !islist(RG.data))
-			continue
-		if(length(RG.data["virus2"]) || length(RG.data["viruses"]))
-			return TRUE
-	return FALSE
-
 /proc/npc_med_is_forbidden_atom(var/atom/A)
 	if(!A || A.gcDestroyed)
 		return TRUE
@@ -34,17 +22,18 @@
 		return TRUE
 	if(istype(A, /obj/item/weapon/reagent_containers/glass/beaker/vial))
 		return TRUE
-	if(A.reagents && npc_med_reagents_have_virus(A.reagents))
-		return TRUE
+	if(A.reagents && length(A.reagents.reagent_list))
+		if(A.reagents.has_reagent(VACCINE))
+			return TRUE
+		for(var/datum/reagent/RG in A.reagents.reagent_list)
+			if(RG.id != BLOOD || !islist(RG.data))
+				continue
+			if(length(RG.data["virus2"]) || length(RG.data["viruses"]))
+				return TRUE
 	return FALSE
 
 /proc/npc_med_is_medbay_area(var/area/A)
 	return A && istype(A, /area/medical) && !npc_med_is_forbidden_area(A) ? TRUE : FALSE
-
-/proc/npc_med_blood_compatible(var/donor_type, var/recipient_type)
-	if(!istext(donor_type) || !length(donor_type) || !istext(recipient_type) || !length(recipient_type))
-		return FALSE
-	return (donor_type == recipient_type || donor_type == NPC_MED_UNIVERSAL_DONOR) ? TRUE : FALSE
 
 /proc/npc_med_container_compatible_blood(var/obj/item/weapon/reagent_containers/R, var/mob/living/carbon/human/H)
 	if(!istype(R) || !istype(H) || !H.dna || npc_med_is_forbidden_atom(R))
@@ -58,7 +47,11 @@
 			return FALSE
 		if(length(RG.data["virus2"]) || length(RG.data["viruses"]))
 			return FALSE
-		if(!npc_med_blood_compatible(RG.data["blood_type"], H.dna.b_type))
+		var/donor_type = RG.data["blood_type"]
+		var/recipient_type = H.dna.b_type
+		if(!istext(donor_type) || !length(donor_type) || !istext(recipient_type) || !length(recipient_type))
+			return FALSE
+		if(donor_type != recipient_type && donor_type != NPC_MED_UNIVERSAL_DONOR)
 			return FALSE
 	return TRUE
 
@@ -206,28 +199,6 @@ var/global/npc_med_machine_index_time = 0
 			best = M
 	return best || ranked[1]
 
-/proc/npc_med_find_iv_drip(var/z, var/turf/near = null, var/datum/npc_borg_brain/B = null, var/mob/living/carbon/human/patient = null)
-	if(!z)
-		return null
-	var/obj/machinery/iv_drip/best = null
-	var/turf/anchor = near || (B && B.body ? get_turf(B.body) : null)
-	for(var/obj/machinery/iv_drip/IV in npc_med_machines())
-		if(IV.gcDestroyed || !isturf(IV.loc) || IV.z != z)
-			continue
-		if(npc_med_is_forbidden_atom(IV) || !npc_med_is_medbay_area(get_area(IV)))
-			continue
-		if(IV.attached && IV.attached != patient)
-			continue
-		if(npc_box_taken(IV, B))
-			continue
-		if(B && B.memory && B.memory.is_blacklisted(IV))
-			continue
-		if(!npc_med_standable_for(IV, anchor))
-			continue
-		if(!best || (anchor && get_dist(anchor, IV) < get_dist(anchor, best)))
-			best = IV
-	return best
-
 /proc/npc_med_find_blood_container(var/mob/living/carbon/human/H, var/turf/near, var/z, var/datum/npc_borg_brain/B = null)
 	if(!istype(H) || !near || !z)
 		return null
@@ -367,10 +338,13 @@ var/global/npc_med_machine_index_time = 0
 
 var/global/list/npc_med_reactions_by_result = null
 
-/// Excludes heated, container-locked, cold-only and virology-related reactions.
-/proc/npc_med_get_reactions_for(var/reagent_id)
-	if(!reagent_id || reagent_id == VACCINE)
-		return null
+/proc/_npc_med_resolve_steps(var/reagent_id, var/units, var/list/dispensable, var/depth, var/list/visited, var/list/steps_out, var/list/catalysts_out, var/allow_catalysts = FALSE)
+	if(!reagent_id || reagent_id == VACCINE || depth > NPC_MED_RECIPE_DEPTH || (reagent_id in visited))
+		return FALSE
+	if(reagent_id in dispensable)
+		steps_out += list(list("id" = reagent_id, "amount" = units))
+		return TRUE
+	// Excludes heated, container-locked, cold-only and virology-related reactions.
 	if(!npc_med_reactions_by_result)
 		if(!chemical_reactions_list)
 			var/datum/reagents/init_holder = new(1)
@@ -384,15 +358,7 @@ var/global/list/npc_med_reactions_by_result = null
 					npc_med_reactions_by_result[D.result] = list()
 				if(!(D in npc_med_reactions_by_result[D.result]))
 					npc_med_reactions_by_result[D.result] += D
-	return npc_med_reactions_by_result[reagent_id]
-
-/proc/_npc_med_resolve_steps(var/reagent_id, var/units, var/list/dispensable, var/depth, var/list/visited, var/list/steps_out, var/list/catalysts_out, var/allow_catalysts = FALSE)
-	if(!reagent_id || reagent_id == VACCINE || depth > NPC_MED_RECIPE_DEPTH || (reagent_id in visited))
-		return FALSE
-	if(reagent_id in dispensable)
-		steps_out += list(list("id" = reagent_id, "amount" = units))
-		return TRUE
-	var/list/candidates = npc_med_get_reactions_for(reagent_id)
+	var/list/candidates = npc_med_reactions_by_result[reagent_id]
 	if(!length(candidates))
 		return FALSE
 	var/list/next_visited = visited + list(reagent_id)
@@ -557,29 +523,6 @@ var/global/list/npc_med_reactions_by_result = null
 		if(P.reagents.has_reagent(id))
 			counts[id]++
 
-/proc/npc_med_count_pills_by_reagent(var/list/reagent_ids, var/z, var/turf/anchor, var/obj/item/weapon/storage/bag/chem/bag = null, var/obj/machinery/chem_master/CM = null)
-	var/list/counts = list()
-	for(var/id in reagent_ids)
-		counts[id] = 0
-	if(!length(counts))
-		return counts
-	if(z && anchor)
-		for(var/obj/item/weapon/W in range(NPC_MED_PILL_STOCK_RADIUS, anchor))
-			if(W.gcDestroyed || W.z != z)
-				continue
-			if(istype(W, /obj/item/weapon/reagent_containers/pill))
-				_npc_med_tally_pill(W, counts)
-			else if(istype(W, /obj/item/weapon/storage/pill_bottle))
-				for(var/obj/item/weapon/reagent_containers/pill/P in W.contents)
-					_npc_med_tally_pill(P, counts)
-	if(CM && !CM.gcDestroyed && CM.loaded_pill_bottle)
-		for(var/obj/item/weapon/reagent_containers/pill/P in CM.loaded_pill_bottle.contents)
-			_npc_med_tally_pill(P, counts)
-	if(bag && !bag.gcDestroyed)
-		for(var/obj/item/weapon/reagent_containers/pill/P in bag.contents)
-			_npc_med_tally_pill(P, counts)
-	return counts
-
 /proc/npc_med_cryo_is_cold(var/obj/machinery/atmospherics/unary/cryo_cell/C)
 	if(!C || C.gcDestroyed || (C.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
 		return FALSE
@@ -595,11 +538,6 @@ var/global/list/npc_med_reactions_by_result = null
 	if(!C || C.gcDestroyed || !C.beaker || C.beaker.gcDestroyed || !C.beaker.reagents)
 		return 0
 	return C.beaker.reagents.get_reagent_amount(CRYOXADONE) + C.beaker.reagents.get_reagent_amount(CLONEXADONE)
-
-/proc/npc_med_cryo_needs_stock(var/obj/machinery/atmospherics/unary/cryo_cell/C)
-	if(!C || C.gcDestroyed || (C.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || !C.node1)
-		return FALSE
-	return (npc_med_cryo_mix_volume(C) < NPC_MED_CRYO_LOW_VOLUME) ? TRUE : FALSE
 
 /proc/npc_med_find_cryo_cell(var/z, var/turf/from_turf = null, var/datum/npc_borg_brain/B = null, var/mob/living/carbon/human/patient = null)
 	if(!z)
@@ -865,19 +803,6 @@ var/global/list/npc_med_reactions_by_result = null
 	var/datum/organ/external/O = H.get_organ(zone_name)
 	return (O && (O.status & ORGAN_BLEEDING)) ? TRUE : FALSE
 
-/// The step `do_surgery()` would select for `(tool, zone_name)` on `H`; null when there is none or it would prompt.
-/proc/npc_med_first_safe_step(var/mob/living/silicon/robot/U, var/mob/living/carbon/human/H, var/zone_name, var/obj/item/tool)
-	if(!U || !H || !zone_name || !tool)
-		return null
-	for(var/datum/surgery_step/S in surgery_steps)
-		if(istype(S, /datum/surgery_step/internal/detatch_organ) || istype(S, /datum/surgery_step/internal/remove_organ) || istype(S, /datum/surgery_step/internal/attach_organ))
-			continue
-		if(!S.tool_quality(tool, U))
-			continue
-		if(S.can_use(U, H, zone_name, tool) > 0 && S.is_valid_mutantrace(H) && !(H in S.doing_surgery))
-			return S
-	return null
-
 /proc/_npc_med_pick_step_in_types(var/mob/living/silicon/robot/U, var/mob/living/carbon/human/H, var/zone_name, var/list/allowed_types)
 	if(!U || !U.module || !length(U.module.modules) || !H || !zone_name || !length(allowed_types))
 		return null
@@ -900,7 +825,17 @@ var/global/list/npc_med_reactions_by_result = null
 				continue
 			if(S.can_use(U, H, zone_name, T) <= 0)
 				continue
-			if(npc_med_first_safe_step(U, H, zone_name, T) != S)
+			// Match the first safe step `do_surgery()` would pick for `(T, zone_name)`.
+			var/datum/surgery_step/first_safe = null
+			for(var/datum/surgery_step/C in surgery_steps)
+				if(istype(C, /datum/surgery_step/internal/detatch_organ) || istype(C, /datum/surgery_step/internal/remove_organ) || istype(C, /datum/surgery_step/internal/attach_organ))
+					continue
+				if(!C.tool_quality(T, U))
+					continue
+				if(C.can_use(U, H, zone_name, T) > 0 && C.is_valid_mutantrace(H) && !(H in C.doing_surgery))
+					first_safe = C
+					break
+			if(first_safe != S)
 				continue
 			best_tool = T
 			best_qual = qual
@@ -1105,45 +1040,6 @@ var/global/list/npc_med_reactions_by_result = null
 			best = N
 			best_same_area = same_area
 			best_straight = straight
-	return best
-
-/proc/npc_med_find_morgue(var/z, var/turf/from_turf = null, var/datum/npc_borg_brain/B = null, var/mob/living/carbon/human/corpse = null)
-	if(!z)
-		return null
-	var/obj/structure/morgue/best = null
-	var/best_in_morgue = FALSE
-	for(var/obj/structure/morgue/M in morgue_list)
-		if(!M || M.gcDestroyed || !isturf(M.loc) || M.z != z)
-			continue
-		if(npc_med_is_forbidden_atom(M) || !npc_med_is_medbay_area(get_area(M)))
-			continue
-		if(B && B.memory && B.memory.is_blacklisted(M))
-			continue
-		if(length(M.contents))
-			continue
-		var/turf/tray_turf = get_step(M, M.dir)
-		if(!tray_turf || npc_med_is_forbidden_area(get_area(tray_turf)))
-			continue
-		if(M.connected)
-			var/mob/occ = locate(/mob) in M.connected.loc
-			if(occ && occ != corpse)
-				continue
-		else if(!npc_turf_walkable(tray_turf))
-			continue
-		if(!npc_med_morgue_stand_turf(M, from_turf) || !npc_med_standable_for(M.connected ? M.connected : tray_turf, from_turf))
-			continue
-		var/in_morgue = istype(get_area(M), /area/medical/morgue) ? TRUE : FALSE
-		var/better = FALSE
-		if(!best || (in_morgue && !best_in_morgue))
-			better = TRUE
-		else if(in_morgue == best_in_morgue && from_turf)
-			var/cd = get_dist(from_turf, M)
-			var/bd = get_dist(from_turf, best)
-			if(cd < bd || (cd == bd && (M.y < best.y || (M.y == best.y && M.x < best.x))))
-				better = TRUE
-		if(better)
-			best = M
-			best_in_morgue = in_morgue
 	return best
 
 /proc/npc_med_corpse_in_use(var/mob/living/carbon/human/H, var/mob/own_body = null)

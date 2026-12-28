@@ -172,7 +172,13 @@
 		actor.stop_walk()
 	// One step back to open the range: a mob that keeps up is fought where the unit stands.
 	if(gave_ground_to != H)
-		var/turf/away = npc_step_away_turf(body, H)
+		var/turf/away = null
+		var/turf/here = get_turf(body)
+		for(var/dir in cardinal)
+			var/turf/N = get_step(here, dir)
+			if(N && get_dist(N, H) > get_dist(here, H) && npc_can_step(body, here, N, body, TRUE))
+				away = N
+				break
 		if(away && actor.api_step(away))
 			gave_ground_to = H
 			return TRUE
@@ -198,32 +204,6 @@
 	else if(!actor.digging && !actor.busy && !body.attack_delayer.blocked() && !(ticker && ticker.current_state != GAME_STATE_PLAYING))
 		think()
 
-/proc/npc_free_tile_near(var/turf/goal, var/atom/movable/mover, var/radius)
-	if(!goal)
-		return null
-	var/list/queue = list(goal)
-	var/list/depth = list()
-	depth[goal] = 0
-	var/i = 1
-	while(i <= length(queue))
-		var/turf/T = queue[i++]
-		var/taken = FALSE
-		for(var/mob/living/M in T)
-			if(M != mover && M.density)
-				taken = TRUE
-				break
-		if(!taken && npc_turf_walkable(T))
-			return T
-		if(depth[T] >= radius)
-			continue
-		for(var/dir in cardinal)
-			var/turf/N = get_step(T, dir)
-			if(!N || !isnull(depth[N]) || !npc_can_step(mover, T, N, mover))
-				continue
-			depth[N] = depth[T] + 1
-			queue.Add(N)
-	return null
-
 /datum/npc_borg_brain/proc/do_retreat()
 	if(!job)
 		return
@@ -235,7 +215,29 @@
 			message_admins("[NPC_TRACE_PREFIX] unit [body.name] has no retreat turf on this level; standing by in place.")
 		return
 	// Another unit may already stand on the retreat turf: the nearest free tile beside it will do.
-	var/turf/stand = npc_free_tile_near(R, body, NPC_RETREAT_SPREAD)
+	var/turf/stand = null
+	var/list/queue = list(R)
+	var/list/depth = list()
+	depth[R] = 0
+	var/qi = 1
+	while(qi <= length(queue))
+		var/turf/T = queue[qi++]
+		var/taken = FALSE
+		for(var/mob/living/M in T)
+			if(M != body && M.density)
+				taken = TRUE
+				break
+		if(!taken && npc_turf_walkable(T))
+			stand = T
+			break
+		if(depth[T] >= NPC_RETREAT_SPREAD)
+			continue
+		for(var/dir in cardinal)
+			var/turf/N = get_step(T, dir)
+			if(!N || !isnull(depth[N]) || !npc_can_step(body, T, N, body))
+				continue
+			depth[N] = depth[T] + 1
+			queue.Add(N)
 	if(stand && get_turf(body) != stand)
 		if(actor.walking && actor.retreat_goal == stand)
 			return // the tick steps it; never re-plan a live retreat path

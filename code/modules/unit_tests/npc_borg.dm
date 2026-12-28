@@ -5160,7 +5160,7 @@
 		fail("no test turf")
 		return
 	npc_test_clear(T, 5)
-	var/obj/machinery/computer/npc_manager/C = new(T)
+	var/obj/machinery/computer/npc_console/manager/C = new(T)
 	C.stat = 0
 	TEST_ASSERT_EQUAL(C.circuit, /obj/item/weapon/circuitboard/npc_manager, "console should reference its circuitboard")
 	var/datum/design/npc_manager/D = new
@@ -5254,7 +5254,7 @@
 		fail("no test turf")
 		return
 	npc_test_clear(T, 6)
-	var/obj/machinery/computer/npc_manager/C = new(T)
+	var/obj/machinery/computer/npc_console/manager/C = new(T)
 	C.stat = 0
 
 	var/mob/living/carbon/human/operator = new(T)
@@ -5395,7 +5395,7 @@
 	TEST_ASSERT_EQUAL(U.module, null, "newly built automaton should start unmoduled")
 	TEST_ASSERT_EQUAL(U.npc_brain.status_code(), NPC_CONSOLE_STATUS_IDLE, "")
 
-	var/obj/machinery/computer/npc_manager/C = new(locate(T.x + 2, T.y, T.z))
+	var/obj/machinery/computer/npc_console/manager/C = new(locate(T.x + 2, T.y, T.z))
 	C.stat = 0
 	TEST_ASSERT_EQUAL(C.perform_action(builder, "assign_job", list("ref" = ref(U), "job_id" = "miner"), TRUE), TRUE, "console should assign job to player-built automaton")
 	TEST_ASSERT_EQUAL(U.modtype, SUPPLY_MODULE, "")

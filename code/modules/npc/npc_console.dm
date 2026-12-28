@@ -1,32 +1,14 @@
 var/global/list/npc_console_icon_cache = list()
 
-/// Flattening and encoding the icon is by far the most expensive part of the telemetry.
-/proc/npc_console_unit_icon(var/mob/living/silicon/robot/npc_unit/U)
-	var/key = ref(U)
-	var/look = "[U.icon]/[U.icon_state]/[length(U.overlays)]/[U.stat]"
-	var/list/entry = npc_console_icon_cache[key]
-	if(entry && entry[1] == look && world.time < entry[3] + NPC_CONSOLE_ICON_TTL)
-		return entry[2]
-	var/picture = iconsouth2base64(getFlatIconDeluxe(sort_image_datas(get_content_image_datas(U)), override_dir = SOUTH))
-	npc_console_icon_cache[key] = list(look, picture, world.time)
-	return picture
-
-/obj/machinery/computer/npc_manager
-	name = "autonomous unit control"
-	desc = "Used to monitor autonomous cyborg units, inspect their health and location, and assign jobs."
-	icon = 'icons/obj/computer.dmi'
-	icon_state = "robot"
-	req_one_access = list(access_robotics, access_rd, access_qm, access_captain)
-	circuit = /obj/item/weapon/circuitboard/npc_manager
-	light_color = LIGHT_COLOR_PINK
-
+/obj/machinery/computer/npc_console
+	var/tgui_interface = null
 	var/last_notice = null
 	var/last_notice_is_error = FALSE
 
-/obj/machinery/computer/npc_manager/attack_paw(var/mob/user as mob)
+/obj/machinery/computer/npc_console/attack_paw(var/mob/user as mob)
 	return attack_hand(user)
 
-/obj/machinery/computer/npc_manager/attack_hand(var/mob/user as mob)
+/obj/machinery/computer/npc_console/attack_hand(var/mob/user as mob)
 	if(..())
 		return
 	if(!allowed(user))
@@ -35,23 +17,23 @@ var/global/list/npc_console_icon_cache = list()
 	tgui_interact(user)
 
 /// An emag shorts the access lock: `emagged` is set, which shows on examine.
-/obj/machinery/computer/npc_manager/emag_act(mob/user)
+/obj/machinery/computer/npc_console/emag_act(mob/user)
 	..()
 	emagged = TRUE
 	if(user)
 		to_chat(user, "<span class='warning'>You disable the console's access requirement.</span>")
 
-/obj/machinery/computer/npc_manager/allowed(var/atom/A)
+/obj/machinery/computer/npc_console/allowed(var/atom/A)
 	if(emagged)
 		return A ? TRUE : FALSE
 	return ..()
 
-/obj/machinery/computer/npc_manager/examine(mob/user)
+/obj/machinery/computer/npc_console/examine(mob/user)
 	..()
 	if(emagged)
 		to_chat(user, "<span class='warning'>Its access lock has been shorted out. A multitool in authorized hands would reset it.</span>")
 
-/obj/machinery/computer/npc_manager/attackby(var/obj/item/I, var/mob/user)
+/obj/machinery/computer/npc_console/attackby(var/obj/item/I, var/mob/user)
 	if(emagged && ismultitool(I))
 		emagged = FALSE
 		if(allowed(user))
@@ -62,32 +44,47 @@ var/global/list/npc_console_icon_cache = list()
 		return
 	return ..()
 
-/obj/machinery/computer/npc_manager/tgui_interact(mob/user, datum/tgui/ui)
+/obj/machinery/computer/npc_console/tgui_interact(mob/user, datum/tgui/ui)
+	if(!tgui_interface)
+		return
 	ui = SStgui.try_update_ui(user, src, ui)
 	if(!ui)
-		ui = new(user, src, "NpcUnitConsole", name)
+		ui = new(user, src, tgui_interface, name)
 		ui.open()
 
-/obj/machinery/computer/npc_manager/proc/find_unit(var/ref_str)
-	if(!istext(ref_str))
-		return null
-	var/mob/living/silicon/robot/npc_unit/U = locate(ref_str)
-	if(!istype(U) || U.gcDestroyed || !(U in npc_units))
-		return null
-	return U
+/obj/machinery/computer/npc_console/proc/set_notice(var/mob/user, var/message, var/is_error = FALSE)
+	last_notice = message
+	last_notice_is_error = is_error
+	if(user)
+		to_chat(user, "<span class='[is_error ? "warning" : "notice"]'>[message]</span>")
 
-/obj/machinery/computer/npc_manager/proc/unit_damaged_components(var/mob/living/silicon/robot/npc_unit/U)
-	var/list/out = list()
-	for(var/datum/robot_component/C in U.get_damaged_components(TRUE, TRUE, TRUE))
-		if(C.installed == COMPONENT_BROKEN)
-			out.Add("[C.name] (broken)")
-		else if(C.brute_damage || C.electronics_damage)
-			out.Add("[C.name] ([round(C.brute_damage)]B/[round(C.electronics_damage)]E)")
-		else
-			out.Add("[C.name] (disabled)")
-	return out
+/obj/machinery/computer/npc_console/proc/perform_action(var/mob/user, var/action, var/list/params, var/skip_deploy_check = FALSE)
+	return FALSE
 
-/obj/machinery/computer/npc_manager/proc/serialize_unit(var/mob/living/silicon/robot/npc_unit/U)
+/obj/machinery/computer/npc_console/ui_act(action, list/params, datum/tgui/ui, datum/ui_state/state)
+	. = ..()
+	if(.)
+		return
+	var/mob/user = ui ? ui.user : usr
+	if(!allowed(user))
+		to_chat(user, "<span class='warning'>Access Denied.</span>")
+		return TRUE
+	perform_action(user, action, params)
+	if(ui)
+		SStgui.try_update_ui(user, src, ui)
+	return TRUE
+
+/obj/machinery/computer/npc_console/manager
+	name = "autonomous unit control"
+	desc = "Used to monitor autonomous cyborg units, inspect their health and location, and assign jobs."
+	icon = 'icons/obj/computer.dmi'
+	icon_state = "robot"
+	req_one_access = list(access_robotics, access_rd, access_qm, access_captain)
+	circuit = /obj/item/weapon/circuitboard/npc_manager
+	light_color = LIGHT_COLOR_PINK
+	tgui_interface = "NpcUnitConsole"
+
+/obj/machinery/computer/npc_console/manager/proc/serialize_unit(var/mob/living/silicon/robot/npc_unit/U)
 	var/datum/npc_borg_brain/B = U.npc_brain
 	var/turf/A = get_turf(U)
 	var/borg_location = "Unknown"
@@ -104,6 +101,26 @@ var/global/list/npc_console_icon_cache = list()
 	var/in_dock = (U.npc_dock && !U.npc_dock.gcDestroyed && U.loc == U.npc_dock) ? TRUE : FALSE
 	var/has_dock = ((U.npc_dock && !U.npc_dock.gcDestroyed) || (B && B.find_replacement_dock())) ? TRUE : FALSE
 	var/can_resume = (B && (B.paused || B.halted) && !B.control_refusal()) ? TRUE : FALSE
+
+	var/list/damaged = list()
+	for(var/datum/robot_component/C in U.get_damaged_components(TRUE, TRUE, TRUE))
+		if(C.installed == COMPONENT_BROKEN)
+			damaged.Add("[C.name] (broken)")
+		else if(C.brute_damage || C.electronics_damage)
+			damaged.Add("[C.name] ([round(C.brute_damage)]B/[round(C.electronics_damage)]E)")
+		else
+			damaged.Add("[C.name] (disabled)")
+
+	// Flattening and encoding the icon is by far the most expensive part of the telemetry.
+	var/icon_key = ref(U)
+	var/icon_look = "[U.icon]/[U.icon_state]/[length(U.overlays)]/[U.stat]"
+	var/list/icon_entry = npc_console_icon_cache[icon_key]
+	var/borgimage = null
+	if(icon_entry && icon_entry[1] == icon_look && world.time < icon_entry[3] + NPC_CONSOLE_ICON_TTL)
+		borgimage = icon_entry[2]
+	else
+		borgimage = iconsouth2base64(getFlatIconDeluxe(sort_image_datas(get_content_image_datas(U)), override_dir = SOUTH))
+		npc_console_icon_cache[icon_key] = list(icon_look, borgimage, world.time)
 
 	return list(
 		"ref" = ref(U),
@@ -124,7 +141,7 @@ var/global/list/npc_console_icon_cache = list()
 		"health_pct" = health_pct,
 		"brute" = round(U.getBruteLoss()),
 		"burn" = round(U.getFireLoss()),
-		"damaged_components" = unit_damaged_components(U),
+		"damaged_components" = damaged,
 		"charge" = charge,
 		"locked_down" = U.lockdown ? TRUE : FALSE,
 		"emagged" = U.emagged ? TRUE : FALSE,
@@ -133,10 +150,15 @@ var/global/list/npc_console_icon_cache = list()
 		"hold_fire" = (B && B.hold_fire) ? TRUE : FALSE,
 		"halted" = (B && B.halted) ? TRUE : FALSE,
 		"can_resume" = can_resume,
-		"borgimage" = npc_console_unit_icon(U),
+		"borgimage" = borgimage,
 	)
 
-/obj/machinery/computer/npc_manager/proc/build_jobs_list()
+/obj/machinery/computer/npc_console/manager/ui_data(mob/user)
+	var/list/data = list()
+	data["can_control"] = allowed(user) ? TRUE : FALSE
+	data["last_notice"] = last_notice
+	data["last_notice_is_error"] = last_notice_is_error ? TRUE : FALSE
+
 	var/list/jobs_data = list()
 	var/list/jobs = npc_registered_jobs()
 	for(var/id in jobs)
@@ -147,27 +169,17 @@ var/global/list/npc_console_icon_cache = list()
 			"desc" = initial(T.job_desc),
 			"required_module" = initial(T.required_module_name),
 		)))
-	return jobs_data
+	data["jobs"] = jobs_data
 
-/obj/machinery/computer/npc_manager/proc/build_needs_list()
 	var/list/needs_data = list()
-	if(!SSnpc_units || !SSnpc_units.dispatcher)
-		return needs_data
-	var/list/needs = SSnpc_units.dispatcher.department_needs()
-	for(var/title in needs)
-		needs_data.Add(list(list(
-			"job" = title,
-			"count" = needs[title],
-		)))
-	return needs_data
-
-/obj/machinery/computer/npc_manager/ui_data(mob/user)
-	var/list/data = list()
-	data["can_control"] = allowed(user) ? TRUE : FALSE
-	data["last_notice"] = last_notice
-	data["last_notice_is_error"] = last_notice_is_error ? TRUE : FALSE
-	data["jobs"] = build_jobs_list()
-	data["department_needs"] = build_needs_list()
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		var/list/needs = SSnpc_units.dispatcher.department_needs()
+		for(var/title in needs)
+			needs_data.Add(list(list(
+				"job" = title,
+				"count" = needs[title],
+			)))
+	data["department_needs"] = needs_data
 
 	var/list/units_data = list()
 	var/list/shown = list()
@@ -182,13 +194,7 @@ var/global/list/npc_console_icon_cache = list()
 	data["units"] = units_data
 	return data
 
-/obj/machinery/computer/npc_manager/proc/set_notice(var/mob/user, var/message, var/is_error = FALSE)
-	last_notice = message
-	last_notice_is_error = is_error
-	if(user)
-		to_chat(user, "<span class='[is_error ? "warning" : "notice"]'>[message]</span>")
-
-/obj/machinery/computer/npc_manager/proc/perform_action(var/mob/user, var/action, var/list/params, var/skip_deploy_check = FALSE)
+/obj/machinery/computer/npc_console/manager/perform_action(var/mob/user, var/action, var/list/params, var/skip_deploy_check = FALSE)
 	if(!user || (stat & (NOPOWER|BROKEN|FORCEDISABLE)))
 		return FALSE
 	if(action == "dismiss_notice")
@@ -202,7 +208,10 @@ var/global/list/npc_console_icon_cache = list()
 	if(!allowed(user))
 		to_chat(user, "<span class='warning'>Access Denied.</span>")
 		return FALSE
-	var/mob/living/silicon/robot/npc_unit/U = params ? find_unit(params["ref"]) : null
+	var/ref_str = params ? params["ref"] : null
+	var/mob/living/silicon/robot/npc_unit/U = istext(ref_str) ? locate(ref_str) : null
+	if(!istype(U) || U.gcDestroyed || !(U in npc_units))
+		U = null
 	if(!U || !U.npc_brain)
 		set_notice(user, "Selected unit could not be found.", TRUE)
 		return FALSE
@@ -259,21 +268,8 @@ var/global/list/npc_console_icon_cache = list()
 			return TRUE
 	return FALSE
 
-/obj/machinery/computer/npc_manager/ui_act(action, list/params, datum/tgui/ui, datum/ui_state/state)
-	. = ..()
-	if(.)
-		return
-	var/mob/user = ui ? ui.user : usr
-	if(!allowed(user))
-		to_chat(user, "<span class='warning'>Access Denied.</span>")
-		return TRUE
-	perform_action(user, action, params)
-	if(ui)
-		SStgui.try_update_ui(user, src, ui)
-	return TRUE
-
 /obj/item/weapon/circuitboard/npc_manager
 	name = "Circuit board (Autonomous Unit Control)"
 	desc = "A circuit board for running a computer used to monitor autonomous cyborg units and assign jobs."
-	build_path = /obj/machinery/computer/npc_manager
+	build_path = /obj/machinery/computer/npc_console/manager
 	origin_tech = Tc_PROGRAMMING + "=4"

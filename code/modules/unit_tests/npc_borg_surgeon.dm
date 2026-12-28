@@ -23,7 +23,7 @@
 	S.optable = OT
 	return OT
 
-/proc/npc_test_surg_queue(var/obj/machinery/computer/npc_surgery/C, var/mob/user, var/mob/living/carbon/human/H, var/op_id, var/zone = null)
+/proc/npc_test_surg_queue(var/obj/machinery/computer/npc_console/surgery/C, var/mob/user, var/mob/living/carbon/human/H, var/op_id, var/zone = null)
 	var/datum/tgui/ui = new(user, C, "NpcSurgeryConsole", C.name)
 	ui.status = UI_INTERACTIVE
 	var/result = C.perform_action(user, "queue_order", list("patient_ref" = ref(H), "op_id" = op_id, "zone" = zone))
@@ -50,7 +50,7 @@
 	if(SSnpc_units && SSnpc_units.dispatcher)
 		SSnpc_units.dispatcher.surgery_orders = list()
 
-	var/obj/machinery/computer/npc_surgery/C = new(T)
+	var/obj/machinery/computer/npc_console/surgery/C = new(T)
 	C.stat = 0
 	var/mob/living/carbon/human/outsider = npc_test_console_user(locate(T.x - 1, T.y, T.z), list())
 	var/mob/living/carbon/human/surgeon_user = npc_test_console_user(locate(T.x - 1, T.y + 1, T.z), list(access_surgery))
@@ -64,6 +64,32 @@
 	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, cmo_user, patient, NPC_SURG_OP_AMPUTATE, LIMB_HEAD), FALSE, "cannot amputate head")
 	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, cmo_user, patient, NPC_SURG_OP_AMPUTATE, LIMB_CHEST), FALSE, "cannot amputate chest")
 	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, cmo_user, patient, NPC_SURG_OP_PREP_STUMP, LIMB_LEFT_ARM), FALSE, "cannot prep intact limb as stump")
+
+	TEST_ASSERT_EQUAL(C.perform_action(surgeon_user, "queue_order", list("patient_ref" = ref(tool), "op_id" = NPC_SURG_OP_EYES)), FALSE, "non-living ref is refused")
+	if(world.maxz >= 2)
+		var/turf/other_z = locate(T.x, T.y, 2)
+		if(other_z)
+			var/list/other_rec = list()
+			var/area/other_ward = npc_test_med_ward(other_z, 0, other_rec)
+			var/mob/living/carbon/human/remote_patient = new(other_z)
+			TEST_ASSERT_EQUAL(npc_test_surg_queue(C, surgeon_user, remote_patient, NPC_SURG_OP_EYES), FALSE, "patient on another z-level is refused")
+			qdel(remote_patient)
+			npc_test_restore(other_rec, other_ward)
+
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		var/list/filler_orders = list()
+		while(length(SSnpc_units.dispatcher.surgery_orders) < NPC_SURG_MAX_ORDERS)
+			var/datum/npc_surgery_order/fill = new()
+			fill.id = SSnpc_units.dispatcher.next_surgery_order_id++
+			fill.patient = patient
+			fill.op_id = NPC_SURG_OP_TRAUMA
+			fill.ordered_by = surgeon_user.name
+			SSnpc_units.dispatcher.surgery_orders.Add(fill)
+			filler_orders.Add(fill)
+		TEST_ASSERT_EQUAL(npc_test_surg_queue(C, surgeon_user, patient, NPC_SURG_OP_FACE), FALSE, "active queue cap refuses excess order")
+		var/datum/npc_surgery_order/first_filler = filler_orders[1]
+		TEST_ASSERT_EQUAL(C.perform_action(surgeon_user, "cancel_order", list("order_id" = first_filler.id)), TRUE, "cancel frees active queue slot")
+		TEST_ASSERT_EQUAL(npc_test_surg_queue(C, surgeon_user, patient, NPC_SURG_OP_FACE), TRUE, "can queue again after canceling an active order")
 
 	C.emag_act(outsider)
 	TEST_ASSERT_EQUAL(C.allowed(outsider), TRUE, "emagged console lets outsider in")
@@ -98,7 +124,7 @@
 
 	var/datum/npc_borg_job/surgeon/S = npc_test_surgeon(T)
 	var/obj/machinery/optable/OT = npc_test_surg_table(T, S)
-	var/obj/machinery/computer/npc_surgery/C = new(locate(T.x - 1, T.y, T.z))
+	var/obj/machinery/computer/npc_console/surgery/C = new(locate(T.x - 1, T.y, T.z))
 	C.stat = 0
 	var/mob/living/carbon/human/doc = npc_test_console_user(locate(T.x - 1, T.y + 1, T.z), list(access_surgery))
 	var/mob/living/carbon/human/H = new(OT.loc)
@@ -141,7 +167,7 @@
 
 	var/datum/npc_borg_job/surgeon/S = npc_test_surgeon(T)
 	var/obj/machinery/optable/OT = npc_test_surg_table(T, S)
-	var/obj/machinery/computer/npc_surgery/C = new(locate(T.x - 1, T.y, T.z))
+	var/obj/machinery/computer/npc_console/surgery/C = new(locate(T.x - 1, T.y, T.z))
 	C.stat = 0
 	var/mob/living/carbon/human/doc = npc_test_console_user(locate(T.x - 1, T.y + 1, T.z), list(access_surgery))
 	var/mob/living/carbon/human/H = new(OT.loc)
@@ -182,7 +208,7 @@
 
 	var/datum/npc_borg_job/surgeon/S = npc_test_surgeon(T)
 	var/obj/machinery/optable/OT = npc_test_surg_table(T, S)
-	var/obj/machinery/computer/npc_surgery/C = new(locate(T.x - 1, T.y, T.z))
+	var/obj/machinery/computer/npc_console/surgery/C = new(locate(T.x - 1, T.y, T.z))
 	C.stat = 0
 	var/mob/living/carbon/human/doc = npc_test_console_user(locate(T.x - 1, T.y + 1, T.z), list(access_surgery))
 	var/mob/living/carbon/human/H = new(OT.loc)
@@ -228,7 +254,7 @@
 
 	var/datum/npc_borg_job/surgeon/S = npc_test_surgeon(T)
 	var/obj/machinery/optable/OT = npc_test_surg_table(T, S)
-	var/obj/machinery/computer/npc_surgery/C = new(locate(T.x - 1, T.y, T.z))
+	var/obj/machinery/computer/npc_console/surgery/C = new(locate(T.x - 1, T.y, T.z))
 	C.stat = 0
 	var/mob/living/carbon/human/doc = npc_test_console_user(locate(T.x - 1, T.y + 1, T.z), list(access_surgery))
 	var/mob/living/carbon/human/H = new(OT.loc)
@@ -284,7 +310,7 @@
 
 	var/datum/npc_borg_job/surgeon/S = npc_test_surgeon(T)
 	var/obj/machinery/optable/OT = npc_test_surg_table(T, S)
-	var/obj/machinery/computer/npc_surgery/C = new(locate(T.x - 1, T.y, T.z))
+	var/obj/machinery/computer/npc_console/surgery/C = new(locate(T.x - 1, T.y, T.z))
 	C.stat = 0
 	var/mob/living/carbon/human/doc = npc_test_console_user(locate(T.x - 1, T.y + 1, T.z), list(access_surgery))
 	var/mob/living/carbon/human/H = new(OT.loc)
@@ -387,7 +413,7 @@
 
 	var/datum/npc_borg_job/surgeon/S = npc_test_surgeon(T)
 	var/obj/machinery/optable/OT = npc_test_surg_table(T, S)
-	var/obj/machinery/computer/npc_surgery/C = new(locate(T.x - 1, T.y, T.z))
+	var/obj/machinery/computer/npc_console/surgery/C = new(locate(T.x - 1, T.y, T.z))
 	C.stat = 0
 	var/mob/living/carbon/human/doc = npc_test_console_user(locate(T.x - 1, T.y + 1, T.z), list(access_surgery))
 	var/mob/living/carbon/human/H = new(OT.loc)

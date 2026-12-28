@@ -322,7 +322,7 @@
 	var/obj/machinery/sleeper/SL = new(sleeper_turf)
 	SL.stat = 0
 
-	var/obj/machinery/computer/npc_manager/C = new(T)
+	var/obj/machinery/computer/npc_console/manager/C = new(T)
 	C.stat = 0
 	var/mob/living/carbon/human/operator = new(T)
 	var/obj/item/weapon/card/id/id_card = new(operator)

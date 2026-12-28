@@ -749,7 +749,15 @@
 	return last_error == "-"
 
 /datum/npc_actor/proc/clear_obstacle(var/turf/T)
-	var/atom/blocker = npc_dense_atom(T)
+	var/atom/blocker = null
+	if(T)
+		if(T.density)
+			blocker = T
+		else
+			for(var/atom/A in T)
+				if(A.density)
+					blocker = A
+					break
 	if(!blocker)
 		return FALSE
 	if(ismob(blocker))
@@ -771,8 +779,10 @@
 		// The player path for a borg: Move into the airlock, whose `Bumped` opens it.
 		api_step(T)
 		if(D.density && !D.operating)
+			var/mob/old_usr = usr
 			usr = body
 			D.Bumped(body) // adjacent bump: the handler the engine calls when a step is blocked
+			usr = old_usr
 		if(!D.density)
 			return TRUE
 		if(D.operating)
@@ -790,16 +800,6 @@
 		if(A.density)
 			return A
 		if(!A.Cross(mover, T))
-			return A
-	return null
-
-/proc/npc_dense_atom(var/turf/T)
-	if(!T)
-		return null
-	if(T.density)
-		return T
-	for(var/atom/A in T)
-		if(A.density)
 			return A
 	return null
 

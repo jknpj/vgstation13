@@ -87,12 +87,3 @@ var/global/list/npc_threat_table = list(
 		if(T == end)
 			reached = TRUE
 	return reached
-
-/// One cardinal step that puts more distance between the unit and the mob, or null when it is cornered.
-/proc/npc_step_away_turf(var/mob/living/silicon/robot/npc_unit/U, var/atom/from)
-	var/turf/here = get_turf(U)
-	for(var/dir in cardinal)
-		var/turf/N = get_step(here, dir)
-		if(N && get_dist(N, from) > get_dist(here, from) && npc_can_step(U, here, N, U, TRUE))
-			return N
-	return null

@@ -152,10 +152,6 @@
 	U.npc_act_code = NPC_FAIL_UNSUPPORTED
 	return NPC_ACT_REFUSED
 
-/// Nothing else: not "remove" (which with the transfer mode off destroys reagents), not "toggle", not bottles.
-/proc/npc_chem_master_actions()
-	return list("add", "amount", "percent", "createpill_multiple", "eject")
-
 /// ChemMaster actions are browser Topic links, client-only.
 /obj/machinery/chem_master/proc/npc_act(var/mob/living/silicon/robot/npc_unit/U, var/list/href_list)
 	if(!istype(U)) // only NPC units, never a player's mob
@@ -170,7 +166,8 @@
 		reason = "no action given for [src]"
 		code = NPC_FAIL_UNSUPPORTED
 	if(!reason)
-		var/list/known = npc_chem_master_actions()
+		// Nothing else: not "remove" (which with the transfer mode off destroys reagents), not "toggle", not bottles.
+		var/list/known = list("add", "amount", "percent", "createpill_multiple", "eject")
 		for(var/key in href_list)
 			if(!(key in known))
 				reason = "\"[key]\" is not an action a unit performs on [src]"

@@ -1048,7 +1048,24 @@
 	if(world.time < iv_backoff_until)
 		return FALSE
 	if(!iv_drip || iv_drip.gcDestroyed || npc_med_is_forbidden_atom(iv_drip) || (iv_drip.attached && iv_drip.attached != patient))
-		iv_drip = npc_med_find_iv_drip(body.z, get_turf(patient) || home_turf, brain, patient)
+		var/obj/machinery/iv_drip/best_iv = null
+		var/turf/iv_anchor = get_turf(patient) || home_turf || get_turf(body)
+		for(var/obj/machinery/iv_drip/IV in npc_med_machines())
+			if(IV.gcDestroyed || !isturf(IV.loc) || IV.z != body.z)
+				continue
+			if(npc_med_is_forbidden_atom(IV) || !npc_med_is_medbay_area(get_area(IV)))
+				continue
+			if(IV.attached && IV.attached != patient)
+				continue
+			if(npc_box_taken(IV, brain))
+				continue
+			if(brain && brain.memory && brain.memory.is_blacklisted(IV))
+				continue
+			if(!npc_med_standable_for(IV, iv_anchor))
+				continue
+			if(!best_iv || (iv_anchor && get_dist(iv_anchor, IV) < get_dist(iv_anchor, best_iv)))
+				best_iv = IV
+		iv_drip = best_iv
 	if(!iv_drip)
 		iv_backoff_until = world.time + NPC_MED_CHORE_RECHECK
 		return FALSE
@@ -1220,7 +1237,25 @@
 		if(!npc_med_plan_recipe(chem_id, chem_dispenser.dispensable_reagents, NPC_MED_PILL_BATCH_VOLUME, FALSE, NPC_MED_PILL_UNITS))
 			continue
 		if(!stock)
-			stock = npc_med_count_pills_by_reagent(targets, body.z, anchor, bag, chem_master)
+			stock = list()
+			for(var/id in targets)
+				stock[id] = 0
+			if(length(stock))
+				if(body.z && anchor)
+					for(var/obj/item/weapon/W in range(NPC_MED_PILL_STOCK_RADIUS, anchor))
+						if(W.gcDestroyed || W.z != body.z)
+							continue
+						if(istype(W, /obj/item/weapon/reagent_containers/pill))
+							_npc_med_tally_pill(W, stock)
+						else if(istype(W, /obj/item/weapon/storage/pill_bottle))
+							for(var/obj/item/weapon/reagent_containers/pill/P in W.contents)
+								_npc_med_tally_pill(P, stock)
+				if(chem_master && !chem_master.gcDestroyed && chem_master.loaded_pill_bottle)
+					for(var/obj/item/weapon/reagent_containers/pill/P in chem_master.loaded_pill_bottle.contents)
+						_npc_med_tally_pill(P, stock)
+				if(bag && !bag.gcDestroyed)
+					for(var/obj/item/weapon/reagent_containers/pill/P in bag.contents)
+						_npc_med_tally_pill(P, stock)
 		if(stock[chem_id] < NPC_MED_PILL_TARGET)
 			return chem_id
 	return null
@@ -1474,7 +1509,9 @@
 	set_state(MED_STATE_TRIAGE)
 
 /datum/npc_borg_job/medic/proc/can_stock_cryo()
-	if(!npc_med_cryo_needs_stock(cryo_cell))
+	if(!cryo_cell || cryo_cell.gcDestroyed || (cryo_cell.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || !cryo_cell.node1)
+		return FALSE
+	if(npc_med_cryo_mix_volume(cryo_cell) >= NPC_MED_CRYO_LOW_VOLUME)
 		return FALSE
 	if(npc_box_taken(cryo_cell, brain))
 		return FALSE
@@ -2450,7 +2487,42 @@
 		return
 
 	if(!target_morgue || target_morgue.gcDestroyed || length(target_morgue.contents))
-		target_morgue = npc_med_find_morgue(body.z, get_turf(body), brain, corpse)
+		var/obj/structure/morgue/best_morgue = null
+		var/best_in_morgue = FALSE
+		var/turf/from_turf = get_turf(body)
+		for(var/obj/structure/morgue/M in morgue_list)
+			if(!M || M.gcDestroyed || !isturf(M.loc) || M.z != body.z)
+				continue
+			if(npc_med_is_forbidden_atom(M) || !npc_med_is_medbay_area(get_area(M)))
+				continue
+			if(brain && brain.memory && brain.memory.is_blacklisted(M))
+				continue
+			if(length(M.contents))
+				continue
+			var/turf/tray_turf = get_step(M, M.dir)
+			if(!tray_turf || npc_med_is_forbidden_area(get_area(tray_turf)))
+				continue
+			if(M.connected)
+				var/mob/occ = locate(/mob) in M.connected.loc
+				if(occ && occ != corpse)
+					continue
+			else if(!npc_turf_walkable(tray_turf))
+				continue
+			if(!npc_med_morgue_stand_turf(M, from_turf) || !npc_med_standable_for(M.connected ? M.connected : tray_turf, from_turf))
+				continue
+			var/in_morgue = istype(get_area(M), /area/medical/morgue) ? TRUE : FALSE
+			var/better = FALSE
+			if(!best_morgue || (in_morgue && !best_in_morgue))
+				better = TRUE
+			else if(in_morgue == best_in_morgue && from_turf)
+				var/cd = get_dist(from_turf, M)
+				var/bd = get_dist(from_turf, best_morgue)
+				if(cd < bd || (cd == bd && (M.y < best_morgue.y || (M.y == best_morgue.y && M.x < best_morgue.x))))
+					better = TRUE
+			if(better)
+				best_morgue = M
+				best_in_morgue = in_morgue
+		target_morgue = best_morgue
 	if(!target_morgue)
 		warn_once("no_morgue_[body.z]", "no empty morgue tray available on z[body.z]; leaving [corpse.name] in place.")
 		if(brain && brain.memory)

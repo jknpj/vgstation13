@@ -671,7 +671,7 @@
 		return
 	npc_test_clear(T, 5)
 
-	var/obj/machinery/computer/npc_manager/C = new(T)
+	var/obj/machinery/computer/npc_console/manager/C = new(T)
 	C.stat = 0
 	var/mob/living/carbon/human/outsider = new(locate(T.x + 1, T.y, T.z))
 	var/mob/living/carbon/human/operator = new(locate(T.x - 1, T.y, T.z))
@@ -705,20 +705,22 @@
 		return
 	npc_test_clear(T, 5)
 
+	var/obj/machinery/computer/npc_console/manager/C = new(T)
 	var/mob/living/silicon/robot/npc_unit/U = new(T)
 	U.pick_module(MEDICAL_MODULE)
-	var/first = npc_console_unit_icon(U)
+	var/first = C.serialize_unit(U)["borgimage"]
 	var/list/entry = npc_console_icon_cache[ref(U)]
 	TEST_ASSERT_EQUAL(islist(entry), TRUE, "the picture must be kept after it is made")
 	var/made_at = "kept"
 	entry[2] = made_at // stands in for the stored picture: a second request must hand this back
-	TEST_ASSERT_EQUAL(npc_console_unit_icon(U), made_at, "an unchanged unit must be served the kept picture")
+	TEST_ASSERT_EQUAL(C.serialize_unit(U)["borgimage"], made_at, "an unchanged unit must be served the kept picture")
 	U.icon_state = "[U.icon_state]-changed"
-	TEST_ASSERT_EQUAL(npc_console_unit_icon(U) == made_at, FALSE, "a unit whose look changed must get a new picture")
+	TEST_ASSERT_EQUAL(C.serialize_unit(U)["borgimage"] == made_at, FALSE, "a unit whose look changed must get a new picture")
 	TEST_ASSERT_EQUAL(length(first) > 0, TRUE, "fixture: a picture was made")
 
 	npc_console_icon_cache -= ref(U)
 	qdel(U)
+	qdel(C)
 	npc_test_clear(T, 5)
 
 /datum/unit_test/npc_med_supplies_only_from_medbay/start()
@@ -774,7 +776,7 @@
 		return
 	npc_test_clear(T, 5)
 
-	var/obj/machinery/computer/npc_manager/C = new(T)
+	var/obj/machinery/computer/npc_console/manager/C = new(T)
 	C.stat = 0
 	var/spawn_err = npc_borg_spawn_unit(locate(T.x + 1, T.y, T.z), NPC_JOB_IDLE, TRUE)
 	if(spawn_err)

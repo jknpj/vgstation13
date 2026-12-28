@@ -42,25 +42,36 @@
 	var/sdir = get_dir(body, T)
 	if((sdir & (sdir - 1)) && !npc_corner_open(get_step(body, sdir & (NORTH|SOUTH))) && !npc_corner_open(get_step(body, sdir & (EAST|WEST))))
 		return api_refuse("a diagonal step past two blocked corners")
+	var/mob/old_usr = usr
 	usr = body
 	body.set_glide_size(DELAY2GLIDESIZE(NPC_WALK_DS_PER_TILE))
-	return body.Move(T) && get_turf(body) == T
+	var/moved = body.Move(T) && get_turf(body) == T
+	usr = old_usr
+	return moved
 
 /datum/npc_actor/proc/api_walk_to(var/atom/target, var/allow_engine = TRUE, var/mobs_block = TRUE, var/purpose = NPC_ROUTE_WALK)
 	clear_walk_error()
 	if(!api_can_act() || !target)
 		return FALSE
+	var/mob/old_usr = usr
 	usr = body
+	var/walk_ok = FALSE
 	if(!allow_engine && isturf(target))
-		return walk_to_turf(target, null, FALSE, mobs_block, TRUE, purpose)
-	return travel_to(target, owner ? owner:access_key : null, purpose)
+		walk_ok = walk_to_turf(target, null, FALSE, mobs_block, TRUE, purpose)
+	else
+		walk_ok = travel_to(target, owner ? owner:access_key : null, purpose)
+	usr = old_usr
+	return walk_ok
 
 /datum/npc_actor/proc/api_walk_beside(var/atom/target, var/purpose = NPC_ROUTE_WALK)
 	clear_walk_error()
 	if(!api_can_act() || !target)
 		return FALSE
+	var/mob/old_usr = usr
 	usr = body
-	return approach(target, null, purpose)
+	var/ok = approach(target, null, purpose)
+	usr = old_usr
+	return ok
 
 /// The tail of `ClickOn`: preattack, then attackby, then afterattack.
 /datum/npc_actor/proc/api_use(var/atom/target)
@@ -71,14 +82,18 @@
 		return api_refuse("no active module to use on [target]")
 	if(!target.Adjacent(body, MAX_ITEM_DEPTH))
 		return api_refuse("[target] is out of reach")
+	var/mob/old_usr = usr
 	usr = body
 	body.face_atom(target)
 	if(I.preattack(target, body, TRUE))
+		usr = old_usr
 		return TRUE
 	if(target.attackby(I, body, null))
+		usr = old_usr
 		return TRUE
 	if(I && target)
 		I.afterattack(target, body, TRUE, null)
+	usr = old_usr
 	return TRUE
 
 /// A click on a distant tile with a gun in hand: `gun/afterattack` without proximity, which fires. TRUE when a shot left.
@@ -94,10 +109,12 @@
 		return api_refuse("the line of fire to [target] is not clear")
 	if(!hold_module(G))
 		return FALSE
+	var/mob/old_usr = usr
 	usr = body
 	body.face_atom(target)
 	var/fired_before = G.last_fired
 	pull_trigger(G, target)
+	usr = old_usr
 	// `ready_to_fire` stamps the gun before the chamber check: `can_discharge()` above is what makes the stamp mean a shot.
 	return G.last_fired != fired_before
 
@@ -117,8 +134,10 @@
 		return api_refuse("[I] is not in a module slot")
 	var/obj/item/previous = body.module_active
 	body.module_active = I
+	var/mob/old_usr = usr
 	usr = body
 	I.attack_self(body)
+	usr = old_usr
 	if(!previous || body.activated(previous))
 		body.module_active = previous
 	return TRUE
@@ -159,11 +178,13 @@
 	if(gcDestroyed || !body || body.gcDestroyed || !rock)
 		return
 	var/datum/npc_borg_brain/dig_owner = owner
+	var/mob/old_usr = usr
 	usr = body
 	// The dig is outside the brain's think budget.
 	paths_this_think = 0
 	body.face_atom(rock)
 	rock.Bumped(body)
+	usr = old_usr
 	#if UNIT_TESTS_ENABLED
 	if(!sync_dig)
 		sleep(NPC_OBSTACLE_SETTLE)
@@ -209,46 +230,63 @@
 		return FALSE
 	if(!body.Adjacent(target))
 		return api_refuse("[target] is out of reach")
+	var/mob/old_usr = usr
 	usr = body
 	body.module_active = null
 	body.face_atom(target)
 	target.attack_robot(body)
+	usr = old_usr
 	return TRUE
 
 /datum/npc_actor/proc/api_flip_switch(var/obj/machinery/conveyor_switch/S)
 	if(!api_can_act() || !S)
 		return NPC_ACT_REFUSED
+	var/mob/old_usr = usr
 	usr = body
 	body.module_active = null
-	return act_result(S.npc_act(body))
+	var/res = act_result(S.npc_act(body))
+	usr = old_usr
+	return res
 
 /datum/npc_actor/proc/api_send_shuttle(var/obj/machinery/computer/shuttle_control/C, var/obj/docking_port/destination/port)
 	if(!api_can_act() || !C)
 		return NPC_ACT_REFUSED
+	var/mob/old_usr = usr
 	usr = body
 	body.module_active = null
-	return act_result(C.npc_act(body, port))
+	var/res = act_result(C.npc_act(body, port))
+	usr = old_usr
+	return res
 
 /datum/npc_actor/proc/api_toggle_smelter(var/obj/machinery/computer/smelting/C)
 	if(!api_can_act() || !C)
 		return NPC_ACT_REFUSED
+	var/mob/old_usr = usr
 	usr = body
 	body.module_active = null
-	return act_result(C.npc_act(body))
+	var/res = act_result(C.npc_act(body))
+	usr = old_usr
+	return res
 
 /datum/npc_actor/proc/api_release_stacker(var/obj/machinery/computer/stacking_unit/C, var/typepath)
 	if(!api_can_act() || !C)
 		return NPC_ACT_REFUSED
+	var/mob/old_usr = usr
 	usr = body
 	body.module_active = null
-	return act_result(C.npc_act(body, typepath))
+	var/res = act_result(C.npc_act(body, typepath))
+	usr = old_usr
+	return res
 
 /datum/npc_actor/proc/api_dispatch_mulebot(var/obj/machinery/bot/mulebot/M, var/action = NPC_MULE_ACT_DISPATCH, var/dest_location = null)
 	if(!api_can_act() || !M)
 		return NPC_ACT_REFUSED
+	var/mob/old_usr = usr
 	usr = body
 	body.module_active = null
-	return act_result(M.npc_act(body, action, dest_location))
+	var/res = act_result(M.npc_act(body, action, dest_location))
+	usr = old_usr
+	return res
 
 /datum/npc_actor/proc/api_load_mulebot(var/obj/machinery/bot/mulebot/M, var/atom/movable/C)
 	clear_walk_error()
@@ -266,8 +304,10 @@
 		return api_refuse("[M] is already full")
 	if(body.pulling == C)
 		api_release()
+	var/mob/old_usr = usr
 	usr = body
 	M.MouseDropTo(C, body)
+	usr = old_usr
 	return (M.return_load() == C) ? TRUE : FALSE
 
 /datum/npc_actor/proc/act_result(var/result)
@@ -287,8 +327,10 @@
 		return api_refuse("[AM] is out of reach")
 	if(!isturf(AM.loc) || !AM.can_be_pulled(body))
 		return api_refuse("[AM] cannot be pulled")
+	var/mob/old_usr = usr
 	usr = body
 	AM.CtrlClick(body)
+	usr = old_usr
 	if(SSnpc_units && SSnpc_units.dispatcher)
 		SSnpc_units.dispatcher.forget_component_at(get_turf(body))
 	return body.pulling == AM
@@ -310,8 +352,10 @@
 	if(!body.Adjacent(dest))
 		return api_refuse("the destination is out of reach")
 	var/turf/before = get_turf(AM)
+	var/mob/old_usr = usr
 	usr = body
 	AM.CtrlMouseDropFrom(dest, null, null, null, null, NPC_CTRL_DROP_PARAMS)
+	usr = old_usr
 	return get_turf(AM) != before
 
 /// A server-side `Move` does not always deliver the bump (as with a rock, `api_dig`).
@@ -325,11 +369,13 @@
 		return api_refuse("[A] is out of reach")
 	var/turf/spot = get_turf(A)
 	if(spot)
+		var/mob/old_usr = usr
 		usr = body
 		body.set_glide_size(DELAY2GLIDESIZE(NPC_WALK_DS_PER_TILE))
 		body.Move(spot)
 		if(body.loc != A)
 			A.Bumped(body)
+		usr = old_usr
 	return body.loc == A
 
 /datum/npc_actor/proc/api_set_zone(var/zone_name)
@@ -352,11 +398,14 @@
 		return api_refuse("no gripper active to use on [target]")
 	if(!target.Adjacent(body, MAX_ITEM_DEPTH))
 		return api_refuse("[target] is out of reach")
+	var/mob/old_usr = usr
 	usr = body
 	body.face_atom(target)
 	if(G.wrapped && G.wrapped.loc == G)
 		body.GripperClickOn(target, "", G)
+		usr = old_usr
 		return TRUE
+	usr = old_usr
 	return api_use(target)
 
 /datum/npc_actor/proc/api_gripper_drop(var/atom/target = null)
@@ -371,14 +420,22 @@
 	var/atom/drop_at = target ? target : get_turf(body)
 	if(body.area_is_forbidden(get_turf(drop_at)))
 		return api_refuse("[drop_at] is in a forbidden area")
+	var/mob/old_usr = usr
 	usr = body
 	G.drop_item(null, drop_at, TRUE, TRUE)
+	usr = old_usr
 	return (!G.wrapped) ? TRUE : FALSE
 
 var/global/list/npc_ui_action_table = null
 
-/// The only interface actions `api_ui` issues: machine type -> Topic key or tgui action -> null (any value) or the values allowed.
-/proc/npc_ui_actions()
+/// These take the action through tgui's `ui_act`, the rest through `Topic`.
+var/global/list/npc_tgui_machine_types = list(/obj/machinery/chem_dispenser, /obj/machinery/atmospherics/unary/cryo_cell)
+
+/datum/npc_actor/proc/api_ui(var/obj/machinery/M, var/list/href_list)
+	clear_walk_error()
+	if(!api_can_act() || !istype(M) || !islist(href_list))
+		return FALSE
+	// The only interface actions `api_ui` issues: machine type -> Topic key or tgui action -> null (any value) or the values allowed.
 	if(!npc_ui_action_table)
 		npc_ui_action_table = list(
 			/obj/machinery/sleeper = list("wakeup" = null, "eject" = null, "chemical" = null, "amount" = null),
@@ -387,35 +444,25 @@ var/global/list/npc_ui_action_table = null
 			/obj/machinery/atmospherics/unary/cryo_cell = list("ejectBeaker" = null, "switchOn" = null, "ejectOccupant" = null),
 			/obj/machinery/computer/cloning = list("lock" = null, "scan" = null, "clone" = null)
 		)
-	return npc_ui_action_table
-
-/// These take the action through tgui's `ui_act`, the rest through `Topic`.
-var/global/list/npc_tgui_machine_types = list(/obj/machinery/chem_dispenser, /obj/machinery/atmospherics/unary/cryo_cell)
-
-/proc/npc_ui_action_refusal(var/obj/machinery/M, var/list/href_list)
-	var/list/table = npc_ui_actions()
+	var/refusal = null
 	var/list/allowed = null
-	for(var/machine_type in table)
+	for(var/machine_type in npc_ui_action_table)
 		if(istype(M, machine_type))
-			allowed = table[machine_type]
+			allowed = npc_ui_action_table[machine_type]
 			break
 	if(!allowed)
-		return "[M] is not a machine a unit operates through its interface"
-	if(!length(href_list))
-		return "no action given for [M]"
-	for(var/key in href_list)
-		if(!(key in allowed))
-			return "\"[key]\" is not an action a unit performs on [M]"
-		var/list/values = allowed[key]
-		if(values && !(href_list[key] in values))
-			return "\"[key]=[href_list[key]]\" is not an action a unit performs on [M]"
-	return null
-
-/datum/npc_actor/proc/api_ui(var/obj/machinery/M, var/list/href_list)
-	clear_walk_error()
-	if(!api_can_act() || !istype(M) || !islist(href_list))
-		return FALSE
-	var/refusal = npc_ui_action_refusal(M, href_list)
+		refusal = "[M] is not a machine a unit operates through its interface"
+	else if(!length(href_list))
+		refusal = "no action given for [M]"
+	else
+		for(var/key in href_list)
+			if(!(key in allowed))
+				refusal = "\"[key]\" is not an action a unit performs on [M]"
+				break
+			var/list/values = allowed[key]
+			if(values && !(href_list[key] in values))
+				refusal = "\"[key]=[href_list[key]]\" is not an action a unit performs on [M]"
+				break
 	if(refusal)
 		last_error = refusal
 		last_error_code = NPC_FAIL_UNSUPPORTED
@@ -429,11 +476,15 @@ var/global/list/npc_tgui_machine_types = list(/obj/machinery/chem_dispenser, /ob
 		return api_refuse("[M] is unpowered or broken")
 	if(M.is_pulselocked(body))
 		return api_refuse("[M] is locked against silicons")
+	var/mob/old_usr = usr
 	usr = body
 	if(is_type_in_list(M, npc_tgui_machine_types))
-		return tgui_act(M, href_list)
+		var/res = tgui_act(M, href_list)
+		usr = old_usr
+		return res
 	M.Topic(null, href_list)
 	body.unset_machine()
+	usr = old_usr
 	return TRUE
 
 /// `ui_act` refuses without a window whose status is interactive: this one is never opened, and gets its status from the machine's own `ui_status`.
@@ -463,21 +514,27 @@ var/global/list/npc_tgui_machine_types = list(/obj/machinery/chem_dispenser, /ob
 		busy_deadline = world.time + NPC_MED_BUSY_TIMEOUT
 		#if UNIT_TESTS_ENABLED
 		if(sync_dig)
+			var/mob/sync_old_usr = usr
 			usr = body
 			container.MouseDropTo(M, body)
+			usr = sync_old_usr
 			if(!gcDestroyed)
 				busy = FALSE
 			return TRUE
 		#endif
 		spawn(0)
 			if(!gcDestroyed && body && !body.gcDestroyed && container && M)
+				var/mob/async_old_usr = usr
 				usr = body
 				container.MouseDropTo(M, body)
+				usr = async_old_usr
 			if(!gcDestroyed)
 				busy = FALSE
 		return TRUE
+	var/mob/old_usr = usr
 	usr = body
 	container.MouseDropTo(M, body)
+	usr = old_usr
 	return TRUE
 
 /datum/npc_actor/proc/api_drag_out(var/atom/container, var/turf/dest)
@@ -488,8 +545,10 @@ var/global/list/npc_tgui_machine_types = list(/obj/machinery/chem_dispenser, /ob
 		return api_refuse("cannot eject into a forbidden area")
 	if(!body.Adjacent(container) || !body.Adjacent(dest))
 		return api_refuse("[container] or [dest] is out of reach")
+	var/mob/old_usr = usr
 	usr = body
 	container.MouseDropFrom(dest, get_turf(container), dest)
+	usr = old_usr
 	return TRUE
 
 /datum/npc_actor/proc/api_iv_attach(var/obj/machinery/iv_drip/IV, var/mob/living/carbon/human/patient = null)
@@ -500,11 +559,13 @@ var/global/list/npc_tgui_machine_types = list(/obj/machinery/chem_dispenser, /ob
 		return api_refuse("[IV] is in a forbidden area")
 	if(!body.Adjacent(IV))
 		return api_refuse("[IV] is out of reach")
+	var/mob/old_usr = usr
 	if(!patient)
 		if(!IV.attached)
 			return TRUE
 		usr = body
 		IV.MouseDropFrom(null)
+		usr = old_usr
 		return (!IV.attached) ? TRUE : FALSE
 	if(body.area_is_forbidden(get_turf(patient)))
 		return api_refuse("[patient] is in a forbidden area")
@@ -513,15 +574,16 @@ var/global/list/npc_tgui_machine_types = list(/obj/machinery/chem_dispenser, /ob
 	if(IV.mode != IVDRIP_INJECTING)
 		usr = body
 		IV.AltClick()
+		usr = old_usr
 		if(IV.mode != IVDRIP_INJECTING)
 			return api_refuse("[IV] stayed in blood-draw mode")
 	if(IV.attached == patient)
 		return TRUE
-	if(IV.attached && IV.attached != patient)
-		usr = body
-		IV.MouseDropFrom(null)
 	usr = body
+	if(IV.attached && IV.attached != patient)
+		IV.MouseDropFrom(null)
 	IV.MouseDropFrom(patient)
+	usr = old_usr
 	return (IV.attached == patient) ? TRUE : FALSE
 
 /datum/npc_actor/proc/api_use_async(var/obj/item/I, var/atom/target)
@@ -558,8 +620,11 @@ var/global/list/npc_tgui_machine_types = list(/obj/machinery/chem_dispenser, /ob
 		last_error = "[CM] is in a forbidden area"
 		last_error_code = NPC_FAIL_GATE
 		return NPC_ACT_REFUSED
+	var/mob/old_usr = usr
 	usr = body
-	return act_result(CM.npc_act(body, href_list))
+	var/res = act_result(CM.npc_act(body, href_list))
+	usr = old_usr
+	return res
 
 /datum/npc_actor/proc/api_empty_bag_to(var/obj/item/weapon/storage/bag, var/obj/structure/table/target)
 	clear_walk_error()
@@ -571,8 +636,10 @@ var/global/list/npc_tgui_machine_types = list(/obj/machinery/chem_dispenser, /ob
 		return api_refuse("[target] is out of reach")
 	if(!hold_module(bag))
 		return FALSE
+	var/mob/old_usr = usr
 	usr = body
 	bag.MouseDropFrom(target)
+	usr = old_usr
 	return TRUE
 
 /datum/npc_actor/proc/api_surgery_step(var/obj/item/tool, var/mob/living/carbon/human/patient, var/zone_name, var/allow_awake = FALSE)

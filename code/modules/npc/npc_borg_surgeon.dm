@@ -416,44 +416,70 @@
 	warn_once("surg_open_[ref(patient)]", "CANNOT CLOSE the open incision on [patient ? patient.name : "its patient"] ([reason]); staying with the patient. A surgeon is needed.")
 	retry_time = world.time + NPC_MED_SURGERY_RETRY
 
-/datum/npc_borg_job/surgeon/proc/pick_queued_order()
-	if(!SSnpc_units || !SSnpc_units.dispatcher || !body)
-		return null
-	var/list/orders = SSnpc_units.dispatcher.surgery_orders
-	for(var/i = length(orders) to 1 step -1)
-		var/datum/npc_surgery_order/O = orders[i]
-		if(!O || O.gcDestroyed)
-			orders.Cut(i, i + 1)
-			continue
-		if((O.status in list(NPC_SURG_ORDER_QUEUED, NPC_SURG_ORDER_WAITING)) && (!O.patient || O.patient.gcDestroyed || O.patient.stat == DEAD || npc_med_is_forbidden_atom(O.patient)))
-			O.status = NPC_SURG_ORDER_FAILED
-			O.status_detail = "patient unavailable"
-			O.finished_at = world.time
-	for(var/datum/npc_surgery_order/O in orders)
-		if(!(O.status in list(NPC_SURG_ORDER_QUEUED, NPC_SURG_ORDER_WAITING)))
-			continue
-		if(O.assigned_brain && O.assigned_brain != brain)
-			continue
-		var/mob/living/carbon/human/H = O.patient
-		if(!H || H.z != body.z || !npc_med_is_medbay_area(get_area(H)))
-			continue
-		if(npc_box_taken(H, brain))
-			continue
-		var/is_open = npc_surg_order_open(H, O.op_id, O.zone)
-		if(!is_open && !npc_med_patient_anesthetized(H))
-			O.status = NPC_SURG_ORDER_WAITING
-			O.status_detail = "waiting for anaesthesia"
-			continue
-		var/err = npc_surg_validate_order(H, O.op_id, O.zone)
-		if(err && !is_open)
-			O.status = NPC_SURG_ORDER_FAILED
-			O.status_detail = err
-			O.finished_at = world.time
-			continue
-		return O
-	return null
+/datum/npc_borg_job/surgeon/work()
+	if(stopped() || !brain.actor)
+		return
+	if(body.forbidden_areas != npc_med_forbidden_areas() && !length(body.forbidden_areas))
+		body.forbidden_areas = npc_med_forbidden_areas()
+	switch(state)
+		if(SURG_STATE_RESOLVE)
+			st_resolve()
+		if(SURG_STATE_IDLE)
+			st_idle()
+		if(SURG_STATE_SETUP)
+			st_setup()
+		if(SURG_STATE_STEP)
+			st_step()
 
-/datum/npc_borg_job/surgeon/proc/pick_trauma_order()
+/datum/npc_borg_job/surgeon/proc/st_resolve()
+	resolve()
+	state = SURG_STATE_IDLE
+
+/datum/npc_borg_job/surgeon/proc/st_idle()
+	if(!resolved)
+		resolve()
+	var/datum/npc_surgery_order/queued = null
+	if(SSnpc_units && SSnpc_units.dispatcher && body)
+		var/list/orders = SSnpc_units.dispatcher.surgery_orders
+		for(var/i = length(orders) to 1 step -1)
+			var/datum/npc_surgery_order/O = orders[i]
+			if(!O || O.gcDestroyed)
+				orders.Cut(i, i + 1)
+				continue
+			if((O.status in list(NPC_SURG_ORDER_QUEUED, NPC_SURG_ORDER_WAITING)) && (!O.patient || O.patient.gcDestroyed || O.patient.stat == DEAD || npc_med_is_forbidden_atom(O.patient)))
+				O.status = NPC_SURG_ORDER_FAILED
+				O.status_detail = "patient unavailable"
+				O.finished_at = world.time
+		for(var/datum/npc_surgery_order/O in orders)
+			if(!(O.status in list(NPC_SURG_ORDER_QUEUED, NPC_SURG_ORDER_WAITING)))
+				continue
+			if(O.assigned_brain && O.assigned_brain != brain)
+				continue
+			var/mob/living/carbon/human/H = O.patient
+			if(!H || H.z != body.z || !npc_med_is_medbay_area(get_area(H)))
+				continue
+			if(npc_box_taken(H, brain))
+				continue
+			var/is_open = npc_surg_order_open(H, O.op_id, O.zone)
+			if(!is_open && !npc_med_patient_anesthetized(H))
+				O.status = NPC_SURG_ORDER_WAITING
+				O.status_detail = "waiting for anaesthesia"
+				continue
+			var/err = npc_surg_validate_order(H, O.op_id, O.zone)
+			if(err && !is_open)
+				O.status = NPC_SURG_ORDER_FAILED
+				O.status_detail = err
+				O.finished_at = world.time
+				continue
+			queued = O
+			break
+	if(queued)
+		claim_order(queued)
+		state = SURG_STATE_SETUP
+		return
+	if(world.time < next_patient_scan)
+		return
+	next_patient_scan = world.time + NPC_MED_SCAN_INTERVAL
 	var/mob/living/carbon/human/best = null
 	var/best_on_table = FALSE
 	var/best_prio = 0
@@ -477,49 +503,14 @@
 			best = H
 			best_on_table = on_table
 			best_prio = prio
-	if(!best)
-		return null
-	var/datum/organ/external/target_limb = npc_med_find_surgery_limb(best)
-	var/datum/npc_surgery_order/O = new()
-	O.patient = best
-	O.op_id = NPC_SURG_OP_TRAUMA
-	O.zone = target_limb ? target_limb.name : null
-	O.ordered_by = "autonomous triage"
-	O.created_at = world.time
-	return O
-
-/datum/npc_borg_job/surgeon/work()
-	if(stopped() || !brain.actor)
-		return
-	if(body.forbidden_areas != npc_med_forbidden_areas() && !length(body.forbidden_areas))
-		body.forbidden_areas = npc_med_forbidden_areas()
-	switch(state)
-		if(SURG_STATE_RESOLVE)
-			st_resolve()
-		if(SURG_STATE_IDLE)
-			st_idle()
-		if(SURG_STATE_SETUP)
-			st_setup()
-		if(SURG_STATE_STEP)
-			st_step()
-
-/datum/npc_borg_job/surgeon/proc/st_resolve()
-	resolve()
-	state = SURG_STATE_IDLE
-
-/datum/npc_borg_job/surgeon/proc/st_idle()
-	if(!resolved)
-		resolve()
-	var/datum/npc_surgery_order/queued = pick_queued_order()
-	if(queued)
-		claim_order(queued)
-		state = SURG_STATE_SETUP
-		return
-	if(world.time < next_patient_scan)
-		return
-	next_patient_scan = world.time + NPC_MED_SCAN_INTERVAL
-	var/datum/npc_surgery_order/trauma = pick_trauma_order()
-	if(trauma)
+	if(best)
+		var/datum/organ/external/target_limb = npc_med_find_surgery_limb(best)
+		var/datum/npc_surgery_order/trauma = new()
+		trauma.patient = best
+		trauma.op_id = NPC_SURG_OP_TRAUMA
+		trauma.zone = target_limb ? target_limb.name : null
+		trauma.ordered_by = "autonomous triage"
+		trauma.created_at = world.time
 		claim_order(trauma)
 		state = SURG_STATE_SETUP
 

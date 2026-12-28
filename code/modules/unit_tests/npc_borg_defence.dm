@@ -70,13 +70,13 @@
 	return (QDELETED(L) || L.stat == DEAD) ? TRUE : FALSE
 
 /// The console closes a window nobody sits at after one action, so each order gets its own.
-/datum/unit_test/npc_defence/proc/order_hold_fire(var/obj/machinery/computer/npc_manager/C, var/mob/user, var/on)
+/datum/unit_test/npc_defence/proc/order_hold_fire(var/obj/machinery/computer/npc_console/manager/C, var/mob/user, var/on)
 	var/datum/tgui/ui = new(user, C, "NpcUnitConsole", C.name)
 	ui.status = UI_INTERACTIVE
 	C.ui_act("hold_fire", list("ref" = ref(B.body), "hold_fire" = on), ui, null)
 
 /datum/unit_test/npc_defence/proc/console()
-	var/obj/machinery/computer/npc_manager/C = make(/obj/machinery/computer/npc_manager, -2)
+	var/obj/machinery/computer/npc_console/manager/C = make(/obj/machinery/computer/npc_console/manager, -2)
 	C.stat = 0
 	npc_units |= B.body
 	return C
@@ -239,7 +239,7 @@
 
 /datum/unit_test/npc_defence/hold_fire_from_console/start()
 	setup()
-	var/obj/machinery/computer/npc_manager/C = console()
+	var/obj/machinery/computer/npc_console/manager/C = console()
 	var/mob/living/carbon/human/outsider = make(/mob/living/carbon/human, -NPC_TEST_OPERATOR_OFFSET)
 	order_hold_fire(C, outsider, TRUE)
 	TEST_ASSERT_EQUAL(B.hold_fire, FALSE, "ui_act from a user without access must not change the order")
@@ -271,7 +271,7 @@
 
 /datum/unit_test/npc_defence/hold_fire_from_emagged_console/start()
 	setup()
-	var/obj/machinery/computer/npc_manager/C = console()
+	var/obj/machinery/computer/npc_console/manager/C = console()
 	var/mob/living/carbon/human/outsider = make(/mob/living/carbon/human, -NPC_TEST_OPERATOR_OFFSET)
 	C.emag_act(outsider)
 	order_hold_fire(C, outsider, TRUE)

@@ -44,7 +44,7 @@
 	if(!U)
 		return FALSE
 
-	U.invisibility = 0
+	U.invisibility = initial(U.invisibility)
 	U.automaton_core = src
 	U.custom_name = suit.created_name
 	U.updatename("Default")
@@ -53,11 +53,13 @@
 		U.component_extension = suit.chest.extension
 		U.upgrade_components()
 	var/datum/robot_component/cell_component = U.components["power cell"]
+	var/obj/item/weapon/cell/moved_cell = null
 	if(cell_component && suit.chest && suit.chest.cell)
 		QDEL_NULL(cell_component.wrapped)
-		cell_component.wrapped = suit.chest.cell
+		moved_cell = suit.chest.cell
+		cell_component.wrapped = moved_cell
 		cell_component.installed = COMPONENT_INSTALLED
-		suit.chest.cell.forceMove(U)
+		moved_cell.forceMove(U)
 		suit.chest.cell = null
 	forceMove(U)
 
@@ -75,6 +77,12 @@
 		npc_units -= U
 		if(npc_last_spawned == U)
 			npc_last_spawned = null
+		U.automaton_core = null
+		forceMove(T)
+		if(moved_cell && suit && suit.chest)
+			moved_cell.forceMove(suit.chest)
+			suit.chest.cell = moved_cell
+			cell_component.wrapped = null
 		qdel(U)
 		return FALSE
 

@@ -1,4 +1,4 @@
-/obj/machinery/computer/npc_surgery
+/obj/machinery/computer/npc_console/surgery
 	name = "surgical order console"
 	desc = "Queues surgical procedures for autonomous Surgeon units and monitors operating theater status."
 	icon = 'icons/obj/computer.dmi'
@@ -6,62 +6,10 @@
 	req_one_access = list(access_surgery, access_cmo, access_medical, access_captain)
 	circuit = /obj/item/weapon/circuitboard/npc_surgery
 	light_color = LIGHT_COLOR_BLUE
+	tgui_interface = "NpcSurgeryConsole"
 
-	var/last_notice = null
-	var/last_notice_is_error = FALSE
-
-/obj/machinery/computer/npc_surgery/attack_paw(var/mob/user as mob)
-	return attack_hand(user)
-
-/obj/machinery/computer/npc_surgery/attack_hand(var/mob/user as mob)
-	if(..())
-		return
-	if(!allowed(user))
-		to_chat(user, "<span class='warning'>Access Denied.</span>")
-		return
-	tgui_interact(user)
-
-/obj/machinery/computer/npc_surgery/emag_act(mob/user)
-	..()
-	emagged = TRUE
-	if(user)
-		to_chat(user, "<span class='warning'>You disable the console's access requirement.</span>")
-
-/obj/machinery/computer/npc_surgery/allowed(var/atom/A)
-	if(emagged)
-		return A ? TRUE : FALSE
-	return ..()
-
-/obj/machinery/computer/npc_surgery/examine(mob/user)
-	..()
-	if(emagged)
-		to_chat(user, "<span class='warning'>Its access lock has been shorted out. A multitool in authorized hands would reset it.</span>")
-
-/obj/machinery/computer/npc_surgery/attackby(var/obj/item/I, var/mob/user)
-	if(emagged && ismultitool(I))
-		emagged = FALSE
-		if(allowed(user))
-			to_chat(user, "<span class='notice'>You reset the console's access lock.</span>")
-		else
-			emagged = TRUE
-			to_chat(user, "<span class='warning'>Access Denied.</span>")
-		return
-	return ..()
-
-/obj/machinery/computer/npc_surgery/tgui_interact(mob/user, datum/tgui/ui)
-	ui = SStgui.try_update_ui(user, src, ui)
-	if(!ui)
-		ui = new(user, src, "NpcSurgeryConsole", name)
-		ui.open()
-
-/obj/machinery/computer/npc_surgery/proc/set_notice(var/mob/user, var/message, var/is_error = FALSE)
-	last_notice = message
-	last_notice_is_error = is_error
-	if(user)
-		to_chat(user, "<span class='[is_error ? "warning" : "notice"]'>[message]</span>")
-
-/obj/machinery/computer/npc_surgery/proc/build_surgeons()
-	var/list/out = list()
+/obj/machinery/computer/npc_console/surgery/ui_data(mob/user)
+	var/list/surgeons = list()
 	for(var/mob/living/silicon/robot/npc_unit/U in npc_units)
 		if(QDELETED(U) || U.z != z || !U.npc_brain)
 			continue
@@ -70,7 +18,7 @@
 			continue
 		var/obj/item/weapon/cell/C = U.get_cell()
 		var/turf/T = get_turf(U)
-		out.Add(list(list(
+		surgeons.Add(list(list(
 			"name" = U.name,
 			"status" = U.npc_brain.status_code(),
 			"phase" = S.trace_phase(),
@@ -78,10 +26,8 @@
 			"charge" = C ? round(U.get_cell_charge_fraction() * NPC_PERCENT) : null,
 			"location" = T ? "[get_area_name(T) || "Unknown"]" : "Unknown",
 		)))
-	return out
 
-/obj/machinery/computer/npc_surgery/proc/build_patients()
-	var/list/out = list()
+	var/list/patients = list()
 	for(var/mob/living/carbon/human/H in living_mob_list)
 		if(H.gcDestroyed || H.z != z || H.stat == DEAD)
 			continue
@@ -134,7 +80,7 @@
 		var/datum/organ/external/head/HO = H.get_organ(LIMB_HEAD)
 		if(istype(HO) && HO.disfigured)
 			issues |= "disfigured face"
-		out.Add(list(list(
+		patients.Add(list(list(
 			"ref" = ref(H),
 			"name" = H.real_name,
 			"location" = "[get_area_name(H) || "Unknown"]",
@@ -147,58 +93,50 @@
 			"implant_zones" = implant_zones,
 			"amputate_zones" = amputate_zones,
 		)))
-	return out
 
-/obj/machinery/computer/npc_surgery/proc/build_operations()
 	var/list/ops = npc_surg_operations()
-	var/list/out = list()
+	var/list/operations = list()
 	for(var/id in ops)
 		var/list/info = ops[id]
-		out.Add(list(list(
+		operations.Add(list(list(
 			"id" = id,
 			"name" = info["name"],
 			"desc" = info["desc"],
 			"needs_zone" = info["needs_zone"],
 			"destructive" = info["destructive"],
 		)))
-	return out
 
-/obj/machinery/computer/npc_surgery/proc/build_orders()
-	var/list/out = list()
-	if(!SSnpc_units || !SSnpc_units.dispatcher)
-		return out
-	var/list/ops = npc_surg_operations()
-	for(var/datum/npc_surgery_order/O in SSnpc_units.dispatcher.surgery_orders)
-		if(!O || O.gcDestroyed)
-			continue
-		var/list/op_info = ops[O.op_id]
-		var/terminal = (O.status in list(NPC_SURG_ORDER_DONE, NPC_SURG_ORDER_FAILED, NPC_SURG_ORDER_CANCELED))
-		out.Add(list(list(
-			"id" = O.id,
-			"patient_name" = O.patient ? O.patient.real_name : "Unknown",
-			"op_id" = O.op_id,
-			"op_name" = op_info ? op_info["name"] : O.op_id,
-			"zone" = O.zone,
-			"status" = O.status,
-			"status_detail" = O.status_detail,
-			"ordered_by" = O.ordered_by,
-			"surgeon_name" = (O.assigned_brain && O.assigned_brain.body) ? O.assigned_brain.body.name : null,
-			"can_cancel" = terminal ? FALSE : TRUE,
-		)))
-	return out
+	var/list/orders = list()
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		for(var/datum/npc_surgery_order/O in SSnpc_units.dispatcher.surgery_orders)
+			if(!O || O.gcDestroyed)
+				continue
+			var/list/op_info = ops[O.op_id]
+			var/terminal = (O.status in list(NPC_SURG_ORDER_DONE, NPC_SURG_ORDER_FAILED, NPC_SURG_ORDER_CANCELED))
+			orders.Add(list(list(
+				"id" = O.id,
+				"patient_name" = O.patient ? O.patient.real_name : "Unknown",
+				"op_id" = O.op_id,
+				"op_name" = op_info ? op_info["name"] : O.op_id,
+				"zone" = O.zone,
+				"status" = O.status,
+				"status_detail" = O.status_detail,
+				"ordered_by" = O.ordered_by,
+				"surgeon_name" = (O.assigned_brain && O.assigned_brain.body) ? O.assigned_brain.body.name : null,
+				"can_cancel" = terminal ? FALSE : TRUE,
+			)))
 
-/obj/machinery/computer/npc_surgery/ui_data(mob/user)
 	return list(
 		"can_control" = allowed(user) ? TRUE : FALSE,
 		"last_notice" = last_notice,
 		"last_notice_is_error" = last_notice_is_error ? TRUE : FALSE,
-		"surgeons" = build_surgeons(),
-		"patients" = build_patients(),
-		"operations" = build_operations(),
-		"orders" = build_orders(),
+		"surgeons" = surgeons,
+		"patients" = patients,
+		"operations" = operations,
+		"orders" = orders,
 	)
 
-/obj/machinery/computer/npc_surgery/proc/perform_action(var/mob/user, var/action, var/list/params)
+/obj/machinery/computer/npc_console/surgery/perform_action(var/mob/user, var/action, var/list/params, var/skip_deploy_check = FALSE)
 	if(!user || (stat & (NOPOWER|BROKEN|FORCEDISABLE)))
 		return FALSE
 	if(!allowed(user))
@@ -216,21 +154,34 @@
 			var/patient_ref = params ? params["patient_ref"] : null
 			var/op_id = params ? params["op_id"] : null
 			var/zone = params ? params["zone"] : null
-			var/mob/living/carbon/human/H = istext(patient_ref) ? locate(patient_ref) : null
+			if(zone && !istext(zone))
+				zone = null
+			var/mob/living/carbon/human/H = istext(patient_ref) ? (locate(patient_ref) in living_mob_list) : null
+			if(!istype(H) || H.gcDestroyed)
+				set_notice(user, "Cannot queue operation: patient is gone.", TRUE)
+				return FALSE
+			if(H.z != z)
+				set_notice(user, "Cannot queue operation: patient is not on this level.", TRUE)
+				return FALSE
 			var/err = npc_surg_validate_order(H, op_id, zone)
 			if(err)
 				set_notice(user, "Cannot queue operation: [err].", TRUE)
 				return FALSE
 			var/resolved_zone = npc_surg_order_zone(op_id, zone)
 			var/list/orders = SSnpc_units.dispatcher.surgery_orders
+			var/active_count = 0
 			for(var/datum/npc_surgery_order/existing in orders)
 				if(!existing || existing.gcDestroyed)
 					continue
 				if(existing.status in list(NPC_SURG_ORDER_DONE, NPC_SURG_ORDER_FAILED, NPC_SURG_ORDER_CANCELED))
 					continue
+				active_count++
 				if(existing.patient == H && existing.op_id == op_id && existing.zone == resolved_zone)
 					set_notice(user, "That operation is already queued for [H.real_name].", TRUE)
 					return FALSE
+			if(active_count >= NPC_SURG_MAX_ORDERS)
+				set_notice(user, "Surgical queue is full ([NPC_SURG_MAX_ORDERS] active orders).", TRUE)
+				return FALSE
 			var/datum/npc_surgery_order/order = new()
 			order.id = SSnpc_units.dispatcher.next_surgery_order_id++
 			order.patient = H
@@ -273,21 +224,8 @@
 			return FALSE
 	return FALSE
 
-/obj/machinery/computer/npc_surgery/ui_act(action, list/params, datum/tgui/ui, datum/ui_state/state)
-	. = ..()
-	if(.)
-		return
-	var/mob/user = ui ? ui.user : usr
-	if(!allowed(user))
-		to_chat(user, "<span class='warning'>Access Denied.</span>")
-		return TRUE
-	perform_action(user, action, params)
-	if(ui)
-		SStgui.try_update_ui(user, src, ui)
-	return TRUE
-
 /obj/item/weapon/circuitboard/npc_surgery
 	name = "Circuit board (Surgical Order Console)"
 	desc = "A circuit board for running a computer used to schedule operations for autonomous Surgeon units."
-	build_path = /obj/machinery/computer/npc_surgery
+	build_path = /obj/machinery/computer/npc_console/surgery
 	origin_tech = Tc_PROGRAMMING + "=4;" + Tc_BIOTECH + "=2"
