@@ -8,6 +8,7 @@ import {
   Flex,
   LabeledList,
   NoticeBox,
+  NumberInput,
   ProgressBar,
   Section,
   Stack,
@@ -28,6 +29,20 @@ type JobOption = {
 type DepartmentNeed = {
   job: string;
   count: number;
+};
+
+type HaulerGeneralTarget = {
+  id: string;
+  label: string;
+  enabled: Flag;
+};
+
+type HaulerPlasmaQuota = {
+  id: string;
+  label: string;
+  limit: number;
+  unlimited: Flag;
+  delivered: number;
 };
 
 type NpcUnit = {
@@ -67,6 +82,9 @@ type Data = {
   last_notice_is_error: Flag;
   jobs: JobOption[];
   department_needs: DepartmentNeed[];
+  hauler_general_targets: HaulerGeneralTarget[];
+  hauler_plasma_quotas: HaulerPlasmaQuota[];
+  hauler_plasma_max_limit: number;
   units: NpcUnit[];
 };
 
@@ -328,6 +346,9 @@ export const NpcUnitConsole = () => {
     last_notice_is_error,
     jobs = [],
     department_needs = [],
+    hauler_general_targets = [],
+    hauler_plasma_quotas = [],
+    hauler_plasma_max_limit = 500,
     units = [],
   } = data;
   const canControl = Boolean(can_control);
@@ -370,6 +391,98 @@ export const NpcUnitConsole = () => {
                 </Stack.Item>
               ))}
             </Stack>
+          </Section>
+        ) : null}
+
+        {hauler_general_targets.length > 0 ||
+        hauler_plasma_quotas.length > 0 ? (
+          <Section
+            title="Hauler Delivery Setup"
+            buttons={
+              <Button
+                icon="undo"
+                disabled={!canControl}
+                tooltip="Reset round-total plasma delivery counters to 0."
+                onClick={() => act('hauler_reset_plasma')}
+              >
+                Reset Counts
+              </Button>
+            }
+          >
+            <LabeledList>
+              {hauler_general_targets.length > 0 ? (
+                <LabeledList.Item label="General Materials">
+                  <Stack wrap>
+                    {hauler_general_targets.map((target) => (
+                      <Stack.Item key={target.id}>
+                        <Button.Checkbox
+                          checked={Boolean(target.enabled)}
+                          disabled={!canControl}
+                          onClick={() =>
+                            act('hauler_toggle_target', { dept: target.id })
+                          }
+                        >
+                          {target.label}
+                        </Button.Checkbox>
+                      </Stack.Item>
+                    ))}
+                  </Stack>
+                </LabeledList.Item>
+              ) : null}
+              {hauler_plasma_quotas.length > 0 ? (
+                <LabeledList.Item label="Plasma Quotas">
+                  <Box color="label" mb={0.5} fontSize={0.9}>
+                    Order: Medical -&gt; Science -&gt; Mechanics -&gt; Cargo
+                    overflow
+                  </Box>
+                  <Stack vertical g={0.5}>
+                    {hauler_plasma_quotas.map((q) => (
+                      <Stack.Item key={q.id}>
+                        <Flex align="center" justify="space-between">
+                          <Flex.Item width="160px">
+                            <Box bold inline>
+                              {q.label}
+                            </Box>{' '}
+                            <Box color="label" inline>
+                              ({q.delivered} /{' '}
+                              {q.unlimited ? 'Unlimited' : q.limit})
+                            </Box>
+                          </Flex.Item>
+                          <Flex.Item>
+                            <NumberInput
+                              minValue={0}
+                              maxValue={hauler_plasma_max_limit}
+                              step={5}
+                              value={q.unlimited ? 0 : q.limit}
+                              unit="sheets"
+                              disabled={!canControl || Boolean(q.unlimited)}
+                              onChange={(value) =>
+                                act('hauler_set_plasma_limit', {
+                                  dept: q.id,
+                                  limit: value,
+                                })
+                              }
+                            />{' '}
+                            <Button
+                              selected={Boolean(q.unlimited)}
+                              disabled={!canControl}
+                              onClick={() =>
+                                act('hauler_set_plasma_limit', {
+                                  dept: q.id,
+                                  unlimited: !q.unlimited,
+                                })
+                              }
+                            >
+                              Unlimited
+                            </Button>
+                          </Flex.Item>
+                        </Flex>
+                      </Stack.Item>
+                    ))}
+                  </Stack>
+                </LabeledList.Item>
+              ) : null}
+            </LabeledList>
           </Section>
         ) : null}
 

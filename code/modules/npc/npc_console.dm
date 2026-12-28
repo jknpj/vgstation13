@@ -181,6 +181,40 @@ var/global/list/npc_console_icon_cache = list()
 			)))
 	data["department_needs"] = needs_data
 
+	var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
+	var/list/hauler_targets_data = list()
+	var/list/hauler_quotas_data = list()
+	if(D)
+		var/list/target_labels = list(
+			NPC_HAULER_DEPT_SCIENCE = "Science",
+			NPC_HAULER_DEPT_MECHANICS = "Mechanics",
+			NPC_HAULER_DEPT_ENGINEERING = "Engineering",
+			NPC_HAULER_DEPT_CARGO = "Cargo",
+		)
+		for(var/dept in target_labels)
+			hauler_targets_data.Add(list(list(
+				"id" = dept,
+				"label" = target_labels[dept],
+				"enabled" = D.hauler_general_targets[dept] ? TRUE : FALSE,
+			)))
+		var/list/quota_labels = list(
+			NPC_HAULER_DEPT_MEDICAL = "Medical",
+			NPC_HAULER_DEPT_SCIENCE = "Science",
+			NPC_HAULER_DEPT_MECHANICS = "Mechanics",
+		)
+		for(var/dept in quota_labels)
+			var/lim = D.hauler_plasma_limits[dept]
+			hauler_quotas_data.Add(list(list(
+				"id" = dept,
+				"label" = quota_labels[dept],
+				"limit" = lim,
+				"unlimited" = (lim == NPC_HAULER_PLASMA_UNLIMITED) ? TRUE : FALSE,
+				"delivered" = D.hauler_plasma_delivered[dept],
+			)))
+	data["hauler_general_targets"] = hauler_targets_data
+	data["hauler_plasma_quotas"] = hauler_quotas_data
+	data["hauler_plasma_max_limit"] = NPC_HAULER_PLASMA_MAX_LIMIT
+
 	var/list/units_data = list()
 	var/list/shown = list()
 	for(var/mob/living/silicon/robot/npc_unit/U in npc_units)
@@ -203,6 +237,57 @@ var/global/list/npc_console_icon_cache = list()
 		last_notice = null
 		last_notice_is_error = FALSE
 		return TRUE
+	if(action in list("hauler_toggle_target", "hauler_set_plasma_limit", "hauler_reset_plasma"))
+		if(!allowed(user))
+			to_chat(user, "<span class='warning'>Access Denied.</span>")
+			return FALSE
+		var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
+		if(!D)
+			set_notice(user, "NPC dispatcher is unavailable.", TRUE)
+			return FALSE
+		switch(action)
+			if("hauler_toggle_target")
+				var/dept = params ? params["dept"] : null
+				if(!istext(dept) || !(dept in D.hauler_general_targets))
+					set_notice(user, "Unknown hauler target: [dept].", TRUE)
+					return FALSE
+				var/next_state = !D.hauler_general_targets[dept]
+				D.hauler_general_targets[dept] = next_state
+				set_notice(user, "Hauler general deliveries to [capitalize(dept)] [next_state ? "enabled" : "disabled"].", FALSE)
+				log_game("[NPC_TRACE_PREFIX] [key_name(user)] set hauler general target [dept]=[next_state] via console.")
+				return TRUE
+			if("hauler_set_plasma_limit")
+				var/dept = params ? params["dept"] : null
+				if(!istext(dept) || !(dept in D.hauler_plasma_limits))
+					set_notice(user, "Unknown plasma quota department: [dept].", TRUE)
+					return FALSE
+				if(params["unlimited"])
+					D.hauler_plasma_limits[dept] = NPC_HAULER_PLASMA_UNLIMITED
+					set_notice(user, "Set plasma quota for [capitalize(dept)] to Unlimited.", FALSE)
+					log_game("[NPC_TRACE_PREFIX] [key_name(user)] set plasma quota [dept]=unlimited via console.")
+					return TRUE
+				var/raw_limit = text2num("[params["limit"]]")
+				if(isnull(raw_limit))
+					switch(dept)
+						if(NPC_HAULER_DEPT_MEDICAL)
+							raw_limit = NPC_HAULER_PLASMA_DEFAULT_MEDICAL
+						if(NPC_HAULER_DEPT_SCIENCE)
+							raw_limit = NPC_HAULER_PLASMA_DEFAULT_SCIENCE
+						if(NPC_HAULER_DEPT_MECHANICS)
+							raw_limit = NPC_HAULER_PLASMA_DEFAULT_MECHANICS
+						else
+							raw_limit = 0
+				var/clamped = clamp(round(raw_limit), 0, NPC_HAULER_PLASMA_MAX_LIMIT)
+				D.hauler_plasma_limits[dept] = clamped
+				set_notice(user, "Set plasma quota for [capitalize(dept)] to [clamped] sheets.", FALSE)
+				log_game("[NPC_TRACE_PREFIX] [key_name(user)] set plasma quota [dept]=[clamped] via console.")
+				return TRUE
+			if("hauler_reset_plasma")
+				for(var/dept in D.hauler_plasma_delivered)
+					D.hauler_plasma_delivered[dept] = 0
+				set_notice(user, "Reset plasma delivery counts.", FALSE)
+				log_game("[NPC_TRACE_PREFIX] [key_name(user)] reset hauler plasma counts via console.")
+				return TRUE
 	if(!(action in list("assign_job", "pause", "resume", "recall", "hold_fire")))
 		return FALSE
 	if(!allowed(user))

@@ -624,7 +624,8 @@
 	TEST_ASSERT_EQUAL(npc_pick_mulebot_beacon(M, 1, null, TRUE), NB_med, "plasma delivery must select Medbay beacon")
 	var/datum/npc_memory/mem = new()
 	mem.note_unreachable(NB_med)
-	TEST_ASSERT_EQUAL(npc_pick_mulebot_beacon(M, 1, mem, TRUE), null, "plasma delivery must return null when Medbay beacon is blacklisted")
+	TEST_ASSERT_EQUAL(npc_pick_mulebot_beacon(M, 1, mem, TRUE, NPC_HAULER_DEPT_MEDICAL), null, "forced Medical plasma delivery must return null when Medbay beacon is blacklisted")
+	TEST_ASSERT_EQUAL(npc_pick_mulebot_beacon(M, 1, mem, TRUE), NB_sci, "plasma delivery must roll over to Science when Medbay beacon is blacklisted")
 	qdel(mem)
 
 	var/mob/living/silicon/robot/npc_unit/U = new(locate(T.x, T.y + 1, T.z))
@@ -666,6 +667,16 @@
 		fail("no test turf")
 		return
 	npc_test_clear(T, 7)
+
+	var/datum/npc_dispatcher/D = SSnpc_units.dispatcher
+	var/list/saved_targets = D.hauler_general_targets.Copy()
+	var/list/saved_limits = D.hauler_plasma_limits.Copy()
+	var/list/saved_delivered = D.hauler_plasma_delivered.Copy()
+	D.hauler_plasma_limits[NPC_HAULER_DEPT_MEDICAL] = NPC_HAULER_PLASMA_DEFAULT_MEDICAL
+	D.hauler_plasma_limits[NPC_HAULER_DEPT_SCIENCE] = NPC_HAULER_PLASMA_DEFAULT_SCIENCE
+	D.hauler_plasma_limits[NPC_HAULER_DEPT_MECHANICS] = NPC_HAULER_PLASMA_DEFAULT_MECHANICS
+	for(var/dept in D.hauler_plasma_delivered)
+		D.hauler_plasma_delivered[dept] = 0
 
 	// 1. Mixed stacker pile must never mix plasma and non-plasma into the same batch/crate.
 	var/obj/machinery/mineral/stacking_machine/S = new(locate(T.x - 1, T.y, T.z))
@@ -745,8 +756,11 @@
 	M.mode = MODE_MOVING
 	J.work()
 	TEST_ASSERT_EQUAL(J.mule_dest_index, 2, "plasma MULEbot delivery must not advance Science/Mechanics rotation index")
+	TEST_ASSERT_EQUAL(D.hauler_plasma_delivered[NPC_HAULER_DEPT_MEDICAL], 10, "plasma MULEbot delivery must credit Medical quota")
+	TEST_ASSERT_EQUAL(D.hauler_next_plasma_dept(), NPC_HAULER_DEPT_SCIENCE, "full Medical quota must roll over to Science")
 
 	// 3. Direct plasma delivery with no MULEbot targets medical_delivery_turf.
+	D.hauler_plasma_delivered[NPC_HAULER_DEPT_MEDICAL] = 0
 	if(radio_controller)
 		radio_controller.remove_object(NB_med, NB_med.freq)
 	qdel(NB_med)
@@ -760,12 +774,14 @@
 
 	var/delivered = npc_test_drive_hauler(J, 60, nameof(/datum/npc_borg_job/hauler/proc/test_delivered_two))
 	TEST_ASSERT_EQUAL(delivered, TRUE, "plasma snatcher batch should deliver directly to medical_delivery_turf (deliveries=[J.deliveries] state=[J.state])")
+	TEST_ASSERT_EQUAL(D.hauler_plasma_delivered[NPC_HAULER_DEPT_MEDICAL], 8, "direct Medical plasma delivery must credit Medical quota")
 	var/obj/item/stack/sheet/mineral/plasma/at_med = locate(/obj/item/stack/sheet/mineral/plasma) in med_spot
 	TEST_ASSERT_EQUAL(!!at_med, TRUE, "plasma must be dropped at medical_delivery_turf")
 	if(at_med)
 		TEST_ASSERT_EQUAL(at_med.amount, 8, "")
 
 	// 4. Walled-off medical_delivery_turf blacklists it and falls back to Cargo delivery_turf.
+	D.hauler_plasma_delivered[NPC_HAULER_DEPT_MEDICAL] = 0
 	for(var/dir in alldirs)
 		var/turf/W = get_step(med_spot, dir)
 		if(W)
@@ -797,6 +813,9 @@
 	if(at_cargo)
 		TEST_ASSERT_EQUAL(at_cargo.amount, 6, "")
 
+	D.hauler_general_targets = saved_targets
+	D.hauler_plasma_limits = saved_limits
+	D.hauler_plasma_delivered = saved_delivered
 	if(radio_controller)
 		radio_controller.remove_object(NB_qm, NB_qm.freq)
 		radio_controller.remove_object(NB_sci, NB_sci.freq)
@@ -807,4 +826,177 @@
 	qdel(NB_qm)
 	qdel(NB_sci)
 	qdel(S)
+	npc_test_clear(T, 7)
+
+/datum/unit_test/npc_borg_hauler_console_delivery_setup/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 7)
+
+	var/datum/npc_dispatcher/D = SSnpc_units.dispatcher
+	var/list/saved_targets = D.hauler_general_targets.Copy()
+	var/list/saved_limits = D.hauler_plasma_limits.Copy()
+	var/list/saved_delivered = D.hauler_plasma_delivered.Copy()
+	for(var/dept in D.hauler_plasma_delivered)
+		D.hauler_plasma_delivered[dept] = 0
+
+	var/obj/machinery/computer/npc_console/manager/C = new(T)
+	C.stat = 0
+	var/mob/living/carbon/human/unauth = new(T)
+	var/mob/living/carbon/human/operator = new(T)
+	var/obj/item/weapon/card/id/id_card = new(operator)
+	id_card.access = list(access_qm)
+	operator.wear_id = id_card
+
+	var/list/ui = C.ui_data(operator)
+	TEST_ASSERT_EQUAL(length(ui["hauler_general_targets"]), 4, "ui_data must expose 4 general targets")
+	TEST_ASSERT_EQUAL(length(ui["hauler_plasma_quotas"]), 3, "ui_data must expose 3 plasma quotas")
+	TEST_ASSERT_EQUAL(ui["hauler_plasma_max_limit"], NPC_HAULER_PLASMA_MAX_LIMIT, "")
+
+	TEST_ASSERT_EQUAL(C.perform_action(unauth, "hauler_toggle_target", list("dept" = NPC_HAULER_DEPT_ENGINEERING)), FALSE, "unauthorized toggle must fail")
+	TEST_ASSERT_EQUAL(C.perform_action(unauth, "hauler_set_plasma_limit", list("dept" = NPC_HAULER_DEPT_MEDICAL, "limit" = 0)), FALSE, "unauthorized limit change must fail")
+	TEST_ASSERT_EQUAL(C.perform_action(unauth, "hauler_reset_plasma", list()), FALSE, "unauthorized reset must fail")
+
+	var/obj/machinery/bot/mulebot/M = new(T)
+	M.initialize()
+	var/obj/machinery/navbeacon/NB_qm = new(locate(T.x + 1, T.y, T.z))
+	NB_qm.freq = M.beacon_freq
+	NB_qm.location = "QM #1"
+	NB_qm.codes_txt = "delivery;dir=8"
+	NB_qm.set_codes()
+	NB_qm.initialize()
+
+	var/obj/machinery/navbeacon/NB_sci = new(locate(T.x + 3, T.y, T.z))
+	NB_sci.freq = M.beacon_freq
+	NB_sci.location = "Research Division"
+	NB_sci.codes_txt = "delivery;dir=8"
+	NB_sci.set_codes()
+	NB_sci.initialize()
+
+	var/obj/machinery/navbeacon/NB_mech = new(locate(T.x + 4, T.y, T.z))
+	NB_mech.freq = M.beacon_freq
+	NB_mech.location = "Mechanics"
+	NB_mech.codes_txt = "delivery;dir=4"
+	NB_mech.set_codes()
+	NB_mech.initialize()
+
+	var/obj/machinery/navbeacon/NB_eng = new(locate(T.x + 5, T.y, T.z))
+	NB_eng.freq = M.beacon_freq
+	NB_eng.location = "Engineering"
+	NB_eng.codes_txt = "delivery;dir=4"
+	NB_eng.set_codes()
+	NB_eng.initialize()
+
+	var/obj/machinery/navbeacon/NB_med = new(locate(T.x + 6, T.y, T.z))
+	NB_med.freq = M.beacon_freq
+	NB_med.location = "Medbay"
+	NB_med.codes_txt = "delivery;dir=4"
+	NB_med.set_codes()
+	NB_med.initialize()
+
+	TEST_ASSERT_EQUAL(C.perform_action(operator, "hauler_toggle_target", list("dept" = NPC_HAULER_DEPT_ENGINEERING)), TRUE, "")
+	TEST_ASSERT_EQUAL(C.perform_action(operator, "hauler_toggle_target", list("dept" = NPC_HAULER_DEPT_MECHANICS)), TRUE, "")
+	TEST_ASSERT_EQUAL(D.hauler_general_targets[NPC_HAULER_DEPT_ENGINEERING], TRUE, "")
+	TEST_ASSERT_EQUAL(D.hauler_general_targets[NPC_HAULER_DEPT_MECHANICS], FALSE, "")
+
+	var/list/seen = list()
+	for(var/i = 1 to 4)
+		var/obj/machinery/navbeacon/picked = npc_pick_mulebot_beacon(M, i, null, FALSE)
+		seen.Add(picked)
+	TEST_ASSERT_EQUAL((NB_sci in seen), TRUE, "Science should remain active")
+	TEST_ASSERT_EQUAL((NB_eng in seen), TRUE, "Engineering should be active after toggle")
+	TEST_ASSERT_EQUAL((NB_mech in seen), FALSE, "Mechanics must be skipped when toggled off")
+
+	// Only Cargo enabled while already in Cargo returns null so direct delivery unloads at Cargo.
+	D.hauler_general_targets[NPC_HAULER_DEPT_SCIENCE] = FALSE
+	D.hauler_general_targets[NPC_HAULER_DEPT_ENGINEERING] = FALSE
+	D.hauler_general_targets[NPC_HAULER_DEPT_CARGO] = TRUE
+	TEST_ASSERT_EQUAL(npc_pick_mulebot_beacon(M, 1, null, FALSE), null, "Cargo-only in Cargo should fall back to direct delivery")
+
+	// Limit clamping, 0 disabling, unlimited flag, and rollover Medical -> Science -> Mechanics -> Cargo overflow.
+	TEST_ASSERT_EQUAL(C.perform_action(operator, "hauler_set_plasma_limit", list("dept" = NPC_HAULER_DEPT_MEDICAL, "limit" = -50)), TRUE, "")
+	TEST_ASSERT_EQUAL(D.hauler_plasma_limits[NPC_HAULER_DEPT_MEDICAL], 0, "negative limit must clamp to 0")
+	TEST_ASSERT_EQUAL(npc_pick_mulebot_beacon(M, 1, null, TRUE), NB_sci, "0 Medical quota must route plasma straight to Science")
+
+	TEST_ASSERT_EQUAL(C.perform_action(operator, "hauler_set_plasma_limit", list("dept" = NPC_HAULER_DEPT_SCIENCE, "limit" = 9999)), TRUE, "")
+	TEST_ASSERT_EQUAL(D.hauler_plasma_limits[NPC_HAULER_DEPT_SCIENCE], NPC_HAULER_PLASMA_MAX_LIMIT, "over-max limit must clamp to NPC_HAULER_PLASMA_MAX_LIMIT")
+
+	TEST_ASSERT_EQUAL(C.perform_action(operator, "hauler_set_plasma_limit", list("dept" = NPC_HAULER_DEPT_MECHANICS, "unlimited" = TRUE)), TRUE, "")
+	TEST_ASSERT_EQUAL(D.hauler_plasma_limits[NPC_HAULER_DEPT_MECHANICS], NPC_HAULER_PLASMA_UNLIMITED, "")
+
+	TEST_ASSERT_EQUAL(C.perform_action(operator, "hauler_set_plasma_limit", list("dept" = NPC_HAULER_DEPT_MEDICAL, "limit" = 10)), TRUE, "")
+	TEST_ASSERT_EQUAL(C.perform_action(operator, "hauler_set_plasma_limit", list("dept" = NPC_HAULER_DEPT_SCIENCE, "limit" = 20)), TRUE, "")
+	TEST_ASSERT_EQUAL(C.perform_action(operator, "hauler_set_plasma_limit", list("dept" = NPC_HAULER_DEPT_MECHANICS, "limit" = 15)), TRUE, "")
+
+	TEST_ASSERT_EQUAL(npc_pick_mulebot_beacon(M, 1, null, TRUE), NB_med, "")
+	D.record_hauler_plasma_delivery(NPC_HAULER_DEPT_MEDICAL, 10)
+	TEST_ASSERT_EQUAL(npc_pick_mulebot_beacon(M, 1, null, TRUE), NB_sci, "")
+	D.record_hauler_plasma_delivery(NPC_HAULER_DEPT_SCIENCE, 20)
+	TEST_ASSERT_EQUAL(npc_pick_mulebot_beacon(M, 1, null, TRUE), NB_mech, "")
+	D.record_hauler_plasma_delivery(NPC_HAULER_DEPT_MECHANICS, 15)
+	TEST_ASSERT_EQUAL(D.hauler_next_plasma_dept(), null, "")
+	TEST_ASSERT_EQUAL(npc_pick_mulebot_beacon(M, 1, null, TRUE), null, "all full quotas in Cargo should overflow via direct Cargo delivery")
+
+	// Direct overflow delivery must land on Cargo delivery_turf, not medical_delivery_turf.
+	var/turf/deliver = locate(T.x, T.y + 3, T.z)
+	var/turf/med_spot = locate(T.x + 2, T.y + 3, T.z)
+	var/datum/npc_borg_job/hauler/J = npc_test_hauler(deliver, deliver, HAULER_STATE_DELIVER)
+	J.medical_delivery_turf = med_spot
+	var/obj/item/stack/sheet/mineral/plasma/ovf = new(J.snatcher())
+	ovf.amount = 5
+	J.work()
+	var/obj/item/stack/sheet/mineral/plasma/at_cargo = locate(/obj/item/stack/sheet/mineral/plasma) in deliver
+	TEST_ASSERT_EQUAL(!!at_cargo, TRUE, "overflow plasma must drop at Cargo delivery_turf")
+	TEST_ASSERT_EQUAL(!!(locate(/obj/item/stack/sheet/mineral/plasma) in med_spot), FALSE, "overflow plasma must not drop at Medical")
+
+	// Reset counts restores Medical priority and collection cap grabs only 1 stack (10 sheets) out of two 10-sheet stacks.
+	TEST_ASSERT_EQUAL(C.perform_action(operator, "hauler_reset_plasma", list()), TRUE, "")
+	TEST_ASSERT_EQUAL(D.hauler_plasma_delivered[NPC_HAULER_DEPT_MEDICAL], 0, "")
+	TEST_ASSERT_EQUAL(D.hauler_plasma_delivered[NPC_HAULER_DEPT_SCIENCE], 0, "")
+	TEST_ASSERT_EQUAL(D.hauler_plasma_delivered[NPC_HAULER_DEPT_MECHANICS], 0, "")
+	TEST_ASSERT_EQUAL(D.hauler_next_plasma_dept(), NPC_HAULER_DEPT_MEDICAL, "")
+
+	var/turf/out_t = locate(T.x - 2, T.y + 3, T.z)
+	var/obj/machinery/mineral/stacking_machine/S = new(locate(out_t.x - 1, out_t.y, out_t.z))
+	S.id_tag = "setup_cap_stacker"
+	S.in_dir = WEST
+	S.out_dir = EAST
+	S.initialize()
+	var/obj/item/stack/sheet/mineral/plasma/p1 = new(out_t)
+	p1.amount = 10
+	var/obj/item/stack/sheet/mineral/plasma/p2 = new(locate(out_t.x, out_t.y - 1, out_t.z))
+	p2.amount = 10
+	J.stacker = S
+	J.output_turf = out_t
+	J.body.forceMove(locate(out_t.x + 1, out_t.y, out_t.z))
+	J.set_state(HAULER_STATE_COLLECT)
+	J.work()
+	TEST_ASSERT_EQUAL(J.snatcher_sheet_count(NPC_SHEET_PLASMA), 10, "capped plasma collect must pick up only 1 stack (state=[J.state] err=[J.brain.actor.last_error])")
+	J.work()
+	TEST_ASSERT_EQUAL(J.state, HAULER_STATE_TO_STATION, "meeting plasma cap must dispatch immediately")
+	TEST_ASSERT_EQUAL(J.snatcher_sheet_count(NPC_SHEET_PLASMA), 10, "hauler must not scoop past remaining Medical quota")
+
+	D.hauler_general_targets = saved_targets
+	D.hauler_plasma_limits = saved_limits
+	D.hauler_plasma_delivered = saved_delivered
+	if(radio_controller)
+		radio_controller.remove_object(S, S.frequency)
+		radio_controller.remove_object(NB_qm, NB_qm.freq)
+		radio_controller.remove_object(NB_sci, NB_sci.freq)
+		radio_controller.remove_object(NB_mech, NB_mech.freq)
+		radio_controller.remove_object(NB_eng, NB_eng.freq)
+		radio_controller.remove_object(NB_med, NB_med.freq)
+	qdel(S)
+	qdel(J.body)
+	qdel(M)
+	qdel(NB_qm)
+	qdel(NB_sci)
+	qdel(NB_mech)
+	qdel(NB_eng)
+	qdel(NB_med)
+	qdel(unauth)
+	qdel(operator)
+	qdel(C)
 	npc_test_clear(T, 7)

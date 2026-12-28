@@ -137,9 +137,7 @@
 					if(istext(home_destination) && length(home_destination) && home_destination != dest_location && N.location == home_destination)
 						home_valid = TRUE
 					if(N.codes && N.codes["delivery"] && istext(N.location) && length(N.location))
-						var/area/home_area = get_area(N)
-						var/is_cargo_home = istype(home_area, /area/supply/storage) || istype(home_area, /area/supply/office) || findtext(N.location, "qm") || findtext(N.location, "cargo")
-						if(is_cargo_home)
+						if(npc_mule_beacon_dept(N) == NPC_HAULER_DEPT_CARGO)
 							if(!cargo_home || get_dist(src, N) < get_dist(src, cargo_home))
 								cargo_home = N
 						else if(!fallback_home || get_dist(src, N) < get_dist(src, fallback_home))

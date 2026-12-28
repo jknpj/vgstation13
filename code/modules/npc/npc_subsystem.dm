@@ -205,6 +205,22 @@ var/datum/subsystem/npc_units/SSnpc_units
 	var/list/med_doctor_calls = list()
 	var/list/surgery_orders = list()
 	var/next_surgery_order_id = 1
+	var/list/hauler_general_targets = list(
+		NPC_HAULER_DEPT_SCIENCE = TRUE,
+		NPC_HAULER_DEPT_MECHANICS = TRUE,
+		NPC_HAULER_DEPT_ENGINEERING = FALSE,
+		NPC_HAULER_DEPT_CARGO = FALSE,
+	)
+	var/list/hauler_plasma_limits = list(
+		NPC_HAULER_DEPT_MEDICAL = NPC_HAULER_PLASMA_DEFAULT_MEDICAL,
+		NPC_HAULER_DEPT_SCIENCE = NPC_HAULER_PLASMA_DEFAULT_SCIENCE,
+		NPC_HAULER_DEPT_MECHANICS = NPC_HAULER_PLASMA_DEFAULT_MECHANICS,
+	)
+	var/list/hauler_plasma_delivered = list(
+		NPC_HAULER_DEPT_MEDICAL = 0,
+		NPC_HAULER_DEPT_SCIENCE = 0,
+		NPC_HAULER_DEPT_MECHANICS = 0,
+	)
 	#if UNIT_TESTS_ENABLED
 	/// Test seam: lets a fixture line count without building map areas.
 	var/allow_any_line_area = FALSE
@@ -223,7 +239,28 @@ var/datum/subsystem/npc_units/SSnpc_units
 	med_crit_holds = null
 	med_doctor_calls = null
 	surgery_orders = null
+	hauler_general_targets = null
+	hauler_plasma_limits = null
+	hauler_plasma_delivered = null
 	return ..()
+
+/datum/npc_dispatcher/proc/hauler_plasma_remaining(var/dept)
+	if(!(dept in hauler_plasma_limits))
+		return 0
+	var/lim = hauler_plasma_limits[dept]
+	if(lim == NPC_HAULER_PLASMA_UNLIMITED)
+		return NPC_HAULER_PLASMA_UNLIMITED
+	return max(0, lim - hauler_plasma_delivered[dept])
+
+/datum/npc_dispatcher/proc/hauler_next_plasma_dept()
+	for(var/dept in list(NPC_HAULER_DEPT_MEDICAL, NPC_HAULER_DEPT_SCIENCE, NPC_HAULER_DEPT_MECHANICS))
+		if(hauler_plasma_remaining(dept) != 0)
+			return dept
+	return null
+
+/datum/npc_dispatcher/proc/record_hauler_plasma_delivery(var/dept, var/sheets)
+	if(sheets > 0 && (dept in hauler_plasma_delivered))
+		hauler_plasma_delivered[dept] += sheets
 
 /datum/npc_dispatcher/proc/remember_component(var/list/reached)
 	if(!length(reached))
