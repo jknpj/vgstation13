@@ -201,6 +201,8 @@ var/datum/subsystem/npc_units/SSnpc_units
 	var/list/bad_endpoints = list()
 	var/list/deployed_positions = null
 	var/list/recalled_fillers = null
+	var/list/med_crit_holds = list()
+	var/list/med_doctor_calls = list()
 	#if UNIT_TESTS_ENABLED
 	/// Test seam: lets a fixture line count without building map areas.
 	var/allow_any_line_area = FALSE
@@ -216,6 +218,8 @@ var/datum/subsystem/npc_units/SSnpc_units
 	bad_endpoints = null
 	deployed_positions = null
 	recalled_fillers = null
+	med_crit_holds = null
+	med_doctor_calls = null
 	return ..()
 
 /datum/npc_dispatcher/proc/remember_component(var/list/reached)

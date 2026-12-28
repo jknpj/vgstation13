@@ -35,6 +35,7 @@
 	var/pill_backoff_until = 0
 
 	var/obj/item/weapon/reagent_containers/glass/beaker/cryo_beaker = null
+	var/obj/machinery/atmospherics/unary/cryo_cell/cryo_stock_target = null
 	var/obj/item/stack/sheet/mineral/plasma/cryo_plasma_sheet = null
 	var/cryo_stage = null
 	var/list/cryo_steps = null
@@ -102,6 +103,12 @@
 	var/sleeper_refused = FALSE
 	var/cryo_refused = FALSE
 	var/doctor_called = FALSE
+
+/datum/npc_borg_job/medic/New(var/datum/npc_borg_brain/new_brain)
+	..()
+	if(new_brain && SSnpc_units && SSnpc_units.dispatcher)
+		crit_holds = SSnpc_units.dispatcher.med_crit_holds
+		doctor_calls = SSnpc_units.dispatcher.med_doctor_calls
 
 /datum/npc_borg_job/medic/Destroy()
 	if(body && !body.gcDestroyed && patient && body.pulling == patient)
@@ -606,6 +613,8 @@
 				set_state(MED_STATE_STANDBY)
 			return
 		if(cryo_stock_due())
+			cryo_stock_target = cryo_cell
+			npc_claim_box(cryo_stock_target, brain)
 			set_state(MED_STATE_CRYO_PREP)
 			return
 		var/target_chem = pill_batch_due()
@@ -645,6 +654,8 @@
 		else if(!cryo_cell.occupant && npc_med_cryo_mix_volume(cryo_cell) <= 0 && cryo_stock_due())
 			// Cryo is the care this patient needs and the cell is dry: restocking it comes first.
 			release_patient()
+			cryo_stock_target = cryo_cell
+			npc_claim_box(cryo_stock_target, brain)
 			set_state(MED_STATE_CRYO_PREP)
 			return
 	if(!surgery_refused_for_patient && npc_med_find_surgery_limb(patient))
@@ -820,17 +831,19 @@
 /// The held patients left alone for now: not due a check-back, not getting worse, and no machine has changed.
 /datum/npc_borg_job/medic/proc/waiting_holds()
 	var/list/waiting = list()
-	for(var/mob/living/carbon/human/H in doctor_calls)
-		if(H.gcDestroyed || H.stat == DEAD)
-			doctor_calls -= H
+	for(var/key in doctor_calls)
+		var/mob/living/carbon/human/H = key
+		if(!istype(H) || H.gcDestroyed || H.stat == DEAD)
+			doctor_calls -= key
 	if(!length(crit_holds))
 		return waiting
 	var/sig = care_sig()
-	for(var/mob/living/carbon/human/H in crit_holds)
-		var/datum/npc_med_crit_hold/hold = crit_holds[H]
-		if(H.gcDestroyed || H.stat == DEAD || H.health > NPC_MED_CRIT_HEALTH)
-			crit_holds -= H
+	for(var/key in crit_holds)
+		var/mob/living/carbon/human/H = key
+		if(!istype(H) || H.gcDestroyed || H.stat == DEAD || H.health > NPC_MED_CRIT_HEALTH)
+			crit_holds -= key
 			continue
+		var/datum/npc_med_crit_hold/hold = crit_holds[key]
 		if(world.time >= hold.next_check || hold.care_sig != sig || hold.health - H.health >= NPC_MED_CRIT_RETRY_HEALTH)
 			continue
 		waiting[H] = TRUE
@@ -1156,6 +1169,8 @@
 			set_state(MED_STATE_TRIAGE)
 			return
 		if(cryo_stock_due())
+			cryo_stock_target = cryo_cell
+			npc_claim_box(cryo_stock_target, brain)
 			set_state(MED_STATE_CRYO_PREP)
 			return
 		var/target_chem = pill_batch_due()
@@ -1438,10 +1453,13 @@
 	set_state(MED_STATE_TRIAGE)
 
 /datum/npc_borg_job/medic/proc/reset_cryo_batch()
+	if(cryo_stock_target)
+		npc_release_box(cryo_stock_target, brain)
 	if(cryo_beaker)
 		npc_release_box(cryo_beaker, brain)
 	if(cryo_plasma_sheet)
 		npc_release_box(cryo_plasma_sheet, brain)
+	cryo_stock_target = null
 	cryo_beaker = null
 	cryo_plasma_sheet = null
 	cryo_stage = null
@@ -1458,6 +1476,8 @@
 
 /datum/npc_borg_job/medic/proc/can_stock_cryo()
 	if(!npc_med_cryo_needs_stock(cryo_cell))
+		return FALSE
+	if(npc_box_taken(cryo_cell, brain))
 		return FALSE
 	if(!chem_dispenser || chem_dispenser.gcDestroyed || (chem_dispenser.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
 		return FALSE
@@ -1504,6 +1524,11 @@
 	if(!cryo_cell || cryo_cell.gcDestroyed || !chem_dispenser || chem_dispenser.gcDestroyed || (chem_dispenser.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || !chem_master || chem_master.gcDestroyed || (chem_master.stat & (NOPOWER|BROKEN|FORCEDISABLE)))
 		abort_cryo_batch("cryo or chemistry machines unavailable")
 		return
+	if(npc_box_taken(cryo_cell, brain))
+		abort_cryo_batch("cryo cell is already being stocked")
+		return
+	cryo_stock_target = cryo_cell
+	npc_claim_box(cryo_stock_target, brain)
 	var/obj/item/weapon/gripper/chemistry/G = brain.actor.module_item(/obj/item/weapon/gripper/chemistry)
 	if(!G)
 		abort_cryo_batch("missing chemistry gripper")

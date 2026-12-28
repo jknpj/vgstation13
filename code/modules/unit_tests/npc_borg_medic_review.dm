@@ -2034,3 +2034,91 @@
 	qdel(J.body)
 	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
+
+/datum/unit_test/npc_med_two_medics_share_crit_hold/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+
+	var/datum/npc_borg_job/medic/J1 = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/datum/npc_borg_job/medic/J2 = npc_test_medic(locate(T.x + 1, T.y, T.z), MED_STATE_TRIAGE)
+	qdel(J2.body.radio)
+	var/obj/item/device/radio/borg/npc_test/radio2 = new(J2.body)
+	J2.body.radio = radio2
+
+	var/list/fixture = npc_test_med_hold(T, J1)
+	var/mob/living/carbon/human/H = fixture[1]
+	var/obj/item/device/radio/borg/npc_test/radio1 = fixture[2]
+	var/datum/npc_med_crit_hold/hold = J1.crit_holds[H]
+	TEST_ASSERT_EQUAL(!!hold, TRUE, "fixture: first medic holds the critical patient")
+	TEST_ASSERT_EQUAL(length(radio1.sent), 1, "fixture: first medic called a doctor once")
+
+	var/thinks = 30
+	for(var/fire = 1 to thinks)
+		npc_test_med_think(J2)
+	TEST_ASSERT_EQUAL(J2.patient, null, "second medic must leave a held critical patient alone until check-back")
+	TEST_ASSERT_EQUAL(length(radio2.sent), 0, "second medic must not repeat the doctor call")
+
+	H.reagents.del_reagent(INAPROVALINE)
+	hold.next_check = world.time
+	for(var/fire = 1 to thinks)
+		npc_test_med_think(J2)
+		if(H.reagents.get_reagent_amount(INAPROVALINE) > 0)
+			break
+	TEST_ASSERT_EQUAL(H.reagents.get_reagent_amount(INAPROVALINE) > 0, TRUE, "second medic handles the due check-back")
+	TEST_ASSERT_EQUAL(length(radio2.sent), 0, "second medic still does not repeat the doctor call")
+
+	qdel(H)
+	qdel(J2.body)
+	qdel(J1.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, 5)
+
+/datum/unit_test/npc_med_two_medics_no_duplicate_cryo_batch/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+
+	var/datum/npc_borg_job/medic/J1 = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/datum/npc_borg_job/medic/J2 = npc_test_medic(locate(T.x + 1, T.y, T.z), MED_STATE_TRIAGE)
+	var/list/chem = npc_test_med_chemistry(T, J1)
+	var/obj/machinery/chem_dispenser/CD = chem[1]
+	var/obj/machinery/chem_master/CM = chem[2]
+	CD.dispensable_reagents = list(PLASMA, OXYGEN, WATER)
+	var/obj/machinery/atmospherics/unary/cryo_cell/CRYO = new(locate(T.x, T.y + 1, T.z))
+	CRYO.stat = 0
+	CRYO.node1 = CRYO // Mark plumbed for isolated unit fixture.
+	var/obj/item/weapon/reagent_containers/glass/beaker/b1 = new(locate(T.x + 1, T.y + 1, T.z))
+	var/obj/item/weapon/reagent_containers/glass/beaker/b2 = new(locate(T.x - 1, T.y + 1, T.z))
+	J1.cryo_cell = CRYO
+	J2.cryo_cell = CRYO
+	J2.chem_dispenser = CD
+	J2.chem_master = CM
+
+	TEST_ASSERT_EQUAL(J1.can_stock_cryo(), TRUE, "fixture: first medic can stock the dry cryo cell")
+	TEST_ASSERT_EQUAL(J2.can_stock_cryo(), TRUE, "fixture: second medic can stock the dry cryo cell")
+
+	J1.set_state(MED_STATE_CRYO_PREP)
+	J1.work()
+	TEST_ASSERT_EQUAL(J2.can_stock_cryo(), FALSE, "second medic must not start a duplicate cryomix batch for a claimed cell")
+
+	J1.reset_cryo_batch()
+	TEST_ASSERT_EQUAL(J2.can_stock_cryo(), TRUE, "cell is available again once the first batch resets")
+
+	qdel(b2)
+	qdel(b1)
+	qdel(CRYO)
+	qdel(CM)
+	qdel(CD)
+	qdel(J2.body)
+	qdel(J1.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, 5)
