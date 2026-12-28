@@ -612,6 +612,11 @@
 			else
 				set_state(MED_STATE_STANDBY)
 			return
+		var/mob/living/carbon/human/dead_body = npc_med_find_corpse(body.z, brain, corpse, clone_scanner)
+		if(dead_body)
+			set_corpse(dead_body)
+			set_state(MED_STATE_MORGUE)
+			return
 		if(cryo_stock_due())
 			cryo_stock_target = cryo_cell
 			npc_claim_box(cryo_stock_target, brain)
@@ -621,11 +626,6 @@
 		if(target_chem)
 			pill_target = target_chem
 			set_state(MED_STATE_PILL_PREP)
-			return
-		var/mob/living/carbon/human/dead_body = fresh_look ? npc_med_find_corpse(body.z, brain, corpse, clone_scanner) : held_corpse()
-		if(dead_body)
-			set_corpse(dead_body)
-			set_state(MED_STATE_MORGUE)
 			return
 		if(clone_pod_to_wait_at())
 			set_state(MED_STATE_CLONE_WAIT)

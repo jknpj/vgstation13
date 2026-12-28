@@ -2124,3 +2124,43 @@
 	qdel(J1.body)
 	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, 5)
+
+/datum/unit_test/npc_med_triage_corpse_before_chores/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_TRIAGE)
+	var/list/chem = npc_test_med_chemistry(T, J)
+	var/obj/machinery/chem_dispenser/CD = chem[1]
+	var/obj/machinery/chem_master/CM = chem[2]
+	CD.dispensable_reagents = npc_med_pill_targets()
+	var/obj/structure/morgue/MG = npc_test_med_morgue(T, J)
+
+	var/mob/living/carbon/human/H = new(locate(T.x + 1, T.y, T.z))
+	H.death()
+	TEST_ASSERT_EQUAL(H.stat, DEAD, "fixture: corpse is dead")
+	TEST_ASSERT_EQUAL((H in dead_mob_list) ? TRUE : FALSE, TRUE, "fixture: corpse is in dead_mob_list")
+
+	J.next_patient_scan = 0
+	J.pill_backoff_until = 0
+	J.cryo_backoff_until = 0
+	TEST_ASSERT_EQUAL(!!J.pill_batch_due(), TRUE, "fixture: pill chore is due")
+	J.pill_backoff_until = 0
+	J.set_state(MED_STATE_TRIAGE)
+	J.work()
+
+	TEST_ASSERT_EQUAL(J.state, MED_STATE_MORGUE, "triage must handle a corpse before starting a pill chore")
+	TEST_ASSERT_EQUAL(J.corpse, H, "triage must claim the corpse")
+
+	qdel(H)
+	qdel(MG)
+	qdel(CM)
+	qdel(CD)
+	qdel(J.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, 5)
