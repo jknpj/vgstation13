@@ -3,19 +3,22 @@
   "children": [
     {
       "type": "pawn_health_below",
-      "threshold": 0.5,
+      "threshold": 0.25,
       "observer_abort": "self",
       "children": [
         {
           "type": "flee_target",
-          "flee_distance": 6,
-          "hold_while_target_alive": true
+          "flee_distance": 6
         }
       ]
     },
     {
       "type": "subtree",
       "subtree": "combat"
+    },
+    {
+      "type": "subtree",
+      "subtree": "chatter"
     }
   ]
 }

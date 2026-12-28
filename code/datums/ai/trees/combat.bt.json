@@ -25,7 +25,8 @@
                     {"type": "attack_target"}
                   ]
                 },
-                {"type": "smash_surroundings"}
+                {"type": "smash_surroundings"},
+                {"type": "attack_target"}
               ]
             }
           ]
@@ -35,7 +36,7 @@
     {
       "type": "acquire_target",
       "target_source_type": "/datum/target_source/enemies",
-      "search_interval": 10
+      "search_interval": 20
     }
   ]
 }

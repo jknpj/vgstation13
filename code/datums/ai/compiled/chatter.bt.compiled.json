@@ -2,7 +2,7 @@
   "speak_chance": 50,
   "speech_lines": [
     "Squeak!",
-    "Squeak?"
+    "Chirp"
   ],
   "type": "/datum/bt_node/ai_behavior/speak_line"
 }

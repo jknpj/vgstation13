@@ -22,6 +22,9 @@
                 },
                 {
                   "type": "/datum/bt_node/ai_behavior/smash_surroundings"
+                },
+                {
+                  "type": "/datum/bt_node/ai_behavior/attack_target"
                 }
               ],
               "type": "/datum/bt_node/composite/selector"
@@ -33,7 +36,7 @@
       "type": "/datum/bt_node/composite/selector"
     },
     {
-      "search_interval": 10,
+      "search_interval": 20,
       "target_source_type": "/datum/target_source/enemies",
       "type": "/datum/bt_node/ai_behavior/acquire_target"
     }
