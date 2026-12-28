@@ -507,6 +507,33 @@
 	var/ok = npc_test_drive_hauler(J, NPC_HAULER_PACK_STALL_LIMIT * 3, nameof(/datum/npc_borg_job/hauler/proc/test_gave_up_crate))
 	TEST_ASSERT_EQUAL(ok, TRUE, "a crate with a blocker on its tile must be dropped (state=[J.state] crate=[J.crate])")
 
+	var/turf/win_turf = locate(T.x + 2, T.y, T.z)
+	var/obj/structure/closet/crate/CR_closed = new(win_turf)
+	var/obj/structure/window/reinforced/W = new(win_turf)
+	TEST_ASSERT_EQUAL(npc_find_crate_near(win_turf, T.z, 1), null, "npc_find_crate_near must skip closed crates on dense tiles")
+
+	var/turf/door_turf = locate(T.x + 3, T.y, T.z)
+	var/obj/structure/closet/crate/CR_door = new(door_turf)
+	var/obj/machinery/door/airlock/D = new(door_turf)
+	D.setDensity(TRUE)
+	TEST_ASSERT_EQUAL(npc_crate_usable(CR_door), TRUE, "already-claimed closed crate on a closed door must remain usable")
+
+	var/turf/vh_turf = locate(T.x - 1, T.y, T.z)
+	var/obj/structure/closet/crate/CR_vh = new(vh_turf)
+	var/mob/virtualhearer/VH = new(CR_vh)
+	TEST_ASSERT_EQUAL(npc_find_crate_near(vh_turf, T.z, 0, null, FALSE, TRUE), CR_vh, "crate containing only a virtualhearer must count as empty")
+	var/obj/item/stack/sheet/metal/vh_sheet = new(CR_vh)
+	vh_sheet.amount = 5
+	TEST_ASSERT_EQUAL(npc_crate_has_only_sheets(CR_vh), TRUE, "virtualhearer inside a sheet crate must be ignored")
+	TEST_ASSERT_EQUAL(npc_crate_usable(CR_vh), TRUE, "sheet crate with a virtualhearer must remain usable")
+
+	qdel(VH)
+	qdel(vh_sheet)
+	qdel(CR_vh)
+	qdel(D)
+	qdel(CR_door)
+	qdel(W)
+	qdel(CR_closed)
 	qdel(J.body)
 	qdel(blocker)
 	qdel(CR)
@@ -973,3 +1000,87 @@
 	qdel(operator)
 	qdel(C)
 	npc_test_clear(T, 7)
+
+/datum/unit_test/npc_borg_hauler_dead_end_crate_untrap/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 6)
+
+	var/turf/mouth = locate(T.x, T.y, T.z)
+	var/turf/west = locate(T.x - 1, T.y, T.z)
+	var/turf/dock = locate(T.x - 3, T.y, T.z)
+	var/turf/alcove = locate(T.x + 1, T.y, T.z)
+	var/list/walls = list(
+		locate(T.x, T.y + 1, T.z),
+		locate(T.x, T.y - 1, T.z),
+		locate(T.x + 1, T.y + 1, T.z),
+		locate(T.x + 1, T.y - 1, T.z),
+		locate(T.x + 2, T.y + 1, T.z),
+		locate(T.x + 2, T.y - 1, T.z),
+		locate(T.x + 3, T.y, T.z)
+	)
+	for(var/turf/W in walls)
+		W.ChangeTurf(/turf/simulated/wall)
+
+	// Subtest A: closing a crate on the mouth steps toward the dock, never into the dead-end alcove.
+	var/obj/structure/closet/crate/C = new(mouth)
+	C.opened = TRUE
+	C.setDensity(FALSE)
+	C.icon_state = C.icon_opened
+	var/obj/item/stack/sheet/metal/S = new(mouth)
+	S.amount = 25
+
+	var/datum/npc_borg_job/hauler/J = npc_test_hauler(mouth, dock, HAULER_STATE_PACK)
+	J.crate = C
+	npc_claim_box(C, J.brain)
+	J.outpost_dock_turf = dock
+	J.outpost_turf = dock
+	J.station_z = T.z + 1
+	J.outpost_z = T.z
+
+	TEST_ASSERT_EQUAL(J.find_step_aside_turf(mouth), west, "step-aside must prefer the open dock side over the dead-end alcove")
+	J.work()
+	TEST_ASSERT_EQUAL(get_turf(J.body), west, "packing on a 1-wide mouth must step out toward the dock")
+	TEST_ASSERT_EQUAL(C.opened, FALSE, "crate must be closed after stepping out")
+	TEST_ASSERT_EQUAL(J.crate_sheet_count(), 25, "all sheets must remain inside the closed crate")
+
+	// Subtest B: when already trapped inside the alcove behind a closed crate, deliver_direct() untraps through it and completes delivery.
+	J.release_crate_claim()
+	qdel(C)
+	var/obj/structure/closet/crate/C2 = new(mouth)
+	var/obj/item/stack/sheet/metal/S2 = new(C2)
+	S2.amount = 25
+	J.crate = C2
+	npc_claim_box(C2, J.brain)
+	J.station_z = T.z
+	J.outpost_z = T.z + 1
+	J.delivery_turf = dock
+	J.body.forceMove(alcove)
+	J.body.start_pulling(C2)
+	J.set_state(HAULER_STATE_DELIVER)
+
+	var/delivered = FALSE
+	var/datum/npc_actor/act = J.brain.actor
+	act.in_tick = TRUE
+	for(var/fire = 1 to 60)
+		if(J.test_delivered_one())
+			delivered = TRUE
+			break
+		act.paths_this_think = 0
+		if(act.walking)
+			act.step_path(NPC_STEPS_PER_TICK)
+		else
+			J.work()
+			if(length(SSnpc_units.path_queue))
+				npc_test_serve_queue()
+	act.in_tick = FALSE
+	TEST_ASSERT_EQUAL(delivered, TRUE, "hauler must escape dead-end alcove through crate and complete delivery (state=[J.state] at=[J.body.x],[J.body.y] err=[J.brain.actor.last_error])")
+	TEST_ASSERT_EQUAL(J.crate_sheet_count(), 0, "sheets should be unloaded at delivery spot")
+	TEST_ASSERT_EQUAL(get_dist(J.body, dock) <= NPC_HAULER_DELIVER_DIST, TRUE, "hauler should reach delivery spot")
+
+	qdel(J.body)
+	for(var/turf/W in walls)
+		W.ChangeTurf(/turf/simulated/floor)
+	npc_test_clear(T, 6)

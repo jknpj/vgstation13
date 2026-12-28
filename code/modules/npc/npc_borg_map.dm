@@ -791,6 +791,8 @@
 	if(!C || C.gcDestroyed)
 		return FALSE
 	for(var/atom/A in C.contents)
+		if(istype(A, /mob/virtualhearer))
+			continue
 		if(!istype(A, /obj/item/stack/sheet))
 			return FALSE
 	return TRUE
@@ -800,12 +802,12 @@
 		return FALSE
 	if(C.anchored || C.welded || C.broken || C.locked || C.rigged || C.locked_to)
 		return FALSE
-	// An open crate sharing its tile with a dense blocker could never be stepped onto (mobs move away).
+	var/turf/crate_turf = get_turf(C)
+	if(!crate_turf || crate_turf.density)
+		return FALSE
+	// Only open crates check for dense turf mates here so an already-claimed closed crate unloaded onto a MULEbot or crossing a doorway stays claimed.
 	if(C.opened)
-		var/turf/open_turf = get_turf(C)
-		if(!open_turf || open_turf.density)
-			return FALSE
-		for(var/atom/A in open_turf)
+		for(var/atom/A in crate_turf)
 			if(A != C && !ismob(A) && A.density)
 				return FALSE
 	if(istype(C, /obj/structure/closet/crate/secure) || istype(C, /obj/structure/closet/crate/freezer) || istype(C, /obj/structure/closet/crate/chest) || istype(C, /obj/structure/closet/crate/radiation) || istype(C, /obj/structure/closet/crate/large) || istype(C, /obj/structure/closet/crate/bin) || istype(C, /obj/structure/closet/crate/trashcart))
@@ -820,7 +822,15 @@
 	for(var/obj/structure/closet/crate/C in range(radius, around))
 		if(C.z != z || !npc_crate_usable(C))
 			continue
-		if(empty_only && (length(C.contents) || (C.opened && npc_turf_has_sheets(get_turf(C)))))
+		var/turf/CT = get_turf(C)
+		var/blocked = FALSE
+		for(var/atom/A in CT)
+			if(A != C && !ismob(A) && A.density)
+				blocked = TRUE
+				break
+		if(blocked)
+			continue
+		if(empty_only && ((locate(/obj/item/stack/sheet) in C.contents) || (C.opened && npc_turf_has_sheets(CT))))
 			continue
 		if(!allow_shuttle && istype(get_area(C), /area/shuttle))
 			continue
