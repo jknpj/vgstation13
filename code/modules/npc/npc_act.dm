@@ -124,19 +124,37 @@
 			return NPC_ACT_DONE
 		if(NPC_MULE_ACT_DISPATCH)
 			var/obj/machinery/navbeacon/dest_beacon = null
+			var/obj/machinery/navbeacon/cargo_home = null
+			var/obj/machinery/navbeacon/fallback_home = null
+			var/home_valid = FALSE
 			if(istext(dest_location) && length(dest_location))
 				for(var/obj/machinery/navbeacon/N in navbeacons)
 					if(N.gcDestroyed || !isturf(N.loc) || N.z != src.z || N.freq != beacon_freq)
 						continue
 					if(N.location == dest_location)
 						dest_beacon = N
-						break
+						continue
+					if(istext(home_destination) && length(home_destination) && home_destination != dest_location && N.location == home_destination)
+						home_valid = TRUE
+					if(N.codes && N.codes["delivery"] && istext(N.location) && length(N.location))
+						var/area/home_area = get_area(N)
+						var/is_cargo_home = istype(home_area, /area/supply/storage) || istype(home_area, /area/supply/office) || findtext(N.location, "qm") || findtext(N.location, "cargo")
+						if(is_cargo_home)
+							if(!cargo_home || get_dist(src, N) < get_dist(src, cargo_home))
+								cargo_home = N
+						else if(!fallback_home || get_dist(src, N) < get_dist(src, fallback_home))
+							fallback_home = N
 			if(!dest_beacon)
 				U.npc_act_reason = "[dest_location] is not a reachable delivery beacon for [src]"
 				U.npc_act_code = NPC_FAIL_UNSUPPORTED
 				return NPC_ACT_REFUSED
 			if(!on)
 				turn_on()
+			// Set before set_destination because receive_signal snapshots home/auto flags into the order.
+			if(!home_valid)
+				var/obj/machinery/navbeacon/chosen_home = cargo_home || fallback_home
+				if(chosen_home)
+					home_destination = chosen_home.location
 			auto_unload = TRUE
 			auto_return = TRUE
 			if(mode == MODE_WAITING)

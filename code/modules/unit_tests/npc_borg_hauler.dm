@@ -545,3 +545,266 @@
 	qdel(J.body)
 	qdel(CR)
 	npc_test_clear(T, 4)
+
+/datum/unit_test/npc_borg_hauler_mulebot_setup_and_routing/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 7)
+
+	var/obj/machinery/bot/mulebot/M = new(T)
+	M.initialize()
+	M.on = 0
+	M.home_destination = ""
+
+	var/obj/machinery/navbeacon/NB_qm1 = new(locate(T.x + 1, T.y, T.z))
+	NB_qm1.freq = M.beacon_freq
+	NB_qm1.location = "QM #1"
+	NB_qm1.codes_txt = "delivery;dir=8"
+	NB_qm1.set_codes()
+	NB_qm1.initialize()
+
+	var/obj/machinery/navbeacon/NB_qm2 = new(locate(T.x + 3, T.y, T.z))
+	NB_qm2.freq = M.beacon_freq
+	NB_qm2.location = "QM #2"
+	NB_qm2.codes_txt = "delivery;dir=8"
+	NB_qm2.set_codes()
+	NB_qm2.initialize()
+
+	var/obj/machinery/navbeacon/NB_sci = new(locate(T.x + 4, T.y, T.z))
+	NB_sci.freq = M.beacon_freq
+	NB_sci.location = "Research Division"
+	NB_sci.codes_txt = "delivery;dir=8"
+	NB_sci.set_codes()
+	NB_sci.initialize()
+
+	var/obj/machinery/navbeacon/NB_mech = new(locate(T.x + 5, T.y, T.z))
+	NB_mech.freq = M.beacon_freq
+	NB_mech.location = "Mechanics"
+	NB_mech.codes_txt = "delivery;dir=4"
+	NB_mech.set_codes()
+	NB_mech.initialize()
+
+	var/obj/machinery/navbeacon/NB_med = new(locate(T.x + 6, T.y, T.z))
+	NB_med.freq = M.beacon_freq
+	NB_med.location = "Medbay"
+	NB_med.codes_txt = "delivery;dir=4"
+	NB_med.set_codes()
+	NB_med.initialize()
+
+	var/obj/machinery/navbeacon/NB_viro = null
+	var/area/medical/virology/viro = locate(/area/medical/virology) in areas
+	if(viro)
+		for(var/turf/VT in viro.contents)
+			if(VT.z == T.z && !VT.density && get_dist(M, VT) > NPC_MULE_MIN_DIST)
+				NB_viro = new(VT)
+				NB_viro.freq = M.beacon_freq
+				NB_viro.location = "Medbay Virology"
+				NB_viro.codes_txt = "delivery;dir=2"
+				NB_viro.set_codes()
+				NB_viro.initialize()
+				break
+
+	var/list/seen_general = list()
+	for(var/i = 1 to 4)
+		var/obj/machinery/navbeacon/picked = npc_pick_mulebot_beacon(M, i, null, FALSE)
+		if(!picked)
+			fail("general beacon selection returned null at index [i]")
+			break
+		TEST_ASSERT_EQUAL(picked != NB_med, TRUE, "non-plasma delivery must not pick Medbay")
+		if(NB_viro)
+			TEST_ASSERT_EQUAL(picked != NB_viro, TRUE, "non-plasma delivery must not pick Virology")
+		seen_general.Add(picked)
+	if(length(seen_general) == 4)
+		TEST_ASSERT_EQUAL((NB_sci in seen_general), TRUE, "general rotation must include Science beacon")
+		TEST_ASSERT_EQUAL((NB_mech in seen_general), TRUE, "general rotation must include Mechanics beacon")
+		TEST_ASSERT_EQUAL(seen_general[1] != seen_general[2], TRUE, "Science and Mechanics should alternate")
+
+	TEST_ASSERT_EQUAL(npc_pick_mulebot_beacon(M, 1, null, TRUE), NB_med, "plasma delivery must select Medbay beacon")
+	var/datum/npc_memory/mem = new()
+	mem.note_unreachable(NB_med)
+	TEST_ASSERT_EQUAL(npc_pick_mulebot_beacon(M, 1, mem, TRUE), null, "plasma delivery must return null when Medbay beacon is blacklisted")
+	qdel(mem)
+
+	var/mob/living/silicon/robot/npc_unit/U = new(locate(T.x, T.y + 1, T.z))
+	var/datum/npc_borg_brain/B = new(U, null)
+	U.npc_brain = B
+
+	TEST_ASSERT_EQUAL(B.actor.api_dispatch_mulebot(M, NPC_MULE_ACT_DISPATCH, "Research Division"), NPC_ACT_DONE, "dispatch should succeed with blank home_destination")
+	TEST_ASSERT_EQUAL(M.home_destination, "QM #1", "dispatch must configure blank home_destination to nearest Cargo beacon")
+	TEST_ASSERT_EQUAL(M.auto_unload, TRUE, "")
+	TEST_ASSERT_EQUAL(M.auto_return, TRUE, "")
+	TEST_ASSERT_EQUAL(M.on, 1, "")
+
+	M.home_destination = "QM #2"
+	TEST_ASSERT_EQUAL(B.actor.api_dispatch_mulebot(M, NPC_MULE_ACT_DISPATCH, "Mechanics"), NPC_ACT_DONE, "")
+	TEST_ASSERT_EQUAL(M.home_destination, "QM #2", "dispatch must preserve an existing valid home_destination")
+
+	if(radio_controller)
+		radio_controller.remove_object(NB_qm1, NB_qm1.freq)
+		radio_controller.remove_object(NB_qm2, NB_qm2.freq)
+		radio_controller.remove_object(NB_sci, NB_sci.freq)
+		radio_controller.remove_object(NB_mech, NB_mech.freq)
+		radio_controller.remove_object(NB_med, NB_med.freq)
+		if(NB_viro)
+			radio_controller.remove_object(NB_viro, NB_viro.freq)
+	qdel(U)
+	qdel(M)
+	qdel(NB_qm1)
+	qdel(NB_qm2)
+	qdel(NB_sci)
+	qdel(NB_mech)
+	qdel(NB_med)
+	if(NB_viro)
+		qdel(NB_viro)
+	npc_test_clear(T, 7)
+
+/datum/unit_test/npc_borg_hauler_plasma_separation_and_medical_delivery/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 7)
+
+	// 1. Mixed stacker pile must never mix plasma and non-plasma into the same batch/crate.
+	var/obj/machinery/mineral/stacking_machine/S = new(locate(T.x - 1, T.y, T.z))
+	S.id_tag = "plasma_sep_stacker"
+	S.in_dir = WEST
+	S.out_dir = EAST
+	S.initialize()
+
+	var/obj/item/stack/sheet/metal/m_pile = new(T)
+	m_pile.amount = 20
+	var/obj/item/stack/sheet/mineral/plasma/p_pile = new(T)
+	p_pile.amount = 10
+	var/obj/structure/closet/crate/CR = new(locate(T.x + 2, T.y, T.z))
+
+	var/datum/npc_borg_job/hauler/J = npc_test_hauler(locate(T.x + 1, T.y - 1, T.z), locate(T.x, T.y + 4, T.z), HAULER_STATE_COLLECT)
+	J.stacker = S
+	J.output_turf = T
+
+	var/packed = npc_test_drive_hauler(J, 80, nameof(/datum/npc_borg_job/hauler/proc/test_packed_crate))
+	TEST_ASSERT_EQUAL(packed, TRUE, "hauler should pack one separated sheet batch (state=[J.state] cs=[J.crate_sheet_count()] ss=[J.snatcher_sheet_count()])")
+	if(packed)
+		var/c_metal = J.crate_sheet_count(NPC_SHEET_NON_PLASMA)
+		var/c_plasma = J.crate_sheet_count(NPC_SHEET_PLASMA)
+		TEST_ASSERT_EQUAL(c_metal == 20 && c_plasma == 0, TRUE, "first batch should pack only metal (metal=[c_metal] plasma=[c_plasma])")
+		var/obj/item/stack/sheet/mineral/plasma/left_plasma = locate(/obj/item/stack/sheet/mineral/plasma) in T
+		TEST_ASSERT_EQUAL(!!left_plasma, TRUE, "plasma sheets must remain separated on stacker output turf")
+		if(left_plasma)
+			TEST_ASSERT_EQUAL(left_plasma.amount, 10, "")
+
+	// 2. Plasma crate via MULEbot must route to Medbay, configure blank home, and preserve mule_dest_index.
+	var/turf/deliver = locate(T.x, T.y + 4, T.z)
+	var/turf/med_spot = locate(T.x - 3, T.y + 4, T.z)
+	var/obj/machinery/bot/mulebot/M = new(locate(T.x + 1, T.y + 4, T.z))
+	M.initialize()
+	M.on = 0
+	M.home_destination = ""
+
+	var/obj/machinery/navbeacon/NB_qm = new(locate(T.x + 2, T.y + 4, T.z))
+	NB_qm.freq = M.beacon_freq
+	NB_qm.location = "QM #1"
+	NB_qm.codes_txt = "delivery;dir=8"
+	NB_qm.set_codes()
+	NB_qm.initialize()
+
+	var/obj/machinery/navbeacon/NB_sci = new(locate(T.x + 4, T.y + 4, T.z))
+	NB_sci.freq = M.beacon_freq
+	NB_sci.location = "Research Division"
+	NB_sci.codes_txt = "delivery;dir=8"
+	NB_sci.set_codes()
+	NB_sci.initialize()
+
+	var/obj/machinery/navbeacon/NB_med = new(locate(T.x + 5, T.y + 4, T.z))
+	NB_med.freq = M.beacon_freq
+	NB_med.location = "Medbay"
+	NB_med.codes_txt = "delivery;dir=4"
+	NB_med.set_codes()
+	NB_med.initialize()
+
+	var/obj/structure/closet/crate/CR_p = new(locate(T.x - 1, T.y + 4, T.z))
+	var/obj/item/stack/sheet/mineral/plasma/p_crate = new(CR_p)
+	p_crate.amount = 10
+
+	if(J.crate)
+		npc_release_box(J.crate, J.brain)
+	J.crate = CR_p
+	npc_claim_box(CR_p, J.brain)
+	J.delivery_turf = deliver
+	J.medical_delivery_turf = med_spot
+	J.body.forceMove(deliver)
+	J.mule_dest_index = 2
+	J.set_state(HAULER_STATE_DELIVER)
+
+	var/dispatched = npc_test_drive_hauler(J, 50, nameof(/datum/npc_borg_job/hauler/proc/test_mule_verified))
+	TEST_ASSERT_EQUAL(dispatched, TRUE, "plasma crate should dispatch via MULEbot (state=[J.state] mule=[M.return_load()])")
+	TEST_ASSERT_EQUAL(M.new_destination, "Medbay", "plasma crate must target Medbay beacon")
+	TEST_ASSERT_EQUAL(M.home_destination, "QM #1", "plasma MULEbot dispatch must configure blank home_destination")
+	M.mode = MODE_MOVING
+	J.work()
+	TEST_ASSERT_EQUAL(J.mule_dest_index, 2, "plasma MULEbot delivery must not advance Science/Mechanics rotation index")
+
+	// 3. Direct plasma delivery with no MULEbot targets medical_delivery_turf.
+	if(radio_controller)
+		radio_controller.remove_object(NB_med, NB_med.freq)
+	qdel(NB_med)
+	M.unload(0)
+	qdel(M)
+
+	var/obj/item/stack/sheet/mineral/plasma/p_direct = new(J.snatcher())
+	p_direct.amount = 8
+	J.body.forceMove(deliver)
+	J.set_state(HAULER_STATE_DELIVER)
+
+	var/delivered = npc_test_drive_hauler(J, 60, nameof(/datum/npc_borg_job/hauler/proc/test_delivered_two))
+	TEST_ASSERT_EQUAL(delivered, TRUE, "plasma snatcher batch should deliver directly to medical_delivery_turf (deliveries=[J.deliveries] state=[J.state])")
+	var/obj/item/stack/sheet/mineral/plasma/at_med = locate(/obj/item/stack/sheet/mineral/plasma) in med_spot
+	TEST_ASSERT_EQUAL(!!at_med, TRUE, "plasma must be dropped at medical_delivery_turf")
+	if(at_med)
+		TEST_ASSERT_EQUAL(at_med.amount, 8, "")
+
+	// 4. Walled-off medical_delivery_turf blacklists it and falls back to Cargo delivery_turf.
+	for(var/dir in alldirs)
+		var/turf/W = get_step(med_spot, dir)
+		if(W)
+			W.ChangeTurf(/turf/simulated/wall)
+	var/obj/item/stack/sheet/mineral/plasma/p_fallback = new(J.snatcher())
+	p_fallback.amount = 6
+	J.body.forceMove(deliver)
+	J.set_state(HAULER_STATE_DELIVER)
+
+	var/fell_back = FALSE
+	var/datum/npc_actor/act = J.brain.actor
+	act.in_tick = TRUE
+	for(var/fire = 1 to 60)
+		if(J.deliveries >= 3 && J.state == HAULER_STATE_TO_OUTPOST)
+			fell_back = TRUE
+			break
+		act.paths_this_think = 0
+		if(act.walking)
+			act.step_path(NPC_STEPS_PER_TICK)
+		else
+			J.work()
+			if(length(SSnpc_units.path_queue))
+				npc_test_serve_queue()
+	act.in_tick = FALSE
+	TEST_ASSERT_EQUAL(fell_back, TRUE, "unreachable medical_delivery_turf must fall back cleanly to Cargo delivery_turf (deliveries=[J.deliveries] state=[J.state])")
+	TEST_ASSERT_EQUAL(J.brain.memory.is_blacklisted(med_spot), TRUE, "unreachable medical_delivery_turf must be blacklisted")
+	var/obj/item/stack/sheet/mineral/plasma/at_cargo = locate(/obj/item/stack/sheet/mineral/plasma) in deliver
+	TEST_ASSERT_EQUAL(!!at_cargo, TRUE, "fallback plasma must land on Cargo delivery_turf")
+	if(at_cargo)
+		TEST_ASSERT_EQUAL(at_cargo.amount, 6, "")
+
+	if(radio_controller)
+		radio_controller.remove_object(NB_qm, NB_qm.freq)
+		radio_controller.remove_object(NB_sci, NB_sci.freq)
+		radio_controller.remove_object(S, S.frequency)
+	qdel(J.body)
+	qdel(CR)
+	qdel(CR_p)
+	qdel(NB_qm)
+	qdel(NB_sci)
+	qdel(S)
+	npc_test_clear(T, 7)

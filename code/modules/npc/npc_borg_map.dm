@@ -864,11 +864,24 @@
 			best = M
 	return best
 
-/proc/npc_pick_mulebot_beacon(var/obj/machinery/bot/mulebot/M, var/rotation_index = 1, var/datum/npc_memory/memory = null)
+/proc/npc_pick_mulebot_beacon(var/obj/machinery/bot/mulebot/M, var/rotation_index = 1, var/datum/npc_memory/memory = null, var/is_plasma = FALSE)
 	if(!M || M.gcDestroyed || !isturf(M.loc))
 		return null
 	var/area/mule_area = get_area(M)
 	var/in_cargo = istype(mule_area, /area/supply/storage) || istype(mule_area, /area/supply/office)
+	if(!in_cargo)
+		for(var/obj/machinery/navbeacon/H in navbeacons)
+			if(H.gcDestroyed || !isturf(H.loc) || H.z != M.z || H.freq != M.beacon_freq)
+				continue
+			if(!istext(H.location) || !length(H.location) || !H.codes || !H.codes["delivery"])
+				continue
+			if(get_dist(M, H) <= NPC_MULE_MIN_DIST && (findtext(H.location, "qm") || findtext(H.location, "cargo")))
+				in_cargo = TRUE
+				break
+
+	var/list/medical_pool = list()
+	var/list/science_beacons = list()
+	var/list/mechanics_beacons = list()
 	var/list/buckets = list(list(), list(), list(), list())
 
 	for(var/obj/machinery/navbeacon/N in navbeacons)
@@ -883,15 +896,45 @@
 		if(memory && memory.is_blacklisted(N))
 			continue
 		var/area/A = get_area(N)
-		var/tier = NPC_MULE_BEACON_PRIORITY_OTHER
-		if(istype(A, /area/science))
-			tier = NPC_MULE_BEACON_PRIORITY_SCIENCE
-		else if(istype(A, /area/supply/storage) || istype(A, /area/supply/office))
-			tier = NPC_MULE_BEACON_PRIORITY_CARGO
+		if(npc_med_is_forbidden_area(A))
+			continue
+		if(is_plasma)
+			if(!istype(A, /area/security) && (npc_med_is_medbay_area(A) || findtext(N.location, "medbay") || findtext(N.location, "medical") || findtext(N.location, "chem") || findtext(N.location, "cryo")))
+				medical_pool.Add(N)
+			continue
+		if(istype(A, /area/engineering/mechanics) || findtext(N.location, "mechanic"))
+			mechanics_beacons.Add(N)
+		else if(istype(A, /area/science) || (!istype(A, /area/supply) && (findtext(N.location, "research") || findtext(N.location, "science") || findtext(N.location, "r&d") || findtext(N.location, "robotics"))))
+			science_beacons.Add(N)
+		else if(istype(A, /area/supply/storage) || istype(A, /area/supply/office) || findtext(N.location, "qm") || findtext(N.location, "cargo"))
+			var/list/cargo_bucket = buckets[NPC_MULE_BEACON_PRIORITY_CARGO]
+			cargo_bucket.Add(N)
 		else if(istype(A, /area/engineering) || istype(A, /area/storage/primary))
-			tier = NPC_MULE_BEACON_PRIORITY_ENGINEERING
-		var/list/bucket = buckets[tier]
-		bucket.Add(N)
+			var/list/eng_bucket = buckets[NPC_MULE_BEACON_PRIORITY_ENGINEERING]
+			eng_bucket.Add(N)
+		else
+			var/list/other_bucket = buckets[NPC_MULE_BEACON_PRIORITY_OTHER]
+			other_bucket.Add(N)
+
+	if(is_plasma)
+		if(!length(medical_pool))
+			return null
+		var/med_idx = ((max(rotation_index, 1) - 1) % length(medical_pool)) + 1
+		return medical_pool[med_idx]
+
+	var/list/sci_mech_bucket = buckets[NPC_MULE_BEACON_PRIORITY_SCIENCE]
+	var/sci_len = length(science_beacons)
+	var/mech_len = length(mechanics_beacons)
+	if(sci_len && mech_len)
+		// Interleave pairwise so maps with multiple Science beacons and one Mechanics beacon still alternate evenly.
+		var/pairs = max(sci_len, mech_len)
+		for(var/i = 1 to pairs)
+			sci_mech_bucket.Add(science_beacons[((i - 1) % sci_len) + 1])
+			sci_mech_bucket.Add(mechanics_beacons[((i - 1) % mech_len) + 1])
+	else if(sci_len)
+		sci_mech_bucket.Add(science_beacons)
+	else if(mech_len)
+		sci_mech_bucket.Add(mechanics_beacons)
 
 	var/list/order = in_cargo ? list(NPC_MULE_BEACON_PRIORITY_SCIENCE, NPC_MULE_BEACON_PRIORITY_ENGINEERING, NPC_MULE_BEACON_PRIORITY_CARGO, NPC_MULE_BEACON_PRIORITY_OTHER) : list(NPC_MULE_BEACON_PRIORITY_CARGO, NPC_MULE_BEACON_PRIORITY_SCIENCE, NPC_MULE_BEACON_PRIORITY_ENGINEERING, NPC_MULE_BEACON_PRIORITY_OTHER)
 	var/list/pool = null
