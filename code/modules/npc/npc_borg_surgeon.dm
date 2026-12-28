@@ -1,6 +1,7 @@
 /datum/npc_surgery_order
 	var/id = 0
 	var/mob/living/carbon/human/patient = null
+	var/patient_name = null
 	var/op_id = null
 	var/zone = null
 	var/ordered_by = null
@@ -507,6 +508,7 @@
 		var/datum/organ/external/target_limb = npc_med_find_surgery_limb(best)
 		var/datum/npc_surgery_order/trauma = new()
 		trauma.patient = best
+		trauma.patient_name = best.real_name
 		trauma.op_id = NPC_SURG_OP_TRAUMA
 		trauma.zone = target_limb ? target_limb.name : null
 		trauma.ordered_by = "autonomous triage"

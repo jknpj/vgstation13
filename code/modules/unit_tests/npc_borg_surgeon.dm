@@ -427,6 +427,12 @@
 	TEST_ASSERT_EQUAL(order.status, NPC_SURG_ORDER_CANCELED, "order marked canceled")
 	S.work()
 	TEST_ASSERT_EQUAL(H.op_stage.eyes, 0, "canceled order is never started")
+	var/expected_name = H.real_name
+	qdel(H)
+	H = null
+	var/list/orders_after = C.ui_data(doc)["orders"]
+	TEST_ASSERT_EQUAL(length(orders_after), 1, "canceled order remains in history")
+	TEST_ASSERT_EQUAL(orders_after[1]["patient_name"], expected_name, "deleted patient keeps name in history")
 
 	var/turf/viro_turf = locate(T.x + 2, T.y, T.z)
 	var/list/viro_rec = list()

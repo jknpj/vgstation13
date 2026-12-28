@@ -292,7 +292,7 @@ export const NpcSurgeryConsole = () => {
                       key={order.id}
                       label={`#${order.id} ${order.patient_name}`}
                       buttons={
-                        order.can_cancel &&
+                        Boolean(order.can_cancel) &&
                         canControl && (
                           <Button
                             icon="ban"

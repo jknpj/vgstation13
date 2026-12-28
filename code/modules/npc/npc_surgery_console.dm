@@ -115,7 +115,7 @@
 			var/terminal = (O.status in list(NPC_SURG_ORDER_DONE, NPC_SURG_ORDER_FAILED, NPC_SURG_ORDER_CANCELED))
 			orders.Add(list(list(
 				"id" = O.id,
-				"patient_name" = O.patient ? O.patient.real_name : "Unknown",
+				"patient_name" = O.patient ? O.patient.real_name : (O.patient_name || "Unknown"),
 				"op_id" = O.op_id,
 				"op_name" = op_info ? op_info["name"] : O.op_id,
 				"zone" = O.zone,
@@ -185,6 +185,7 @@
 			var/datum/npc_surgery_order/order = new()
 			order.id = SSnpc_units.dispatcher.next_surgery_order_id++
 			order.patient = H
+			order.patient_name = H.real_name
 			order.op_id = op_id
 			order.zone = resolved_zone
 			order.ordered_by = user.name
