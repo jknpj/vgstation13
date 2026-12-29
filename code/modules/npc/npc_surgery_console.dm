@@ -38,6 +38,8 @@
 		var/list/stump_zones = list()
 		var/list/implant_zones = list()
 		var/list/amputate_zones = list()
+		var/list/attach_limb_zones = list()
+		var/list/organ_zones = list()
 		var/has_open = FALSE
 		var/has_broken = FALSE
 		var/has_bleed = FALSE
@@ -46,9 +48,11 @@
 			if(!O)
 				continue
 			if(O.status & ORGAN_DESTROYED)
-				if(O.name != LIMB_HEAD && !(O.status & ORGAN_ATTACHABLE) && (!O.parent || !(O.parent.status & ORGAN_DESTROYED)))
-					stump_zones += list(list("id" = O.name, "name" = O.display_name))
-					issues |= "missing limb"
+				if(O.name != LIMB_HEAD && (!O.parent || !(O.parent.status & ORGAN_DESTROYED)))
+					attach_limb_zones += list(list("id" = O.name, "name" = O.display_name))
+					if(!(O.status & ORGAN_ATTACHABLE))
+						stump_zones += list(list("id" = O.name, "name" = O.display_name))
+						issues |= "missing limb"
 				continue
 			eligible_zones += list(list("id" = O.name, "name" = O.display_name))
 			if(!(O.name in list(LIMB_HEAD, LIMB_CHEST, LIMB_GROIN)))
@@ -80,6 +84,14 @@
 		var/datum/organ/external/head/HO = H.get_organ(LIMB_HEAD)
 		if(istype(HO) && HO.disfigured)
 			issues |= "disfigured face"
+		if(H.species && H.species.has_organ)
+			for(var/org_tag in H.species.has_organ)
+				if(org_tag == "brain")
+					continue
+				var/missing = (!H.internal_organs_by_name || !H.internal_organs_by_name[org_tag])
+				organ_zones += list(list("id" = org_tag, "name" = "[org_tag][missing ? " (missing)" : ""]"))
+				if(missing)
+					issues |= "missing [org_tag]"
 		patients.Add(list(list(
 			"ref" = ref(H),
 			"name" = H.real_name,
@@ -90,6 +102,8 @@
 			"issues" = issues,
 			"eligible_zones" = eligible_zones,
 			"stump_zones" = stump_zones,
+			"attach_limb_zones" = attach_limb_zones,
+			"organ_zones" = organ_zones,
 			"implant_zones" = implant_zones,
 			"amputate_zones" = amputate_zones,
 		)))
@@ -126,6 +140,21 @@
 				"can_cancel" = terminal ? FALSE : TRUE,
 			)))
 
+	var/list/stock_counts = list()
+	for(var/list/entry in npc_surg_medbay_stock(z))
+		var/obj/item/SI = entry["item"]
+		if(!SI)
+			continue
+		var/key = "[SI.name]|[entry["source"]]"
+		var/list/bucket = stock_counts[key]
+		if(!bucket)
+			bucket = list("name" = SI.name, "count" = 0, "source" = entry["source"], "in_freezer" = entry["is_freezer"] ? TRUE : FALSE)
+			stock_counts[key] = bucket
+		bucket["count"]++
+	var/list/stock = list()
+	for(var/key in stock_counts)
+		stock.Add(list(stock_counts[key]))
+
 	return list(
 		"can_control" = allowed(user) ? TRUE : FALSE,
 		"last_notice" = last_notice,
@@ -134,6 +163,7 @@
 		"patients" = patients,
 		"operations" = operations,
 		"orders" = orders,
+		"stock" = stock,
 	)
 
 /obj/machinery/computer/npc_console/surgery/perform_action(var/mob/user, var/action, var/list/params, var/skip_deploy_check = FALSE)

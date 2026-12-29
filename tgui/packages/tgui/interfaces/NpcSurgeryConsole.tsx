@@ -40,8 +40,17 @@ type PatientInfo = {
   issues: string[];
   eligible_zones: ZoneOption[];
   stump_zones: ZoneOption[];
+  attach_limb_zones: ZoneOption[];
+  organ_zones: ZoneOption[];
   implant_zones: ZoneOption[];
   amputate_zones: ZoneOption[];
+};
+
+type StockInfo = {
+  name: string;
+  count: number;
+  source: string;
+  in_freezer: Flag;
 };
 
 type OperationInfo = {
@@ -73,6 +82,7 @@ type Data = {
   patients: PatientInfo[];
   operations: OperationInfo[];
   orders: OrderInfo[];
+  stock: StockInfo[];
 };
 
 const ORDER_STATUS_COLOR: Record<string, string> = {
@@ -90,6 +100,8 @@ const zonesForOp = (
 ): ZoneOption[] => {
   if (!patient) return [];
   if (opId === 'prep_stump') return patient.stump_zones;
+  if (opId === 'attach_limb') return patient.attach_limb_zones;
+  if (opId === 'replace_organ') return patient.organ_zones;
   if (opId === 'remove_implant') return patient.implant_zones;
   if (opId === 'amputate') return patient.amputate_zones;
   return patient.eligible_zones;
@@ -105,6 +117,7 @@ export const NpcSurgeryConsole = () => {
     patients = [],
     operations = [],
     orders = [],
+    stock = [],
   } = data;
 
   const canControl = Boolean(can_control);
@@ -164,6 +177,14 @@ export const NpcSurgeryConsole = () => {
                   ))}
                 </LabeledList>
               )}
+              <Box color="label" fontSize="12px" mt={1}>
+                Medbay Replacement Stock:{' '}
+                {stock.length === 0
+                  ? 'none found'
+                  : stock
+                      .map((item) => `${item.name} x${item.count} (${item.source})`)
+                      .join(', ')}
+              </Box>
             </Section>
           </Stack.Item>
 
@@ -236,13 +257,17 @@ export const NpcSurgeryConsole = () => {
                 {needsZone && (
                   <Stack.Item>
                     <Box bold mb={0.5}>
-                      3. Target Limb
+                      {selectedOp === 'replace_organ'
+                        ? '3. Target Organ'
+                        : '3. Target Limb'}
                     </Box>
                     {!patient ? (
                       <Box color="label">Select a patient first.</Box>
                     ) : zones.length === 0 ? (
                       <Box color="label">
-                        No eligible limbs on {patient.name} for this procedure.
+                        {selectedOp === 'replace_organ'
+                          ? `No eligible organs on ${patient.name} for this procedure.`
+                          : `No eligible limbs on ${patient.name} for this procedure.`}
                       </Box>
                     ) : (
                       <Stack wrap>

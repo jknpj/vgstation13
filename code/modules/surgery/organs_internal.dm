@@ -258,6 +258,11 @@
 
 
 
+/mob/living/proc/pick_surgery_organ(var/prompt, var/list/choices)
+	if(!length(choices))
+		return null
+	return input(src, prompt) as null|anything in choices
+
 //////DETACH ORGAN////
 /datum/surgery_step/internal/detatch_organ/tool_quality(obj/item/tool, mob/living/user)
 	. = ..()
@@ -301,7 +306,7 @@ var/static/list/partstobraindamagetype = list(
 		if(!I.status && I.parent_organ == target_zone)
 			attached_organs |= organ
 
-	var/organ_to_remove = input(user, "Which organ do you want to prepare for removal?") as null|anything in attached_organs
+	var/organ_to_remove = user.pick_surgery_organ("Which organ do you want to prepare for removal?", attached_organs)
 	if(!organ_to_remove)
 		return 0
 
@@ -385,7 +390,7 @@ var/static/list/partstobraindamagetype = list(
 		if(I.status & ORGAN_CUT_AWAY && I.parent_organ == target_zone)
 			removable_organs |= organ
 
-	var/organ_to_remove = input(user, "Which organ do you want to remove?") as null|anything in removable_organs
+	var/organ_to_remove = user.pick_surgery_organ("Which organ do you want to remove?", removable_organs)
 	if(!organ_to_remove)
 		return 0
 
@@ -546,7 +551,7 @@ var/static/list/partstobraindamagetype = list(
 		if(I.status & ORGAN_CUT_AWAY && I.parent_organ == target_zone)
 			removable_organs |= organ
 
-	var/organ_to_replace = input(user, "Which organ do you want to reattach?") as null|anything in removable_organs
+	var/organ_to_replace = user.pick_surgery_organ("Which organ do you want to reattach?", removable_organs)
 	if(!organ_to_replace)
 		return 0
 

@@ -426,6 +426,7 @@
 
 #define SURG_STATE_RESOLVE "resolving"
 #define SURG_STATE_IDLE "standing by"
+#define SURG_STATE_FETCH "fetching replacement"
 #define SURG_STATE_SETUP "preparing surgery"
 #define SURG_STATE_STEP "operating"
 
@@ -435,6 +436,8 @@
 #define NPC_SURG_OP_REMOVE_EMBRYO "remove_embryo"
 #define NPC_SURG_OP_REMOVE_IMPLANT "remove_implant"
 #define NPC_SURG_OP_PREP_STUMP "prep_stump"
+#define NPC_SURG_OP_ATTACH_LIMB "attach_limb"
+#define NPC_SURG_OP_REPLACE_ORGAN "replace_organ"
 #define NPC_SURG_OP_AMPUTATE "amputate"
 #define NPC_SURG_OP_GENDER "gender"
 
@@ -452,3 +455,5 @@
 #define NPC_SURG_STAGE_GENITALS_READY 1
 #define NPC_SURG_ZONE_EYES "eyes"
 #define NPC_SURG_ZONE_MOUTH "mouth"
+#define NPC_SURG_STOCK_FREEZER_PRIO 2
+#define NPC_SURG_STOCK_LOOSE_PRIO 1

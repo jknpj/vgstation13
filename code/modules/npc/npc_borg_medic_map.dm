@@ -635,12 +635,14 @@ var/global/list/npc_med_reactions_by_result = null
 			best = BK
 	return best
 
-/proc/npc_med_on_surgery_surface(var/mob/living/carbon/human/H)
+/proc/npc_med_on_surgery_surface(var/mob/living/carbon/human/H, var/allow_roller = FALSE)
 	if(!istype(H) || H.gcDestroyed || !H.lying || !isturf(H.loc))
 		return FALSE
 	if(locate(/obj/machinery/optable) in H.loc)
 		return TRUE
 	if(locate(/obj/structure/bed/roller/surgery) in H.loc)
+		return TRUE
+	if(allow_roller && (locate(/obj/structure/bed/roller) in H.loc))
 		return TRUE
 	return FALSE
 
@@ -793,9 +795,14 @@ var/global/list/npc_med_reactions_by_result = null
 	if(O.hidden)
 		emb++
 	var/has_embryo = (O.name == LIMB_CHEST && (locate(/obj/item/alien_embryo) in H)) ? TRUE : FALSE
+	var/int_count = length(O.internal_organs)
+	var/int_cut = 0
+	for(var/datum/organ/internal/I in O.internal_organs)
+		if(I && (I.status & ORGAN_CUT_AWAY))
+			int_cut++
 	var/datum/organ/internal/brain/sponge = H.internal_organs_by_name["brain"]
 	var/brain_dmg = sponge ? sponge.damage : 0
-	return "[O.open]|[O.stage]|[!!(O.status & ORGAN_BROKEN)]|[!!(O.status & (ORGAN_CUT_AWAY|ORGAN_ATTACHABLE|ORGAN_DESTROYED))]|[has_int_dmg]|[int_wounds]|[emb]|[O.cavity]|[has_embryo]|[brain_dmg]|[H.gender]|[H.op_stage.eyes]|[H.op_stage.face]|[H.op_stage.genitals]"
+	return "[O.open]|[O.stage]|[!!(O.status & ORGAN_BROKEN)]|[!!(O.status & (ORGAN_CUT_AWAY|ORGAN_ATTACHABLE|ORGAN_DESTROYED))]|[has_int_dmg]|[int_wounds]|[emb]|[O.cavity]|[has_embryo]|[brain_dmg]|[H.gender]|[H.op_stage.eyes]|[H.op_stage.face]|[H.op_stage.genitals]|[int_count]|[int_cut]"
 
 /proc/npc_med_limb_is_bleeding(var/mob/living/carbon/human/H, var/zone_name)
 	if(!istype(H) || !zone_name)
@@ -803,9 +810,14 @@ var/global/list/npc_med_reactions_by_result = null
 	var/datum/organ/external/O = H.get_organ(zone_name)
 	return (O && (O.status & ORGAN_BLEEDING)) ? TRUE : FALSE
 
-/proc/_npc_med_pick_step_in_types(var/mob/living/silicon/robot/U, var/mob/living/carbon/human/H, var/zone_name, var/list/allowed_types)
+/proc/_npc_med_pick_step_in_types(var/mob/living/silicon/robot/U, var/mob/living/carbon/human/H, var/zone_name, var/list/allowed_types, var/surgery_organ = null)
 	if(!U || !U.module || !length(U.module.modules) || !H || !zone_name || !length(allowed_types))
 		return null
+	var/mob/living/silicon/robot/npc_unit/npc_u = istype(U, /mob/living/silicon/robot/npc_unit) ? U : null
+	var/prev_organ = npc_u ? npc_u.pending_surgery_organ : null
+	if(surgery_organ && npc_u)
+		npc_u.pending_surgery_organ = surgery_organ
+	var/list/picked = null
 	for(var/datum/surgery_step/S in surgery_steps)
 		if(!is_type_in_list(S, allowed_types))
 			continue
@@ -816,23 +828,29 @@ var/global/list/npc_med_reactions_by_result = null
 		for(var/obj/item/T in U.module.modules)
 			if(!istype(T) || T.gcDestroyed)
 				continue
-			if(istype(T, /obj/item/stack))
-				var/obj/item/stack/ST = T
+			var/obj/item/eff = T
+			if(isgripper(T))
+				var/obj/item/weapon/gripper/G = T
+				if(!G.wrapped || G.wrapped.loc != G)
+					continue
+				eff = G.wrapped
+			if(istype(eff, /obj/item/stack))
+				var/obj/item/stack/ST = eff
 				if(ST.amount <= 0)
 					continue
-			var/qual = S.tool_quality(T, U)
+			var/qual = S.tool_quality(eff, U)
 			if(qual <= best_qual)
 				continue
-			if(S.can_use(U, H, zone_name, T) <= 0)
+			if(S.can_use(U, H, zone_name, eff) <= 0)
 				continue
-			// Match the first safe step `do_surgery()` would pick for `(T, zone_name)`.
+			// Match the first safe step `do_surgery()` would pick for `(eff, zone_name)`.
 			var/datum/surgery_step/first_safe = null
 			for(var/datum/surgery_step/C in surgery_steps)
-				if(istype(C, /datum/surgery_step/internal/detatch_organ) || istype(C, /datum/surgery_step/internal/remove_organ) || istype(C, /datum/surgery_step/internal/attach_organ))
+				if(!surgery_organ && (istype(C, /datum/surgery_step/internal/detatch_organ) || istype(C, /datum/surgery_step/internal/remove_organ) || istype(C, /datum/surgery_step/internal/attach_organ)))
 					continue
-				if(!C.tool_quality(T, U))
+				if(!C.tool_quality(eff, U))
 					continue
-				if(C.can_use(U, H, zone_name, T) > 0 && C.is_valid_mutantrace(H) && !(H in C.doing_surgery))
+				if(C.can_use(U, H, zone_name, eff) > 0 && C.is_valid_mutantrace(H) && !(H in C.doing_surgery))
 					first_safe = C
 					break
 			if(first_safe != S)
@@ -840,8 +858,11 @@ var/global/list/npc_med_reactions_by_result = null
 			best_tool = T
 			best_qual = qual
 		if(best_tool)
-			return list("step" = S, "tool" = best_tool, "zone" = zone_name)
-	return null
+			picked = list("step" = S, "tool" = best_tool, "zone" = zone_name, "organ" = surgery_organ)
+			break
+	if(surgery_organ && npc_u)
+		npc_u.pending_surgery_organ = prev_organ
+	return picked
 
 /proc/npc_med_plan_surgery_step(var/mob/living/silicon/robot/U, var/mob/living/carbon/human/H, var/zone_name, var/closing_only = FALSE)
 	if(!istype(U) || !istype(H) || !zone_name)

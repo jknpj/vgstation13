@@ -108,6 +108,7 @@
 	icon_state = "surgeryfreezer"
 	icon_opened = "surgeryfreezeropen"
 	icon_closed = "surgeryfreezer"
+	required_quirk = MODULE_CAN_CLOSE_CLOSETS | MODULE_CAN_HANDLE_MEDICAL
 
 /obj/structure/closet/crate/freezer/surgery/close(mob/user)
 	..()

@@ -5,6 +5,7 @@
 	var/npc_act_reason = null
 	var/npc_act_code = null
 	var/list/forbidden_areas = null
+	var/pending_surgery_organ = null
 
 /mob/living/silicon/robot/npc_unit/proc/area_is_forbidden(var/turf/T)
 	if(!T || !length(forbidden_areas))
@@ -71,3 +72,8 @@
 /mob/living/silicon/robot/npc_unit/proc/stop_brain()
 	if(npc_brain)
 		npc_brain.halt("chassis stopped")
+
+/mob/living/silicon/robot/npc_unit/pick_surgery_organ(var/prompt, var/list/choices)
+	if(pending_surgery_organ && (pending_surgery_organ in choices))
+		return pending_surgery_organ
+	return null

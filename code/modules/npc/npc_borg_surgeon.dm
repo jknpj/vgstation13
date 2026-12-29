@@ -11,6 +11,7 @@
 	var/created_at = 0
 	var/finished_at = 0
 	var/started_cut = FALSE
+	var/swapped_organ = FALSE
 	var/target_gender = null
 
 /datum/npc_surgery_order/Destroy()
@@ -56,6 +57,18 @@
 			"needs_zone" = TRUE,
 			"destructive" = FALSE,
 		),
+		NPC_SURG_OP_ATTACH_LIMB = list(
+			"name" = "Attach Limb / Prosthetic",
+			"desc" = "Prepares a missing limb stump if needed and attaches a matching organic limb or robotic prosthetic from Medbay storage.",
+			"needs_zone" = TRUE,
+			"destructive" = FALSE,
+		),
+		NPC_SURG_OP_REPLACE_ORGAN = list(
+			"name" = "Transplant Internal Organ",
+			"desc" = "Replaces or implants an internal organ using a healthy organ from Medbay storage.",
+			"needs_zone" = TRUE,
+			"destructive" = FALSE,
+		),
 		NPC_SURG_OP_AMPUTATE = list(
 			"name" = "Amputate Limb",
 			"desc" = "Severs the selected arm, hand, leg, or foot.",
@@ -81,6 +94,97 @@
 		if(NPC_SURG_OP_GENDER)
 			return LIMB_GROIN
 	return zone
+
+/proc/npc_surg_organ_parent_zone(var/mob/living/carbon/human/H, var/organ_tag, var/obj/item/organ/internal/held = null)
+	if(!istype(H) || !organ_tag)
+		return null
+	var/datum/organ/internal/cur = H.internal_organs_by_name ? H.internal_organs_by_name[organ_tag] : null
+	if(cur && cur.parent_organ)
+		return cur.parent_organ
+	if(held && held.organ_data && held.organ_data.parent_organ)
+		return held.organ_data.parent_organ
+	if(H.species && H.species.has_organ && (organ_tag in H.species.has_organ))
+		var/datum/organ/internal/org_type = H.species.has_organ[organ_tag]
+		if(ispath(org_type, /datum/organ/internal))
+			return initial(org_type.parent_organ)
+	return null
+
+/proc/npc_surg_item_matches(var/obj/item/I, var/mob/living/carbon/human/H, var/op_id, var/zone_or_organ)
+	if(!istype(I) || I.gcDestroyed || !istype(H) || !zone_or_organ)
+		return FALSE
+	switch(op_id)
+		if(NPC_SURG_OP_ATTACH_LIMB)
+			if(istype(I, /obj/item/organ/external))
+				var/obj/item/organ/external/E = I
+				if(E.part != zone_or_organ)
+					return FALSE
+				if(isslimeperson(H) && (!E.species || !istype(E.species, /datum/species/slime)))
+					return FALSE
+				return TRUE
+			if(istype(I, /obj/item/robot_parts) && !istype(I, /obj/item/robot_parts/robot_suit))
+				var/obj/item/robot_parts/P = I
+				if(isslimeperson(H))
+					return FALSE
+				return (P.part && (zone_or_organ in P.part)) ? TRUE : FALSE
+		if(NPC_SURG_OP_REPLACE_ORGAN)
+			if(istype(I, /obj/item/organ/internal))
+				var/obj/item/organ/internal/O = I
+				if(O.organ_tag != zone_or_organ || O.health <= 0 || !O.organ_data)
+					return FALSE
+				if(!O.organ_data.CanInsert(H, null, TRUE))
+					return FALSE
+				return TRUE
+	return FALSE
+
+/proc/npc_surg_medbay_stock(var/z)
+	var/list/stock = list()
+	if(!z)
+		return stock
+	for(var/area/medical/A in areas)
+		if(npc_med_is_forbidden_area(A))
+			continue
+		for(var/obj/structure/closet/crate/C in A)
+			if(C.gcDestroyed || C.z != z || C.welded || npc_med_is_forbidden_atom(C))
+				continue
+			if(istype(C, /obj/structure/closet/crate/secure))
+				var/obj/structure/closet/crate/secure/SC = C
+				if(SC.locked)
+					continue
+			var/is_freezer = istype(C, /obj/structure/closet/crate/freezer/surgery) ? TRUE : FALSE
+			var/source_label = is_freezer ? "surgery freezer" : C.name
+			for(var/obj/item/I in C.contents)
+				if(I.gcDestroyed || (!istype(I, /obj/item/organ) && !istype(I, /obj/item/robot_parts)))
+					continue
+				if(istype(I, /obj/item/robot_parts/robot_suit))
+					continue
+				stock.Add(list(list(
+					"item" = I,
+					"container" = C,
+					"prio" = NPC_SURG_STOCK_FREEZER_PRIO,
+					"is_freezer" = is_freezer,
+					"source" = source_label,
+				)))
+		for(var/obj/item/organ/OI in A)
+			if(OI.gcDestroyed || !isturf(OI.loc) || OI.z != z || npc_med_is_forbidden_atom(OI))
+				continue
+			stock.Add(list(list(
+				"item" = OI,
+				"container" = null,
+				"prio" = NPC_SURG_STOCK_LOOSE_PRIO,
+				"is_freezer" = FALSE,
+				"source" = "floor/table",
+			)))
+		for(var/obj/item/robot_parts/RP in A)
+			if(RP.gcDestroyed || !isturf(RP.loc) || RP.z != z || istype(RP, /obj/item/robot_parts/robot_suit) || npc_med_is_forbidden_atom(RP))
+				continue
+			stock.Add(list(list(
+				"item" = RP,
+				"container" = null,
+				"prio" = NPC_SURG_STOCK_LOOSE_PRIO,
+				"is_freezer" = FALSE,
+				"source" = "floor/table",
+			)))
+	return stock
 
 /proc/npc_surg_validate_order(var/mob/living/carbon/human/H, var/op_id, var/zone = null)
 	if(!istype(H) || H.gcDestroyed)
@@ -140,6 +244,29 @@
 			if(SO.parent && (SO.parent.status & ORGAN_DESTROYED))
 				return "prepare the parent limb first"
 			return null
+		if(NPC_SURG_OP_ATTACH_LIMB)
+			if(!resolved_zone)
+				return "select a missing limb"
+			var/datum/organ/external/LO = H.get_organ(resolved_zone)
+			if(!LO || LO.name == LIMB_HEAD)
+				return "cannot attach that limb"
+			if(!(LO.status & ORGAN_DESTROYED))
+				return "limb is not missing"
+			if(LO.parent && (LO.parent.status & ORGAN_DESTROYED))
+				return "attach the parent limb first"
+			return null
+		if(NPC_SURG_OP_REPLACE_ORGAN)
+			if(!resolved_zone)
+				return "select an organ"
+			if(resolved_zone == "brain")
+				return "brain transplants are not supported"
+			if(!H.species || !H.species.has_organ || !(resolved_zone in H.species.has_organ))
+				return "patient cannot accept that organ"
+			var/parent_zone = npc_surg_organ_parent_zone(H, resolved_zone)
+			var/datum/organ/external/PO = parent_zone ? H.get_organ(parent_zone) : null
+			if(!PO || (PO.status & ORGAN_DESTROYED))
+				return "parent limb is missing"
+			return null
 		if(NPC_SURG_OP_AMPUTATE)
 			if(!resolved_zone || (resolved_zone in list(LIMB_HEAD, LIMB_CHEST, LIMB_GROIN)))
 				return "cannot amputate head, chest, or groin"
@@ -163,10 +290,14 @@
 	if(op_id == NPC_SURG_OP_FACE && H.op_stage && H.op_stage.face > 0)
 		return TRUE
 	var/resolved_zone = npc_surg_order_zone(op_id, zone)
+	if(op_id == NPC_SURG_OP_REPLACE_ORGAN)
+		var/parent_zone = npc_surg_organ_parent_zone(H, resolved_zone)
+		var/datum/organ/external/PO = parent_zone ? H.get_organ(parent_zone) : null
+		return (PO && PO.open > 0) ? TRUE : FALSE
 	var/datum/organ/external/O = resolved_zone ? H.get_organ(resolved_zone) : null
 	if(!O)
 		return FALSE
-	if(op_id == NPC_SURG_OP_PREP_STUMP)
+	if(op_id == NPC_SURG_OP_PREP_STUMP || op_id == NPC_SURG_OP_ATTACH_LIMB)
 		return ((O.status & ORGAN_DESTROYED) && !(O.status & ORGAN_ATTACHABLE) && (O.open > 0 || (O.status & ORGAN_CUT_AWAY))) ? TRUE : FALSE
 	return (O.open > 0) ? TRUE : FALSE
 
@@ -249,6 +380,67 @@
 			if(!closing_only)
 				return _npc_med_pick_step_in_types(U, H, resolved_zone, list(/datum/surgery_step/limb/cut))
 			return null
+		if(NPC_SURG_OP_ATTACH_LIMB)
+			var/datum/organ/external/LO = resolved_zone ? H.get_organ(resolved_zone) : null
+			if(!LO || !(LO.status & ORGAN_DESTROYED))
+				return null
+			if(!(LO.status & ORGAN_ATTACHABLE))
+				if(LO.open == NPC_MED_SURGERY_OPEN_ENCASED)
+					return _npc_med_pick_step_in_types(U, H, resolved_zone, list(/datum/surgery_step/limb/prepare))
+				if(LO.status & ORGAN_CUT_AWAY)
+					return _npc_med_pick_step_in_types(U, H, resolved_zone, list(/datum/surgery_step/limb/mend))
+				if(!closing_only)
+					return _npc_med_pick_step_in_types(U, H, resolved_zone, list(/datum/surgery_step/limb/cut))
+				return null
+			if(!closing_only)
+				return _npc_med_pick_step_in_types(U, H, resolved_zone, list(/datum/surgery_step/limb/attach_flesh, /datum/surgery_step/limb/attach))
+			return null
+		if(NPC_SURG_OP_REPLACE_ORGAN)
+			var/obj/item/organ/internal/held_org = null
+			if(U.module)
+				for(var/obj/item/weapon/gripper/organ/OG in U.module.modules)
+					if(istype(OG.wrapped, /obj/item/organ/internal))
+						held_org = OG.wrapped
+						break
+			var/parent_zone = npc_surg_organ_parent_zone(H, resolved_zone, held_org)
+			var/datum/organ/external/PO = parent_zone ? H.get_organ(parent_zone) : null
+			if(!PO || (PO.status & ORGAN_DESTROYED))
+				return null
+			var/need_open = PO.encased ? NPC_MED_SURGERY_OPEN_ENCASED : NPC_MED_SURGERY_OPEN_RETRACTED
+			var/datum/organ/internal/cur = H.internal_organs_by_name ? H.internal_organs_by_name[resolved_zone] : null
+			if(closing_only)
+				if(cur && order.swapped_organ && (cur.status & ORGAN_CUT_AWAY) && PO.open >= need_open)
+					var/list/fin_att = _npc_med_pick_step_in_types(U, H, parent_zone, list(/datum/surgery_step/internal/attach_organ), resolved_zone)
+					if(fin_att)
+						return fin_att
+				return PO.open > 0 ? _npc_med_pick_step_in_types(U, H, parent_zone, close_types) : null
+			if(cur && order.swapped_organ)
+				if(cur.status & ORGAN_CUT_AWAY)
+					if(PO.open >= need_open && !(PO.status & ORGAN_BLEEDING))
+						var/list/att = _npc_med_pick_step_in_types(U, H, parent_zone, list(/datum/surgery_step/internal/attach_organ), resolved_zone)
+						if(att)
+							return att
+					if(PO.open > 0 && (PO.status & ORGAN_BLEEDING))
+						return _npc_med_pick_step_in_types(U, H, parent_zone, list(/datum/surgery_step/generic/clamp_bleeders))
+					if(PO.open < need_open)
+						return _npc_med_pick_step_in_types(U, H, parent_zone, open_types)
+					return null
+				return PO.open > 0 ? _npc_med_pick_step_in_types(U, H, parent_zone, close_types) : null
+			if(PO.open < need_open)
+				if(PO.open > 0 && (PO.status & ORGAN_BLEEDING))
+					var/list/cl = _npc_med_pick_step_in_types(U, H, parent_zone, list(/datum/surgery_step/generic/clamp_bleeders))
+					if(cl)
+						return cl
+				return _npc_med_pick_step_in_types(U, H, parent_zone, open_types)
+			if(PO.status & ORGAN_BLEEDING)
+				var/list/cl2 = _npc_med_pick_step_in_types(U, H, parent_zone, list(/datum/surgery_step/generic/clamp_bleeders))
+				if(cl2)
+					return cl2
+			if(cur)
+				if(cur.status & ORGAN_CUT_AWAY)
+					return _npc_med_pick_step_in_types(U, H, parent_zone, list(/datum/surgery_step/internal/remove_organ), resolved_zone)
+				return _npc_med_pick_step_in_types(U, H, parent_zone, list(/datum/surgery_step/internal/detatch_organ), resolved_zone)
+			return _npc_med_pick_step_in_types(U, H, parent_zone, list(/datum/surgery_step/internal/replace_organ))
 		if(NPC_SURG_OP_AMPUTATE)
 			if(closing_only)
 				return null
@@ -289,6 +481,13 @@
 
 	var/turf/home_turf = null
 	var/atom/optable = null
+	var/obj/structure/bed/roller/deployed_bed = null
+	var/mob/last_bed_patient = null
+	var/obj/item/fetch_item = null
+	var/obj/structure/closet/fetch_container = null
+	var/obj/structure/closet/opened_freezer = null
+	var/last_step_zone = null
+	var/step_is_replace = FALSE
 	var/datum/npc_surgery_order/active_order = null
 	var/mob/living/carbon/human/patient = null
 	var/state = SURG_STATE_RESOLVE
@@ -314,6 +513,13 @@
 		body.forbidden_areas = null
 	home_turf = null
 	optable = null
+	deployed_bed = null
+	last_bed_patient = null
+	fetch_item = null
+	fetch_container = null
+	opened_freezer = null
+	last_step_zone = null
+	step_is_replace = FALSE
 	warned = null
 	return_route_dock = null
 	return ..()
@@ -329,6 +535,13 @@
 		return
 	body.forbidden_areas = npc_med_forbidden_areas()
 	body.a_intent = I_HELP
+	if(body.module && !(/obj/item/borg/upgrade/organ_gripper in body.module.upgrades))
+		var/obj/item/borg/upgrade/organ_gripper/U = new(body)
+		U.attempt_action(body, body, ignore_cover = TRUE)
+		if(!(/obj/item/borg/upgrade/organ_gripper in body.module.upgrades))
+			qdel(U)
+		else
+			body.module.fix_modules()
 	if(brain && brain.actor)
 		brain.actor.api_set_zone(LIMB_CHEST)
 
@@ -343,15 +556,13 @@
 		return "no spawn turf"
 	if(!npc_med_find_home_turf(T.z))
 		return "no non-virology medbay floor on z[T.z]"
-	if(!npc_med_find_optable(T.z))
-		return "no operating table or surgery roller on z[T.z]"
 	return null
 
 /datum/npc_borg_job/surgeon/proc/resolve()
 	var/z = body ? body.z : 0
 	if(!z)
 		return FALSE
-	if(resolved && home_turf && !home_turf.gcDestroyed && optable && !optable.gcDestroyed)
+	if(resolved && home_turf && !home_turf.gcDestroyed)
 		next_resolve_time = world.time + NPC_MED_RESOLVE_RETRY
 		return TRUE
 	if(resolved && world.time < next_resolve_time)
@@ -361,7 +572,7 @@
 	body.forbidden_areas = npc_med_forbidden_areas()
 	home_turf = npc_med_find_home_turf(z)
 	optable = npc_med_find_optable(z, get_turf(body), brain, patient)
-	return (home_turf && optable) ? TRUE : FALSE
+	return home_turf ? TRUE : FALSE
 
 /datum/npc_borg_job/surgeon/proc/is_patient_open()
 	if(!active_order || !patient || patient.gcDestroyed)
@@ -371,6 +582,11 @@
 /datum/npc_borg_job/surgeon/proc/release_order(var/new_status = null, var/detail = null)
 	if(body && !body.gcDestroyed && patient && body.pulling == patient && brain && brain.actor)
 		brain.actor.api_release()
+	if(new_status && new_status != NPC_SURG_ORDER_DONE && body && !body.gcDestroyed && brain && brain.actor && fetch_item)
+		var/obj/item/weapon/gripper/organ/OG = brain.actor.module_item(/obj/item/weapon/gripper/organ)
+		if(OG && OG.wrapped == fetch_item)
+			brain.actor.hold_module(OG)
+			brain.actor.api_gripper_drop()
 	if(patient)
 		npc_release_box(patient, brain)
 	if(active_order)
@@ -388,6 +604,11 @@
 			qdel(active_order)
 	active_order = null
 	patient = null
+	fetch_item = null
+	fetch_container = null
+	opened_freezer = null
+	last_step_zone = null
+	step_is_replace = FALSE
 	steps_done = 0
 	fails = 0
 	closing_only = FALSE
@@ -425,6 +646,8 @@
 			st_resolve()
 		if(SURG_STATE_IDLE)
 			st_idle()
+		if(SURG_STATE_FETCH)
+			st_fetch()
 		if(SURG_STATE_SETUP)
 			st_setup()
 		if(SURG_STATE_STEP)
@@ -476,6 +699,27 @@
 		claim_order(queued)
 		state = SURG_STATE_SETUP
 		return
+	if(deployed_bed)
+		if(deployed_bed.gcDestroyed || !isturf(deployed_bed.loc) || deployed_bed.z != body.z)
+			deployed_bed = null
+			last_bed_patient = null
+		else
+			var/list/occ = deployed_bed.get_locked(deployed_bed.mob_lock_type)
+			if(!length(occ) || (length(occ) == 1 && occ[1] == last_bed_patient))
+				var/obj/item/robot_rack/bed/rack = brain.actor.module_item(/obj/item/robot_rack/bed)
+				if(rack && length(rack.held) < rack.capacity)
+					if(!body.Adjacent(deployed_bed))
+						brain.actor.api_walk_beside(deployed_bed, NPC_ROUTE_WALK)
+						return
+					var/obj/structure/bed/roller/bed_ref = deployed_bed
+					if(brain.actor.hold_module(rack))
+						brain.actor.api_use_with(rack, bed_ref)
+					if(bed_ref.gcDestroyed || bed_ref.loc == rack)
+						if(optable == bed_ref)
+							optable = null
+						deployed_bed = null
+						last_bed_patient = null
+					return
 	if(world.time < next_patient_scan)
 		return
 	next_patient_scan = world.time + NPC_MED_SCAN_INTERVAL
@@ -514,6 +758,88 @@
 		claim_order(trauma)
 		state = SURG_STATE_SETUP
 
+/datum/npc_borg_job/surgeon/proc/st_fetch()
+	if(!active_order || !patient || patient.gcDestroyed || patient.stat == DEAD || npc_med_is_forbidden_atom(patient))
+		release_order(NPC_SURG_ORDER_FAILED, "patient unavailable")
+		state = SURG_STATE_IDLE
+		return
+	if(active_order.status == NPC_SURG_ORDER_CANCELED)
+		release_order(NPC_SURG_ORDER_CANCELED, active_order.status_detail)
+		state = SURG_STATE_IDLE
+		return
+	var/obj/item/weapon/gripper/organ/OG = brain.actor.module_item(/obj/item/weapon/gripper/organ)
+	if(!OG)
+		release_order(NPC_SURG_ORDER_WAITING, "needs organ gripper upgrade")
+		state = SURG_STATE_IDLE
+		return
+	if(OG.wrapped && OG.wrapped.loc == OG)
+		if(npc_surg_item_matches(OG.wrapped, patient, active_order.op_id, active_order.zone))
+			if(opened_freezer && !opened_freezer.gcDestroyed && opened_freezer.opened)
+				if(!body.Adjacent(opened_freezer))
+					brain.actor.api_walk_beside(opened_freezer, NPC_ROUTE_WALK)
+					return
+				brain.actor.api_click_empty(opened_freezer)
+				opened_freezer = null
+			state = SURG_STATE_SETUP
+			return
+		brain.actor.hold_module(OG)
+		brain.actor.api_gripper_drop()
+		return
+	if(!fetch_item || fetch_item.gcDestroyed || !npc_surg_item_matches(fetch_item, patient, active_order.op_id, active_order.zone))
+		fetch_item = null
+		fetch_container = null
+		var/best_prio = 0
+		var/best_freezer = FALSE
+		var/best_dist = INFINITY
+		var/turf/anchor = get_turf(body)
+		for(var/list/entry in npc_surg_medbay_stock(body.z))
+			var/obj/item/cand = entry["item"]
+			if(!npc_surg_item_matches(cand, patient, active_order.op_id, active_order.zone))
+				continue
+			if(brain.memory && brain.memory.is_blacklisted(cand))
+				continue
+			var/obj/structure/closet/cont = entry["container"]
+			if(cont && brain.memory && brain.memory.is_blacklisted(cont))
+				continue
+			var/atom/dest = cont ? cont : cand
+			var/prio = entry["prio"]
+			var/is_frz = entry["is_freezer"]
+			var/d = anchor ? get_dist(anchor, dest) : 0
+			if(!fetch_item || prio > best_prio || (prio == best_prio && is_frz && !best_freezer) || (prio == best_prio && is_frz == best_freezer && d < best_dist))
+				fetch_item = cand
+				fetch_container = cont
+				best_prio = prio
+				best_freezer = is_frz
+				best_dist = d
+		if(!fetch_item)
+			release_order(NPC_SURG_ORDER_WAITING, "no replacement [active_order.op_id == NPC_SURG_OP_REPLACE_ORGAN ? active_order.zone : parse_zone(active_order.zone)] in Medbay")
+			state = SURG_STATE_IDLE
+			return
+	if(fetch_container && !fetch_container.gcDestroyed && fetch_item.loc == fetch_container && !fetch_container.opened)
+		if(!body.Adjacent(fetch_container))
+			brain.actor.api_walk_beside(fetch_container, NPC_ROUTE_WALK)
+			return
+		if(HAS_MODULE_QUIRK(body, fetch_container.required_quirk))
+			brain.actor.api_click_empty(fetch_container)
+		else if(brain.actor.hold_module(OG))
+			brain.actor.api_use_with(OG, fetch_container)
+		if(fetch_container.opened && istype(fetch_container, /obj/structure/closet/crate/freezer/surgery))
+			opened_freezer = fetch_container
+		if(!fetch_container.opened && brain.memory)
+			brain.memory.note_unreachable(fetch_container)
+			fetch_item = null
+			fetch_container = null
+		return
+	if(isturf(fetch_item.loc))
+		if(!body.Adjacent(fetch_item))
+			brain.actor.api_walk_beside(fetch_item, NPC_ROUTE_WALK)
+			return
+		if(brain.actor.hold_module(OG))
+			brain.actor.api_use_gripper(fetch_item)
+		return
+	fetch_item = null
+	fetch_container = null
+
 /datum/npc_borg_job/surgeon/proc/st_setup()
 	if(!active_order || !patient || patient.gcDestroyed || patient.stat == DEAD || npc_med_is_forbidden_atom(patient))
 		release_order(NPC_SURG_ORDER_FAILED, "patient unavailable")
@@ -544,6 +870,13 @@
 			is_done = done_organ && !length(done_organ.implants) && !done_organ.hidden && done_organ.open <= 0
 		if(NPC_SURG_OP_PREP_STUMP)
 			is_done = done_organ && (done_organ.status & ORGAN_ATTACHABLE) && done_organ.open <= 0
+		if(NPC_SURG_OP_ATTACH_LIMB)
+			is_done = done_organ && !(done_organ.status & ORGAN_DESTROYED)
+		if(NPC_SURG_OP_REPLACE_ORGAN)
+			var/parent_zone = npc_surg_organ_parent_zone(patient, done_zone)
+			var/datum/organ/external/PO = parent_zone ? patient.get_organ(parent_zone) : null
+			var/datum/organ/internal/cur_org = patient.internal_organs_by_name ? patient.internal_organs_by_name[done_zone] : null
+			is_done = active_order.swapped_organ && cur_org && !(cur_org.status & ORGAN_CUT_AWAY) && (!PO || PO.open <= 0)
 		if(NPC_SURG_OP_AMPUTATE)
 			is_done = done_organ && (done_organ.status & ORGAN_DESTROYED)
 		if(NPC_SURG_OP_GENDER)
@@ -552,6 +885,19 @@
 		release_order(NPC_SURG_ORDER_DONE, "completed")
 		state = SURG_STATE_IDLE
 		return
+	if(!closing_only && (active_order.op_id == NPC_SURG_OP_ATTACH_LIMB || (active_order.op_id == NPC_SURG_OP_REPLACE_ORGAN && !active_order.swapped_organ)))
+		var/obj/item/weapon/gripper/organ/OG = brain.actor.module_item(/obj/item/weapon/gripper/organ)
+		if(!OG)
+			release_order(NPC_SURG_ORDER_WAITING, "needs organ gripper upgrade")
+			state = SURG_STATE_IDLE
+			return
+		var/has_match = (OG.wrapped && OG.wrapped.loc == OG && npc_surg_item_matches(OG.wrapped, patient, active_order.op_id, active_order.zone)) ? TRUE : FALSE
+		if(!has_match)
+			if(is_open)
+				closing_only = TRUE
+			else
+				state = SURG_STATE_FETCH
+				return
 	if(!npc_med_patient_anesthetized(patient))
 		if(!is_open)
 			warn_once("surg_awake_[ref(patient)]", "[patient.name] is conscious; waiting for anaesthesia before operating.")
@@ -560,8 +906,29 @@
 			return
 		warn_once("surg_woke_[ref(patient)]", "[patient.name] woke with an open incision; closing it without anaesthesia.")
 		closing_only = TRUE
-	if(!optable || optable.gcDestroyed)
+	if(!optable || optable.gcDestroyed || (istype(optable, /obj/structure/bed/roller) && !isturf(optable.loc)))
 		optable = npc_med_find_optable(body.z, get_turf(body), brain, patient)
+	if(!optable || optable.gcDestroyed)
+		if(deployed_bed && !deployed_bed.gcDestroyed && isturf(deployed_bed.loc) && deployed_bed.z == body.z && npc_med_is_medbay_area(get_area(deployed_bed)) && !npc_med_is_forbidden_atom(deployed_bed))
+			var/list/b_occ = deployed_bed.get_locked(deployed_bed.mob_lock_type)
+			if(!length(b_occ) || (length(b_occ) == 1 && b_occ[1] == patient))
+				optable = deployed_bed
+	if(!optable || optable.gcDestroyed)
+		var/obj/item/robot_rack/bed/rack = brain.actor.module_item(/obj/item/robot_rack/bed)
+		if(rack && length(rack.held) > 0)
+			if(!body.Adjacent(patient))
+				brain.actor.api_walk_beside(patient, NPC_ROUTE_WALK)
+				return
+			var/turf/drop_t = get_turf(body)
+			if(drop_t && npc_med_is_medbay_area(get_area(drop_t)) && !npc_med_is_forbidden_atom(drop_t))
+				var/obj/structure/bed/roller/candidate = rack.held[length(rack.held)]
+				if(brain.actor.hold_module(rack))
+					brain.actor.api_use_in_hand(rack)
+				if(candidate && isturf(candidate.loc))
+					deployed_bed = candidate
+					optable = candidate
+					last_bed_patient = patient
+				return
 	if(!optable || optable.gcDestroyed)
 		if(is_open)
 			hold_open_patient("no operating table")
@@ -569,13 +936,47 @@
 		release_order(NPC_SURG_ORDER_FAILED, "no operating table available")
 		state = SURG_STATE_IDLE
 		return
-	if(!npc_med_on_surgery_surface(patient))
+	var/using_roller = istype(optable, /obj/structure/bed/roller) ? TRUE : FALSE
+	if(!npc_med_on_surgery_surface(patient, using_roller))
 		if(!npc_med_patient_can_be_moved(patient))
 			if(is_open)
 				hold_open_patient("patient left the table")
 				return
 			release_order(NPC_SURG_ORDER_WAITING, "waiting for patient on table")
 			state = SURG_STATE_IDLE
+			return
+		if(using_roller)
+			var/turf/bed_t = get_turf(optable)
+			if(get_turf(patient) == bed_t)
+				if(body.pulling == patient)
+					brain.actor.api_release()
+				if(!body.Adjacent(optable))
+					brain.actor.api_walk_beside(optable, NPC_ROUTE_WALK)
+					return
+				if(last_bed_patient != patient && optable == deployed_bed)
+					last_bed_patient = patient
+				brain.actor.api_drag_into(optable, patient)
+				return
+			if(!body.Adjacent(patient))
+				if(body.pulling == patient)
+					brain.actor.api_release()
+				brain.actor.api_walk_beside(patient, NPC_ROUTE_WALK)
+				return
+			if(body.pulling != patient && !brain.actor.api_pull(patient))
+				if(is_open)
+					hold_open_patient("could not pull patient to bed")
+					return
+				release_order(NPC_SURG_ORDER_FAILED, "could not pull patient to bed")
+				state = SURG_STATE_IDLE
+				return
+			if(get_turf(body) != bed_t)
+				brain.actor.api_walk_to(bed_t, FALSE, FALSE, NPC_ROUTE_WALK)
+				return
+			for(var/turf/step_t in orange(1, bed_t))
+				if(!npc_turf_free(step_t) || !npc_med_is_medbay_area(get_area(step_t)) || npc_med_is_forbidden_atom(step_t))
+					continue
+				if(brain.actor.api_step(step_t))
+					break
 			return
 		if(!body.Adjacent(patient))
 			if(body.pulling == patient)
@@ -618,9 +1019,11 @@
 	if(is_open && fails >= NPC_MED_SURGERY_FAIL_LIMIT)
 		hold_open_patient("closing the wound keeps failing")
 	var/plan_zone = plan["zone"]
+	last_step_zone = plan_zone
 	prev_sig = npc_med_limb_surgery_sig(patient, plan_zone)
 	step_is_clamp = istype(plan["step"], /datum/surgery_step/generic/clamp_bleeders) ? TRUE : FALSE
-	if(!brain.actor.api_surgery_step(plan["tool"], patient, plan_zone, closing_only && is_open))
+	step_is_replace = istype(plan["step"], /datum/surgery_step/internal/replace_organ) ? TRUE : FALSE
+	if(!brain.actor.api_surgery_step(plan["tool"], patient, plan_zone, closing_only && is_open, using_roller, plan["organ"]))
 		fails++
 		if(fails >= NPC_MED_SURGERY_FAIL_LIMIT)
 			closing_only = TRUE
@@ -634,14 +1037,16 @@
 		release_order(NPC_SURG_ORDER_FAILED, "patient lost during operation")
 		state = SURG_STATE_IDLE
 		return
-	var/zone = npc_surg_order_zone(active_order.op_id, active_order.zone)
+	if(step_is_replace && active_order.op_id == NPC_SURG_OP_REPLACE_ORGAN && patient.internal_organs_by_name && patient.internal_organs_by_name[active_order.zone])
+		active_order.swapped_organ = TRUE
+	step_is_replace = FALSE
 	if(active_order.op_id == NPC_SURG_OP_EYES && patient.op_stage.eyes > 0)
 		active_order.started_cut = TRUE
 	else if(active_order.op_id == NPC_SURG_OP_FACE && patient.op_stage.face > 0)
 		active_order.started_cut = TRUE
-	var/cur_sig = zone ? npc_med_limb_surgery_sig(patient, zone) : ""
+	var/cur_sig = last_step_zone ? npc_med_limb_surgery_sig(patient, last_step_zone) : ""
 	var/progressed = (cur_sig != prev_sig) ? TRUE : FALSE
-	if(!progressed && step_is_clamp && zone && !npc_med_limb_is_bleeding(patient, zone))
+	if(!progressed && step_is_clamp && last_step_zone && !npc_med_limb_is_bleeding(patient, last_step_zone))
 		progressed = TRUE
 	if(progressed)
 		steps_done++

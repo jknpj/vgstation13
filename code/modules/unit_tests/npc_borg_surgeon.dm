@@ -461,6 +461,192 @@
 	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
 
+/datum/unit_test/npc_surg_hover_bed_fallback/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.surgery_orders = list()
+
+	var/datum/npc_borg_job/surgeon/S = npc_test_surgeon(T)
+	TEST_ASSERT_EQUAL(S.deploy_check(T), null, "surgeon deploys without a fixed optable")
+	var/obj/item/robot_rack/bed/rack = S.brain.actor.module_item(/obj/item/robot_rack/bed)
+	TEST_ASSERT(istype(rack) && length(rack.held) == 1, "surgeon starts with a hover bed in its bed rack")
+	var/mob/living/carbon/human/H = new(locate(T.x + 2, T.y, T.z))
+	H.sleeping = 10
+	H.lying = TRUE
+	H.resting = TRUE
+	var/datum/organ/external/arm = H.get_organ(LIMB_LEFT_ARM)
+	arm.fracture()
+
+	var/obj/machinery/computer/npc_console/surgery/C = new(locate(T.x - 1, T.y, T.z))
+	C.stat = 0
+	var/mob/living/carbon/human/doc = npc_test_console_user(locate(T.x - 1, T.y + 1, T.z), list(access_surgery))
+	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, doc, H, NPC_SURG_OP_TRAUMA, LIMB_LEFT_ARM), TRUE, "trauma order queued")
+	var/datum/npc_surgery_order/order = SSnpc_units.dispatcher.surgery_orders[1]
+
+	// First verify standard hover bed deploys, pulls and buckles the patient, and stows back when idle.
+	for(var/i = 1 to 20)
+		S.next_patient_scan = 0
+		S.retry_time = 0
+		S.body.attack_delayer.next_allowed = 0
+		S.work()
+		if(S.deployed_bed && npc_med_on_surgery_surface(H, TRUE))
+			break
+	TEST_ASSERT(istype(S.deployed_bed, /obj/structure/bed/roller/borg), "surgeon deployed its hover bed when no optable was available")
+	TEST_ASSERT_EQUAL(npc_med_on_surgery_surface(H, TRUE), TRUE, "patient was pulled and buckled onto the hover bed")
+	S.release_order(NPC_SURG_ORDER_CANCELED, "test stow")
+	S.state = SURG_STATE_IDLE
+	for(var/i = 1 to 10)
+		S.next_patient_scan = world.time + NPC_MED_RESOLVE_RETRY
+		S.body.attack_delayer.next_allowed = 0
+		S.work()
+		if(!S.deployed_bed)
+			break
+	TEST_ASSERT_EQUAL(S.deployed_bed, null, "surgeon stowed the hover bed back into its rack")
+	TEST_ASSERT_EQUAL(length(rack.held), 1, "bed rack holds the hover bed again")
+
+	// Replace rack contents with a surgical roller for deterministic 100% trauma repair completion.
+	for(var/obj/old_bed in rack.held)
+		qdel(old_bed)
+	rack.held = list(new /obj/structure/bed/roller/surgery(rack))
+	rack.update_icon()
+	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, doc, H, NPC_SURG_OP_TRAUMA, LIMB_LEFT_ARM), TRUE, "second trauma order queued")
+	var/datum/npc_surgery_order/order2 = SSnpc_units.dispatcher.surgery_orders[2]
+	npc_test_surg_run(S, order2)
+	TEST_ASSERT_EQUAL(order2.status, NPC_SURG_ORDER_DONE, "trauma repair finishes on deployed surgical roller")
+	TEST_ASSERT_EQUAL((arm.status & ORGAN_BROKEN) ? TRUE : FALSE, FALSE, "fracture is repaired")
+	TEST_ASSERT_EQUAL(arm.open, 0, "incision is closed")
+
+	qdel(order2)
+	qdel(order)
+	SSnpc_units.dispatcher.surgery_orders = list()
+	qdel(H)
+	qdel(doc)
+	qdel(C)
+	qdel(S.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+
+/datum/unit_test/npc_surg_attach_limb_from_freezer/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.surgery_orders = list()
+
+	var/datum/npc_borg_job/surgeon/S = npc_test_surgeon(T)
+	TEST_ASSERT((/obj/item/borg/upgrade/organ_gripper in S.body.module.upgrades) ? TRUE : FALSE, "surgeon auto-installs organ gripper upgrade")
+	TEST_ASSERT(istype(S.brain.actor.module_item(/obj/item/weapon/gripper/organ), /obj/item/weapon/gripper/organ), "surgeon has organ gripper module")
+	var/obj/machinery/optable/OT = npc_test_surg_table(T, S)
+	var/obj/structure/closet/crate/freezer/surgery/FR = new(locate(T.x, T.y + 2, T.z))
+	FR.opened = FALSE
+	var/obj/item/robot_parts/l_arm/arm_part = new(FR)
+	var/obj/item/robot_parts/r_leg/spare_part = new(FR)
+	FR.update_icon()
+
+	var/obj/machinery/computer/npc_console/surgery/C = new(locate(T.x - 1, T.y, T.z))
+	C.stat = 0
+	var/mob/living/carbon/human/doc = npc_test_console_user(locate(T.x - 1, T.y + 1, T.z), list(access_surgery))
+	var/mob/living/carbon/human/H = new(OT.loc)
+	H.sleeping = 10
+	H.lying = TRUE
+	H.resting = TRUE
+	var/datum/organ/external/arm = H.get_organ(LIMB_LEFT_ARM)
+	arm.droplimb(1, display_message = FALSE)
+	TEST_ASSERT_EQUAL((arm.status & ORGAN_DESTROYED) ? TRUE : FALSE, TRUE, "left arm starts missing")
+
+	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, doc, H, NPC_SURG_OP_ATTACH_LIMB, LIMB_LEFT_ARM), TRUE, "attach limb order queued")
+	var/datum/npc_surgery_order/order = SSnpc_units.dispatcher.surgery_orders[1]
+	npc_test_surg_run(S, order)
+	TEST_ASSERT_EQUAL(order.status, NPC_SURG_ORDER_DONE, "attach limb finishes end-to-end")
+	TEST_ASSERT_EQUAL((arm.status & ORGAN_DESTROYED) ? TRUE : FALSE, FALSE, "left arm is reattached")
+	TEST_ASSERT_EQUAL((arm.status & ORGAN_ROBOT) ? TRUE : FALSE, TRUE, "attached left arm is robotic")
+	TEST_ASSERT_EQUAL(FR.opened, FALSE, "surgery freezer was closed again")
+	TEST_ASSERT_EQUAL(spare_part.loc, FR, "spare part remains inside closed freezer")
+	TEST_ASSERT(arm_part.gcDestroyed, "used robotic arm was consumed by attachment")
+
+	qdel(order)
+	SSnpc_units.dispatcher.surgery_orders = list()
+	qdel(spare_part)
+	qdel(FR)
+	qdel(H)
+	qdel(doc)
+	qdel(C)
+	qdel(OT)
+	qdel(S.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+
+/datum/unit_test/npc_surg_replace_organ_from_freezer/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.surgery_orders = list()
+
+	var/datum/npc_borg_job/surgeon/S = npc_test_surgeon(T)
+	var/obj/machinery/optable/OT = npc_test_surg_table(T, S)
+	var/obj/structure/closet/crate/freezer/surgery/FR = new(locate(T.x, T.y + 2, T.z))
+	FR.opened = FALSE
+	var/obj/item/organ/internal/liver/new_liver = new(FR)
+	new_liver.update()
+	var/obj/item/organ/internal/heart/spare_heart = new(FR)
+	spare_heart.update()
+	FR.update_icon()
+
+	var/obj/machinery/computer/npc_console/surgery/C = new(locate(T.x - 1, T.y, T.z))
+	C.stat = 0
+	var/mob/living/carbon/human/doc = npc_test_console_user(locate(T.x - 1, T.y + 1, T.z), list(access_surgery))
+	var/list/ui = C.ui_data(doc)
+	var/list/stock = ui["stock"]
+	TEST_ASSERT(length(stock) >= 2, "console ui_data reports Medbay replacement stock")
+
+	var/mob/living/carbon/human/H = new(OT.loc)
+	H.sleeping = 10
+	H.lying = TRUE
+	H.resting = TRUE
+	var/datum/organ/internal/old_liver = H.internal_organs_by_name["liver"]
+	TEST_ASSERT(istype(old_liver), "patient starts with a liver")
+	old_liver.damage = 25
+
+	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, doc, H, NPC_SURG_OP_REPLACE_ORGAN, "liver"), TRUE, "liver transplant order queued")
+	var/datum/npc_surgery_order/order = SSnpc_units.dispatcher.surgery_orders[1]
+	npc_test_surg_run(S, order)
+	TEST_ASSERT_EQUAL(order.status, NPC_SURG_ORDER_DONE, "liver transplant finishes end-to-end")
+	var/datum/organ/internal/final_liver = H.internal_organs_by_name["liver"]
+	TEST_ASSERT(istype(final_liver) && final_liver != old_liver, "patient received the replacement liver")
+	TEST_ASSERT_EQUAL(final_liver.damage, 0, "replacement liver is undamaged")
+	TEST_ASSERT_EQUAL((final_liver.status & ORGAN_CUT_AWAY) ? TRUE : FALSE, FALSE, "replacement liver is reattached")
+	var/datum/organ/external/chest = H.get_organ(LIMB_CHEST)
+	TEST_ASSERT_EQUAL(chest.open, 0, "chest incision is closed")
+	TEST_ASSERT_EQUAL(FR.opened, FALSE, "surgery freezer was closed again")
+	TEST_ASSERT_EQUAL(spare_heart.loc, FR, "spare organ remains inside closed freezer")
+
+	qdel(order)
+	SSnpc_units.dispatcher.surgery_orders = list()
+	qdel(spare_heart)
+	qdel(FR)
+	qdel(H)
+	qdel(doc)
+	qdel(C)
+	qdel(OT)
+	qdel(S.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+
 #undef NPC_TEST_SURG_CLEAR
 #undef NPC_TEST_SURG_MAX_STEPS
 #undef NPC_TEST_SURG_OP_OFFSET

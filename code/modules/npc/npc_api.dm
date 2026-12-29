@@ -642,7 +642,7 @@ var/global/list/npc_tgui_machine_types = list(/obj/machinery/chem_dispenser, /ob
 	usr = old_usr
 	return TRUE
 
-/datum/npc_actor/proc/api_surgery_step(var/obj/item/tool, var/mob/living/carbon/human/patient, var/zone_name, var/allow_awake = FALSE)
+/datum/npc_actor/proc/api_surgery_step(var/obj/item/tool, var/mob/living/carbon/human/patient, var/zone_name, var/allow_awake = FALSE, var/allow_roller = FALSE, var/surgery_organ = null)
 	clear_walk_error()
 	if(!api_can_act() || busy || !istype(tool) || !istype(patient) || !zone_name)
 		return FALSE
@@ -650,10 +650,15 @@ var/global/list/npc_tgui_machine_types = list(/obj/machinery/chem_dispenser, /ob
 		return api_refuse("[patient] is in a forbidden area")
 	if(!patient.Adjacent(body, MAX_ITEM_DEPTH))
 		return api_refuse("[patient] is out of reach")
-	if(!npc_med_on_surgery_surface(patient))
+	if(!npc_med_on_surgery_surface(patient, allow_roller))
 		return api_refuse("[patient] is not on an operating table or surgery roller")
 	if(!allow_awake && !npc_med_patient_anesthetized(patient))
 		return api_refuse("[patient] is conscious and not anesthetized")
+	var/use_gripper = isgripper(tool)
+	if(use_gripper)
+		var/obj/item/weapon/gripper/G = tool
+		if(!G.wrapped || G.wrapped.loc != G)
+			return api_refuse("[G] is not holding an item")
 	body.a_intent = I_HELP
 	if(!api_set_zone(zone_name))
 		return FALSE
@@ -663,14 +668,34 @@ var/global/list/npc_tgui_machine_types = list(/obj/machinery/chem_dispenser, /ob
 	busy_deadline = world.time + NPC_MED_SURGERY_STEP_WAIT
 	#if UNIT_TESTS_ENABLED
 	if(sync_dig)
-		api_use_with(tool, patient)
+		body.pending_surgery_organ = surgery_organ
+		if(use_gripper)
+			var/mob/sync_old_usr = usr
+			usr = body
+			body.face_atom(patient)
+			body.GripperClickOn(patient, "", tool)
+			usr = sync_old_usr
+		else
+			api_use_with(tool, patient)
+		if(body && !body.gcDestroyed)
+			body.pending_surgery_organ = null
 		if(!gcDestroyed)
 			busy = FALSE
 		return TRUE
 	#endif
 	spawn(0)
 		if(!gcDestroyed && body && !body.gcDestroyed && tool && patient && !patient.gcDestroyed)
-			api_use_with(tool, patient)
+			body.pending_surgery_organ = surgery_organ
+			if(use_gripper)
+				var/mob/async_old_usr = usr
+				usr = body
+				body.face_atom(patient)
+				body.GripperClickOn(patient, "", tool)
+				usr = async_old_usr
+			else
+				api_use_with(tool, patient)
+			if(body && !body.gcDestroyed)
+				body.pending_surgery_organ = null
 		if(!gcDestroyed)
 			busy = FALSE
 	return TRUE

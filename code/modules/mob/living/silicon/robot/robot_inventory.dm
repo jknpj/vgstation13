@@ -284,6 +284,10 @@
 /mob/living/silicon/robot/drop_item(var/obj/item/to_drop, var/atom/target, force_drop = FALSE, dontsay = null, failmsg)
 	if(!target)
 		target = loc
+	if(to_drop)
+		for(var/obj/item/weapon/gripper/G in get_all_slots())
+			if(G.wrapped == to_drop)
+				return G.drop_item(to_drop, target, force_drop, dontsay)
 	for(var/obj/item/weapon/gripper/G in get_all_slots())
 		return G.drop_item(to_drop, target, force_drop, dontsay)
 	return FALSE
