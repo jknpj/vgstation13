@@ -192,8 +192,23 @@ var/datum/subsystem/npc_units/SSnpc_units
 	var/material_type = null
 	var/material_label = "All Other Materials"
 	var/location = null
+	var/method = NPC_HAULER_METHOD_AUTO
 	var/limit = NPC_HAULER_LIMIT_UNLIMITED
 	var/delivered = 0
+
+/datum/npc_cargo_delivery
+	var/id = 0
+	var/atom/movable/target = null
+	var/target_name = ""
+	var/destination = null
+	var/destination_label = ""
+	var/method = NPC_HAULER_METHOD_AUTO
+	var/status = NPC_CARGO_DELIV_QUEUED
+	var/status_detail = null
+	var/ordered_by = null
+	var/mob/living/silicon/robot/npc_unit/assigned_unit = null
+	var/created_at = 0
+	var/finished_at = 0
 
 /datum/npc_dispatcher
 	var/list/claims = list()
@@ -215,6 +230,9 @@ var/datum/subsystem/npc_units/SSnpc_units
 	var/next_surgery_order_id = 1
 	var/list/hauler_rules = list()
 	var/next_hauler_rule_id = 1
+	var/list/cargo_deliveries = list()
+	var/next_cargo_delivery_id = 1
+	var/hauler_unload_shuttle = TRUE
 	#if UNIT_TESTS_ENABLED
 	/// Test seam: lets a fixture line count without building map areas.
 	var/allow_any_line_area = FALSE
@@ -238,6 +256,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 	med_doctor_calls = null
 	surgery_orders = null
 	QDEL_LIST_NULL(hauler_rules)
+	QDEL_LIST_NULL(cargo_deliveries)
 	return ..()
 
 /datum/npc_dispatcher/proc/reset_hauler_rules()
@@ -257,6 +276,7 @@ var/datum/subsystem/npc_units/SSnpc_units
 		R.material_type = entry[1]
 		R.material_label = entry[2]
 		R.location = entry[3]
+		R.method = NPC_HAULER_METHOD_AUTO
 		R.limit = entry[4]
 		hauler_rules.Add(R)
 

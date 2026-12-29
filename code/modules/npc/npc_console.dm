@@ -206,15 +206,43 @@ var/global/list/npc_console_icon_cache = list()
 				"material_label" = R.material_label,
 				"location_id" = R.location,
 				"location_label" = loc_label,
+				"method" = R.method,
 				"limit" = R.limit,
 				"unlimited" = (R.limit == NPC_HAULER_LIMIT_UNLIMITED) ? TRUE : FALSE,
 				"delivered" = R.delivered,
+			)))
+	var/list/cargo_targets_data = list()
+	for(var/atom/movable/CT in npc_cargo_deliverable_targets(src.z))
+		var/is_wrapped = istype(CT, /obj/item/delivery) ? TRUE : FALSE
+		var/obj/item/delivery/CP = is_wrapped ? CT : null
+		cargo_targets_data.Add(list(list(
+			"ref" = ref(CT),
+			"name" = CT.name,
+			"wrapped" = is_wrapped,
+			"tag" = (CP && istext(CP.sortTag) && length(CP.sortTag)) ? CP.sortTag : null,
+		)))
+	var/list/cargo_deliveries_data = list()
+	if(D)
+		for(var/datum/npc_cargo_delivery/O in D.cargo_deliveries)
+			cargo_deliveries_data.Add(list(list(
+				"id" = O.id,
+				"target_name" = O.target_name,
+				"destination_label" = O.destination_label,
+				"method" = O.method,
+				"status" = O.status,
+				"status_detail" = O.status_detail,
+				"ordered_by" = O.ordered_by,
+				"assigned_unit" = O.assigned_unit ? O.assigned_unit.name : null,
 			)))
 	data["hauler_materials"] = hauler_materials_data
 	data["hauler_locations"] = hauler_locations_data
 	data["hauler_rules"] = hauler_rules_data
 	data["hauler_limit_max"] = NPC_HAULER_LIMIT_MAX
 	data["hauler_max_rules"] = NPC_HAULER_MAX_RULES
+	data["hauler_unload_shuttle"] = (D && D.hauler_unload_shuttle) ? TRUE : FALSE
+	data["cargo_shuttle_docked"] = (SSsupply_shuttle && SSsupply_shuttle.at_station && !SSsupply_shuttle.moving) ? TRUE : FALSE
+	data["cargo_targets"] = cargo_targets_data
+	data["cargo_deliveries"] = cargo_deliveries_data
 
 	var/list/units_data = list()
 	var/list/shown = list()
@@ -238,7 +266,7 @@ var/global/list/npc_console_icon_cache = list()
 		last_notice = null
 		last_notice_is_error = FALSE
 		return TRUE
-	if(action in list("hauler_add_rule", "hauler_remove_rule", "hauler_move_rule", "hauler_set_rule_limit", "hauler_reset_counts", "hauler_reset_defaults"))
+	if(action in list("hauler_add_rule", "hauler_remove_rule", "hauler_move_rule", "hauler_set_rule_limit", "hauler_set_rule_method", "hauler_reset_counts", "hauler_reset_defaults", "hauler_toggle_unload_shuttle", "hauler_queue_delivery", "hauler_cancel_delivery", "hauler_clear_finished_deliveries"))
 		if(!allowed(user))
 			to_chat(user, "<span class='warning'>Access Denied.</span>")
 			return FALSE
@@ -271,11 +299,15 @@ var/global/list/npc_console_icon_cache = list()
 					if(isnull(raw_limit))
 						raw_limit = NPC_HAULER_DEFAULT_NEW_LIMIT
 					new_limit = clamp(round(raw_limit), 0, NPC_HAULER_LIMIT_MAX)
+				var/new_method = params ? params["method"] : NPC_HAULER_METHOD_AUTO
+				if(!(new_method in list(NPC_HAULER_METHOD_AUTO, NPC_HAULER_METHOD_MULE, NPC_HAULER_METHOD_DISPOSALS)))
+					new_method = NPC_HAULER_METHOD_AUTO
 				var/datum/npc_hauler_rule/R = new()
 				R.id = D.next_hauler_rule_id++
 				R.material_type = mat_path
 				R.material_label = mat_options[mat_id]
 				R.location = loc_id
+				R.method = new_method
 				R.limit = new_limit
 				D.hauler_rules.Add(R)
 				set_notice(user, "Added rule: [R.material_label] -> [loc_options[loc_id]] ([new_limit == NPC_HAULER_LIMIT_UNLIMITED ? "Unlimited" : "[new_limit] sheets"]).", FALSE)
@@ -332,6 +364,88 @@ var/global/list/npc_console_icon_cache = list()
 				target_rule.limit = clamped
 				set_notice(user, "Set limit for [target_rule.material_label] -> [target_rule.location] to [clamped] sheets.", FALSE)
 				log_game("[NPC_TRACE_PREFIX] [key_name(user)] set hauler rule [rid] limit=[clamped] via console.")
+				return TRUE
+			if("hauler_set_rule_method")
+				var/rid = params ? text2num("[params["rule_id"]]") : null
+				var/new_method = params ? params["method"] : null
+				if(!(new_method in list(NPC_HAULER_METHOD_AUTO, NPC_HAULER_METHOD_MULE, NPC_HAULER_METHOD_DISPOSALS)))
+					set_notice(user, "Unknown delivery method.", TRUE)
+					return FALSE
+				for(var/datum/npc_hauler_rule/R in D.hauler_rules)
+					if(R.id == rid)
+						if(new_method == NPC_HAULER_METHOD_DISPOSALS && !npc_hauler_disposal_tag(R.location))
+							set_notice(user, "No disposals mail tag found for [R.location].", TRUE)
+							return FALSE
+						R.method = new_method
+						set_notice(user, "Set delivery method for [R.material_label] -> [R.location] to [new_method].", FALSE)
+						log_game("[NPC_TRACE_PREFIX] [key_name(user)] set hauler rule [rid] method=[new_method] via console.")
+						return TRUE
+				set_notice(user, "Delivery rule not found.", TRUE)
+				return FALSE
+			if("hauler_toggle_unload_shuttle")
+				D.hauler_unload_shuttle = (params && !isnull(params["enabled"])) ? (params["enabled"] ? TRUE : FALSE) : !D.hauler_unload_shuttle
+				set_notice(user, "Cargo shuttle auto-unload [D.hauler_unload_shuttle ? "enabled" : "disabled"].", FALSE)
+				log_game("[NPC_TRACE_PREFIX] [key_name(user)] set hauler_unload_shuttle=[D.hauler_unload_shuttle] via console.")
+				return TRUE
+			if("hauler_queue_delivery")
+				if(length(D.cargo_deliveries) >= NPC_CARGO_MAX_DELIVERIES)
+					set_notice(user, "Maximum of [NPC_CARGO_MAX_DELIVERIES] custom deliveries reached. Clear finished orders first.", TRUE)
+					return FALSE
+				var/target_ref = params ? params["target_ref"] : null
+				var/atom/movable/target = istext(target_ref) ? locate(target_ref) : null
+				if(!target || !(target in npc_cargo_deliverable_targets(src.z)))
+					set_notice(user, "Selected cargo item is no longer available in Cargo.", TRUE)
+					return FALSE
+				for(var/datum/npc_cargo_delivery/EX in D.cargo_deliveries)
+					if(EX.target == target && (EX.status == NPC_CARGO_DELIV_QUEUED || EX.status == NPC_CARGO_DELIV_ACTIVE))
+						set_notice(user, "[target.name] is already queued for delivery.", TRUE)
+						return FALSE
+				var/list/loc_options = npc_hauler_location_options(src.z)
+				var/loc_id = params ? params["location"] : null
+				if(!istext(loc_id) || !(loc_id in loc_options))
+					set_notice(user, "Unknown delivery location: [loc_id].", TRUE)
+					return FALSE
+				var/method = params ? params["method"] : NPC_HAULER_METHOD_AUTO
+				if(!(method in list(NPC_HAULER_METHOD_AUTO, NPC_HAULER_METHOD_MULE, NPC_HAULER_METHOD_DISPOSALS)))
+					method = NPC_HAULER_METHOD_AUTO
+				if(method == NPC_HAULER_METHOD_DISPOSALS && !npc_hauler_disposal_tag(loc_id))
+					set_notice(user, "No disposals mail tag found for [loc_options[loc_id]].", TRUE)
+					return FALSE
+				var/datum/npc_cargo_delivery/O = new()
+				O.id = D.next_cargo_delivery_id++
+				O.target = target
+				O.target_name = target.name
+				O.destination = loc_id
+				O.destination_label = loc_options[loc_id]
+				O.method = method
+				O.status = NPC_CARGO_DELIV_QUEUED
+				O.ordered_by = user.real_name || user.name
+				O.created_at = world.time
+				D.cargo_deliveries.Add(O)
+				set_notice(user, "Queued [O.target_name] -> [O.destination_label] ([method]).", FALSE)
+				log_game("[NPC_TRACE_PREFIX] [key_name(user)] queued cargo delivery #[O.id]: [O.target_name] -> [loc_id] ([method]).")
+				return TRUE
+			if("hauler_cancel_delivery")
+				var/did = params ? text2num("[params["delivery_id"]]") : null
+				for(var/datum/npc_cargo_delivery/O in D.cargo_deliveries)
+					if(O.id == did)
+						if(O.status in list(NPC_CARGO_DELIV_DONE, NPC_CARGO_DELIV_FAILED, NPC_CARGO_DELIV_CANCELED))
+							return FALSE
+						O.status = NPC_CARGO_DELIV_CANCELED
+						O.status_detail = "canceled by [user.real_name || user.name]"
+						O.finished_at = world.time
+						set_notice(user, "Canceled delivery of [O.target_name].", FALSE)
+						return TRUE
+				set_notice(user, "Delivery order not found.", TRUE)
+				return FALSE
+			if("hauler_clear_finished_deliveries")
+				var/removed = 0
+				for(var/datum/npc_cargo_delivery/O in D.cargo_deliveries.Copy())
+					if(O.status in list(NPC_CARGO_DELIV_DONE, NPC_CARGO_DELIV_FAILED, NPC_CARGO_DELIV_CANCELED))
+						D.cargo_deliveries.Remove(O)
+						qdel(O)
+						removed++
+				set_notice(user, "Cleared [removed] finished delivery order(s).", FALSE)
 				return TRUE
 			if("hauler_reset_counts")
 				for(var/datum/npc_hauler_rule/R in D.hauler_rules)

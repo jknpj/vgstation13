@@ -242,8 +242,25 @@
 #define HAULER_STATE_TO_STATION "to station"
 #define HAULER_STATE_DELIVER "delivering"
 #define HAULER_STATE_MULE_VERIFY "dispatching mule"
+#define HAULER_STATE_CARGO_TASK "handling cargo"
 #define HAULER_STATE_RECHARGE "recharging"
 #define HAULER_STATE_STANDBY "standing by"
+#define NPC_HAULER_METHOD_AUTO "auto"
+#define NPC_HAULER_METHOD_MULE "mule"
+#define NPC_HAULER_METHOD_DISPOSALS "disposals"
+#define NPC_HAULER_DISP_WORKING 0
+#define NPC_HAULER_DISP_DONE 1
+#define NPC_HAULER_DISP_FAILED -1
+#define NPC_CARGO_DELIV_QUEUED "queued"
+#define NPC_CARGO_DELIV_ACTIVE "in_progress"
+#define NPC_CARGO_DELIV_DONE "done"
+#define NPC_CARGO_DELIV_FAILED "failed"
+#define NPC_CARGO_DELIV_CANCELED "canceled"
+#define NPC_CARGO_MAX_DELIVERIES 20
+#define NPC_CARGO_WRAP_CRATE_COST 3
+#define NPC_CARGO_WRAP_ITEM_COST 1
+#define NPC_CARGO_TASK_SCAN_INTERVAL 20
+#define NPC_CARGO_SWITCH_RADIUS 8
 
 #define NPC_MULE_ACT_POWER "power"
 #define NPC_MULE_ACT_DISPATCH "dispatch"

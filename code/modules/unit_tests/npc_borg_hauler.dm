@@ -1091,3 +1091,347 @@
 	for(var/turf/W in walls)
 		W.ChangeTurf(/turf/simulated/floor)
 	npc_test_clear(T, 6)
+
+/datum/unit_test/npc_hauler_disposals_custom_delivery_and_auto_chute/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 6)
+	var/list/rec = list()
+	var/area/supply/storage/bay = new
+	for(var/turf/W in block(locate(T.x - 4, T.y - 3, T.z), locate(T.x + 4, T.y + 3, T.z)))
+		npc_test_make(W, /turf/simulated/floor, bay, rec)
+
+	var/list/old_tags = tagger_locations.Copy()
+	tagger_locations |= list(DISP_MEDBAY, DISP_RESEARCH)
+	var/datum/npc_dispatcher/D = SSnpc_units.dispatcher
+	var/list/old_deliv = D.cargo_deliveries.Copy()
+	D.cargo_deliveries = list()
+	var/old_unload = D.hauler_unload_shuttle
+	D.hauler_unload_shuttle = FALSE
+
+	var/obj/machinery/disposal/deliveryChute/chute = new(locate(T.x - 3, T.y, T.z))
+	chute.dir = EAST
+	chute.stat = 0
+	var/obj/structure/closet/crate/C = new(locate(T.x + 1, T.y, T.z))
+	var/obj/machinery/computer/npc_console/manager/console = new(locate(T.x + 2, T.y + 2, T.z))
+	console.stat = 0
+	var/mob/living/carbon/human/qm = npc_test_console_user(locate(T.x + 2, T.y + 1, T.z), list(access_qm))
+
+	var/datum/npc_borg_job/hauler/J = npc_test_hauler(T, T, HAULER_STATE_STANDBY)
+	J.cargo_chute = chute
+	var/obj/item/stack/package_wrap/wrap = J.brain.actor.module_item(/obj/item/stack/package_wrap)
+	var/wrap_before = wrap.amount
+
+	TEST_ASSERT_EQUAL(console.perform_action(qm, "hauler_queue_delivery", list("target_ref" = ref(C), "location" = NPC_HAULER_LOC_MEDICAL, "method" = NPC_HAULER_METHOD_DISPOSALS)), TRUE, "custom disposals delivery queued")
+	TEST_ASSERT_EQUAL(length(D.cargo_deliveries), 1, "queue has one delivery")
+	var/datum/npc_cargo_delivery/O = D.cargo_deliveries[1]
+
+	var/datum/npc_actor/act = J.brain.actor
+	act.in_tick = TRUE
+	for(var/i = 1 to 60)
+		J.next_cargo_scan = 0
+		J.body.attack_delayer.next_allowed = 0
+		if(act.walking)
+			act.step_path(NPC_STEPS_PER_TICK)
+		else
+			J.work()
+		if(O.status == NPC_CARGO_DELIV_DONE || O.status == NPC_CARGO_DELIV_FAILED)
+			break
+	act.in_tick = FALSE
+	TEST_ASSERT_EQUAL(O.status, NPC_CARGO_DELIV_DONE, "custom delivery completed via disposals (state=[J.state] detail=[O.status_detail] tgt=[J.cargo_target]@[J.cargo_target ? "[J.cargo_target.x],[J.cargo_target.y]" : "-"] body=[J.body.x],[J.body.y] err=[act.last_error])")
+	TEST_ASSERT_EQUAL(wrap.amount, wrap_before - NPC_CARGO_WRAP_CRATE_COST, "wrapping crate consumed 3 package wrap")
+	TEST_ASSERT(J.disposal_deliveries >= 1, "hauler counted disposal delivery")
+
+	// Auto-chute an already wrapped and tagged parcel in Cargo.
+	var/obj/structure/closet/crate/C2 = new(locate(T.x + 1, T.y - 1, T.z))
+	var/obj/item/delivery/large/P2 = new(C2.loc, C2)
+	C2.forceMove(P2)
+	P2.sortTag = uppertext(DISP_RESEARCH)
+	var/auto_before = J.disposal_deliveries
+	J.set_state(HAULER_STATE_STANDBY)
+	act.in_tick = TRUE
+	for(var/i = 1 to 60)
+		J.next_cargo_scan = 0
+		J.body.attack_delayer.next_allowed = 0
+		if(act.walking)
+			act.step_path(NPC_STEPS_PER_TICK)
+		else
+			J.work()
+		if(J.disposal_deliveries > auto_before)
+			break
+	act.in_tick = FALSE
+	TEST_ASSERT(J.disposal_deliveries > auto_before, "hauler auto-chuted wrapped and tagged parcel")
+	TEST_ASSERT(!isturf(P2.loc) || P2.loc == chute.loc, "tagged parcel reached delivery chute")
+
+	tagger_locations = old_tags
+	D.cargo_deliveries = old_deliv
+	D.hauler_unload_shuttle = old_unload
+	qdel(O)
+	if(P2 && !P2.gcDestroyed)
+		qdel(P2)
+	if(C && !C.gcDestroyed)
+		qdel(C)
+	if(C2 && !C2.gcDestroyed)
+		qdel(C2)
+	qdel(chute)
+	qdel(qm)
+	qdel(console)
+	qdel(J.body)
+	npc_test_restore(rec, bay)
+	npc_test_clear(T, 6)
+
+/datum/unit_test/npc_hauler_unloads_docked_cargo_shuttle/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 6)
+	var/list/rec = list()
+	var/area/supply/storage/bay = new
+	var/area/shuttle/supply/shuttle_area = new
+	for(var/turf/W in block(locate(T.x - 3, T.y - 2, T.z), locate(T.x, T.y + 2, T.z)))
+		npc_test_make(W, /turf/simulated/floor, bay, rec)
+	for(var/turf/S in block(locate(T.x + 1, T.y - 2, T.z), locate(T.x + 3, T.y + 2, T.z)))
+		npc_test_make(S, /turf/simulated/floor, shuttle_area, rec)
+
+	var/datum/shuttle/supply/old_shuttle = cargo_shuttle
+	var/datum/shuttle/supply/test_shuttle = new(starting_area = shuttle_area.type)
+	test_shuttle.linked_area = shuttle_area
+	test_shuttle.linked_areas = list(shuttle_area)
+	cargo_shuttle = test_shuttle
+	var/old_at = SSsupply_shuttle.at_station
+	var/old_moving = SSsupply_shuttle.moving
+	SSsupply_shuttle.at_station = 1
+	SSsupply_shuttle.moving = 0
+	var/datum/npc_dispatcher/D = SSnpc_units.dispatcher
+	var/old_unload = D.hauler_unload_shuttle
+	D.hauler_unload_shuttle = TRUE
+
+	var/obj/structure/closet/crate/incoming = new(locate(T.x + 2, T.y, T.z))
+	new /obj/item/weapon/paper/manifest(incoming)
+	var/obj/structure/closet/crate/export_crate = new(locate(T.x + 2, T.y + 1, T.z))
+
+	var/datum/npc_borg_job/hauler/J = npc_test_hauler(T, T, HAULER_STATE_STANDBY)
+	var/datum/npc_actor/act = J.brain.actor
+	act.in_tick = TRUE
+	for(var/i = 1 to 60)
+		J.next_cargo_scan = 0
+		if(act.walking)
+			act.step_path(NPC_STEPS_PER_TICK)
+		else
+			J.work()
+		if(J.shuttle_unloads >= 1)
+			break
+	act.in_tick = FALSE
+	TEST_ASSERT_EQUAL(J.shuttle_unloads, 1, "hauler unloaded arriving supply crate from shuttle")
+	TEST_ASSERT(istype(get_area(incoming), /area/supply/storage), "incoming crate moved to cargo storage")
+	TEST_ASSERT(istype(get_area(export_crate), /area/shuttle/supply), "export crate without manifest stayed on shuttle")
+
+	cargo_shuttle = old_shuttle
+	SSsupply_shuttle.at_station = old_at
+	SSsupply_shuttle.moving = old_moving
+	D.hauler_unload_shuttle = old_unload
+	qdel(test_shuttle)
+	qdel(incoming)
+	qdel(export_crate)
+	qdel(J.body)
+	npc_test_restore(rec, bay)
+	npc_test_restore(rec, shuttle_area)
+	npc_test_clear(T, 6)
+
+/datum/unit_test/npc_hauler_material_rule_disposals_method/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 6)
+	var/list/rec = list()
+	var/area/supply/storage/bay = new
+	for(var/turf/W in block(locate(T.x - 4, T.y - 3, T.z), locate(T.x + 4, T.y + 3, T.z)))
+		npc_test_make(W, /turf/simulated/floor, bay, rec)
+
+	var/list/old_tags = tagger_locations.Copy()
+	tagger_locations |= list(DISP_MEDBAY)
+	var/datum/npc_dispatcher/D = SSnpc_units.dispatcher
+	var/list/old_rules = D.hauler_rules.Copy()
+	D.hauler_rules = list()
+	var/obj/machinery/computer/npc_console/manager/console = new(locate(T.x + 2, T.y + 2, T.z))
+	console.stat = 0
+	var/mob/living/carbon/human/qm = npc_test_console_user(locate(T.x + 2, T.y + 1, T.z), list(access_qm))
+
+	TEST_ASSERT_EQUAL(console.perform_action(qm, "hauler_add_rule", list("material" = "/obj/item/stack/sheet/mineral/plasma", "location" = NPC_HAULER_LOC_MEDICAL, "method" = NPC_HAULER_METHOD_DISPOSALS, "limit" = 20, "unlimited" = FALSE)), TRUE, "disposals rule added")
+	var/datum/npc_hauler_rule/R = D.hauler_rules[1]
+	TEST_ASSERT_EQUAL(R.method, NPC_HAULER_METHOD_DISPOSALS, "rule stored disposals method")
+
+	var/obj/machinery/disposal/deliveryChute/chute = new(locate(T.x - 3, T.y, T.z))
+	chute.dir = EAST
+	chute.stat = 0
+	var/obj/structure/closet/crate/C = new(locate(T.x + 1, T.y, T.z))
+	var/obj/item/stack/sheet/mineral/plasma/PS = new(C)
+	PS.amount = 10
+
+	var/datum/npc_borg_job/hauler/J = npc_test_hauler(T, T, HAULER_STATE_DELIVER)
+	J.cargo_chute = chute
+	J.crate = C
+	npc_claim_box(C, J.brain)
+	var/datum/npc_actor/act = J.brain.actor
+	act.in_tick = TRUE
+	for(var/i = 1 to 60)
+		J.body.attack_delayer.next_allowed = 0
+		if(act.walking)
+			act.step_path(NPC_STEPS_PER_TICK)
+		else
+			J.work()
+		if(J.disposal_deliveries >= 1)
+			break
+	act.in_tick = FALSE
+	TEST_ASSERT_EQUAL(J.disposal_deliveries, 1, "plasma crate sent via disposals rule (state=[J.state] tgt=[J.cargo_target]@[J.cargo_target ? "[J.cargo_target.x],[J.cargo_target.y]" : "-"] body=[J.body.x],[J.body.y] err=[act.last_error])")
+	TEST_ASSERT_EQUAL(R.delivered, 10, "disposals delivery updated rule counter")
+
+	tagger_locations = old_tags
+	QDEL_LIST(D.hauler_rules)
+	D.hauler_rules = old_rules
+	if(C && !C.gcDestroyed)
+		qdel(C)
+	qdel(chute)
+	qdel(qm)
+	qdel(console)
+	qdel(J.body)
+	npc_test_restore(rec, bay)
+	npc_test_clear(T, 6)
+
+/datum/unit_test/npc_hauler_chute_windoor_and_conveyor_switch/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 6)
+	var/list/rec = list()
+	var/area/supply/storage/bay = new
+	bay.requires_power = 0
+	for(var/turf/W in block(locate(T.x - 4, T.y - 3, T.z), locate(T.x + 4, T.y + 3, T.z)))
+		npc_test_make(W, /turf/simulated/floor, bay, rec)
+
+	var/list/old_tags = tagger_locations.Copy()
+	tagger_locations |= list(DISP_MEDBAY, DISP_RESEARCH)
+	var/datum/npc_dispatcher/D = SSnpc_units.dispatcher
+	var/list/old_deliv = D.cargo_deliveries.Copy()
+	D.cargo_deliveries = list()
+	var/old_unload = D.hauler_unload_shuttle
+	D.hauler_unload_shuttle = FALSE
+
+	var/turf/chute_t = locate(T.x, T.y + 2, T.z)
+	var/turf/intake_t = locate(T.x, T.y + 1, T.z)
+	var/obj/structure/disposalpipe/trunk/trunk = new(chute_t)
+	var/obj/machinery/disposal/deliveryChute/chute = new(chute_t)
+	chute.dir = SOUTH
+	chute.stat = 0
+	chute.mode = 1
+	var/obj/structure/window/reinforced/wn = new(chute_t)
+	wn.dir = NORTH
+	var/obj/structure/window/reinforced/we = new(chute_t)
+	we.dir = EAST
+	var/obj/structure/window/reinforced/ww = new(chute_t)
+	ww.dir = WEST
+	var/obj/machinery/door/window/inlet = new(chute_t)
+	inlet.dir = SOUTH
+	inlet.req_access_txt = "31"
+	inlet.set_electronics()
+
+	var/obj/machinery/conveyor/belt = new(intake_t, NORTH)
+	belt.id_tag = "test_chute_belt"
+	belt.set_frequency(1367)
+	belt.stat = 0
+	var/obj/machinery/conveyor_switch/oneway/decoy_sw = new(locate(T.x - 1, T.y + 1, T.z))
+	decoy_sw.id_tag = "wrong_belt"
+	decoy_sw.set_frequency(1367)
+	decoy_sw.stat = 0
+	var/obj/machinery/conveyor_switch/oneway/real_sw = new(locate(T.x - 2, T.y, T.z))
+	real_sw.id_tag = "test_chute_belt"
+	real_sw.set_frequency(1367)
+	real_sw.stat = 0
+
+	var/obj/structure/closet/crate/C = new(locate(T.x + 2, T.y - 1, T.z))
+	var/obj/machinery/computer/npc_console/manager/console = new(locate(T.x + 3, T.y + 2, T.z))
+	console.stat = 0
+	var/mob/living/carbon/human/qm = npc_test_console_user(locate(T.x + 3, T.y + 1, T.z), list(access_qm))
+
+	var/datum/npc_borg_job/hauler/J = npc_test_hauler(locate(T.x + 1, T.y, T.z), locate(T.x + 1, T.y, T.z), HAULER_STATE_STANDBY)
+	J.cargo_chute = chute
+
+	TEST_ASSERT_EQUAL(console.perform_action(qm, "hauler_queue_delivery", list("target_ref" = ref(C), "location" = NPC_HAULER_LOC_MEDICAL, "method" = NPC_HAULER_METHOD_DISPOSALS)), TRUE, "custom delivery queued for windoor+conveyor chute")
+	var/datum/npc_cargo_delivery/O = D.cargo_deliveries[1]
+
+	var/datum/npc_actor/act = J.brain.actor
+	act.in_tick = TRUE
+	for(var/i = 1 to 120)
+		J.next_cargo_scan = 0
+		J.body.attack_delayer.next_allowed = 0
+		if(inlet.operating)
+			sleep(2)
+			continue
+		if(belt.operating != 0 && (locate(/obj/item/delivery) in intake_t))
+			belt.process()
+			sleep(2)
+		if(act.walking)
+			act.step_path(NPC_STEPS_PER_TICK)
+		else
+			J.work()
+		if(O.status == NPC_CARGO_DELIV_DONE || O.status == NPC_CARGO_DELIV_FAILED)
+			break
+	act.in_tick = FALSE
+	TEST_ASSERT_EQUAL(inlet.density, FALSE, "hauler opened delivery inlet windoor")
+	TEST_ASSERT_EQUAL(decoy_sw.position, 0, "hauler ignored nearer mismatched conveyor switch")
+	TEST_ASSERT_EQUAL(real_sw.position, 1, "hauler turned on id_tag-matched conveyor switch")
+	TEST_ASSERT_EQUAL(O.status, NPC_CARGO_DELIV_DONE, "custom delivery completed via windoor+conveyor chute (state=[J.state] detail=[O.status_detail] body=[J.body.x],[J.body.y] err=[act.last_error])")
+
+	// Second pre-tagged parcel while the intake conveyor is already running.
+	var/obj/structure/closet/crate/C2 = new(locate(T.x + 2, T.y, T.z))
+	var/obj/item/delivery/large/P2 = new(C2.loc, C2)
+	C2.forceMove(P2)
+	P2.sortTag = uppertext(DISP_RESEARCH)
+	var/auto_before = J.disposal_deliveries
+	J.set_state(HAULER_STATE_STANDBY)
+	act.in_tick = TRUE
+	for(var/i = 1 to 120)
+		J.next_cargo_scan = 0
+		J.body.attack_delayer.next_allowed = 0
+		if(belt.operating != 0 && (locate(/obj/item/delivery) in intake_t))
+			belt.process()
+			sleep(2)
+		if(act.walking)
+			act.step_path(NPC_STEPS_PER_TICK)
+		else
+			J.work()
+		if(J.disposal_deliveries > auto_before)
+			break
+	act.in_tick = FALSE
+	TEST_ASSERT(J.disposal_deliveries > auto_before, "hauler auto-chuted second parcel while conveyor already running")
+	TEST_ASSERT(isturf(J.body.loc) && J.body.z == T.z && get_turf(J.body) != chute_t, "hauler did not walk into the chute")
+
+	tagger_locations = old_tags
+	D.cargo_deliveries = old_deliv
+	D.hauler_unload_shuttle = old_unload
+	qdel(O)
+	if(P2 && !P2.gcDestroyed)
+		qdel(P2)
+	if(C && !C.gcDestroyed)
+		qdel(C)
+	if(C2 && !C2.gcDestroyed)
+		qdel(C2)
+	qdel(belt)
+	qdel(decoy_sw)
+	qdel(real_sw)
+	qdel(inlet)
+	qdel(wn)
+	qdel(we)
+	qdel(ww)
+	qdel(chute)
+	qdel(trunk)
+	qdel(qm)
+	qdel(console)
+	qdel(J.body)
+	npc_test_restore(rec, bay)
+	npc_test_clear(T, 6)

@@ -702,3 +702,25 @@ var/global/list/npc_tgui_machine_types = list(/obj/machinery/chem_dispenser, /ob
 		if(!gcDestroyed)
 			busy = FALSE
 	return TRUE
+
+/datum/npc_actor/proc/api_set_dest_tagger(var/obj/item/device/destTagger/T, var/tag_name)
+	clear_walk_error()
+	if(!api_can_act() || !istype(T) || !istext(tag_name) || !length(tag_name))
+		return FALSE
+	if(!body.activated(T) && !hold_module(T))
+		return FALSE
+	if(!length(T.destinations))
+		T.initialize()
+	var/target_upper = uppertext(tag_name)
+	var/found_idx = 0
+	for(var/i = 1 to length(T.destinations))
+		if(uppertext(T.destinations[i]) == target_upper)
+			found_idx = i
+			break
+	if(!found_idx)
+		return api_refuse("unknown tagger destination: [tag_name]")
+	var/mob/old_usr = usr
+	usr = body
+	T.Topic(null, list("nextTag" = "[found_idx]"))
+	usr = old_usr
+	return (T.currTag == found_idx) ? TRUE : FALSE

@@ -45,9 +45,28 @@ type HaulerRule = {
   material_label: string;
   location_id: string;
   location_label: string;
+  method: string;
   limit: number;
   unlimited: Flag;
   delivered: number;
+};
+
+type CargoTarget = {
+  ref: string;
+  name: string;
+  wrapped: Flag;
+  tag: string | null;
+};
+
+type CargoDelivery = {
+  id: number;
+  target_name: string;
+  destination_label: string;
+  method: string;
+  status: string;
+  status_detail: string | null;
+  ordered_by: string | null;
+  assigned_unit: string | null;
 };
 
 type NpcUnit = {
@@ -92,7 +111,33 @@ type Data = {
   hauler_rules: HaulerRule[];
   hauler_limit_max: number;
   hauler_max_rules: number;
+  hauler_unload_shuttle: Flag;
+  cargo_shuttle_docked: Flag;
+  cargo_targets: CargoTarget[];
+  cargo_deliveries: CargoDelivery[];
   units: NpcUnit[];
+};
+
+const METHOD_LABELS: Record<string, string> = {
+  auto: 'Auto',
+  mule: 'MULEbot',
+  disposals: 'Disposals',
+};
+
+const METHOD_OPTIONS = ['Auto', 'MULEbot', 'Disposals'];
+
+const methodLabelToId = (label: string): string => {
+  if (label === 'MULEbot') return 'mule';
+  if (label === 'Disposals') return 'disposals';
+  return 'auto';
+};
+
+const DELIVERY_STATUS_COLOR: Record<string, string> = {
+  queued: 'label',
+  in_progress: 'average',
+  done: 'good',
+  failed: 'bad',
+  canceled: 'label',
 };
 
 const STATUS_DISPLAY: Record<string, { label: string; color: string }> = {
@@ -358,13 +403,21 @@ export const NpcUnitConsole = () => {
     hauler_rules = [],
     hauler_limit_max = 500,
     hauler_max_rules = 20,
+    hauler_unload_shuttle = 0,
+    cargo_shuttle_docked = 0,
+    cargo_targets = [],
+    cargo_deliveries = [],
     units = [],
   } = data;
   const canControl = Boolean(can_control);
   const [newMatId, setNewMatId] = useState('*');
   const [newLocId, setNewLocId] = useState('@science');
+  const [newMethod, setNewMethod] = useState('auto');
   const [newLimit, setNewLimit] = useState(20);
   const [newUnlimited, setNewUnlimited] = useState(false);
+  const [cargoRef, setCargoRef] = useState('');
+  const [cargoLocId, setCargoLocId] = useState('@medical');
+  const [cargoMethod, setCargoMethod] = useState('disposals');
 
   const matOptions = hauler_materials.map((m) => m.label);
   const locOptions = hauler_locations.map((l) => l.label);
@@ -372,6 +425,13 @@ export const NpcUnitConsole = () => {
     hauler_materials.find((m) => m.id === newMatId) || hauler_materials[0];
   const selectedLoc =
     hauler_locations.find((l) => l.id === newLocId) || hauler_locations[0];
+  const selectedCargoTarget =
+    cargo_targets.find((c) => c.ref === cargoRef) || cargo_targets[0];
+  const selectedCargoLoc =
+    hauler_locations.find((l) => l.id === cargoLocId) || hauler_locations[0];
+  const cargoTargetLabel = (c: CargoTarget) =>
+    c.wrapped ? `${c.name}${c.tag ? ` [${c.tag}]` : ' [untagged]'}` : c.name;
+  const cargoTargetOptions = cargo_targets.map(cargoTargetLabel);
 
   return (
     <Window width={620} height={540}>
@@ -440,6 +500,18 @@ export const NpcUnitConsole = () => {
             title="Hauler Delivery Rules"
             buttons={
               <>
+                <Button.Checkbox
+                  checked={Boolean(hauler_unload_shuttle)}
+                  disabled={!canControl}
+                  tooltip="Automatically pull arriving supply crates off the docked Cargo shuttle into Cargo bay."
+                  onClick={() =>
+                    act('hauler_toggle_unload_shuttle', {
+                      enabled: !hauler_unload_shuttle,
+                    })
+                  }
+                >
+                  Unload Shuttle{cargo_shuttle_docked ? ' (Docked)' : ''}
+                </Button.Checkbox>
                 <Button
                   icon="undo"
                   disabled={!canControl}
@@ -516,6 +588,18 @@ export const NpcUnitConsole = () => {
                             act('hauler_set_rule_limit', {
                               rule_id: rule.id,
                               limit: value,
+                            })
+                          }
+                        />{' '}
+                        <Dropdown
+                          width="88px"
+                          options={METHOD_OPTIONS}
+                          selected={METHOD_LABELS[rule.method] || 'Auto'}
+                          disabled={!canControl}
+                          onSelected={(label) =>
+                            act('hauler_set_rule_method', {
+                              rule_id: rule.id,
+                              method: methodLabelToId(label),
                             })
                           }
                         />{' '}
@@ -601,6 +685,14 @@ export const NpcUnitConsole = () => {
                     </Button.Checkbox>
                   </Flex.Item>
                   <Flex.Item>
+                    <Dropdown
+                      width="95px"
+                      options={METHOD_OPTIONS}
+                      selected={METHOD_LABELS[newMethod] || 'Auto'}
+                      onSelected={(label) => setNewMethod(methodLabelToId(label))}
+                    />
+                  </Flex.Item>
+                  <Flex.Item>
                     <Button
                       icon="plus"
                       color="good"
@@ -613,12 +705,151 @@ export const NpcUnitConsole = () => {
                         act('hauler_add_rule', {
                           material: selectedMat.id,
                           location: selectedLoc.id,
+                          method: newMethod,
                           limit: newLimit,
                           unlimited: newUnlimited,
                         })
                       }
                     >
                       Add Rule
+                    </Button>
+                  </Flex.Item>
+                </Flex>
+              </>
+            ) : null}
+          </Collapsible>
+        ) : null}
+
+        {hauler_locations.length > 0 ? (
+          <Collapsible
+            title="Cargo Custom Deliveries"
+            buttons={
+              <Button
+                icon="trash"
+                disabled={!canControl || cargo_deliveries.length === 0}
+                onClick={() => act('hauler_clear_finished_deliveries')}
+              >
+                Clear Done
+              </Button>
+            }
+          >
+            <Box color="label" mb={0.5} fontSize={0.9}>
+              Queue a crate in Cargo for MULE or Disposals mail, or wrap and tag
+              it in Cargo for auto-chute.
+            </Box>
+            {cargo_deliveries.length === 0 ? (
+              <Box color="label" mb={1}>
+                No custom deliveries queued.
+              </Box>
+            ) : (
+              <Stack vertical g={0.5} mb={1}>
+                {cargo_deliveries.map((order) => (
+                  <Stack.Item key={order.id}>
+                    <Flex align="center" justify="space-between">
+                      <Flex.Item grow>
+                        <Box bold inline>
+                          {order.target_name}
+                        </Box>{' '}
+                        -&gt; {order.destination_label}{' '}
+                        <Box color="label" inline>
+                          [{METHOD_LABELS[order.method] || order.method}]
+                        </Box>{' '}
+                        <Box
+                          color={DELIVERY_STATUS_COLOR[order.status] || 'label'}
+                          inline
+                        >
+                          {order.status}
+                          {order.status_detail
+                            ? ` (${order.status_detail})`
+                            : ''}
+                        </Box>
+                      </Flex.Item>
+                      <Flex.Item>
+                        {order.status === 'queued' ||
+                        order.status === 'in_progress' ? (
+                          <Button
+                            icon="times"
+                            color="bad"
+                            disabled={!canControl}
+                            onClick={() =>
+                              act('hauler_cancel_delivery', {
+                                delivery_id: order.id,
+                              })
+                            }
+                          >
+                            Cancel
+                          </Button>
+                        ) : null}
+                      </Flex.Item>
+                    </Flex>
+                  </Stack.Item>
+                ))}
+              </Stack>
+            )}
+            {canControl ? (
+              <>
+                <Divider />
+                <Flex align="center" wrap g={0.5}>
+                  <Flex.Item>
+                    <Dropdown
+                      width="170px"
+                      options={cargoTargetOptions}
+                      selected={
+                        selectedCargoTarget
+                          ? cargoTargetLabel(selectedCargoTarget)
+                          : 'No cargo items'
+                      }
+                      disabled={cargo_targets.length === 0}
+                      onSelected={(label) => {
+                        const match = cargo_targets.find(
+                          (c) => cargoTargetLabel(c) === label,
+                        );
+                        if (match) {
+                          setCargoRef(match.ref);
+                        }
+                      }}
+                    />
+                  </Flex.Item>
+                  <Flex.Item>-&gt;</Flex.Item>
+                  <Flex.Item>
+                    <Dropdown
+                      width="150px"
+                      options={locOptions}
+                      selected={selectedCargoLoc ? selectedCargoLoc.label : ''}
+                      onSelected={(label) => {
+                        const match = hauler_locations.find(
+                          (l) => l.label === label,
+                        );
+                        if (match) {
+                          setCargoLocId(match.id);
+                        }
+                      }}
+                    />
+                  </Flex.Item>
+                  <Flex.Item>
+                    <Dropdown
+                      width="95px"
+                      options={METHOD_OPTIONS}
+                      selected={METHOD_LABELS[cargoMethod] || 'Auto'}
+                      onSelected={(label) =>
+                        setCargoMethod(methodLabelToId(label))
+                      }
+                    />
+                  </Flex.Item>
+                  <Flex.Item>
+                    <Button
+                      icon="truck"
+                      color="good"
+                      disabled={!selectedCargoTarget || !selectedCargoLoc}
+                      onClick={() =>
+                        act('hauler_queue_delivery', {
+                          target_ref: selectedCargoTarget.ref,
+                          location: selectedCargoLoc.id,
+                          method: cargoMethod,
+                        })
+                      }
+                    >
+                      Queue
                     </Button>
                   </Flex.Item>
                 </Flex>

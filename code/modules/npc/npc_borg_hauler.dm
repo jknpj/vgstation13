@@ -55,10 +55,26 @@
 
 	var/deliveries = 0
 	var/mule_deliveries = 0
+	var/disposal_deliveries = 0
+	var/shuttle_unloads = 0
+
+	var/obj/machinery/disposal/deliveryChute/cargo_chute = null
+	var/datum/npc_cargo_delivery/active_delivery = null
+	var/atom/movable/cargo_target = null
+	var/cargo_task_mode = null
+	var/cargo_target_tag = null
+	var/cargo_target_dest = null
+	var/turf/cargo_drop_turf = null
+	var/next_cargo_scan = 0
+	var/datum/npc_hauler_rule/pending_disposal_rule = null
+	var/pending_disposal_sheets = 0
 
 /datum/npc_borg_job/hauler/Destroy()
 	npc_release_box(crate, brain)
 	npc_release_box(target_mule, brain)
+	release_cargo_task()
+	cargo_chute = null
+	pending_disposal_rule = null
 	station_port = null
 	outpost_port = null
 	outpost_turf = null
@@ -92,8 +108,31 @@
 	pack_stalls = 0
 	if(new_state == HAULER_STATE_COLLECT)
 		last_collected_at = world.time
-	if(new_state != HAULER_STATE_DELIVER && new_state != HAULER_STATE_MULE_VERIFY)
+	if(new_state != HAULER_STATE_DELIVER && new_state != HAULER_STATE_MULE_VERIFY && new_state != HAULER_STATE_CARGO_TASK)
 		release_target_mule()
+
+/datum/npc_borg_job/hauler/proc/release_cargo_task(var/new_status = null, var/detail = null)
+	if(body && !body.gcDestroyed && cargo_target && body.pulling == cargo_target)
+		brain.actor.api_release()
+	if(cargo_target)
+		npc_release_box(cargo_target, brain)
+	if(active_delivery)
+		if(new_status)
+			active_delivery.status = new_status
+			active_delivery.status_detail = detail
+			if(new_status in list(NPC_CARGO_DELIV_DONE, NPC_CARGO_DELIV_FAILED, NPC_CARGO_DELIV_CANCELED))
+				active_delivery.finished_at = world.time
+		else if(active_delivery.status == NPC_CARGO_DELIV_ACTIVE)
+			active_delivery.status = NPC_CARGO_DELIV_QUEUED
+		active_delivery.assigned_unit = null
+	active_delivery = null
+	cargo_target = null
+	cargo_task_mode = null
+	cargo_target_tag = null
+	cargo_target_dest = null
+	cargo_drop_turf = null
+	pack_stalls = 0
+	release_target_mule()
 
 /datum/npc_borg_job/hauler/proc/release_target_mule()
 	if(target_mule)
@@ -131,6 +170,8 @@
 			st_deliver()
 		if(HAULER_STATE_MULE_VERIFY)
 			st_mule_verify()
+		if(HAULER_STATE_CARGO_TASK)
+			st_cargo_task()
 		if(HAULER_STATE_STANDBY)
 			st_standby()
 
@@ -174,6 +215,7 @@
 		station_dock_turf = npc_turf_near_port(station_port)
 		delivery_turf = npc_find_station_delivery_turf(station_z, station_dock_turf) || station_dock_turf
 		medical_delivery_turf = npc_med_find_home_turf(station_z)
+		cargo_chute = npc_find_cargo_delivery_chute(delivery_turf || station_dock_turf, station_z, brain)
 	return station_port && outpost_port && outpost_turf && stacker && !stacker.gcDestroyed && output_turf && station_dock_turf && delivery_turf
 
 /datum/npc_borg_job/hauler/deploy_check(var/turf/T)
@@ -376,6 +418,8 @@
 		return
 	if(body.z == outpost_z && !crew_on_shuttle())
 		set_state(HAULER_STATE_COLLECT)
+	else if(body.z == station_z && !crew_on_shuttle() && pick_cargo_station_task())
+		return
 	else
 		set_state(HAULER_STATE_TO_OUTPOST)
 
@@ -384,6 +428,8 @@
 	var/obj/structure/closet/crate/cargo = (crate && !crate.opened && crate.z == body.z) ? crate : null
 	if(crate && crate.opened)
 		set_state(HAULER_STATE_PACK)
+		return
+	if(body.z == station_z && !crew_on_shuttle() && total_carried_sheets() == 0 && pick_cargo_station_task())
 		return
 	if(!ride(TRUE, cargo))
 		return
@@ -629,10 +675,603 @@
 	validate_crate()
 
 	if(crate && !crate.opened && crate_sheet_count() > 0)
+		var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
+		var/crate_group = carried_material_group() || NPC_HAULER_MAT_OTHER
+		var/datum/npc_hauler_rule/active_rule = (D ? (D.hauler_next_finite_rule(crate_group) || match_unlimited_rule(crate_group)) : null)
+		var/rule_method = active_rule ? active_rule.method : NPC_HAULER_METHOD_AUTO
+		if(rule_method == NPC_HAULER_METHOD_DISPOSALS && active_rule)
+			var/disp_tag = npc_hauler_disposal_tag(active_rule.location)
+			if(disp_tag)
+				var/list/wrap_out = list()
+				var/moved_now = crate_sheet_count()
+				if(!pending_disposal_rule)
+					pending_disposal_rule = active_rule
+					pending_disposal_sheets = moved_now
+				var/dres = deliver_via_disposals(crate, disp_tag, wrap_out)
+				if(wrap_out["parcel"])
+					npc_release_box(crate, brain)
+					cargo_target = wrap_out["parcel"]
+					npc_claim_box(cargo_target, brain)
+					crate = null
+					cargo_task_mode = "material_disposal"
+					cargo_target_tag = disp_tag
+					set_state(HAULER_STATE_CARGO_TASK)
+					return
+				if(dres == NPC_HAULER_DISP_WORKING)
+					return
+				if(dres == NPC_HAULER_DISP_DONE)
+					complete_disposal_delivery(pending_disposal_rule, pending_disposal_sheets, disp_tag)
+					return
+				pending_disposal_rule = null
+				pending_disposal_sheets = 0
 		if(try_mulebot_delivery())
 			return
+		if(rule_method == NPC_HAULER_METHOD_AUTO && active_rule)
+			var/auto_tag = npc_hauler_disposal_tag(active_rule.location)
+			if(auto_tag && can_disposals_deliver(crate))
+				var/list/auto_out = list()
+				if(!pending_disposal_rule)
+					pending_disposal_rule = active_rule
+					pending_disposal_sheets = crate_sheet_count()
+				var/ares = deliver_via_disposals(crate, auto_tag, auto_out)
+				if(auto_out["parcel"])
+					npc_release_box(crate, brain)
+					cargo_target = auto_out["parcel"]
+					npc_claim_box(cargo_target, brain)
+					crate = null
+					cargo_task_mode = "material_disposal"
+					cargo_target_tag = auto_tag
+					set_state(HAULER_STATE_CARGO_TASK)
+					return
+				if(ares == NPC_HAULER_DISP_WORKING)
+					return
+				if(ares == NPC_HAULER_DISP_DONE)
+					complete_disposal_delivery(pending_disposal_rule, pending_disposal_sheets, auto_tag)
+					return
+				pending_disposal_rule = null
+				pending_disposal_sheets = 0
 
 	deliver_direct()
+
+/datum/npc_borg_job/hauler/proc/match_unlimited_rule(var/mat_group, var/only_location = null)
+	var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
+	if(!D)
+		return null
+	for(var/datum/npc_hauler_rule/R in D.hauler_rules)
+		var/matches = (mat_group == NPC_HAULER_MAT_OTHER) ? isnull(R.material_type) : (R.material_type == mat_group)
+		if(matches && R.limit == NPC_HAULER_LIMIT_UNLIMITED && (!only_location || R.location == only_location))
+			return R
+	return null
+
+/datum/npc_borg_job/hauler/proc/can_disposals_deliver(var/atom/movable/item)
+	if(!cargo_chute || cargo_chute.gcDestroyed || (cargo_chute.stat & (BROKEN|NOPOWER|FORCEDISABLE)))
+		cargo_chute = npc_find_cargo_delivery_chute(delivery_turf || get_turf(body), station_z, brain)
+	if(!cargo_chute || !item || item.gcDestroyed)
+		return FALSE
+	if(istype(item, /obj/item/delivery))
+		return brain.actor.module_item(/obj/item/device/destTagger) ? TRUE : FALSE
+	var/obj/item/stack/package_wrap/wrap = brain.actor.module_item(/obj/item/stack/package_wrap)
+	var/need = istype(item, /obj/item) ? NPC_CARGO_WRAP_ITEM_COST : NPC_CARGO_WRAP_CRATE_COST
+	return (wrap && wrap.amount >= need && brain.actor.module_item(/obj/item/device/destTagger)) ? TRUE : FALSE
+
+/datum/npc_borg_job/hauler/proc/deliver_via_disposals(var/atom/movable/item, var/tag_name, var/list/out_parcel = null)
+	if(!item || item.gcDestroyed || !istext(tag_name) || !length(tag_name))
+		return NPC_HAULER_DISP_FAILED
+	if(!cargo_chute || cargo_chute.gcDestroyed || (cargo_chute.stat & (BROKEN|NOPOWER|FORCEDISABLE)))
+		cargo_chute = npc_find_cargo_delivery_chute(delivery_turf || get_turf(body), station_z, brain)
+	if(!cargo_chute)
+		return NPC_HAULER_DISP_FAILED
+	if(item.loc == cargo_chute || istype(item.loc, /obj/structure/disposalholder))
+		return NPC_HAULER_DISP_DONE
+	var/obj/item/delivery/parcel = istype(item, /obj/item/delivery) ? item : null
+	if(!parcel)
+		var/obj/item/stack/package_wrap/wrap = brain.actor.module_item(/obj/item/stack/package_wrap)
+		var/req = istype(item, /obj/item) ? NPC_CARGO_WRAP_ITEM_COST : NPC_CARGO_WRAP_CRATE_COST
+		if(!wrap || wrap.amount < req)
+			return NPC_HAULER_DISP_FAILED
+		if(istype(item, /obj/structure/closet))
+			var/obj/structure/closet/C = item
+			if(C.opened)
+				if(!npc_in_reach(body, C))
+					if(!brain.actor.api_walk_beside(C, NPC_ROUTE_HAUL) && walk_has_no_route())
+						return NPC_HAULER_DISP_FAILED
+					return NPC_HAULER_DISP_WORKING
+				if(body.pulling == C)
+					brain.actor.api_release()
+				brain.actor.api_click_empty(C)
+				return NPC_HAULER_DISP_WORKING
+		if(!npc_in_reach(body, item))
+			if(!brain.actor.api_walk_beside(item, NPC_ROUTE_HAUL) && walk_has_no_route())
+				return NPC_HAULER_DISP_FAILED
+			return NPC_HAULER_DISP_WORKING
+		if(body.pulling == item)
+			brain.actor.api_release()
+		if(body.attack_delayer.blocked())
+			return NPC_HAULER_DISP_WORKING
+		if(brain.actor.hold_module(wrap))
+			brain.actor.api_use_with(wrap, item)
+		if(istype(item.loc, /obj/item/delivery))
+			if(islist(out_parcel))
+				out_parcel["parcel"] = item.loc
+			return NPC_HAULER_DISP_WORKING
+		return NPC_HAULER_DISP_FAILED
+	var/want_upper = uppertext(tag_name)
+	if(!istext(parcel.sortTag) || uppertext(parcel.sortTag) != want_upper)
+		var/obj/item/device/destTagger/tagger = brain.actor.module_item(/obj/item/device/destTagger)
+		if(!tagger)
+			return NPC_HAULER_DISP_FAILED
+		var/curr_ok = (tagger.currTag >= 1 && tagger.currTag <= length(tagger.destinations) && uppertext(tagger.destinations[tagger.currTag]) == want_upper)
+		if(!curr_ok && !brain.actor.api_set_dest_tagger(tagger, tag_name))
+			return NPC_HAULER_DISP_FAILED
+		if(!npc_in_reach(body, parcel))
+			if(!brain.actor.api_walk_beside(parcel, NPC_ROUTE_HAUL) && walk_has_no_route())
+				return NPC_HAULER_DISP_FAILED
+			return NPC_HAULER_DISP_WORKING
+		if(body.pulling == parcel)
+			brain.actor.api_release()
+		if(body.attack_delayer.blocked())
+			return NPC_HAULER_DISP_WORKING
+		if(brain.actor.hold_module(tagger))
+			brain.actor.api_use_with(tagger, parcel)
+		if(!istext(parcel.sortTag) || uppertext(parcel.sortTag) != want_upper)
+			return NPC_HAULER_DISP_FAILED
+		return NPC_HAULER_DISP_WORKING
+	var/turf/intake = get_step(cargo_chute, cargo_chute.dir)
+	var/turf/chute_t = get_turf(cargo_chute)
+	if(!intake || !chute_t)
+		return NPC_HAULER_DISP_FAILED
+	if(!isturf(parcel.loc) || get_turf(parcel) == chute_t)
+		pack_stalls = 0
+		return NPC_HAULER_DISP_DONE
+	var/obj/machinery/door/chute_door = null
+	for(var/obj/machinery/door/CD in chute_t)
+		if(CD.density && (!(CD.flow_flags & ON_BORDER) || CD.dir == cargo_chute.dir))
+			chute_door = CD
+			break
+	var/obj/machinery/conveyor/intake_cv = locate(/obj/machinery/conveyor) in intake
+	var/intake_cv_active = (intake_cv && !(intake_cv.stat & (BROKEN|NOPOWER|FORCEDISABLE)) && intake_cv.operating != 0)
+	if(chute_door)
+		if(chute_door.operating)
+			return NPC_HAULER_DISP_WORKING
+		if(body.Adjacent(chute_door))
+			if(body.pulling == parcel)
+				brain.actor.api_release()
+			brain.actor.api_click_empty(chute_door)
+			if(++pack_stalls >= NPC_HAULER_PACK_STALL_LIMIT)
+				if(brain.memory)
+					brain.memory.note_unreachable(cargo_chute)
+				cargo_chute = null
+				return NPC_HAULER_DISP_FAILED
+			return NPC_HAULER_DISP_WORKING
+		var/turf/door_spot = null
+		for(var/turf/cand in orange(1, chute_t))
+			if(!npc_turf_walkable(cand) || !cand.Adjacent(chute_door) || body.area_is_forbidden(cand))
+				continue
+			var/obj/machinery/conveyor/cand_cv = locate(/obj/machinery/conveyor) in cand
+			if(cand_cv && cand_cv.operating != 0)
+				continue
+			if(!door_spot || cand != intake)
+				door_spot = cand
+				if(cand != intake)
+					break
+		if(door_spot)
+			if(body.pulling == parcel)
+				brain.actor.api_release()
+			if(!brain.actor.api_walk_to(door_spot, TRUE, TRUE, NPC_ROUTE_HAUL) && walk_has_no_route())
+				if(brain.memory)
+					brain.memory.note_unreachable(cargo_chute)
+				cargo_chute = null
+				return NPC_HAULER_DISP_FAILED
+			return NPC_HAULER_DISP_WORKING
+		if(brain.memory)
+			brain.memory.note_unreachable(cargo_chute)
+		cargo_chute = null
+		return NPC_HAULER_DISP_FAILED
+	if(get_turf(parcel) == intake)
+		if(body.pulling == parcel)
+			brain.actor.api_release()
+		if(intake_cv && !(intake_cv.stat & (BROKEN|NOPOWER|FORCEDISABLE)))
+			var/want_dir = get_dir(intake, chute_t)
+			if(intake_cv.operating != 0 && intake_cv.movedir == want_dir)
+				if(++pack_stalls >= NPC_HAULER_PACK_STALL_LIMIT)
+					if(brain.memory)
+						brain.memory.note_unreachable(cargo_chute)
+					cargo_chute = null
+					return NPC_HAULER_DISP_FAILED
+				return NPC_HAULER_DISP_WORKING
+			for(var/obj/machinery/conveyor_switch/SW in orange(NPC_CARGO_SWITCH_RADIUS, intake_cv))
+				if(SW.gcDestroyed || (SW.stat & (BROKEN|NOPOWER|FORCEDISABLE)) || SW.id_tag != intake_cv.id_tag)
+					continue
+				if(body.Adjacent(SW))
+					brain.actor.api_flip_switch(SW)
+					if(++pack_stalls >= NPC_HAULER_PACK_STALL_LIMIT)
+						if(brain.memory)
+							brain.memory.note_unreachable(cargo_chute)
+						cargo_chute = null
+						return NPC_HAULER_DISP_FAILED
+					return NPC_HAULER_DISP_WORKING
+				if(!brain.actor.api_walk_beside(SW, NPC_ROUTE_HAUL) && walk_has_no_route())
+					break
+				return NPC_HAULER_DISP_WORKING
+		if(!body.Adjacent(parcel) || !body.Adjacent(chute_t))
+			var/turf/stand = null
+			for(var/dir in alldirs)
+				var/turf/cand = get_step(chute_t, dir)
+				if(!cand || cand == intake || !npc_turf_walkable(cand) || !cand.Adjacent(parcel) || !cand.Adjacent(chute_t) || body.area_is_forbidden(cand))
+					continue
+				var/obj/machinery/conveyor/scv = locate(/obj/machinery/conveyor) in cand
+				if(scv && scv.operating != 0)
+					continue
+				stand = cand
+				break
+			if(!stand)
+				if(brain.memory)
+					brain.memory.note_unreachable(cargo_chute)
+				cargo_chute = null
+				return NPC_HAULER_DISP_FAILED
+			if(get_turf(body) != stand)
+				if(!brain.actor.api_walk_to(stand, TRUE, TRUE, NPC_ROUTE_HAUL) && walk_has_no_route())
+					if(brain.memory)
+						brain.memory.note_unreachable(cargo_chute)
+					cargo_chute = null
+					return NPC_HAULER_DISP_FAILED
+			return NPC_HAULER_DISP_WORKING
+		brain.actor.api_drag(parcel, chute_t)
+		if(!isturf(parcel.loc) || get_turf(parcel) == chute_t)
+			pack_stalls = 0
+			return NPC_HAULER_DISP_DONE
+		if(++pack_stalls >= NPC_HAULER_PACK_STALL_LIMIT)
+			if(brain.memory)
+				brain.memory.note_unreachable(cargo_chute)
+			cargo_chute = null
+			return NPC_HAULER_DISP_FAILED
+		return NPC_HAULER_DISP_WORKING
+	pack_stalls = 0
+	if(body.Adjacent(intake) && body.Adjacent(parcel) && (get_dir(parcel, intake) in cardinal))
+		if(body.pulling != parcel && !brain.actor.api_pull(parcel))
+			return NPC_HAULER_DISP_FAILED
+		if(brain.actor.api_drag(parcel, intake))
+			return (!isturf(parcel.loc) || get_turf(parcel) == chute_t) ? NPC_HAULER_DISP_DONE : NPC_HAULER_DISP_WORKING
+	if(body.pulling != parcel)
+		if(!npc_in_reach(body, parcel))
+			if(!brain.actor.api_walk_beside(parcel, NPC_ROUTE_HAUL) && walk_has_no_route())
+				return NPC_HAULER_DISP_FAILED
+			return NPC_HAULER_DISP_WORKING
+		if(!brain.actor.api_pull(parcel))
+			if(++pull_failures >= NPC_PULL_FAIL_LIMIT)
+				return NPC_HAULER_DISP_FAILED
+			return NPC_HAULER_DISP_WORKING
+		pull_failures = 0
+	if(intake_cv_active)
+		var/turf/body_t = get_turf(body)
+		var/obj/machinery/conveyor/body_cv = body_t ? (locate(/obj/machinery/conveyor) in body_t) : null
+		var/on_safe_cardinal = (body_t && (get_dir(body_t, intake) in cardinal) && body_t != chute_t && !(body_cv && body_cv.operating != 0))
+		if(!on_safe_cardinal)
+			var/turf/side_t = null
+			for(var/cd in cardinal)
+				var/turf/cand = get_step(intake, cd)
+				if(!cand || cand == chute_t || !npc_turf_walkable(cand) || body.area_is_forbidden(cand))
+					continue
+				var/obj/machinery/conveyor/ccv = locate(/obj/machinery/conveyor) in cand
+				if(ccv && ccv.operating != 0)
+					continue
+				if(!side_t || get_dist(body, cand) < get_dist(body, side_t))
+					side_t = cand
+			if(!side_t)
+				if(brain.memory)
+					brain.memory.note_unreachable(cargo_chute)
+				cargo_chute = null
+				return NPC_HAULER_DISP_FAILED
+			if(!brain.actor.api_walk_to(side_t, TRUE, TRUE, NPC_ROUTE_HAUL) && walk_has_no_route())
+				if(brain.memory)
+					brain.memory.note_unreachable(cargo_chute)
+				cargo_chute = null
+				return NPC_HAULER_DISP_FAILED
+			return NPC_HAULER_DISP_WORKING
+		var/turf/fallback_s = null
+		for(var/turf/step_s in orange(1, intake))
+			if(step_s == chute_t || step_s == intake || step_s == get_turf(parcel) || !npc_turf_free(step_s) || body.area_is_forbidden(step_s))
+				continue
+			var/obj/machinery/conveyor/fcv = locate(/obj/machinery/conveyor) in step_s
+			if(fcv && fcv.operating != 0)
+				continue
+			if(get_dist(step_s, parcel) > 1)
+				if(brain.actor.api_step(step_s))
+					return NPC_HAULER_DISP_WORKING
+			else if(!fallback_s)
+				fallback_s = step_s
+		if(fallback_s)
+			brain.actor.api_step(fallback_s)
+		return NPC_HAULER_DISP_WORKING
+	if(get_turf(body) != intake)
+		if(!brain.actor.api_walk_to(intake, TRUE, TRUE, NPC_ROUTE_HAUL) && walk_has_no_route())
+			if(brain.memory)
+				brain.memory.note_unreachable(cargo_chute)
+			cargo_chute = null
+			return NPC_HAULER_DISP_FAILED
+		return NPC_HAULER_DISP_WORKING
+	for(var/turf/step_t in orange(1, intake))
+		if(step_t == chute_t || get_dist(step_t, parcel) <= 1 || !npc_turf_free(step_t) || body.area_is_forbidden(step_t))
+			continue
+		var/obj/machinery/conveyor/tcv = locate(/obj/machinery/conveyor) in step_t
+		if(tcv && tcv.operating != 0)
+			continue
+		if(brain.actor.api_step(step_t))
+			return NPC_HAULER_DISP_WORKING
+	for(var/turf/step_f in orange(1, intake))
+		if(step_f == chute_t || step_f == get_turf(parcel) || !npc_turf_free(step_f) || body.area_is_forbidden(step_f))
+			continue
+		var/obj/machinery/conveyor/fcv2 = locate(/obj/machinery/conveyor) in step_f
+		if(fcv2 && fcv2.operating != 0)
+			continue
+		if(brain.actor.api_step(step_f))
+			return NPC_HAULER_DISP_WORKING
+	return NPC_HAULER_DISP_WORKING
+
+/datum/npc_borg_job/hauler/proc/complete_disposal_delivery(var/datum/npc_hauler_rule/rule, var/moved_sheets, var/tag_name)
+	var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
+	if(rule && D)
+		D.record_hauler_rule_delivery(rule.id, moved_sheets)
+	deliveries++
+	disposal_deliveries++
+	batch_group_index++
+	log_game("[NPC_TRACE_PREFIX] delivery: unit=[body.name] mode=disposals tag=[tag_name] sheets=[moved_sheets]")
+	pending_disposal_rule = null
+	pending_disposal_sheets = 0
+	release_cargo_task()
+	if(crate)
+		npc_release_box(crate, brain)
+	crate = null
+	pull_failures = 0
+	if(snatcher_sheet_count() > 0)
+		set_state(HAULER_STATE_DELIVER)
+		return
+	if(pick_cargo_station_task())
+		return
+	var/obj/structure/closet/crate/spare = npc_find_crate_near(delivery_turf || get_turf(body), station_z, NPC_HAULER_CRATE_RADIUS, brain, FALSE, TRUE)
+	if(spare)
+		crate = spare
+		npc_claim_box(crate, brain)
+	set_state(HAULER_STATE_TO_OUTPOST)
+
+/datum/npc_borg_job/hauler/proc/pick_cargo_station_task()
+	if(!body || body.z != station_z || crew_on_shuttle() || total_carried_sheets() > 0)
+		return FALSE
+	if(world.time < next_cargo_scan)
+		return FALSE
+	var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
+	if(D)
+		for(var/datum/npc_cargo_delivery/O in D.cargo_deliveries)
+			if(!O || O.status != NPC_CARGO_DELIV_QUEUED)
+				continue
+			var/area/target_area = (O.target && !O.target.gcDestroyed && isturf(O.target.loc)) ? get_area(O.target) : null
+			var/in_bay = target_area && !npc_med_is_forbidden_area(target_area) && (istype(target_area, /area/supply/storage) || istype(target_area, /area/supply/sorting))
+			if(!O.target || O.target.gcDestroyed || !isturf(O.target.loc) || O.target.z != station_z || !in_bay)
+				O.status = NPC_CARGO_DELIV_FAILED
+				O.status_detail = "target left Cargo bay"
+				O.finished_at = world.time
+				continue
+			if(npc_box_taken(O.target, brain))
+				continue
+			O.status = NPC_CARGO_DELIV_ACTIVE
+			O.assigned_unit = body
+			active_delivery = O
+			cargo_target = O.target
+			cargo_task_mode = "custom"
+			cargo_target_dest = O.destination
+			cargo_target_tag = npc_hauler_disposal_tag(O.destination)
+			npc_claim_box(cargo_target, brain)
+			set_state(HAULER_STATE_CARGO_TASK)
+			return TRUE
+	if(!cargo_chute || cargo_chute.gcDestroyed || (cargo_chute.stat & (BROKEN|NOPOWER|FORCEDISABLE)))
+		cargo_chute = npc_find_cargo_delivery_chute(delivery_turf || get_turf(body), station_z, brain)
+	if(cargo_chute)
+		var/list/parcels = npc_cargo_deliverable_targets(station_z, brain, TRUE)
+		if(length(parcels))
+			var/obj/item/delivery/P = parcels[1]
+			cargo_target = P
+			cargo_task_mode = "auto_parcel"
+			cargo_target_tag = P.sortTag
+			npc_claim_box(P, brain)
+			set_state(HAULER_STATE_CARGO_TASK)
+			return TRUE
+	if(D && D.hauler_unload_shuttle)
+		var/atom/movable/SC = npc_find_shuttle_unload_crate(station_z, brain)
+		if(SC)
+			var/turf/drop_t = npc_find_cargo_unload_turf(station_z, get_turf(SC))
+			if(drop_t)
+				cargo_target = SC
+				cargo_drop_turf = drop_t
+				cargo_task_mode = "shuttle"
+				npc_claim_box(SC, brain)
+				set_state(HAULER_STATE_CARGO_TASK)
+				return TRUE
+	next_cargo_scan = world.time + NPC_CARGO_TASK_SCAN_INTERVAL
+	return FALSE
+
+/datum/npc_borg_job/hauler/proc/st_cargo_task()
+	if(!cargo_target || cargo_target.gcDestroyed)
+		if(cargo_task_mode == "material_disposal")
+			complete_disposal_delivery(pending_disposal_rule, pending_disposal_sheets, cargo_target_tag)
+			return
+		release_cargo_task(NPC_CARGO_DELIV_FAILED, "target lost")
+		if(!pick_cargo_station_task())
+			set_state(HAULER_STATE_TO_OUTPOST)
+		return
+	if(active_delivery && active_delivery.status == NPC_CARGO_DELIV_CANCELED)
+		release_cargo_task(NPC_CARGO_DELIV_CANCELED, active_delivery.status_detail)
+		if(!pick_cargo_station_task())
+			set_state(HAULER_STATE_TO_OUTPOST)
+		return
+	switch(cargo_task_mode)
+		if("material_disposal")
+			var/mres = deliver_via_disposals(cargo_target, cargo_target_tag)
+			if(mres == NPC_HAULER_DISP_DONE)
+				complete_disposal_delivery(pending_disposal_rule, pending_disposal_sheets, cargo_target_tag)
+			else if(mres == NPC_HAULER_DISP_FAILED)
+				pending_disposal_rule = null
+				pending_disposal_sheets = 0
+				if(brain.memory)
+					brain.memory.note_unreachable(cargo_target)
+				release_cargo_task()
+				set_state(HAULER_STATE_TO_OUTPOST)
+		if("auto_parcel")
+			var/ares = deliver_via_disposals(cargo_target, cargo_target_tag)
+			if(ares == NPC_HAULER_DISP_DONE)
+				disposal_deliveries++
+				log_game("[NPC_TRACE_PREFIX] delivery: unit=[body.name] mode=auto_parcel tag=[cargo_target_tag]")
+				release_cargo_task()
+				if(!pick_cargo_station_task())
+					set_state(HAULER_STATE_TO_OUTPOST)
+			else if(ares == NPC_HAULER_DISP_FAILED)
+				if(brain.memory)
+					brain.memory.note_unreachable(cargo_target)
+				release_cargo_task()
+				if(!pick_cargo_station_task())
+					set_state(HAULER_STATE_TO_OUTPOST)
+		if("shuttle")
+			if(!SSsupply_shuttle || !SSsupply_shuttle.at_station || SSsupply_shuttle.moving)
+				release_cargo_task()
+				if(istype(get_area(body), /area/shuttle/supply) && delivery_turf)
+					brain.actor.api_walk_to(delivery_turf, TRUE, TRUE, NPC_ROUTE_WALK)
+					return
+				set_state(HAULER_STATE_TO_OUTPOST)
+				return
+			if(istype(get_area(cargo_target), /area/supply/storage))
+				shuttle_unloads++
+				log_game("[NPC_TRACE_PREFIX] shuttle_unload: unit=[body.name] target=[cargo_target.name]")
+				release_cargo_task()
+				if(!pick_cargo_station_task())
+					set_state(HAULER_STATE_TO_OUTPOST)
+				return
+			if(!cargo_drop_turf || cargo_drop_turf.gcDestroyed)
+				cargo_drop_turf = npc_find_cargo_unload_turf(station_z, get_turf(cargo_target))
+			if(!cargo_drop_turf)
+				release_cargo_task()
+				set_state(HAULER_STATE_TO_OUTPOST)
+				return
+			if(body.pulling != cargo_target)
+				if(!npc_in_reach(body, cargo_target))
+					if(!brain.actor.api_walk_beside(cargo_target, NPC_ROUTE_HAUL) && walk_has_no_route())
+						if(brain.memory)
+							brain.memory.note_unreachable(cargo_target)
+						release_cargo_task()
+						set_state(HAULER_STATE_TO_OUTPOST)
+					return
+				if(!brain.actor.api_pull(cargo_target))
+					if(++pull_failures >= NPC_PULL_FAIL_LIMIT)
+						if(brain.memory)
+							brain.memory.note_unreachable(cargo_target)
+						release_cargo_task()
+						set_state(HAULER_STATE_TO_OUTPOST)
+					return
+				pull_failures = 0
+			if(!brain.actor.api_walk_to(cargo_drop_turf, TRUE, TRUE, NPC_ROUTE_HAUL) && walk_has_no_route())
+				var/turf/alt = npc_find_cargo_unload_turf(station_z, get_turf(body))
+				if(alt && alt != cargo_drop_turf)
+					cargo_drop_turf = alt
+					return
+				if(brain.memory)
+					brain.memory.note_unreachable(cargo_target)
+				release_cargo_task()
+				set_state(HAULER_STATE_TO_OUTPOST)
+		if("custom")
+			var/method = active_delivery ? active_delivery.method : NPC_HAULER_METHOD_AUTO
+			var/want_disp = (method == NPC_HAULER_METHOD_DISPOSALS)
+			if(!want_disp && method == NPC_HAULER_METHOD_AUTO && !npc_find_available_mulebot(delivery_turf || get_turf(body), station_z, brain) && cargo_target_tag)
+				want_disp = TRUE
+			if(want_disp || istype(cargo_target, /obj/item/delivery))
+				if(!cargo_target_tag)
+					release_cargo_task(NPC_CARGO_DELIV_FAILED, "no disposals tag for [active_delivery.destination_label]")
+					if(!pick_cargo_station_task())
+						set_state(HAULER_STATE_TO_OUTPOST)
+					return
+				var/list/cust_out = list()
+				var/cres = deliver_via_disposals(cargo_target, cargo_target_tag, cust_out)
+				if(cust_out["parcel"])
+					npc_release_box(cargo_target, brain)
+					cargo_target = cust_out["parcel"]
+					npc_claim_box(cargo_target, brain)
+					if(active_delivery)
+						active_delivery.target = cargo_target
+					return
+				if(cres == NPC_HAULER_DISP_DONE)
+					disposal_deliveries++
+					release_cargo_task(NPC_CARGO_DELIV_DONE, "sent via disposals ([cargo_target_tag])")
+					if(!pick_cargo_station_task())
+						set_state(HAULER_STATE_TO_OUTPOST)
+				else if(cres == NPC_HAULER_DISP_FAILED)
+					release_cargo_task(NPC_CARGO_DELIV_FAILED, "could not send via disposals")
+					if(!pick_cargo_station_task())
+						set_state(HAULER_STATE_TO_OUTPOST)
+				return
+			var/obj/machinery/bot/mulebot/M = target_mule
+			if(!M || M.gcDestroyed || M.z != station_z || M.open || !M.has_power() || (M.is_locking(/datum/locking_category/mulebot) && M.return_load() != cargo_target))
+				release_target_mule()
+				M = npc_find_available_mulebot(delivery_turf || get_turf(body), station_z, brain)
+				if(!M)
+					if(method == NPC_HAULER_METHOD_AUTO && cargo_target_tag && can_disposals_deliver(cargo_target))
+						active_delivery.method = NPC_HAULER_METHOD_DISPOSALS
+						return
+					release_cargo_task(NPC_CARGO_DELIV_FAILED, "no MULEbot available")
+					if(!pick_cargo_station_task())
+						set_state(HAULER_STATE_TO_OUTPOST)
+					return
+				var/datum/npc_hauler_rule/tmp_rule = new()
+				tmp_rule.location = cargo_target_dest
+				var/obj/machinery/navbeacon/dest_B = npc_pick_mulebot_beacon(M, 1, brain.memory, NPC_HAULER_MAT_OTHER, tmp_rule)
+				qdel(tmp_rule)
+				if(!dest_B)
+					if(method == NPC_HAULER_METHOD_AUTO && cargo_target_tag && can_disposals_deliver(cargo_target))
+						active_delivery.method = NPC_HAULER_METHOD_DISPOSALS
+						return
+					release_cargo_task(NPC_CARGO_DELIV_FAILED, "no MULEbot beacon for [active_delivery.destination_label]")
+					if(!pick_cargo_station_task())
+						set_state(HAULER_STATE_TO_OUTPOST)
+					return
+				npc_claim_box(M, brain)
+				target_mule = M
+				target_mule_beacon = dest_B
+				target_mule_dest = dest_B.location
+			if(body.pulling != cargo_target)
+				if(!npc_in_reach(body, cargo_target))
+					if(!brain.actor.api_walk_beside(cargo_target, NPC_ROUTE_HAUL) && walk_has_no_route())
+						release_cargo_task(NPC_CARGO_DELIV_FAILED, "cannot reach target")
+					return
+				if(!brain.actor.api_pull(cargo_target))
+					if(++pull_failures >= NPC_PULL_FAIL_LIMIT)
+						release_cargo_task(NPC_CARGO_DELIV_FAILED, "cannot pull target")
+					return
+				pull_failures = 0
+			if(get_dist(body, target_mule) > 1)
+				if(!brain.actor.api_walk_beside(target_mule, NPC_ROUTE_HAUL) && walk_has_no_route())
+					release_cargo_task(NPC_CARGO_DELIV_FAILED, "cannot reach MULEbot")
+				return
+			if(!target_mule.on && brain.actor.api_dispatch_mulebot(target_mule, NPC_MULE_ACT_POWER) != NPC_ACT_DONE)
+				release_cargo_task(NPC_CARGO_DELIV_FAILED, "could not power on MULEbot")
+				return
+			if(get_dist(target_mule, cargo_target) > 1)
+				var/turf/swap = find_shared_adjacent_turf(target_mule, cargo_target)
+				if(swap && brain.actor.api_drag(cargo_target, swap))
+					return
+				var/turf/step_aside = find_mule_step_turf(target_mule)
+				if(step_aside && brain.actor.api_step(step_aside))
+					return
+				release_cargo_task(NPC_CARGO_DELIV_FAILED, "could not align target with MULEbot")
+				return
+			if(!brain.actor.api_load_mulebot(target_mule, cargo_target))
+				release_cargo_task(NPC_CARGO_DELIV_FAILED, "could not load target onto MULEbot")
+				return
+			if(brain.actor.api_dispatch_mulebot(target_mule, NPC_MULE_ACT_DISPATCH, target_mule_dest) != NPC_ACT_DONE)
+				if(target_mule.return_load() == cargo_target)
+					brain.actor.api_dispatch_mulebot(target_mule, NPC_MULE_ACT_UNLOAD)
+				release_cargo_task(NPC_CARGO_DELIV_FAILED, "MULEbot rejected destination [target_mule_dest]")
+				return
+			mule_deliveries++
+			var/sent_dest = target_mule_dest
+			release_cargo_task(NPC_CARGO_DELIV_DONE, "dispatched via MULEbot ([sent_dest])")
+			if(!pick_cargo_station_task())
+				set_state(HAULER_STATE_TO_OUTPOST)
 
 /datum/npc_borg_job/hauler/proc/try_mulebot_delivery()
 	if(target_mule && (target_mule.gcDestroyed || target_mule.z != station_z || target_mule.open || !target_mule.has_power() || (target_mule.is_locking(/datum/locking_category/mulebot) && target_mule.return_load() != crate)))
@@ -762,6 +1401,8 @@
 	if(snatcher_sheet_count() > 0)
 		set_state(HAULER_STATE_DELIVER)
 		return
+	if(pick_cargo_station_task())
+		return
 	var/obj/structure/closet/crate/spare = npc_find_crate_near(delivery_turf || get_turf(body), station_z, NPC_HAULER_CRATE_RADIUS, brain, FALSE, TRUE)
 	if(spare)
 		crate = spare
@@ -774,12 +1415,8 @@
 	var/datum/npc_hauler_rule/med_rule = (load_group && D) ? D.hauler_next_finite_rule(load_group) : null
 	if(med_rule && med_rule.location != NPC_HAULER_LOC_MEDICAL)
 		med_rule = null
-	if(!med_rule && load_group && D)
-		for(var/datum/npc_hauler_rule/R in D.hauler_rules)
-			var/matches = (load_group == NPC_HAULER_MAT_OTHER) ? isnull(R.material_type) : (R.material_type == load_group)
-			if(matches && R.limit == NPC_HAULER_LIMIT_UNLIMITED && R.location == NPC_HAULER_LOC_MEDICAL)
-				med_rule = R
-				break
+	if(!med_rule && load_group)
+		med_rule = match_unlimited_rule(load_group, NPC_HAULER_LOC_MEDICAL)
 	var/use_medical = (med_rule && medical_delivery_turf && !medical_delivery_turf.gcDestroyed && !brain.memory.is_blacklisted(medical_delivery_turf))
 	var/turf/target_spot = use_medical ? medical_delivery_turf : (delivery_turf || station_dock_turf)
 	if(!target_spot)
@@ -924,6 +1561,8 @@
 	set_state(HAULER_STATE_TO_OUTPOST)
 
 /datum/npc_borg_job/hauler/proc/st_standby()
+	if(body && body.z == station_z && !crew_on_shuttle() && total_carried_sheets() == 0 && pick_cargo_station_task())
+		return
 	if(world.time >= next_resolve_time)
 		set_state(HAULER_STATE_RESOLVE)
 

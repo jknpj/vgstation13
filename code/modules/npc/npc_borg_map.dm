@@ -906,6 +906,188 @@
 			options[key] = capitalize(recipe_name)
 	return options
 
+/proc/npc_hauler_disposal_tags()
+	if(!length(tagger_locations))
+		setup_tagger_locations()
+	var/list/tags = list()
+	var/disp_upper = uppertext(DISP_DISPOSALS)
+	for(var/t in tagger_locations)
+		if(!istext(t) || !length(t))
+			continue
+		var/tu = uppertext(t)
+		if(tu == disp_upper || findtext(tu, "virology"))
+			continue
+		if(!(t in tags))
+			tags.Add(t)
+	return sortList(tags)
+
+/proc/npc_hauler_disposal_tag(var/location_id)
+	if(!istext(location_id) || !length(location_id))
+		return null
+	var/wanted = location_id
+	switch(location_id)
+		if(NPC_HAULER_LOC_MEDICAL)
+			wanted = DISP_MEDBAY
+		if(NPC_HAULER_LOC_SCIENCE)
+			wanted = DISP_RESEARCH
+		if(NPC_HAULER_LOC_MECHANICS)
+			wanted = DISP_MECHANICS
+		if(NPC_HAULER_LOC_ENGINEERING)
+			wanted = DISP_ENGINEERING
+		if(NPC_HAULER_LOC_CARGO)
+			wanted = DISP_CARGO_BAY
+	var/wanted_upper = uppertext(wanted)
+	for(var/t in npc_hauler_disposal_tags())
+		if(uppertext(t) == wanted_upper)
+			return t
+	return null
+
+/proc/npc_find_cargo_delivery_chute(var/turf/near, var/z, var/datum/npc_borg_brain/B = null)
+	if(!z)
+		return null
+	var/obj/machinery/disposal/deliveryChute/best = null
+	var/best_dist = INFINITY
+	for(var/obj/machinery/disposal/deliveryChute/DC in all_machines)
+		if(DC.gcDestroyed || !isturf(DC.loc) || DC.z != z)
+			continue
+		if(DC.stat & (BROKEN|NOPOWER|FORCEDISABLE))
+			continue
+		if(B && B.memory && B.memory.is_blacklisted(DC))
+			continue
+		var/area/AR = get_area(DC)
+		if(!istype(AR, /area/supply))
+			continue
+		var/turf/intake = get_step(DC, DC.dir)
+		if(!intake || intake.density)
+			continue
+		if(!npc_nearest_standable(intake, near))
+			continue
+		var/d = near ? get_dist(near, DC) : 0
+		if(!best || d < best_dist)
+			best = DC
+			best_dist = d
+	return best
+
+/proc/npc_cargo_deliverable_targets(var/z, var/datum/npc_borg_brain/B = null, var/tagged_only = FALSE)
+	var/list/found = list()
+	var/disp_upper = uppertext(DISP_DISPOSALS)
+	var/cargo_upper = uppertext(DISP_CARGO_BAY)
+	for(var/area/supply/A in areas)
+		if(!istype(A, /area/supply/storage) && !istype(A, /area/supply/sorting))
+			continue
+		if(npc_med_is_forbidden_area(A))
+			continue
+		for(var/obj/item/delivery/P in A)
+			if(P.gcDestroyed || !isturf(P.loc) || (z && P.z != z) || P.anchored)
+				continue
+			if((P.pulledby && (!B || P.pulledby != B.body)) || npc_box_taken(P, B))
+				continue
+			if(B && B.memory && B.memory.is_blacklisted(P))
+				continue
+			if(tagged_only)
+				if(!istext(P.sortTag) || !length(P.sortTag))
+					continue
+				var/tu = uppertext(P.sortTag)
+				if(tu == disp_upper || tu == cargo_upper)
+					continue
+			found.Add(P)
+		if(tagged_only)
+			continue
+		for(var/obj/structure/closet/C in A)
+			if(C.gcDestroyed || !isturf(C.loc) || (z && C.z != z) || C.anchored || C.opened || C.welded)
+				continue
+			if((C.pulledby && (!B || C.pulledby != B.body)) || npc_box_taken(C, B))
+				continue
+			if(B && B.memory && B.memory.is_blacklisted(C))
+				continue
+			found.Add(C)
+		for(var/atom/movable/PK in A)
+			if(!istype(PK, /obj/structure/vendomatpack) && !istype(PK, /obj/structure/stackopacks))
+				continue
+			if(PK.gcDestroyed || !isturf(PK.loc) || (z && PK.z != z) || PK.anchored)
+				continue
+			if((PK.pulledby && (!B || PK.pulledby != B.body)) || npc_box_taken(PK, B))
+				continue
+			if(B && B.memory && B.memory.is_blacklisted(PK))
+				continue
+			found.Add(PK)
+	return found
+
+/proc/npc_find_shuttle_unload_crate(var/z, var/datum/npc_borg_brain/B = null)
+	if(!SSsupply_shuttle || !SSsupply_shuttle.at_station || SSsupply_shuttle.moving || !cargo_shuttle || !cargo_shuttle.linked_area)
+		return null
+	var/list/exports = list()
+	for(var/datum/cargo_forwarding/CF in SSsupply_shuttle.cargo_forwards)
+		if(CF && CF.associated_crate)
+			exports[CF.associated_crate] = TRUE
+	var/atom/movable/best = null
+	var/best_dist = INFINITY
+	for(var/turf/ST in cargo_shuttle.shuttle_contents())
+		for(var/atom/movable/M in ST)
+			if(M.gcDestroyed || !isturf(M.loc) || (z && M.z != z) || M.anchored)
+				continue
+			if(exports[M])
+				continue
+			if((M.pulledby && (!B || M.pulledby != B.body)) || npc_box_taken(M, B))
+				continue
+			if(B && B.memory && B.memory.is_blacklisted(M))
+				continue
+			var/eligible = FALSE
+			if(istype(M, /obj/structure/closet))
+				var/obj/structure/closet/C = M
+				if(!C.opened && !C.welded)
+					eligible = TRUE
+			else if(istype(M, /obj/structure/vendomatpack) || istype(M, /obj/structure/stackopacks))
+				eligible = TRUE
+			if(!eligible)
+				continue
+			var/has_unstamped = FALSE
+			for(var/obj/item/weapon/paper/manifest/slip in M.contents)
+				if(!length(slip.stamped))
+					has_unstamped = TRUE
+					break
+			if(!has_unstamped)
+				continue
+			var/d = (B && B.body) ? get_dist(B.body, M) : 0
+			if(!best || d < best_dist)
+				best = M
+				best_dist = d
+	return best
+
+/proc/npc_find_cargo_unload_turf(var/z, var/turf/near = null)
+	var/turf/best = null
+	var/best_dist = INFINITY
+	var/turf/edge = null
+	var/edge_dist = INFINITY
+	var/turf/fallback = null
+	var/fallback_dist = INFINITY
+	for(var/area/supply/storage/A in areas)
+		for(var/turf/T in A.contents)
+			if((z && T.z != z) || !npc_turf_free(T) || npc_turf_has_door(T) || npc_turf_moves_objects(T))
+				continue
+			var/d = near ? get_dist(near, T) : 0
+			var/has_crate = (locate(/obj/structure/closet) in T) || (locate(/obj/item/delivery/large) in T)
+			if(has_crate)
+				if(!fallback || d < fallback_dist)
+					fallback = T
+					fallback_dist = d
+				continue
+			var/touches_shuttle = FALSE
+			for(var/dir in cardinal)
+				var/turf/N = get_step(T, dir)
+				if(N && istype(get_area(N), /area/shuttle/supply))
+					touches_shuttle = TRUE
+					break
+			if(!touches_shuttle && npc_open_ground(T))
+				if(!best || d < best_dist)
+					best = T
+					best_dist = d
+			else if(!touches_shuttle)
+				if(!edge || d < edge_dist)
+					edge = T
+					edge_dist = d
+	return best || edge || fallback
+
 /proc/npc_hauler_location_options(var/z)
 	var/list/options = list(
 		NPC_HAULER_LOC_MEDICAL = "Medical (Auto)",
@@ -915,6 +1097,7 @@
 		NPC_HAULER_LOC_CARGO = "Cargo (Auto)",
 	)
 	var/list/names = list()
+	var/list/seen_upper = list()
 	for(var/obj/machinery/navbeacon/N in navbeacons)
 		if(N.gcDestroyed || !isturf(N.loc) || (z && N.z != z))
 			continue
@@ -922,8 +1105,15 @@
 			continue
 		if(npc_med_is_forbidden_area(get_area(N)))
 			continue
-		if(!(N.location in names))
+		var/lu = uppertext(N.location)
+		if(!(lu in seen_upper))
+			seen_upper[lu] = TRUE
 			names.Add(N.location)
+	for(var/tag in npc_hauler_disposal_tags())
+		var/tu = uppertext(tag)
+		if(!(tu in seen_upper))
+			seen_upper[tu] = TRUE
+			names.Add(tag)
 	names = sortList(names)
 	for(var/loc_name in names)
 		options[loc_name] = loc_name
