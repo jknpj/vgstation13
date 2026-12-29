@@ -23,10 +23,10 @@
 	S.optable = OT
 	return OT
 
-/proc/npc_test_surg_queue(var/obj/machinery/computer/npc_console/surgery/C, var/mob/user, var/mob/living/carbon/human/H, var/op_id, var/zone = null)
+/proc/npc_test_surg_queue(var/obj/machinery/computer/npc_console/surgery/C, var/mob/user, var/mob/living/carbon/human/H, var/op_id, var/zone = null, var/auto_sedate = FALSE)
 	var/datum/tgui/ui = new(user, C, "NpcSurgeryConsole", C.name)
 	ui.status = UI_INTERACTIVE
-	var/result = C.perform_action(user, "queue_order", list("patient_ref" = ref(H), "op_id" = op_id, "zone" = zone))
+	var/result = C.perform_action(user, "queue_order", list("patient_ref" = ref(H), "op_id" = op_id, "zone" = zone, "auto_sedate" = auto_sedate))
 	qdel(ui)
 	return result
 
@@ -652,6 +652,132 @@
 	qdel(doc)
 	qdel(C)
 	qdel(OT)
+	qdel(S.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+
+/datum/unit_test/npc_surg_auto_sedate_via_sleeper/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.surgery_orders = list()
+
+	var/datum/npc_borg_job/surgeon/S = npc_test_surgeon(T)
+	var/obj/item/robot_rack/bed/rack = S.brain.actor.module_item(/obj/item/robot_rack/bed)
+	var/obj/machinery/optable/OT = npc_test_surg_table(T, S)
+	var/obj/machinery/sleeper/SL = new(locate(T.x - 2, T.y + 2, T.z))
+	SL.stat = 0
+	var/obj/machinery/computer/npc_console/surgery/C = new(locate(T.x - 1, T.y, T.z))
+	C.stat = 0
+	var/mob/living/carbon/human/doc = npc_test_console_user(locate(T.x - 1, T.y + 1, T.z), list(access_surgery))
+	var/mob/living/carbon/human/H = new(locate(T.x + 2, T.y + 2, T.z))
+	H.sleeping = 0
+	H.lying = TRUE
+	H.resting = TRUE
+	var/datum/organ/external/arm = H.get_organ(LIMB_LEFT_ARM)
+	arm.fracture()
+
+	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, doc, H, NPC_SURG_OP_TRAUMA, LIMB_LEFT_ARM, FALSE), TRUE, "awake order without auto_sedate queued")
+	var/datum/npc_surgery_order/order1 = SSnpc_units.dispatcher.surgery_orders[1]
+	S.work()
+	TEST_ASSERT_EQUAL(order1.status, NPC_SURG_ORDER_WAITING, "order without auto_sedate waits for anaesthesia")
+	TEST_ASSERT_EQUAL(SL.occupant, null, "sleeper is not used without auto_sedate")
+	TEST_ASSERT_EQUAL(C.perform_action(doc, "cancel_order", list("order_id" = order1.id)), TRUE, "first order canceled")
+
+	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, doc, H, NPC_SURG_OP_TRAUMA, LIMB_LEFT_ARM, TRUE), TRUE, "awake order with auto_sedate queued")
+	var/datum/npc_surgery_order/order2 = SSnpc_units.dispatcher.surgery_orders[2]
+	var/list/ui_orders = C.ui_data(doc)["orders"]
+	TEST_ASSERT_EQUAL(ui_orders[2]["auto_sedate"], TRUE, "ui_data exposes auto_sedate flag")
+
+	var/saw_borg_bed = FALSE
+	for(var/i = 1 to 60)
+		S.next_patient_scan = 0
+		S.retry_time = 0
+		S.body.attack_delayer.next_allowed = 0
+		S.work()
+		if(istype(S.deployed_bed, /obj/structure/bed/roller/borg) && istype(H.locked_to, /obj/structure/bed/roller/borg))
+			saw_borg_bed = TRUE
+		if(SL.occupant == H)
+			break
+	TEST_ASSERT_EQUAL(saw_borg_bed, TRUE, "surgeon transported patient to sleeper on its borg bed")
+	TEST_ASSERT_EQUAL(SL.occupant, H, "surgeon placed awake patient into sleeper")
+	SL.sedativeblock = FALSE
+	for(var/i = 1 to 15)
+		S.retry_time = 0
+		S.body.attack_delayer.next_allowed = 0
+		S.work()
+		if(H.reagents.get_reagent_amount(STOXIN2) >= NPC_SURG_SEDATE_DOSE)
+			break
+	TEST_ASSERT(H.reagents.get_reagent_amount(STOXIN2) >= NPC_SURG_SEDATE_DOSE, "sleeper injected STOXIN2")
+
+	for(var/i = 1 to 11)
+		H.reagents.metabolize(H)
+	TEST_ASSERT(H.sleeping >= NPC_SURG_SEDATE_READY_SLEEP, "STOXIN2 put patient to sleep")
+
+	npc_test_surg_run(S, order2, 100)
+	TEST_ASSERT_EQUAL(SL.occupant, null, "surgeon ejected sedated patient from sleeper")
+	TEST_ASSERT_EQUAL(order2.status, NPC_SURG_ORDER_DONE, "trauma repair completes after auto-sedation")
+	TEST_ASSERT_EQUAL((arm.status & ORGAN_BROKEN) ? TRUE : FALSE, FALSE, "fracture is repaired")
+	TEST_ASSERT_EQUAL(arm.open, 0, "incision is closed")
+	TEST_ASSERT_EQUAL(S.deployed_bed, null, "surgeon stowed its borg bed after delivering patient to optable")
+	TEST_ASSERT_EQUAL(length(rack.held), 1, "bed rack holds the hover bed again")
+
+	qdel(order2)
+	qdel(order1)
+	SSnpc_units.dispatcher.surgery_orders = list()
+	qdel(H)
+	qdel(doc)
+	qdel(C)
+	qdel(SL)
+	qdel(OT)
+	qdel(S.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+
+/datum/unit_test/npc_surg_recovers_folded_bed_for_surgery/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+	if(SSnpc_units && SSnpc_units.dispatcher)
+		SSnpc_units.dispatcher.surgery_orders = list()
+
+	var/datum/npc_borg_job/surgeon/S = npc_test_surgeon(T)
+	var/obj/item/robot_rack/bed/rack = S.brain.actor.module_item(/obj/item/robot_rack/bed)
+	qdel(rack.held[1])
+	rack.held.Cut()
+	var/obj/item/roller/surgery/folded = new(locate(T.x - 2, T.y, T.z))
+	var/mob/living/carbon/human/H = new(locate(T.x + 2, T.y, T.z))
+	H.sleeping = 10
+	H.lying = TRUE
+	H.resting = TRUE
+	var/datum/organ/external/arm = H.get_organ(LIMB_LEFT_ARM)
+	arm.fracture()
+
+	var/obj/machinery/computer/npc_console/surgery/C = new(locate(T.x - 1, T.y + 1, T.z))
+	C.stat = 0
+	var/mob/living/carbon/human/doc = npc_test_console_user(locate(T.x - 1, T.y + 2, T.z), list(access_surgery))
+	TEST_ASSERT_EQUAL(npc_test_surg_queue(C, doc, H, NPC_SURG_OP_TRAUMA, LIMB_LEFT_ARM), TRUE, "trauma order queued")
+	var/datum/npc_surgery_order/order = SSnpc_units.dispatcher.surgery_orders[1]
+
+	npc_test_surg_run(S, order, 100)
+	TEST_ASSERT(!folded || folded.gcDestroyed, "surgeon unfolded the loose roller bed")
+	TEST_ASSERT_EQUAL(order.status, NPC_SURG_ORDER_DONE, "surgery finished on the recovered bed")
+	TEST_ASSERT_EQUAL((arm.status & ORGAN_BROKEN) ? TRUE : FALSE, FALSE, "fracture is repaired")
+	TEST_ASSERT_EQUAL(arm.open, 0, "incision is closed")
+
+	SSnpc_units.dispatcher.surgery_orders = list()
+	qdel(H)
+	qdel(doc)
+	qdel(C)
 	qdel(S.body)
 	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, NPC_TEST_SURG_CLEAR)

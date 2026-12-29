@@ -137,6 +137,7 @@
 				"status_detail" = O.status_detail,
 				"ordered_by" = O.ordered_by,
 				"surgeon_name" = (O.assigned_brain && O.assigned_brain.body) ? O.assigned_brain.body.name : null,
+				"auto_sedate" = O.auto_sedate ? TRUE : FALSE,
 				"can_cancel" = terminal ? FALSE : TRUE,
 			)))
 
@@ -184,6 +185,7 @@
 			var/patient_ref = params ? params["patient_ref"] : null
 			var/op_id = params ? params["op_id"] : null
 			var/zone = params ? params["zone"] : null
+			var/auto_sedate = (params && params["auto_sedate"]) ? TRUE : FALSE
 			if(zone && !istext(zone))
 				zone = null
 			var/mob/living/carbon/human/H = istext(patient_ref) ? (locate(patient_ref) in living_mob_list) : null
@@ -218,6 +220,7 @@
 			order.patient_name = H.real_name
 			order.op_id = op_id
 			order.zone = resolved_zone
+			order.auto_sedate = auto_sedate
 			order.ordered_by = user.name
 			order.created_at = world.time
 			orders.Add(order)
@@ -234,7 +237,7 @@
 					break
 			var/list/op_info = npc_surg_operations()[op_id]
 			var/op_label = op_info ? op_info["name"] : op_id
-			set_notice(user, "Queued [op_label] for [H.real_name].", FALSE)
+			set_notice(user, "Queued [op_label] for [H.real_name][auto_sedate ? " (auto-sedate)" : ""].", FALSE)
 			log_game("[NPC_TRACE_PREFIX] [key_name(user)] queued surgery #[order.id] ([op_id]/[resolved_zone]) for [H.real_name].")
 			return TRUE
 		if("cancel_order")

@@ -88,10 +88,13 @@
 	if(I.preattack(target, body, TRUE))
 		usr = old_usr
 		return TRUE
+	if(target.gcDestroyed)
+		usr = old_usr
+		return TRUE
 	if(target.attackby(I, body, null))
 		usr = old_usr
 		return TRUE
-	if(I && target)
+	if(I && target && !target.gcDestroyed)
 		I.afterattack(target, body, TRUE, null)
 	usr = old_usr
 	return TRUE

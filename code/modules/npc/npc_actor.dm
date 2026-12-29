@@ -595,6 +595,11 @@
 				return FALSE
 		// Clear a blocking atom BEFORE stepping: a failed step can delay the next Move, so the bump would be swallowed.
 		var/atom/blocker = npc_blocking_atom(next_turf, body)
+		if(blocker && blocker == body.pulling)
+			var/turf/side = find_tow_sidestep(blocker, next_turf)
+			if(side && api_drag(blocker, side) && get_turf(blocker) != next_turf)
+				obstacle_wait = 0
+				blocker = npc_blocking_atom(next_turf, body)
 		if(blocker)
 			var/cleared = clear_obstacle(next_turf)
 			if(cleared == NPC_OBSTACLE_WAIT)

@@ -12,6 +12,7 @@
 	var/finished_at = 0
 	var/started_cut = FALSE
 	var/swapped_organ = FALSE
+	var/auto_sedate = FALSE
 	var/target_gender = null
 
 /datum/npc_surgery_order/Destroy()
@@ -481,8 +482,11 @@
 
 	var/turf/home_turf = null
 	var/atom/optable = null
+	var/obj/machinery/sleeper/sedate_sleeper = null
+	var/sedate_since = 0
 	var/obj/structure/bed/roller/deployed_bed = null
 	var/mob/last_bed_patient = null
+	var/list/bed_state = list("bed" = null, "patient" = null)
 	var/obj/item/fetch_item = null
 	var/obj/structure/closet/fetch_container = null
 	var/obj/structure/closet/opened_freezer = null
@@ -513,8 +517,13 @@
 		body.forbidden_areas = null
 	home_turf = null
 	optable = null
+	sedate_sleeper = null
+	sedate_since = 0
+	if(deployed_bed)
+		npc_release_box(deployed_bed, brain)
 	deployed_bed = null
 	last_bed_patient = null
+	bed_state = null
 	fetch_item = null
 	fetch_container = null
 	opened_freezer = null
@@ -582,6 +591,8 @@
 /datum/npc_borg_job/surgeon/proc/release_order(var/new_status = null, var/detail = null)
 	if(body && !body.gcDestroyed && patient && body.pulling == patient && brain && brain.actor)
 		brain.actor.api_release()
+	if(sedate_sleeper && !sedate_sleeper.gcDestroyed && patient && sedate_sleeper.occupant == patient && body && !body.gcDestroyed && body.Adjacent(sedate_sleeper) && brain && brain.actor)
+		brain.actor.api_ui(sedate_sleeper, list("eject" = NPC_HREF_ON))
 	if(new_status && new_status != NPC_SURG_ORDER_DONE && body && !body.gcDestroyed && brain && brain.actor && fetch_item)
 		var/obj/item/weapon/gripper/organ/OG = brain.actor.module_item(/obj/item/weapon/gripper/organ)
 		if(OG && OG.wrapped == fetch_item)
@@ -604,6 +615,8 @@
 			qdel(active_order)
 	active_order = null
 	patient = null
+	sedate_sleeper = null
+	sedate_since = 0
 	fetch_item = null
 	fetch_container = null
 	opened_freezer = null
@@ -648,6 +661,8 @@
 			st_idle()
 		if(SURG_STATE_FETCH)
 			st_fetch()
+		if(SURG_STATE_SEDATE)
+			st_sedate()
 		if(SURG_STATE_SETUP)
 			st_setup()
 		if(SURG_STATE_STEP)
@@ -683,7 +698,7 @@
 			if(npc_box_taken(H, brain))
 				continue
 			var/is_open = npc_surg_order_open(H, O.op_id, O.zone)
-			if(!is_open && !npc_med_patient_anesthetized(H))
+			if(!is_open && !npc_med_patient_anesthetized(H) && !O.auto_sedate)
 				O.status = NPC_SURG_ORDER_WAITING
 				O.status_detail = "waiting for anaesthesia"
 				continue
@@ -700,26 +715,17 @@
 		state = SURG_STATE_SETUP
 		return
 	if(deployed_bed)
-		if(deployed_bed.gcDestroyed || !isturf(deployed_bed.loc) || deployed_bed.z != body.z)
-			deployed_bed = null
-			last_bed_patient = null
-		else
-			var/list/occ = deployed_bed.get_locked(deployed_bed.mob_lock_type)
-			if(!length(occ) || (length(occ) == 1 && occ[1] == last_bed_patient))
-				var/obj/item/robot_rack/bed/rack = brain.actor.module_item(/obj/item/robot_rack/bed)
-				if(rack && length(rack.held) < rack.capacity)
-					if(!body.Adjacent(deployed_bed))
-						brain.actor.api_walk_beside(deployed_bed, NPC_ROUTE_WALK)
-						return
-					var/obj/structure/bed/roller/bed_ref = deployed_bed
-					if(brain.actor.hold_module(rack))
-						brain.actor.api_use_with(rack, bed_ref)
-					if(bed_ref.gcDestroyed || bed_ref.loc == rack)
-						if(optable == bed_ref)
-							optable = null
-						deployed_bed = null
-						last_bed_patient = null
-					return
+		var/obj/structure/bed/roller/bed_ref = deployed_bed
+		if(!npc_med_stow_roller_bed(brain, bed_ref, last_bed_patient))
+			return
+		if(optable == bed_ref)
+			optable = null
+		deployed_bed = null
+		last_bed_patient = null
+		bed_state["bed"] = null
+		bed_state["patient"] = null
+	if(npc_med_restock_roller_bed(brain, bed_state))
+		return
 	if(world.time < next_patient_scan)
 		return
 	next_patient_scan = world.time + NPC_MED_SCAN_INTERVAL
@@ -840,6 +846,100 @@
 	fetch_item = null
 	fetch_container = null
 
+/datum/npc_borg_job/surgeon/proc/st_sedate()
+	if(!active_order || !patient || patient.gcDestroyed || patient.stat == DEAD || npc_med_is_forbidden_atom(patient))
+		release_order(NPC_SURG_ORDER_FAILED, "patient unavailable")
+		state = SURG_STATE_IDLE
+		return
+	if(active_order.status == NPC_SURG_ORDER_CANCELED)
+		if(sedate_sleeper && !sedate_sleeper.gcDestroyed && sedate_sleeper.occupant == patient && !body.Adjacent(sedate_sleeper))
+			brain.actor.api_walk_beside(sedate_sleeper, NPC_ROUTE_WALK)
+			return
+		release_order(NPC_SURG_ORDER_CANCELED, active_order.status_detail)
+		state = SURG_STATE_IDLE
+		return
+	var/in_sleeper = (sedate_sleeper && !sedate_sleeper.gcDestroyed && sedate_sleeper.occupant == patient)
+	if(npc_med_patient_anesthetized(patient) && (!in_sleeper || patient.sleeping >= NPC_SURG_SEDATE_READY_SLEEP || patient.stat != CONSCIOUS || !patient.feels_pain()))
+		if(in_sleeper)
+			if(!npc_in_reach(body, sedate_sleeper))
+				brain.actor.api_walk_beside(sedate_sleeper, NPC_ROUTE_WALK)
+				return
+			brain.actor.api_ui(sedate_sleeper, list("eject" = NPC_HREF_ON))
+			return
+		sedate_sleeper = null
+		sedate_since = 0
+		state = SURG_STATE_SETUP
+		return
+	if(istype(patient.loc, /obj/machinery/sleeper))
+		var/obj/machinery/sleeper/cur_sl = patient.loc
+		if(!(cur_sl.stat & (NOPOWER|BROKEN|FORCEDISABLE)) && (STOXIN2 in cur_sl.available_options))
+			sedate_sleeper = cur_sl
+	if(!sedate_sleeper || sedate_sleeper.gcDestroyed || (sedate_sleeper.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || (sedate_sleeper.occupant && sedate_sleeper.occupant != patient) || !(STOXIN2 in sedate_sleeper.available_options))
+		sedate_sleeper = null
+		var/turf/anchor = get_turf(body)
+		var/best_dist = INFINITY
+		for(var/obj/machinery/sleeper/SL in npc_med_machines())
+			if(SL.gcDestroyed || !isturf(SL.loc) || SL.z != body.z || istype(SL, /obj/machinery/sleeper/mancrowave))
+				continue
+			if((SL.stat & (NOPOWER|BROKEN|FORCEDISABLE)) || (SL.occupant && SL.occupant != patient))
+				continue
+			if(!(STOXIN2 in SL.available_options) || npc_med_is_forbidden_atom(SL) || !npc_med_is_medbay_area(get_area(SL)))
+				continue
+			if(brain.memory && brain.memory.is_blacklisted(SL))
+				continue
+			var/turf/stand = npc_med_standable_for(SL, anchor)
+			if(!stand || npc_med_is_forbidden_area(get_area(stand)))
+				continue
+			if(brain.memory && brain.memory.is_blacklisted(stand))
+				continue
+			var/d = anchor ? get_dist(anchor, SL) : 0
+			if(!sedate_sleeper || d < best_dist)
+				sedate_sleeper = SL
+				best_dist = d
+	if(!sedate_sleeper)
+		release_order(NPC_SURG_ORDER_WAITING, "no sleeper available for sedation")
+		state = SURG_STATE_IDLE
+		return
+	if(sedate_sleeper.occupant != patient)
+		if(!npc_med_patient_can_be_moved(patient))
+			if(body.pulling == patient)
+				brain.actor.api_release()
+			release_order(NPC_SURG_ORDER_WAITING, "waiting for patient to lie down for sedation")
+			state = SURG_STATE_IDLE
+			return
+		bed_state["bed"] = deployed_bed
+		bed_state["patient"] = last_bed_patient
+		var/move_res = npc_med_move_patient_to(brain, patient, sedate_sleeper, bed_state)
+		deployed_bed = bed_state["bed"]
+		last_bed_patient = bed_state["patient"]
+		if(move_res == NPC_MED_MOVE_DELIVERED)
+			sedate_since = world.time
+		else if(move_res == NPC_MED_MOVE_FAILED)
+			release_order(NPC_SURG_ORDER_WAITING, "could not move patient to sleeper")
+			state = SURG_STATE_IDLE
+		return
+	if(deployed_bed)
+		if(!npc_med_stow_roller_bed(brain, deployed_bed))
+			return
+		deployed_bed = null
+		last_bed_patient = null
+		bed_state["bed"] = null
+		bed_state["patient"] = null
+	if(!sedate_since)
+		sedate_since = world.time
+	if(!npc_in_reach(body, sedate_sleeper))
+		brain.actor.api_walk_beside(sedate_sleeper, NPC_ROUTE_WALK)
+		return
+	if(world.time >= sedate_since + NPC_SURG_SEDATE_TIMEOUT)
+		brain.actor.api_ui(sedate_sleeper, list("eject" = NPC_HREF_ON))
+		release_order(NPC_SURG_ORDER_WAITING, "sedation timed out")
+		state = SURG_STATE_IDLE
+		return
+	if(sedate_sleeper.sedativeblock)
+		return
+	if(patient.reagents && patient.reagents.get_reagent_amount(STOXIN2) < NPC_SURG_SEDATE_MIN_AMOUNT)
+		brain.actor.api_ui(sedate_sleeper, list("chemical" = STOXIN2, "amount" = "[NPC_SURG_SEDATE_DOSE]"))
+
 /datum/npc_borg_job/surgeon/proc/st_setup()
 	if(!active_order || !patient || patient.gcDestroyed || patient.stat == DEAD || npc_med_is_forbidden_atom(patient))
 		release_order(NPC_SURG_ORDER_FAILED, "patient unavailable")
@@ -900,12 +1000,23 @@
 				return
 	if(!npc_med_patient_anesthetized(patient))
 		if(!is_open)
+			if(active_order.auto_sedate)
+				sedate_since = 0
+				state = SURG_STATE_SEDATE
+				return
 			warn_once("surg_awake_[ref(patient)]", "[patient.name] is conscious; waiting for anaesthesia before operating.")
 			release_order(NPC_SURG_ORDER_WAITING, "waiting for anaesthesia")
 			state = SURG_STATE_IDLE
 			return
 		warn_once("surg_woke_[ref(patient)]", "[patient.name] woke with an open incision; closing it without anaesthesia.")
 		closing_only = TRUE
+	if(deployed_bed && (deployed_bed.gcDestroyed || !isturf(deployed_bed.loc) || deployed_bed.z != body.z))
+		npc_release_box(deployed_bed, brain)
+		if(optable == deployed_bed)
+			optable = null
+		deployed_bed = null
+		bed_state["bed"] = null
+		bed_state["scan_at"] = 0
 	if(optable)
 		var/optable_invalid = (optable.gcDestroyed || !isturf(optable.loc) || optable.z != body.z)
 		if(!optable_invalid && istype(optable, /obj/machinery/optable))
@@ -928,6 +1039,8 @@
 				optable = deployed_bed
 	if(!optable || optable.gcDestroyed)
 		var/obj/item/robot_rack/bed/rack = brain.actor.module_item(/obj/item/robot_rack/bed)
+		if(rack && !length(rack.held) && npc_med_restock_roller_bed(brain, bed_state))
+			return
 		if(rack && length(rack.held) > 0)
 			if(!body.Adjacent(patient))
 				brain.actor.api_walk_beside(patient, NPC_ROUTE_WALK)
@@ -938,6 +1051,7 @@
 				if(brain.actor.hold_module(rack))
 					brain.actor.api_use_in_hand(rack)
 				if(candidate && isturf(candidate.loc))
+					npc_claim_box(candidate, brain)
 					deployed_bed = candidate
 					optable = candidate
 					last_bed_patient = patient
@@ -991,23 +1105,25 @@
 				if(brain.actor.api_step(step_t))
 					break
 			return
-		if(!body.Adjacent(patient))
-			if(body.pulling == patient)
-				brain.actor.api_release()
-			brain.actor.api_walk_beside(patient, NPC_ROUTE_WALK)
-			return
-		if(!body.Adjacent(optable))
-			if(body.pulling != patient && !brain.actor.api_pull(patient))
-				if(is_open)
-					hold_open_patient("could not pull patient to table")
-					return
-				release_order(NPC_SURG_ORDER_FAILED, "could not pull patient to table")
-				state = SURG_STATE_IDLE
+		bed_state["bed"] = deployed_bed
+		bed_state["patient"] = last_bed_patient
+		var/move_opt = npc_med_move_patient_to(brain, patient, optable, bed_state)
+		deployed_bed = bed_state["bed"]
+		last_bed_patient = bed_state["patient"]
+		if(move_opt == NPC_MED_MOVE_FAILED)
+			if(is_open)
+				hold_open_patient("could not move patient to table")
 				return
-			brain.actor.api_walk_beside(optable, NPC_ROUTE_WALK)
-			return
-		brain.actor.api_drag_into(optable, patient)
+			release_order(NPC_SURG_ORDER_FAILED, "could not move patient to table")
+			state = SURG_STATE_IDLE
 		return
+	if(!using_roller && !is_open && deployed_bed && deployed_bed != optable)
+		if(!npc_med_stow_roller_bed(brain, deployed_bed))
+			return
+		deployed_bed = null
+		last_bed_patient = null
+		bed_state["bed"] = null
+		bed_state["patient"] = null
 	if(!npc_in_reach(body, patient))
 		brain.actor.api_walk_beside(patient, NPC_ROUTE_WALK)
 		return

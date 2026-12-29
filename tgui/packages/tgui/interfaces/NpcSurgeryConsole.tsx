@@ -71,6 +71,7 @@ type OrderInfo = {
   status_detail: string | null;
   ordered_by: string | null;
   surgeon_name: string | null;
+  auto_sedate: Flag;
   can_cancel: Flag;
 };
 
@@ -124,6 +125,7 @@ export const NpcSurgeryConsole = () => {
   const [selectedPatient, setSelectedPatient] = useState<string>('');
   const [selectedOp, setSelectedOp] = useState<string>('trauma');
   const [selectedZone, setSelectedZone] = useState<string>('');
+  const [autoSedate, setAutoSedate] = useState<boolean>(false);
 
   const patient = patients.find((p) => p.ref === selectedPatient);
   const op = operations.find((o) => o.id === selectedOp);
@@ -287,20 +289,34 @@ export const NpcSurgeryConsole = () => {
                 )}
 
                 <Stack.Item>
-                  <Button
-                    icon="plus"
-                    color={op?.destructive ? 'bad' : 'good'}
-                    disabled={!canQueue}
-                    onClick={() =>
-                      act('queue_order', {
-                        patient_ref: selectedPatient,
-                        op_id: selectedOp,
-                        zone: needsZone ? selectedZone : null,
-                      })
-                    }
-                  >
-                    Queue Operation
-                  </Button>
+                  <Stack align="center" wrap>
+                    <Stack.Item>
+                      <Button
+                        icon="plus"
+                        color={op?.destructive ? 'bad' : 'good'}
+                        disabled={!canQueue}
+                        onClick={() =>
+                          act('queue_order', {
+                            patient_ref: selectedPatient,
+                            op_id: selectedOp,
+                            zone: needsZone ? selectedZone : null,
+                            auto_sedate: autoSedate,
+                          })
+                        }
+                      >
+                        Queue Operation
+                      </Button>
+                    </Stack.Item>
+                    <Stack.Item>
+                      <Button.Checkbox
+                        checked={autoSedate}
+                        disabled={!canControl}
+                        onClick={() => setAutoSedate(!autoSedate)}
+                      >
+                        Auto-sedate via Sleeper if awake
+                      </Button.Checkbox>
+                    </Stack.Item>
+                  </Stack>
                 </Stack.Item>
               </Stack>
             </Section>
@@ -343,6 +359,7 @@ export const NpcSurgeryConsole = () => {
                         {order.status}
                       </Box>
                       {order.status_detail ? ` (${order.status_detail})` : ''}
+                      {order.auto_sedate ? ' · Auto-sedate' : ''}
                       {order.surgeon_name ? ` [${order.surgeon_name}]` : ''}
                     </LabeledList.Item>
                   ))}

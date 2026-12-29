@@ -91,6 +91,7 @@
 	var/list/deferred = list()
 	var/list/crit_holds = list()
 	var/list/doctor_calls = list()
+	var/list/bed_state = list("bed" = null, "patient" = null)
 
 	var/return_route_len = 0
 	var/return_route_time = 0
@@ -114,6 +115,11 @@
 /datum/npc_borg_job/medic/Destroy()
 	if(body && !body.gcDestroyed && patient && body.pulling == patient)
 		body.stop_pulling()
+	if(body && !body.gcDestroyed && bed_state && bed_state["bed"] && body.pulling == bed_state["bed"])
+		body.stop_pulling()
+	if(bed_state && bed_state["bed"])
+		npc_release_box(bed_state["bed"], brain)
+	bed_state = null
 	if(patient)
 		npc_release_box(patient, brain)
 	if(iv_drip)
@@ -628,6 +634,13 @@
 		if(clone_pod_to_wait_at())
 			set_state(MED_STATE_CLONE_WAIT)
 			return
+		if(bed_state["bed"])
+			if(!npc_med_stow_roller_bed(brain, bed_state["bed"]))
+				return
+			bed_state["bed"] = null
+			bed_state["patient"] = null
+		if(npc_med_restock_roller_bed(brain, bed_state))
+			return
 		set_state(MED_STATE_STANDBY)
 		return
 	if(!patient || (best != patient && best.health <= NPC_MED_CRIT_HEALTH && patient.health > NPC_MED_CRIT_HEALTH))
@@ -981,23 +994,18 @@
 			sleeper_wait_since = 0
 			set_state(MED_STATE_TRIAGE)
 			return
-		if(!body.Adjacent(patient))
-			if(body.pulling == patient)
-				brain.actor.api_release()
-			if(!brain.actor.api_walk_beside(patient, NPC_ROUTE_WALK) && walk_has_no_route())
-				pipeline_fail("no route to patient for sleeper")
-			return
-		if(!body.Adjacent(sleeper))
-			if(body.pulling != patient && !brain.actor.api_pull(patient))
-				pipeline_fail("could not pull patient to sleeper")
-				return
-			if(!brain.actor.api_walk_beside(sleeper, NPC_ROUTE_WALK) && walk_has_no_route())
-				pipeline_fail("no route to sleeper")
-			return
-		if(!brain.actor.api_drag_into(sleeper, patient))
-			pipeline_fail("could not place patient in sleeper")
-		sleeper_wait_since = 0
+		var/sl_move = npc_med_move_patient_to(brain, patient, sleeper, bed_state)
+		if(sl_move == NPC_MED_MOVE_FAILED)
+			pipeline_fail("could not move patient to sleeper")
+		else if(sl_move == NPC_MED_MOVE_DELIVERED)
+			sleeper_wait_since = 0
 		return
+
+	if(bed_state["bed"])
+		if(!npc_med_stow_roller_bed(brain, bed_state["bed"]))
+			return
+		bed_state["bed"] = null
+		bed_state["patient"] = null
 
 	if(!npc_in_reach(body, sleeper))
 		if(!brain.actor.api_walk_beside(sleeper, NPC_ROUTE_WALK) && walk_has_no_route())
@@ -1198,6 +1206,8 @@
 			return
 	if(world.time >= next_resolve_time)
 		set_state(MED_STATE_RESOLVE)
+		return
+	if(!bed_state["bed"] && npc_med_restock_roller_bed(brain, bed_state))
 		return
 	if(home_turf && get_dist(body, home_turf) > NPC_RESUME_RADIUS && !npc_med_is_forbidden_area(get_area(home_turf)))
 		brain.actor.api_walk_to(home_turf, TRUE, TRUE, NPC_ROUTE_WALK)
@@ -1968,20 +1978,12 @@
 				brain.actor.api_release()
 			set_state(MED_STATE_TRIAGE)
 			return
-		if(!body.Adjacent(patient))
-			if(body.pulling == patient)
-				brain.actor.api_release()
-			if(!brain.actor.api_walk_beside(patient, NPC_ROUTE_WALK) && walk_has_no_route())
-				pipeline_fail("no route to patient for cryo")
+		var/cryo_move = npc_med_move_patient_to(brain, patient, cryo_cell, bed_state)
+		if(cryo_move == NPC_MED_MOVE_FAILED)
+			pipeline_fail("could not move patient to cryo cell")
 			return
-		if(!body.Adjacent(cryo_cell))
-			if(body.pulling != patient && !brain.actor.api_pull(patient))
-				pipeline_fail("could not pull patient to cryo cell")
-				return
-			if(!walk_to_interact(cryo_cell) && walk_has_no_route())
-				pipeline_fail("no route to cryo cell")
+		if(cryo_move != NPC_MED_MOVE_DELIVERED)
 			return
-		brain.actor.api_drag_into(cryo_cell, patient)
 		if(cryo_cell.occupant != patient)
 			warn_once("cryo_unplumbed_[ref(cryo_cell)]", "cryo cell [cryo_cell.name] refused patient (unplumbed or blocked).")
 			cryo_refused_for_patient = TRUE
@@ -1992,6 +1994,12 @@
 		cryo_eject_tries = 0
 		cryo_eject_pending = FALSE
 		return
+
+	if(bed_state["bed"])
+		if(!npc_med_stow_roller_bed(brain, bed_state["bed"]))
+			return
+		bed_state["bed"] = null
+		bed_state["patient"] = null
 
 	if(!npc_in_reach(body, cryo_cell))
 		if(!walk_to_interact(cryo_cell) && walk_has_no_route())
@@ -2104,23 +2112,18 @@
 			return
 
 	if(!npc_med_on_surgery_surface(patient))
-		if(!body.Adjacent(patient))
-			if(body.pulling == patient)
-				brain.actor.api_release()
-			if(!brain.actor.api_walk_beside(patient, NPC_ROUTE_WALK) && walk_has_no_route())
-				pipeline_fail("no route to patient for surgery")
-			return
-		if(!body.Adjacent(optable))
-			if(body.pulling != patient && !brain.actor.api_pull(patient))
-				pipeline_fail("could not pull patient to operating table")
-				return
-			if(!walk_to_interact(optable) && walk_has_no_route())
-				pipeline_fail("no route to operating table")
-			return
-		brain.actor.api_drag_into(optable, patient)
-		if(!npc_med_on_surgery_surface(patient))
+		var/surg_move = npc_med_move_patient_to(brain, patient, optable, bed_state)
+		if(surg_move == NPC_MED_MOVE_FAILED)
+			pipeline_fail("could not move patient to operating table")
+		else if(surg_move == NPC_MED_MOVE_DELIVERED && !npc_med_on_surgery_surface(patient))
 			pipeline_fail("could not place patient on operating table")
 		return
+
+	if(bed_state["bed"])
+		if(!npc_med_stow_roller_bed(brain, bed_state["bed"]))
+			return
+		bed_state["bed"] = null
+		bed_state["patient"] = null
 
 	if(!npc_in_reach(body, patient))
 		if(!brain.actor.api_walk_beside(patient, NPC_ROUTE_WALK) && walk_has_no_route())
@@ -2263,23 +2266,18 @@
 		return
 
 	if(clone_scanner.occupant != corpse)
-		if(!body.Adjacent(corpse))
-			if(body.pulling == corpse)
-				brain.actor.api_release()
-			if(!brain.actor.api_walk_beside(corpse, NPC_ROUTE_WALK) && walk_has_no_route())
-				pipeline_fail("no route to corpse for cloning")
-			return
-		if(!body.Adjacent(clone_scanner))
-			if(body.pulling != corpse && !brain.actor.api_pull(corpse))
-				pipeline_fail("could not pull corpse to DNA scanner")
-				return
-			if(!walk_to_interact(clone_scanner) && walk_has_no_route())
-				pipeline_fail("no route to DNA scanner")
-			return
-		if(corpse_step_spent("put the corpse into the DNA scanner"))
-			return
-		brain.actor.api_drag_into(clone_scanner, corpse)
+		var/clone_move = npc_med_move_patient_to(brain, corpse, clone_scanner, bed_state)
+		if(clone_move == NPC_MED_MOVE_FAILED)
+			pipeline_fail("could not move corpse to DNA scanner")
+		else if(clone_move == NPC_MED_MOVE_DELIVERED)
+			corpse_step_spent("put the corpse into the DNA scanner")
 		return
+
+	if(bed_state["bed"])
+		if(!npc_med_stow_roller_bed(brain, bed_state["bed"]))
+			return
+		bed_state["bed"] = null
+		bed_state["patient"] = null
 
 	if(!npc_in_reach(body, cloning_console))
 		if(!walk_to_interact(cloning_console) && walk_has_no_route())
@@ -2550,22 +2548,11 @@
 		return
 
 	if(corpse.loc != target_morgue.connected.loc)
-		if(!body.Adjacent(corpse))
-			if(body.pulling == corpse)
-				brain.actor.api_release()
-			if(!brain.actor.api_walk_beside(corpse, NPC_ROUTE_WALK) && walk_has_no_route())
-				pipeline_fail("no route to corpse for morgue")
-			return
-		if(!body.Adjacent(target_morgue.connected))
-			if(body.pulling != corpse && !brain.actor.api_pull(corpse))
-				pipeline_fail("could not pull corpse to morgue tray")
-				return
-			if(!walk_to_interact(target_morgue.connected) && walk_has_no_route())
-				pipeline_fail("no route to morgue tray")
-			return
-		if(corpse_step_spent("put the corpse on the morgue tray"))
-			return
-		brain.actor.api_drag_into(target_morgue.connected, corpse)
+		var/morgue_move = npc_med_move_patient_to(brain, corpse, target_morgue.connected, bed_state)
+		if(morgue_move == NPC_MED_MOVE_FAILED)
+			pipeline_fail("could not move corpse to morgue tray")
+		else if(morgue_move == NPC_MED_MOVE_DELIVERED)
+			corpse_step_spent("put the corpse on the morgue tray")
 		return
 
 	if(!npc_in_reach(body, target_morgue.connected))

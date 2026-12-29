@@ -1238,3 +1238,93 @@
 	qdel(CC)
 	qdel(J.body)
 	npc_test_clear(T, 5)
+
+/datum/unit_test/npc_med_transports_patient_on_borg_bed/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_SLEEPER)
+	var/obj/item/robot_rack/bed/rack = J.brain.actor.module_item(/obj/item/robot_rack/bed)
+	var/obj/machinery/sleeper/SL = new(locate(T.x - 3, T.y, T.z))
+	SL.stat = 0
+	var/mob/living/carbon/human/H = new(locate(T.x + 2, T.y, T.z))
+	H.lying = TRUE
+	H.resting = TRUE
+	H.sleeping = 5
+	H.adjustBruteLoss(30)
+	J.sleeper = SL
+	J.set_patient(H)
+
+	var/saw_buckled = FALSE
+	for(var/i = 1 to 50)
+		J.body.attack_delayer.next_allowed = 0
+		J.work()
+		if(istype(H.locked_to, /obj/structure/bed/roller/borg))
+			saw_buckled = TRUE
+		if(SL.occupant == H && !J.bed_state["bed"])
+			break
+	TEST_ASSERT_EQUAL(saw_buckled, TRUE, "medic buckled patient onto its borg hover bed before moving")
+	TEST_ASSERT_EQUAL(SL.occupant, H, "medic delivered patient into sleeper")
+	TEST_ASSERT_EQUAL(J.bed_state["bed"], null, "medic stowed its borg bed after unloading into sleeper")
+	TEST_ASSERT_EQUAL(length(rack.held), 1, "bed rack holds the hover bed again")
+
+	qdel(H)
+	qdel(SL)
+	qdel(J.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, 5)
+
+/datum/unit_test/npc_med_reclaims_folded_and_unused_roller_bed/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 5)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+
+	var/datum/npc_borg_job/medic/J = npc_test_medic(T, MED_STATE_STANDBY)
+	var/obj/item/robot_rack/bed/rack = J.brain.actor.module_item(/obj/item/robot_rack/bed)
+	qdel(rack.held[1])
+	rack.held.Cut()
+	var/obj/item/roller/borg/folded = new(locate(T.x + 2, T.y, T.z))
+
+	for(var/i = 1 to 40)
+		J.body.attack_delayer.next_allowed = 0
+		J.standby_until = 0
+		J.work()
+		if(length(rack.held))
+			break
+	TEST_ASSERT_EQUAL(length(rack.held), 1, "medic collected the folded hover bed")
+	TEST_ASSERT(istype(rack.held[1], /obj/structure/bed/roller/borg), "the collected bed is a hover bed")
+	TEST_ASSERT(!folded || folded.gcDestroyed, "folded bed was unfolded")
+
+	var/obj/structure/bed/roller/borg/stored = rack.held[1]
+	rack.held.Cut()
+	qdel(stored)
+	var/obj/structure/bed/roller/taken = new(locate(T.x - 1, T.y, T.z))
+	var/mob/living/carbon/human/H = new(taken.loc)
+	taken.buckle_mob(H, H)
+	var/obj/structure/bed/roller/spare = new(locate(T.x + 2, T.y + 1, T.z))
+	J.bed_state["scan_at"] = 0
+	for(var/i = 1 to 40)
+		J.body.attack_delayer.next_allowed = 0
+		J.standby_until = 0
+		J.work()
+		if(length(rack.held))
+			break
+	TEST_ASSERT_EQUAL(length(rack.held), 1, "medic collected the spare roller bed")
+	TEST_ASSERT(spare in rack.held, "the spare bed is the one collected")
+	TEST_ASSERT_EQUAL(H.locked_to, taken, "an occupied bed is left alone")
+	TEST_ASSERT_EQUAL(taken.loc, H.loc, "occupied bed stayed in place")
+
+	qdel(H)
+	qdel(taken)
+	qdel(J.body)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, 5)

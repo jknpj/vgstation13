@@ -427,6 +427,7 @@
 #define SURG_STATE_RESOLVE "resolving"
 #define SURG_STATE_IDLE "standing by"
 #define SURG_STATE_FETCH "fetching replacement"
+#define SURG_STATE_SEDATE "sedating patient"
 #define SURG_STATE_SETUP "preparing surgery"
 #define SURG_STATE_STEP "operating"
 
@@ -457,3 +458,13 @@
 #define NPC_SURG_ZONE_MOUTH "mouth"
 #define NPC_SURG_STOCK_FREEZER_PRIO 2
 #define NPC_SURG_STOCK_LOOSE_PRIO 1
+#define NPC_SURG_SEDATE_DOSE 20
+#define NPC_SURG_SEDATE_MIN_AMOUNT 10
+#define NPC_SURG_SEDATE_READY_SLEEP 10
+#define NPC_SURG_SEDATE_TIMEOUT 600
+#define NPC_MED_MOVE_WORKING 0
+#define NPC_MED_MOVE_DELIVERED 1
+#define NPC_MED_MOVE_FAILED -1
+#define NPC_MED_BED_PRIO_BORG 3
+#define NPC_MED_BED_PRIO_ROLLER 2
+#define NPC_MED_BED_PRIO_SURGERY 1
