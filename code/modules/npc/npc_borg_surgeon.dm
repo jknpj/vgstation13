@@ -1073,37 +1073,14 @@
 			state = SURG_STATE_IDLE
 			return
 		if(using_roller)
-			var/turf/bed_t = get_turf(optable)
-			if(get_turf(patient) == bed_t)
-				if(body.pulling == patient)
-					brain.actor.api_release()
-				if(!body.Adjacent(optable))
-					brain.actor.api_walk_beside(optable, NPC_ROUTE_WALK)
-					return
-				if(last_bed_patient != patient && optable == deployed_bed)
-					last_bed_patient = patient
-				brain.actor.api_drag_into(optable, patient)
-				return
-			if(!body.Adjacent(patient))
-				if(body.pulling == patient)
-					brain.actor.api_release()
-				brain.actor.api_walk_beside(patient, NPC_ROUTE_WALK)
-				return
-			if(body.pulling != patient && !brain.actor.api_pull(patient))
+			if(last_bed_patient != patient && optable == deployed_bed)
+				last_bed_patient = patient
+			if(npc_med_load_onto_roller_bed(brain, patient, optable, NPC_ROUTE_WALK) == NPC_MED_MOVE_FAILED)
 				if(is_open)
-					hold_open_patient("could not pull patient to bed")
+					hold_open_patient("could not move patient to bed")
 					return
-				release_order(NPC_SURG_ORDER_FAILED, "could not pull patient to bed")
+				release_order(NPC_SURG_ORDER_FAILED, "could not move patient to bed")
 				state = SURG_STATE_IDLE
-				return
-			if(get_turf(body) != bed_t)
-				brain.actor.api_walk_to(bed_t, FALSE, FALSE, NPC_ROUTE_WALK)
-				return
-			for(var/turf/step_t in orange(1, bed_t))
-				if(step_t == get_turf(patient) || !npc_turf_free(step_t) || !npc_med_is_medbay_area(get_area(step_t)) || npc_med_is_forbidden_atom(step_t))
-					continue
-				if(brain.actor.api_step(step_t))
-					break
 			return
 		bed_state["bed"] = deployed_bed
 		bed_state["patient"] = last_bed_patient
@@ -1142,7 +1119,19 @@
 			if(is_open)
 				hold_open_patient("no closing step available")
 				return
-			release_order(NPC_SURG_ORDER_DONE, "completed")
+			if(closing_only)
+				if(active_order.auto_sedate && !npc_med_patient_anesthetized(patient) && fails < NPC_MED_SURGERY_FAIL_LIMIT && steps_done < NPC_MED_SURGERY_MAX_STEPS && active_order.status != NPC_SURG_ORDER_CANCELED)
+					closing_only = FALSE
+					sedate_since = 0
+					state = SURG_STATE_SEDATE
+					return
+				if(!npc_med_patient_anesthetized(patient))
+					release_order(NPC_SURG_ORDER_WAITING, "closed incision; waiting for anaesthesia")
+				else
+					release_order(NPC_SURG_ORDER_FAILED, "closed incision; could not complete surgery")
+				state = SURG_STATE_IDLE
+				return
+			release_order(NPC_SURG_ORDER_FAILED, "no surgery step available")
 			state = SURG_STATE_IDLE
 			return
 	if(is_open && fails >= NPC_MED_SURGERY_FAIL_LIMIT)

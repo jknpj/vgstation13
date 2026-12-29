@@ -1228,6 +1228,50 @@ var/global/list/npc_med_reactions_by_result = null
 			return FALSE
 	return TRUE
 
+/proc/npc_med_load_onto_roller_bed(var/datum/npc_borg_brain/brain, var/mob/living/carbon/human/target, var/obj/structure/bed/roller/bed, var/purpose = NPC_ROUTE_WALK)
+	if(!brain || !brain.body || !brain.actor || !istype(target) || !istype(bed) || bed.gcDestroyed)
+		return NPC_MED_MOVE_FAILED
+	var/mob/living/silicon/robot/npc_unit/body = brain.body
+	var/turf/bed_t = get_turf(bed)
+	if(!bed_t)
+		return NPC_MED_MOVE_FAILED
+	if(get_turf(target) == bed_t)
+		if(body.pulling == target)
+			brain.actor.api_release()
+		if(!body.Adjacent(bed))
+			if(!brain.actor.api_walk_beside(bed, purpose) && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
+				return NPC_MED_MOVE_FAILED
+			return NPC_MED_MOVE_WORKING
+		brain.actor.api_drag_into(bed, target)
+		return (target.locked_to == bed) ? NPC_MED_MOVE_DELIVERED : NPC_MED_MOVE_WORKING
+	if(get_dist(target, bed_t) == 1 && body.Adjacent(target) && body.Adjacent(bed_t) && (get_turf(body) != bed_t || !target.density))
+		if(brain.actor.api_drag(target, bed_t))
+			return NPC_MED_MOVE_WORKING
+	if(!body.Adjacent(target))
+		if(body.pulling == target)
+			brain.actor.api_release()
+		if(!brain.actor.api_walk_beside(target, purpose) && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
+			return NPC_MED_MOVE_FAILED
+		return NPC_MED_MOVE_WORKING
+	if(body.pulling != target && !brain.actor.api_pull(target))
+		return NPC_MED_MOVE_FAILED
+	if(get_turf(body) != bed_t)
+		if(!brain.actor.api_walk_to(bed_t, FALSE, FALSE, purpose) && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
+			return NPC_MED_MOVE_FAILED
+		return NPC_MED_MOVE_WORKING
+	// Prefer a step out of reach of target so the move drags them onto bed_t instead of ping-ponging beside them.
+	for(var/turf/step_t in orange(1, bed_t))
+		if(get_dist(step_t, target) <= 1 || !npc_turf_free(step_t) || !npc_med_is_medbay_area(get_area(step_t)) || npc_med_is_forbidden_atom(step_t))
+			continue
+		if(brain.actor.api_step(step_t))
+			return NPC_MED_MOVE_WORKING
+	for(var/turf/step_f in orange(1, bed_t))
+		if(step_f == get_turf(target) || !npc_turf_free(step_f) || !npc_med_is_medbay_area(get_area(step_f)) || npc_med_is_forbidden_atom(step_f))
+			continue
+		if(brain.actor.api_step(step_f))
+			return NPC_MED_MOVE_WORKING
+	return NPC_MED_MOVE_WORKING
+
 /proc/npc_med_move_patient_to(var/datum/npc_borg_brain/brain, var/mob/living/carbon/human/target, var/atom/dest, var/list/bed_state, var/purpose = NPC_ROUTE_WALK)
 	if(!brain || !brain.body || !brain.actor || !istype(target) || !dest || !islist(bed_state))
 		return NPC_MED_MOVE_FAILED
@@ -1279,6 +1323,12 @@ var/global/list/npc_med_reactions_by_result = null
 		if(!bed)
 			var/turf/target_t = get_turf(target)
 			if(target_t && npc_turf_free(target_t) && !body.area_is_forbidden(target_t))
+				if(get_dist(body, target_t) > 1)
+					if(body.pulling)
+						brain.actor.api_release()
+					if(!brain.actor.api_walk_beside(target, purpose) && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
+						return NPC_MED_MOVE_FAILED
+					return NPC_MED_MOVE_WORKING
 				if(get_turf(body) != target_t)
 					if(body.pulling)
 						brain.actor.api_release()
@@ -1310,35 +1360,9 @@ var/global/list/npc_med_reactions_by_result = null
 					bed_state["patient"] = target
 				return NPC_MED_MOVE_WORKING
 		else
-			var/turf/bed_t = get_turf(bed)
-			if(get_turf(target) == bed_t)
-				if(body.pulling == target)
-					brain.actor.api_release()
-				if(!body.Adjacent(bed))
-					if(!brain.actor.api_walk_beside(bed, purpose) && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
-						return NPC_MED_MOVE_FAILED
-					return NPC_MED_MOVE_WORKING
-				bed_state["patient"] = target
-				brain.actor.api_drag_into(bed, target)
-				return NPC_MED_MOVE_WORKING
-			if(!body.Adjacent(target))
-				if(body.pulling == target)
-					brain.actor.api_release()
-				if(!brain.actor.api_walk_beside(target, purpose) && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
-					return NPC_MED_MOVE_FAILED
-				return NPC_MED_MOVE_WORKING
-			if(body.pulling != target && !brain.actor.api_pull(target))
-				return NPC_MED_MOVE_FAILED
-			if(get_turf(body) != bed_t)
-				if(!brain.actor.api_walk_to(bed_t, FALSE, FALSE, purpose) && brain.actor.last_error_code == NPC_FAIL_NO_ROUTE)
-					return NPC_MED_MOVE_FAILED
-				return NPC_MED_MOVE_WORKING
-			for(var/turf/step_t in orange(1, bed_t))
-				if(step_t == get_turf(target) || !npc_turf_free(step_t) || !npc_med_is_medbay_area(get_area(step_t)) || npc_med_is_forbidden_atom(step_t))
-					continue
-				if(brain.actor.api_step(step_t))
-					break
-			return NPC_MED_MOVE_WORKING
+			bed_state["patient"] = target
+			var/load_res = npc_med_load_onto_roller_bed(brain, target, bed, purpose)
+			return (load_res == NPC_MED_MOVE_FAILED) ? NPC_MED_MOVE_FAILED : NPC_MED_MOVE_WORKING
 	if(rack && length(rack.held) < rack.capacity && npc_med_restock_roller_bed(brain, bed_state))
 		return NPC_MED_MOVE_WORKING
 	if(!body.Adjacent(target))

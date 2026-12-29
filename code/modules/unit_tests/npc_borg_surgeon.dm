@@ -294,6 +294,36 @@
 	TEST_ASSERT_EQUAL((!H.op_stage.face || S.patient == H) ? TRUE : FALSE, TRUE, "woken patient with open incision is closed or kept claimed")
 	TEST_ASSERT_EQUAL(S.brain.memory.is_blacklisted(H), FALSE, "patient with open incision is never blacklisted")
 
+	H.op_stage.face = 0
+	var/datum/organ/external/arm = H.get_organ(LIMB_LEFT_ARM)
+	arm.fracture()
+	arm.open = 1
+	H.sleeping = 0
+	H.lying = TRUE
+	H.resting = TRUE
+	H.forceMove(OT.loc)
+	var/datum/npc_surgery_order/broken_order = new()
+	broken_order.id = SSnpc_units.dispatcher.next_surgery_order_id++
+	broken_order.patient = H
+	broken_order.op_id = NPC_SURG_OP_TRAUMA
+	broken_order.zone = LIMB_LEFT_ARM
+	broken_order.auto_sedate = FALSE
+	broken_order.ordered_by = doc.name
+	SSnpc_units.dispatcher.surgery_orders.Add(broken_order)
+	S.claim_order(broken_order)
+	S.state = SURG_STATE_SETUP
+	for(var/i = 1 to 20)
+		S.next_patient_scan = 0
+		S.retry_time = 0
+		S.body.attack_delayer.next_allowed = 0
+		S.work()
+		if(arm.open == 0 && broken_order.status != NPC_SURG_ORDER_ACTIVE)
+			break
+	TEST_ASSERT_EQUAL(arm.open, 0, "woken patient's open arm incision is closed")
+	TEST_ASSERT((arm.status & ORGAN_BROKEN) ? TRUE : FALSE, "fracture remains unrepaired after wake-up close")
+	TEST_ASSERT_EQUAL(broken_order.status, NPC_SURG_ORDER_WAITING, "incomplete closed surgery waits for anaesthesia instead of reporting done")
+
+	qdel(broken_order)
 	qdel(open_order)
 	qdel(order)
 	SSnpc_units.dispatcher.surgery_orders = list()
