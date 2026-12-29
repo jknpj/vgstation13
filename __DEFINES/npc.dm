@@ -202,6 +202,8 @@
 #define NPC_TRACE_PREFIX "NPCTRACE"
 #define NPC_DOCK_TYPE /obj/machinery/recharge_station/npc_dock
 #define NPC_UNIT_SERVICE_TAG "autonomous operation"
+/// Remaps any cyborg eye sprite (red, green, teal) to autonomous-vehicle blue.
+#define NPC_AUTOMATON_EYE_COLOR list(0, 0.65, 1, 0, 0.65, 1, 0, 0.65, 1)
 
 #define NPC_REACH_CACHE_TTL 600
 #define NPC_REACH_CACHE_MAX 6
@@ -261,6 +263,13 @@
 #define NPC_CARGO_WRAP_ITEM_COST 1
 #define NPC_CARGO_TASK_SCAN_INTERVAL 20
 #define NPC_CARGO_SWITCH_RADIUS 8
+#define NPC_HAULER_SYNC_AUTO "auto"
+#define NPC_HAULER_SYNC_PATROL "patrol"
+#define NPC_HAULER_SYNC_CARGO_ONLY "cargo_only"
+#define NPC_HAULER_MIN_PICKUP_DEFAULT 20
+#define NPC_HAULER_MIN_PICKUP_MAX 200
+#define NPC_HAULER_OUTPOST_IDLE_RETURN 200
+#define NPC_HAULER_SYNC_SCAN_INTERVAL 30
 
 #define NPC_MULE_ACT_POWER "power"
 #define NPC_MULE_ACT_DISPATCH "dispatch"

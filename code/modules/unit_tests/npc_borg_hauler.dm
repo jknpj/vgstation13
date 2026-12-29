@@ -1435,3 +1435,90 @@
 	qdel(J.body)
 	npc_test_restore(rec, bay)
 	npc_test_clear(T, 6)
+
+/datum/unit_test/npc_hauler_miner_sync_modes_and_console/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 6)
+	var/list/rec = list()
+	var/area/supply/storage/bay = new
+	for(var/turf/W in block(locate(T.x - 4, T.y - 3, T.z), locate(T.x + 4, T.y + 3, T.z)))
+		npc_test_make(W, /turf/simulated/floor, bay, rec)
+
+	var/datum/npc_dispatcher/D = SSnpc_units.dispatcher
+	var/old_mode = D.hauler_sync_mode
+	var/old_min = D.hauler_min_pickup_sheets
+	var/old_unload = D.hauler_unload_shuttle
+	var/list/old_sig = D.miner_unload_signal.Copy()
+	var/list/old_cnt = D.miner_unload_count.Copy()
+	D.hauler_unload_shuttle = FALSE
+	D.miner_unload_signal = list()
+	D.miner_unload_count = list()
+
+	var/obj/machinery/computer/npc_console/manager/console = new(locate(T.x + 2, T.y + 2, T.z))
+	console.stat = 0
+	var/mob/living/carbon/human/qm = npc_test_console_user(locate(T.x + 2, T.y + 1, T.z), list(access_qm))
+
+	TEST_ASSERT_EQUAL(console.perform_action(qm, "hauler_set_sync_mode", list("mode" = NPC_HAULER_SYNC_AUTO)), TRUE, "console set sync mode to auto")
+	TEST_ASSERT_EQUAL(D.hauler_sync_mode, NPC_HAULER_SYNC_AUTO, "dispatcher stored auto sync mode")
+	TEST_ASSERT_EQUAL(console.perform_action(qm, "hauler_set_min_pickup", list("sheets" = 30)), TRUE, "console set min pickup threshold")
+	TEST_ASSERT_EQUAL(D.hauler_min_pickup_sheets, 30, "dispatcher stored min pickup threshold")
+
+	var/datum/npc_borg_job/hauler/J = npc_test_hauler(T, T, HAULER_STATE_TO_OUTPOST)
+	J.station_z = T.z
+	J.outpost_z = T.z + 1
+	J.delivery_turf = T
+	J.next_outpost_sync_check = 0
+	J.cached_outpost_sheets = 0
+
+	// Auto mode with zero sheets and no miner unload keeps the hauler in Cargo.
+	J.st_to_outpost()
+	TEST_ASSERT_EQUAL(J.waiting_in_cargo, TRUE, "hauler waits in Cargo with zero outpost sheets and no miner unload")
+	TEST_ASSERT_EQUAL(J.body.z, T.z, "hauler remained on station z-level")
+	TEST_ASSERT_EQUAL(J.trace_phase(), "waiting for materials", "trace phase reports waiting for materials")
+
+	// Miner unloading ore wakes the hauler even with zero cached sheets.
+	D.miner_unload_signal["[J.outpost_z]"] = world.time
+	D.miner_unload_count["[J.outpost_z]"] = 1
+	J.st_to_outpost()
+	TEST_ASSERT_EQUAL(J.waiting_in_cargo, FALSE, "miner unload signal wakes hauler from Cargo wait")
+
+	// Threshold met via outpost sheets also wakes the hauler with no miner signal.
+	D.miner_unload_count["[J.outpost_z]"] = 0
+	var/turf/stack_t = locate(T.x - 2, T.y, T.z)
+	var/obj/item/stack/sheet/metal/MS = new(stack_t)
+	MS.amount = 35
+	J.output_turf = stack_t
+	J.next_outpost_sync_check = 0
+	J.cached_outpost_sheets = 0
+	J.st_to_outpost()
+	TEST_ASSERT_EQUAL(J.waiting_in_cargo, FALSE, "outpost sheets meeting threshold wake hauler")
+
+	// Cargo Only keeps the hauler in Cargo even when sheets exceed threshold.
+	TEST_ASSERT_EQUAL(console.perform_action(qm, "hauler_set_sync_mode", list("mode" = NPC_HAULER_SYNC_CARGO_ONLY)), TRUE, "console set cargo_only mode")
+	J.st_to_outpost()
+	TEST_ASSERT_EQUAL(J.waiting_in_cargo, TRUE, "cargo_only holds hauler in Cargo despite outpost sheets")
+	TEST_ASSERT_EQUAL(J.trace_phase(), "cargo duty", "trace phase reports cargo duty")
+
+	// Patrol Outpost ignores zero sheets and zero miner unloads.
+	TEST_ASSERT_EQUAL(console.perform_action(qm, "hauler_set_sync_mode", list("mode" = NPC_HAULER_SYNC_PATROL)), TRUE, "console set patrol mode")
+	D.miner_unload_count["[J.outpost_z]"] = 0
+	J.output_turf = null
+	J.next_outpost_sync_check = 0
+	J.cached_outpost_sheets = 0
+	J.st_to_outpost()
+	TEST_ASSERT_EQUAL(J.waiting_in_cargo, FALSE, "patrol mode does not wait in Cargo")
+
+	D.hauler_sync_mode = old_mode
+	D.hauler_min_pickup_sheets = old_min
+	D.hauler_unload_shuttle = old_unload
+	D.miner_unload_signal = old_sig
+	D.miner_unload_count = old_cnt
+	qdel(MS)
+	qdel(qm)
+	qdel(console)
+	qdel(J.body)
+	npc_test_restore(rec, bay)
+	npc_test_clear(T, 6)

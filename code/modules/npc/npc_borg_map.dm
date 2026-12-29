@@ -1252,3 +1252,28 @@
 	if(!in_cargo && length(cargo_pool))
 		return cargo_pool[((max(rotation_index, 1) - 1) % length(cargo_pool)) + 1]
 	return null
+
+/proc/npc_hauler_outpost_sheet_count(var/obj/machinery/mineral/stacking_machine/stacker, var/turf/output_turf)
+	var/total = 0
+	var/list/seen_turfs = list()
+	for(var/turf/BT in npc_stacker_output_turfs(stacker))
+		if(!BT || seen_turfs[BT])
+			continue
+		seen_turfs[BT] = TRUE
+		for(var/obj/item/stack/sheet/S in BT)
+			if(!S.gcDestroyed)
+				total += S.amount
+	if(output_turf)
+		for(var/obj/item/stack/sheet/S in range(NPC_HAULER_SHEET_RADIUS, output_turf))
+			if(S.gcDestroyed)
+				continue
+			var/turf/ST = get_turf(S)
+			if(ST && seen_turfs[ST])
+				continue
+			total += S.amount
+	if(stacker && !stacker.gcDestroyed && length(stacker.stacks))
+		for(var/typepath in stacker.stacks)
+			var/obj/item/stack/ST_buf = stacker.stacks[typepath]
+			if(ST_buf && !ST_buf.gcDestroyed && ST_buf.amount > 0)
+				total += ST_buf.amount
+	return total

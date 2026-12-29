@@ -613,6 +613,13 @@
 			active_order.assigned_brain = null
 		else
 			qdel(active_order)
+	if(new_status == NPC_SURG_ORDER_DONE && patient && !patient.gcDestroyed && patient.stat != DEAD && SSnpc_units)
+		for(var/datum/npc_borg_brain/MB in SSnpc_units.units)
+			if(!MB || QDELETED(MB.body) || MB.body.z != patient.z || !istype(MB.job, /datum/npc_borg_job/medic))
+				continue
+			var/datum/npc_borg_job/medic/MJ = MB.job
+			MJ.deferred -= patient
+			MJ.next_patient_scan = 0
 	active_order = null
 	patient = null
 	sedate_sleeper = null

@@ -321,6 +321,9 @@ var/global/npc_med_machine_index_time = 0
 		if(!stand || npc_med_is_forbidden_area(get_area(stand)))
 			continue
 		var/is_crit = (H.health <= NPC_MED_CRIT_HEALTH) ? TRUE : FALSE
+		var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
+		if(!is_crit && H != current && D && D.med_surgeon_handoff && D.active_surgeon_count(z) > 0 && D.has_active_surgery_order(H, FALSE))
+			continue
 		// Somebody the unit could do nothing more for a moment ago waits their turn, unless critical.
 		if(!is_crit && deferred && world.time < deferred[H])
 			continue

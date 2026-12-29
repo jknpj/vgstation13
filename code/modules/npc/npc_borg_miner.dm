@@ -1036,6 +1036,10 @@
 	unload_wait = 0
 	unload_timeouts = 0
 	haul_failures = 0
+	if(SSnpc_units && SSnpc_units.dispatcher && outpost_z)
+		var/zkey = "[outpost_z]"
+		SSnpc_units.dispatcher.miner_unload_signal[zkey] = world.time
+		SSnpc_units.dispatcher.miner_unload_count[zkey] = (SSnpc_units.dispatcher.miner_unload_count[zkey] || 0) + 1
 	// Free the input for other units: the empty box is walked off it.
 	if(box_on_input())
 		if(!npc_in_reach(body, ore_box))

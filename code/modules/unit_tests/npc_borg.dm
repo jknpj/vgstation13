@@ -5452,3 +5452,33 @@
 	qdel(builder)
 	TEST_ASSERT_EQUAL(length(npc_units), before_units, "")
 	npc_test_clear(T, 6)
+
+/datum/unit_test/npc_automaton_blue_eyes/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, 4)
+
+	var/expected_csv = "0,0.65,1,0,0,0.65,1,0,0,0.65,1,0,0,0,0,1,0,0,0,0"
+	var/mob/living/silicon/robot/npc_unit/U = new(T)
+	U.updateicon()
+	TEST_ASSERT(U.eyes && islist(U.eyes.color) && jointext(U.eyes.color, ",") == expected_csv, "default chassis applies blue eye color matrix")
+	TEST_ASSERT_EQUAL(length(U.overlays), 1, "default eyes overlay present without duplicate")
+
+	U.pick_module(SUPPLY_MODULE)
+	U.updateicon()
+	TEST_ASSERT(U.eyes && islist(U.eyes.color) && jointext(U.eyes.color, ",") == expected_csv, "supply module applies blue eye color matrix")
+
+	var/mob/living/silicon/robot/npc_unit/UM = new(locate(T.x + 1, T.y, T.z))
+	UM.pick_module(MEDICAL_MODULE)
+	UM.updateicon()
+	TEST_ASSERT(UM.eyes && islist(UM.eyes.color) && jointext(UM.eyes.color, ",") == expected_csv, "medical module applies blue eye color matrix")
+
+	U.stat = DEAD
+	U.updateicon()
+	TEST_ASSERT_EQUAL(length(U.overlays), 0, "dead unit does not show eyes overlay")
+
+	qdel(UM)
+	qdel(U)
+	npc_test_clear(T, 4)

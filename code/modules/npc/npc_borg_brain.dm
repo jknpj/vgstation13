@@ -78,6 +78,8 @@
 
 /datum/npc_borg_brain/proc/on_login(mob/user)
 	halt("client joined; handing over the shell")
+	if(body && !body.gcDestroyed)
+		body.updateicon()
 
 /datum/npc_borg_brain/proc/on_death(mob/user, body_destroyed)
 	halt("chassis destroyed")

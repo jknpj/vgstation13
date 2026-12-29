@@ -156,10 +156,13 @@
 	for(var/key in stock_counts)
 		stock.Add(list(stock_counts[key]))
 
+	var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
 	return list(
 		"can_control" = allowed(user) ? TRUE : FALSE,
 		"last_notice" = last_notice,
 		"last_notice_is_error" = last_notice_is_error ? TRUE : FALSE,
+		"med_surgeon_handoff" = (D && D.med_surgeon_handoff) ? TRUE : FALSE,
+		"med_referral_auto_sedate" = (D && D.med_referral_auto_sedate) ? TRUE : FALSE,
 		"surgeons" = surgeons,
 		"patients" = patients,
 		"operations" = operations,
@@ -180,6 +183,8 @@
 	if(!SSnpc_units || !SSnpc_units.dispatcher)
 		set_notice(user, "Autonomous unit dispatcher is offline.", TRUE)
 		return FALSE
+	if(action in list("med_toggle_surgeon_handoff", "med_toggle_referral_sedate"))
+		return handle_med_coordination_action(user, action, params)
 	switch(action)
 		if("queue_order")
 			var/patient_ref = params ? params["patient_ref"] : null
@@ -195,50 +200,15 @@
 			if(H.z != z)
 				set_notice(user, "Cannot queue operation: patient is not on this level.", TRUE)
 				return FALSE
-			var/err = npc_surg_validate_order(H, op_id, zone)
-			if(err)
-				set_notice(user, "Cannot queue operation: [err].", TRUE)
+			var/list/err_out = list()
+			var/datum/npc_surgery_order/order = SSnpc_units.dispatcher.queue_surgery_order(H, op_id, zone, auto_sedate, user.name, err_out)
+			if(!order)
+				set_notice(user, "Cannot queue operation: [err_out["error"] || "unknown error"].", TRUE)
 				return FALSE
-			var/resolved_zone = npc_surg_order_zone(op_id, zone)
-			var/list/orders = SSnpc_units.dispatcher.surgery_orders
-			var/active_count = 0
-			for(var/datum/npc_surgery_order/existing in orders)
-				if(!existing || existing.gcDestroyed)
-					continue
-				if(existing.status in list(NPC_SURG_ORDER_DONE, NPC_SURG_ORDER_FAILED, NPC_SURG_ORDER_CANCELED))
-					continue
-				active_count++
-				if(existing.patient == H && existing.op_id == op_id && existing.zone == resolved_zone)
-					set_notice(user, "That operation is already queued for [H.real_name].", TRUE)
-					return FALSE
-			if(active_count >= NPC_SURG_MAX_ORDERS)
-				set_notice(user, "Surgical queue is full ([NPC_SURG_MAX_ORDERS] active orders).", TRUE)
-				return FALSE
-			var/datum/npc_surgery_order/order = new()
-			order.id = SSnpc_units.dispatcher.next_surgery_order_id++
-			order.patient = H
-			order.patient_name = H.real_name
-			order.op_id = op_id
-			order.zone = resolved_zone
-			order.auto_sedate = auto_sedate
-			order.ordered_by = user.name
-			order.created_at = world.time
-			orders.Add(order)
-			while(length(orders) > NPC_SURG_MAX_ORDERS)
-				var/removed = FALSE
-				for(var/i = 1 to length(orders))
-					var/datum/npc_surgery_order/old = orders[i]
-					if(old && (old.status in list(NPC_SURG_ORDER_DONE, NPC_SURG_ORDER_FAILED, NPC_SURG_ORDER_CANCELED)))
-						orders.Cut(i, i + 1)
-						qdel(old)
-						removed = TRUE
-						break
-				if(!removed)
-					break
 			var/list/op_info = npc_surg_operations()[op_id]
 			var/op_label = op_info ? op_info["name"] : op_id
 			set_notice(user, "Queued [op_label] for [H.real_name][auto_sedate ? " (auto-sedate)" : ""].", FALSE)
-			log_game("[NPC_TRACE_PREFIX] [key_name(user)] queued surgery #[order.id] ([op_id]/[resolved_zone]) for [H.real_name].")
+			log_game("[NPC_TRACE_PREFIX] [key_name(user)] queued surgery #[order.id] ([op_id]/[order.zone]) for [H.real_name].")
 			return TRUE
 		if("cancel_order")
 			var/order_id = params ? text2num(params["order_id"]) : null

@@ -61,6 +61,24 @@ var/global/list/npc_console_icon_cache = list()
 /obj/machinery/computer/npc_console/proc/perform_action(var/mob/user, var/action, var/list/params, var/skip_deploy_check = FALSE)
 	return FALSE
 
+/obj/machinery/computer/npc_console/proc/handle_med_coordination_action(var/mob/user, var/action, var/list/params)
+	var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
+	if(!D)
+		set_notice(user, "NPC dispatcher is unavailable.", TRUE)
+		return FALSE
+	switch(action)
+		if("med_toggle_surgeon_handoff")
+			D.med_surgeon_handoff = (params && !isnull(params["enabled"])) ? (params["enabled"] ? TRUE : FALSE) : !D.med_surgeon_handoff
+			set_notice(user, "Medic-to-Surgeon automatic referral [D.med_surgeon_handoff ? "enabled" : "disabled"].", FALSE)
+			log_game("[NPC_TRACE_PREFIX] [key_name(user)] set med_surgeon_handoff=[D.med_surgeon_handoff] via console.")
+			return TRUE
+		if("med_toggle_referral_sedate")
+			D.med_referral_auto_sedate = (params && !isnull(params["enabled"])) ? (params["enabled"] ? TRUE : FALSE) : !D.med_referral_auto_sedate
+			set_notice(user, "Auto-sedate on Medic surgical referrals [D.med_referral_auto_sedate ? "enabled" : "disabled"].", FALSE)
+			log_game("[NPC_TRACE_PREFIX] [key_name(user)] set med_referral_auto_sedate=[D.med_referral_auto_sedate] via console.")
+			return TRUE
+	return FALSE
+
 /obj/machinery/computer/npc_console/ui_act(action, list/params, datum/tgui/ui, datum/ui_state/state)
 	. = ..()
 	if(.)
@@ -234,12 +252,48 @@ var/global/list/npc_console_icon_cache = list()
 				"ordered_by" = O.ordered_by,
 				"assigned_unit" = O.assigned_unit ? O.assigned_unit.name : null,
 			)))
+	var/outpost_sheets_ready = 0
+	var/miner_unloads_pending = 0
+	if(D)
+		var/coord_outpost_z = 0
+		var/obj/machinery/mineral/stacking_machine/coord_stacker = null
+		var/turf/coord_output = null
+		for(var/datum/npc_borg_brain/HB in SSnpc_units.units)
+			if(!HB || QDELETED(HB.body) || !istype(HB.job, /datum/npc_borg_job/hauler))
+				continue
+			var/datum/npc_borg_job/hauler/HJ = HB.job
+			if(HJ.outpost_z)
+				coord_outpost_z = HJ.outpost_z
+			if(HJ.stacker && !HJ.stacker.gcDestroyed)
+				coord_stacker = HJ.stacker
+				coord_output = HJ.output_turf
+				break
+		if(!coord_outpost_z && mining_shuttle)
+			for(var/obj/docking_port/destination/DP in mining_shuttle.docking_ports)
+				if(findtext(DP.areaname, "outpost"))
+					coord_outpost_z = DP.z
+					break
+		if(coord_outpost_z)
+			if(!coord_stacker)
+				var/turf/ot = npc_find_walkable_turf_in_areas(npc_outpost_areas(), coord_outpost_z)
+				coord_stacker = npc_find_line_stacker(null, ot, coord_outpost_z)
+				coord_output = coord_stacker ? npc_stacker_output_turf(coord_stacker) : null
+			outpost_sheets_ready = npc_hauler_outpost_sheet_count(coord_stacker, coord_output)
+			miner_unloads_pending = D.miner_unload_count["[coord_outpost_z]"] || 0
 	data["hauler_materials"] = hauler_materials_data
 	data["hauler_locations"] = hauler_locations_data
 	data["hauler_rules"] = hauler_rules_data
 	data["hauler_limit_max"] = NPC_HAULER_LIMIT_MAX
 	data["hauler_max_rules"] = NPC_HAULER_MAX_RULES
 	data["hauler_unload_shuttle"] = (D && D.hauler_unload_shuttle) ? TRUE : FALSE
+	data["hauler_sync_mode"] = D ? D.hauler_sync_mode : NPC_HAULER_SYNC_AUTO
+	data["hauler_min_pickup_sheets"] = D ? D.hauler_min_pickup_sheets : NPC_HAULER_MIN_PICKUP_DEFAULT
+	data["hauler_min_pickup_max"] = NPC_HAULER_MIN_PICKUP_MAX
+	data["outpost_sheets_ready"] = outpost_sheets_ready
+	data["miner_unloads_pending"] = miner_unloads_pending
+	data["med_surgeon_handoff"] = (D && D.med_surgeon_handoff) ? TRUE : FALSE
+	data["med_referral_auto_sedate"] = (D && D.med_referral_auto_sedate) ? TRUE : FALSE
+	data["active_surgeons_count"] = D ? D.active_surgeon_count(src.z) : 0
 	data["cargo_shuttle_docked"] = (SSsupply_shuttle && SSsupply_shuttle.at_station && !SSsupply_shuttle.moving) ? TRUE : FALSE
 	data["cargo_targets"] = cargo_targets_data
 	data["cargo_deliveries"] = cargo_deliveries_data
@@ -266,7 +320,12 @@ var/global/list/npc_console_icon_cache = list()
 		last_notice = null
 		last_notice_is_error = FALSE
 		return TRUE
-	if(action in list("hauler_add_rule", "hauler_remove_rule", "hauler_move_rule", "hauler_set_rule_limit", "hauler_set_rule_method", "hauler_reset_counts", "hauler_reset_defaults", "hauler_toggle_unload_shuttle", "hauler_queue_delivery", "hauler_cancel_delivery", "hauler_clear_finished_deliveries"))
+	if(action in list("med_toggle_surgeon_handoff", "med_toggle_referral_sedate"))
+		if(!allowed(user))
+			to_chat(user, "<span class='warning'>Access Denied.</span>")
+			return FALSE
+		return handle_med_coordination_action(user, action, params)
+	if(action in list("hauler_add_rule", "hauler_remove_rule", "hauler_move_rule", "hauler_set_rule_limit", "hauler_set_rule_method", "hauler_reset_counts", "hauler_reset_defaults", "hauler_toggle_unload_shuttle", "hauler_set_sync_mode", "hauler_set_min_pickup", "hauler_queue_delivery", "hauler_cancel_delivery", "hauler_clear_finished_deliveries"))
 		if(!allowed(user))
 			to_chat(user, "<span class='warning'>Access Denied.</span>")
 			return FALSE
@@ -386,6 +445,24 @@ var/global/list/npc_console_icon_cache = list()
 				D.hauler_unload_shuttle = (params && !isnull(params["enabled"])) ? (params["enabled"] ? TRUE : FALSE) : !D.hauler_unload_shuttle
 				set_notice(user, "Cargo shuttle auto-unload [D.hauler_unload_shuttle ? "enabled" : "disabled"].", FALSE)
 				log_game("[NPC_TRACE_PREFIX] [key_name(user)] set hauler_unload_shuttle=[D.hauler_unload_shuttle] via console.")
+				return TRUE
+			if("hauler_set_sync_mode")
+				var/sync_mode = params ? params["mode"] : null
+				if(!(sync_mode in list(NPC_HAULER_SYNC_AUTO, NPC_HAULER_SYNC_PATROL, NPC_HAULER_SYNC_CARGO_ONLY)))
+					set_notice(user, "Unknown hauler sync mode.", TRUE)
+					return FALSE
+				D.hauler_sync_mode = sync_mode
+				set_notice(user, "Hauler sync mode set to [sync_mode].", FALSE)
+				log_game("[NPC_TRACE_PREFIX] [key_name(user)] set hauler_sync_mode=[sync_mode] via console.")
+				return TRUE
+			if("hauler_set_min_pickup")
+				var/raw_min = params ? text2num("[params["sheets"]]") : null
+				if(isnull(raw_min))
+					set_notice(user, "Invalid sheet threshold.", TRUE)
+					return FALSE
+				D.hauler_min_pickup_sheets = clamp(round(raw_min), 0, NPC_HAULER_MIN_PICKUP_MAX)
+				set_notice(user, "Hauler minimum outpost pickup threshold set to [D.hauler_min_pickup_sheets] sheets.", FALSE)
+				log_game("[NPC_TRACE_PREFIX] [key_name(user)] set hauler_min_pickup_sheets=[D.hauler_min_pickup_sheets] via console.")
 				return TRUE
 			if("hauler_queue_delivery")
 				if(length(D.cargo_deliveries) >= NPC_CARGO_MAX_DELIVERIES)

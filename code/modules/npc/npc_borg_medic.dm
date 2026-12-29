@@ -669,13 +669,45 @@
 			npc_claim_box(cryo_stock_target, brain)
 			set_state(MED_STATE_CRYO_PREP)
 			return
-	if(!surgery_refused_for_patient && npc_med_find_surgery_limb(patient))
-		if(!npc_med_patient_anesthetized(patient))
-			warn_once("surg_awake_[ref(patient)]", "[patient.name] needs surgical repair but is conscious; anaesthesia required.")
-			surgery_refused_for_patient = TRUE
-		else if(optable && !optable.gcDestroyed)
-			set_state(MED_STATE_SURGERY_SETUP)
-			return
+	var/datum/organ/external/surg_limb = npc_med_find_surgery_limb(patient)
+	var/refer_op = null
+	var/refer_zone = null
+	if(locate(/obj/item/alien_embryo) in patient)
+		refer_op = NPC_SURG_OP_REMOVE_EMBRYO
+		refer_zone = LIMB_CHEST
+	else if(surg_limb)
+		refer_op = NPC_SURG_OP_TRAUMA
+		refer_zone = surg_limb.name
+	else
+		var/datum/organ/internal/p_eyes = patient.internal_organs_by_name ? patient.internal_organs_by_name["eyes"] : null
+		if(p_eyes && (p_eyes.damage > 0 || (patient.disabilities & NEARSIGHTED) || (patient.sdisabilities & BLIND)))
+			refer_op = NPC_SURG_OP_EYES
+			refer_zone = NPC_SURG_ZONE_EYES
+		else
+			var/datum/organ/external/head/p_head = patient.get_organ(LIMB_HEAD)
+			if(istype(p_head) && p_head.disfigured)
+				refer_op = NPC_SURG_OP_FACE
+				refer_zone = NPC_SURG_ZONE_MOUTH
+	if(refer_op)
+		var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
+		if(D && D.med_surgeon_handoff && D.active_surgeon_count(body.z) > 0)
+			var/datum/npc_surgery_order/existing_order = D.has_active_surgery_order(patient, TRUE)
+			if(!existing_order)
+				existing_order = D.queue_surgery_order(patient, refer_op, refer_zone, D.med_referral_auto_sedate, "[body.name] (referral)")
+				if(existing_order)
+					log_game("[NPC_TRACE_PREFIX] medic_referral: unit=[body.name] patient=[patient.real_name] op=[refer_op] zone=[refer_zone] auto_sedate=[D.med_referral_auto_sedate]")
+			if(existing_order && existing_order.status != NPC_SURG_ORDER_WAITING)
+				defer_patient(patient)
+				release_patient()
+				set_state(MED_STATE_STANDBY)
+				return
+		else if(!surgery_refused_for_patient && surg_limb)
+			if(!npc_med_patient_anesthetized(patient))
+				warn_once("surg_awake_[ref(patient)]", "[patient.name] needs surgical repair but is conscious; anaesthesia required.")
+				surgery_refused_for_patient = TRUE
+			else if(optable && !optable.gcDestroyed)
+				set_state(MED_STATE_SURGERY_SETUP)
+				return
 	if(needs_manual_care(patient))
 		set_state(MED_STATE_MANUAL)
 		return

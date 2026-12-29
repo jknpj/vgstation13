@@ -68,6 +68,10 @@
 	var/next_cargo_scan = 0
 	var/datum/npc_hauler_rule/pending_disposal_rule = null
 	var/pending_disposal_sheets = 0
+	var/next_outpost_sync_check = 0
+	var/cached_outpost_sheets = 0
+	var/outpost_idle_since = 0
+	var/waiting_in_cargo = FALSE
 
 /datum/npc_borg_job/hauler/Destroy()
 	npc_release_box(crate, brain)
@@ -101,11 +105,16 @@
 	return "hauler"
 
 /datum/npc_borg_job/hauler/trace_phase()
+	if(state == HAULER_STATE_TO_OUTPOST && waiting_in_cargo)
+		var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
+		return (D && D.hauler_sync_mode == NPC_HAULER_SYNC_CARGO_ONLY) ? "cargo duty" : "waiting for materials"
 	return state
 
 /datum/npc_borg_job/hauler/proc/set_state(var/new_state)
 	state = new_state
 	pack_stalls = 0
+	waiting_in_cargo = FALSE
+	outpost_idle_since = 0
 	if(new_state == HAULER_STATE_COLLECT)
 		last_collected_at = world.time
 	if(new_state != HAULER_STATE_DELIVER && new_state != HAULER_STATE_MULE_VERIFY && new_state != HAULER_STATE_CARGO_TASK)
@@ -431,6 +440,27 @@
 		return
 	if(body.z == station_z && !crew_on_shuttle() && total_carried_sheets() == 0 && pick_cargo_station_task())
 		return
+	if(body.z == station_z && !crew_on_shuttle() && total_carried_sheets() == 0)
+		var/datum/npc_dispatcher/D = SSnpc_units ? SSnpc_units.dispatcher : null
+		var/sync_mode = D ? D.hauler_sync_mode : NPC_HAULER_SYNC_AUTO
+		if(sync_mode == NPC_HAULER_SYNC_CARGO_ONLY)
+			waiting_in_cargo = TRUE
+			if(delivery_turf && get_dist(body, delivery_turf) > NPC_HAULER_DELIVER_DIST && !brain.actor.walking)
+				brain.actor.api_walk_to(delivery_turf, TRUE, TRUE, NPC_ROUTE_WALK)
+			return
+		if(sync_mode == NPC_HAULER_SYNC_AUTO)
+			var/zkey = "[outpost_z]"
+			var/miner_ready = (D && D.miner_unload_count[zkey] > 0) ? TRUE : FALSE
+			if(!miner_ready && world.time >= next_outpost_sync_check)
+				cached_outpost_sheets = npc_hauler_outpost_sheet_count(stacker, output_turf)
+				next_outpost_sync_check = world.time + NPC_HAULER_SYNC_SCAN_INTERVAL
+			var/min_sheets = D ? D.hauler_min_pickup_sheets : NPC_HAULER_MIN_PICKUP_DEFAULT
+			if(!miner_ready && cached_outpost_sheets < min_sheets)
+				waiting_in_cargo = TRUE
+				if(delivery_turf && get_dist(body, delivery_turf) > NPC_HAULER_DELIVER_DIST && !brain.actor.walking)
+					brain.actor.api_walk_to(delivery_turf, TRUE, TRUE, NPC_ROUTE_WALK)
+				return
+	waiting_in_cargo = FALSE
 	if(!ride(TRUE, cargo))
 		return
 	if((!stacker || stacker.gcDestroyed || !output_turf) && !resolve())
@@ -528,6 +558,7 @@
 			brain.actor.api_use_with(B, single_pickup ? target_sheet : ST)
 			if(snatcher_sheet_count() > before)
 				last_collected_at = world.time
+				outpost_idle_since = 0
 				return
 		else if(npc_turf_moves_objects(ST))
 			ensure_stacker_belt_on()
@@ -554,9 +585,30 @@
 
 	var/carried = total_carried_sheets()
 	if(carried > 0)
+		outpost_idle_since = 0
 		if(has_full_load() || cap_met || (!target_sheet && carried >= NPC_HAULER_DISPATCH_SHEETS) || (!target_sheet && world.time >= last_collected_at + NPC_HAULER_BATCH_WAIT_DS))
+			if(D && outpost_z)
+				D.miner_unload_count["[outpost_z]"] = 0
 			set_state(HAULER_STATE_TO_STATION)
 			return
+	else if(!target_sheet)
+		var/sync_mode = D ? D.hauler_sync_mode : NPC_HAULER_SYNC_AUTO
+		if(sync_mode == NPC_HAULER_SYNC_CARGO_ONLY)
+			set_state(HAULER_STATE_TO_STATION)
+			return
+		if(sync_mode == NPC_HAULER_SYNC_AUTO)
+			var/zkey = "[outpost_z]"
+			if(!outpost_idle_since)
+				outpost_idle_since = world.time
+			if(D && D.miner_unload_signal[zkey] > outpost_idle_since)
+				outpost_idle_since = world.time
+			if(world.time >= outpost_idle_since + NPC_HAULER_OUTPOST_IDLE_RETURN)
+				if(D)
+					D.miner_unload_count[zkey] = 0
+				cached_outpost_sheets = 0
+				next_outpost_sync_check = world.time + NPC_HAULER_SYNC_SCAN_INTERVAL
+				set_state(HAULER_STATE_TO_STATION)
+				return
 
 	// Stand aside from conveyor belts or choke points while waiting for new sheets.
 	var/turf/here = get_turf(body)
@@ -661,7 +713,7 @@
 	var/obj/structure/closet/crate/cargo = (crate && !crate.gcDestroyed && crate.z == body.z) ? crate : null
 	if(!ride(FALSE, cargo))
 		return
-	set_state(HAULER_STATE_DELIVER)
+	set_state(total_carried_sheets() > 0 ? HAULER_STATE_DELIVER : HAULER_STATE_TO_OUTPOST)
 
 /datum/npc_borg_job/hauler/proc/st_deliver()
 	if((!delivery_turf && !station_dock_turf) && !resolve())

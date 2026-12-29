@@ -812,6 +812,114 @@
 	npc_test_restore(ward_rec, ward)
 	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
 
+/datum/unit_test/npc_medic_surgeon_organic_referral_and_postop/start()
+	var/turf/T = npc_test_spot(0, 0)
+	if(!T)
+		fail("no test turf")
+		return
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+	var/list/ward_rec = list()
+	var/area/ward = npc_test_med_ward(T, NPC_TEST_MED_WARD_RADIUS, ward_rec)
+	var/datum/npc_dispatcher/D = SSnpc_units.dispatcher
+	var/old_handoff = D.med_surgeon_handoff
+	var/old_auto_sedate = D.med_referral_auto_sedate
+	D.surgery_orders = list()
+
+	var/obj/machinery/computer/npc_console/manager/mgr = new(locate(T.x - 2, T.y + 2, T.z))
+	mgr.stat = 0
+	var/obj/machinery/computer/npc_console/surgery/sc = new(locate(T.x - 1, T.y + 2, T.z))
+	sc.stat = 0
+	var/mob/living/carbon/human/cmo = npc_test_console_user(locate(T.x - 2, T.y + 1, T.z), list(access_cmo, access_surgery, access_rd))
+
+	// Mirrored toggles work from both consoles.
+	TEST_ASSERT_EQUAL(mgr.perform_action(cmo, "med_toggle_surgeon_handoff", list("enabled" = FALSE)), TRUE, "manager toggled handoff off")
+	TEST_ASSERT_EQUAL(D.med_surgeon_handoff, FALSE, "handoff disabled via manager")
+	TEST_ASSERT_EQUAL(sc.perform_action(cmo, "med_toggle_surgeon_handoff", list("enabled" = TRUE)), TRUE, "surgery console toggled handoff on")
+	TEST_ASSERT_EQUAL(D.med_surgeon_handoff, TRUE, "handoff enabled via surgery console")
+	TEST_ASSERT_EQUAL(mgr.perform_action(cmo, "med_toggle_referral_sedate", list("enabled" = FALSE)), TRUE, "manager toggled referral sedate off")
+	TEST_ASSERT_EQUAL(D.med_referral_auto_sedate, FALSE, "referral auto-sedate disabled")
+	TEST_ASSERT_EQUAL(sc.perform_action(cmo, "med_toggle_referral_sedate", list("enabled" = TRUE)), TRUE, "surgery console toggled referral sedate on")
+	TEST_ASSERT_EQUAL(D.med_referral_auto_sedate, TRUE, "referral auto-sedate enabled")
+
+	var/obj/machinery/sleeper/SL = new(locate(T.x - 2, T.y, T.z))
+	SL.stat = 0
+	SL.sedativeblock = FALSE
+	var/obj/machinery/optable/OT = new(locate(T.x + 2, T.y, T.z))
+	var/obj/machinery/recharge_station/npc_dock/dock = new(locate(T.x + 2, T.y + 2, T.z))
+	var/datum/npc_borg_job/surgeon/S = npc_test_surgeon(locate(T.x + 1, T.y, T.z))
+	S.optable = OT
+	S.body.npc_dock = dock
+	var/datum/npc_borg_job/medic/M = npc_test_medic(locate(T.x, T.y, T.z))
+	M.resolved = TRUE
+	M.optable = OT
+	M.sleeper = SL
+	M.body.npc_dock = dock
+	SSnpc_units.units |= list(S.brain, M.brain)
+
+	var/mob/living/carbon/human/H = new(locate(T.x, T.y - 1, T.z))
+	H.sleeping = 0
+	H.lying = TRUE
+	H.resting = TRUE
+	var/datum/organ/external/arm = H.get_organ(LIMB_LEFT_ARM)
+	arm.fracture()
+	H.adjustBruteLoss(15)
+	M.set_patient(H)
+	M.patient_scanned = TRUE
+	M.st_triage()
+
+	TEST_ASSERT_EQUAL(length(D.surgery_orders), 1, "medic queued surgical referral")
+	var/datum/npc_surgery_order/order = D.surgery_orders[1]
+	TEST_ASSERT_EQUAL(order.patient, H, "referral targets patient")
+	TEST_ASSERT_EQUAL(order.op_id, NPC_SURG_OP_TRAUMA, "referral is trauma repair")
+	TEST_ASSERT_EQUAL(order.zone, LIMB_LEFT_ARM, "referral targets fractured arm")
+	TEST_ASSERT_EQUAL(order.auto_sedate, TRUE, "referral inherits auto-sedate toggle")
+	TEST_ASSERT_EQUAL(M.patient, null, "medic released patient for surgeon")
+	TEST_ASSERT_EQUAL(M.state, MED_STATE_STANDBY, "medic stepped back to standby")
+	TEST_ASSERT_EQUAL(npc_med_find_patient(T.z, M.brain, null, null, null), null, "medic skips queued surgery patient during triage")
+
+	// Surgeon claims referral, sedates in sleeper, repairs fracture, and wakes medic deferral.
+	for(var/i = 1 to 120)
+		S.next_patient_scan = 0
+		S.retry_time = 0
+		S.body.attack_delayer.next_allowed = 0
+		if(SL.occupant == H)
+			SL.sedativeblock = FALSE
+			if(H.reagents && H.reagents.get_reagent_amount(STOXIN2) >= NPC_SURG_SEDATE_MIN_AMOUNT && H.sleeping < NPC_SURG_SEDATE_READY_SLEEP)
+				H.reagents.metabolize(H)
+		S.work()
+		if(order.status == NPC_SURG_ORDER_DONE || order.status == NPC_SURG_ORDER_FAILED)
+			break
+	TEST_ASSERT_EQUAL(order.status, NPC_SURG_ORDER_DONE, "surgeon completed referred surgery")
+	TEST_ASSERT_EQUAL((arm.status & ORGAN_BROKEN) ? TRUE : FALSE, FALSE, "fracture repaired by surgeon")
+	TEST_ASSERT_EQUAL(arm.open, 0, "incision closed cleanly")
+	TEST_ASSERT(!(H in M.deferred), "surgeon cleared medic deferral after surgery")
+	TEST_ASSERT_EQUAL(M.next_patient_scan, 0, "surgeon triggered immediate medic post-op scan")
+
+	// With handoff disabled, medic keeps its fallback behavior (does not queue a new order).
+	D.surgery_orders = list()
+	D.med_surgeon_handoff = FALSE
+	arm.fracture()
+	M.set_patient(H)
+	M.patient_scanned = TRUE
+	M.st_triage()
+	TEST_ASSERT_EQUAL(length(D.surgery_orders), 0, "handoff disabled prevents auto-referral")
+
+	D.med_surgeon_handoff = old_handoff
+	D.med_referral_auto_sedate = old_auto_sedate
+	D.surgery_orders = list()
+	qdel(H)
+	qdel(cmo)
+	qdel(sc)
+	qdel(mgr)
+	qdel(SL)
+	qdel(OT)
+	SSnpc_units.units -= list(S.brain, M.brain)
+	qdel(M.body)
+	qdel(S.body)
+	qdel(dock)
+	npc_test_restore(ward_rec, ward)
+	npc_test_clear(T, NPC_TEST_SURG_CLEAR)
+
 #undef NPC_TEST_SURG_CLEAR
 #undef NPC_TEST_SURG_MAX_STEPS
 #undef NPC_TEST_SURG_OP_OFFSET

@@ -233,6 +233,12 @@ var/datum/subsystem/npc_units/SSnpc_units
 	var/list/cargo_deliveries = list()
 	var/next_cargo_delivery_id = 1
 	var/hauler_unload_shuttle = TRUE
+	var/hauler_sync_mode = NPC_HAULER_SYNC_AUTO
+	var/hauler_min_pickup_sheets = NPC_HAULER_MIN_PICKUP_DEFAULT
+	var/list/miner_unload_signal = list()
+	var/list/miner_unload_count = list()
+	var/med_surgeon_handoff = TRUE
+	var/med_referral_auto_sedate = TRUE
 	#if UNIT_TESTS_ENABLED
 	/// Test seam: lets a fixture line count without building map areas.
 	var/allow_any_line_area = FALSE
@@ -255,6 +261,8 @@ var/datum/subsystem/npc_units/SSnpc_units
 	med_crit_holds = null
 	med_doctor_calls = null
 	surgery_orders = null
+	miner_unload_signal = null
+	miner_unload_count = null
 	QDEL_LIST_NULL(hauler_rules)
 	QDEL_LIST_NULL(cargo_deliveries)
 	return ..()
@@ -309,6 +317,78 @@ var/datum/subsystem/npc_units/SSnpc_units
 		if(R.id == rule_id)
 			R.delivered += sheets
 			return
+
+/datum/npc_dispatcher/proc/active_surgeon_count(var/z)
+	if(!z || !SSnpc_units)
+		return 0
+	var/count = 0
+	for(var/datum/npc_borg_brain/B in SSnpc_units.units)
+		if(!B || B.halted || B.paused || QDELETED(B.body) || B.body.stat == DEAD || B.body.z != z)
+			continue
+		if(istype(B.job, /datum/npc_borg_job/surgeon))
+			count++
+	return count
+
+/datum/npc_dispatcher/proc/has_active_surgery_order(var/mob/living/carbon/human/H, var/include_waiting = TRUE)
+	if(!H)
+		return null
+	for(var/datum/npc_surgery_order/O in surgery_orders)
+		if(!O || O.gcDestroyed || O.patient != H)
+			continue
+		if(O.status == NPC_SURG_ORDER_QUEUED || O.status == NPC_SURG_ORDER_ACTIVE)
+			return O
+		if(include_waiting && O.status == NPC_SURG_ORDER_WAITING)
+			return O
+	return null
+
+/datum/npc_dispatcher/proc/queue_surgery_order(var/mob/living/carbon/human/H, var/op_id, var/zone = null, var/auto_sedate = FALSE, var/ordered_by = null, var/list/err_out = null)
+	if(!istype(H) || H.gcDestroyed)
+		if(islist(err_out))
+			err_out["error"] = "patient is gone"
+		return null
+	var/err = npc_surg_validate_order(H, op_id, zone)
+	if(err)
+		if(islist(err_out))
+			err_out["error"] = err
+		return null
+	var/resolved_zone = npc_surg_order_zone(op_id, zone)
+	var/active_count = 0
+	for(var/datum/npc_surgery_order/existing in surgery_orders)
+		if(!existing || existing.gcDestroyed)
+			continue
+		if(existing.status in list(NPC_SURG_ORDER_DONE, NPC_SURG_ORDER_FAILED, NPC_SURG_ORDER_CANCELED))
+			continue
+		active_count++
+		if(existing.patient == H && existing.op_id == op_id && existing.zone == resolved_zone)
+			if(islist(err_out))
+				err_out["error"] = "that operation is already queued for [H.real_name]"
+			return null
+	if(active_count >= NPC_SURG_MAX_ORDERS)
+		if(islist(err_out))
+			err_out["error"] = "surgical queue is full ([NPC_SURG_MAX_ORDERS] active orders)"
+		return null
+	var/datum/npc_surgery_order/order = new()
+	order.id = next_surgery_order_id++
+	order.patient = H
+	order.patient_name = H.real_name
+	order.op_id = op_id
+	order.zone = resolved_zone
+	order.auto_sedate = auto_sedate ? TRUE : FALSE
+	order.ordered_by = ordered_by
+	order.created_at = world.time
+	surgery_orders.Add(order)
+	while(length(surgery_orders) > NPC_SURG_MAX_ORDERS)
+		var/removed = FALSE
+		for(var/i = 1 to length(surgery_orders))
+			var/datum/npc_surgery_order/old = surgery_orders[i]
+			if(old && (old.status in list(NPC_SURG_ORDER_DONE, NPC_SURG_ORDER_FAILED, NPC_SURG_ORDER_CANCELED)))
+				surgery_orders.Cut(i, i + 1)
+				qdel(old)
+				removed = TRUE
+				break
+		if(!removed)
+			break
+	return order
 
 /datum/npc_dispatcher/proc/remember_component(var/list/reached)
 	if(!length(reached))

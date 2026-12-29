@@ -112,6 +112,14 @@ type Data = {
   hauler_limit_max: number;
   hauler_max_rules: number;
   hauler_unload_shuttle: Flag;
+  hauler_sync_mode: string;
+  hauler_min_pickup_sheets: number;
+  hauler_min_pickup_max: number;
+  outpost_sheets_ready: number;
+  miner_unloads_pending: number;
+  med_surgeon_handoff: Flag;
+  med_referral_auto_sedate: Flag;
+  active_surgeons_count: number;
   cargo_shuttle_docked: Flag;
   cargo_targets: CargoTarget[];
   cargo_deliveries: CargoDelivery[];
@@ -390,6 +398,127 @@ const UnitCard = (props: {
   );
 };
 
+const TeamCoordinationSection = (props: {
+  canControl: boolean;
+  haulerSyncMode: string;
+  haulerMinPickupSheets: number;
+  haulerMinPickupMax: number;
+  outpostSheetsReady: number;
+  minerUnloadsPending: number;
+  medSurgeonHandoff: Flag;
+  medReferralAutoSedate: Flag;
+  activeSurgeonsCount: number;
+}) => {
+  const { act } = useBackend<Data>();
+  const {
+    canControl,
+    haulerSyncMode,
+    haulerMinPickupSheets,
+    haulerMinPickupMax,
+    outpostSheetsReady,
+    minerUnloadsPending,
+    medSurgeonHandoff,
+    medReferralAutoSedate,
+    activeSurgeonsCount,
+  } = props;
+  return (
+    <Collapsible title="Team Coordination" open>
+      <LabeledList>
+        <LabeledList.Item label="Miner &lt;-&gt; Hauler">
+          <Stack align="center" wrap>
+            <Stack.Item>
+              <Button
+                selected={haulerSyncMode === 'auto'}
+                disabled={!canControl}
+                tooltip="Wait in Cargo until a Miner unloads ore or outpost sheets reach Min Pickup."
+                onClick={() => act('hauler_set_sync_mode', { mode: 'auto' })}
+              >
+                Auto Sync
+              </Button>
+            </Stack.Item>
+            <Stack.Item>
+              <Button
+                selected={haulerSyncMode === 'patrol'}
+                disabled={!canControl}
+                tooltip="Continuously shuttle between Cargo and the mining outpost."
+                onClick={() => act('hauler_set_sync_mode', { mode: 'patrol' })}
+              >
+                Patrol Outpost
+              </Button>
+            </Stack.Item>
+            <Stack.Item>
+              <Button
+                selected={haulerSyncMode === 'cargo_only'}
+                disabled={!canControl}
+                tooltip="Stay on Cargo bay duty (custom deliveries and shuttle unloading) without flying to the outpost."
+                onClick={() =>
+                  act('hauler_set_sync_mode', { mode: 'cargo_only' })
+                }
+              >
+                Cargo Only
+              </Button>
+            </Stack.Item>
+            <Stack.Item>
+              <NumberInput
+                minValue={0}
+                maxValue={haulerMinPickupMax}
+                step={5}
+                value={haulerMinPickupSheets}
+                unit="sheets"
+                disabled={!canControl || haulerSyncMode === 'cargo_only'}
+                onChange={(value) =>
+                  act('hauler_set_min_pickup', { sheets: value })
+                }
+              />
+            </Stack.Item>
+          </Stack>
+          <Box color="label" fontSize={0.9} mt={0.5}>
+            Outpost ready: {outpostSheetsReady} sheets | Miner unloads pending:{' '}
+            {minerUnloadsPending}
+          </Box>
+        </LabeledList.Item>
+        <LabeledList.Item label="Medic &lt;-&gt; Surgeon">
+          <Stack align="center" wrap>
+            <Stack.Item>
+              <Button.Checkbox
+                checked={Boolean(medSurgeonHandoff)}
+                disabled={!canControl}
+                tooltip="Medic refers patients needing surgery to active Surgeon units and falls back to self-surgery if none are active."
+                onClick={() =>
+                  act('med_toggle_surgeon_handoff', {
+                    enabled: !medSurgeonHandoff,
+                  })
+                }
+              >
+                Refer Surgery to Surgeon
+              </Button.Checkbox>
+            </Stack.Item>
+            <Stack.Item>
+              <Button.Checkbox
+                checked={Boolean(medReferralAutoSedate)}
+                disabled={!canControl || !medSurgeonHandoff}
+                tooltip="Automatically sedate patients referred by a Medic via Sleeper before surgery."
+                onClick={() =>
+                  act('med_toggle_referral_sedate', {
+                    enabled: !medReferralAutoSedate,
+                  })
+                }
+              >
+                Auto-Sedate Referrals
+              </Button.Checkbox>
+            </Stack.Item>
+          </Stack>
+          <Box color="label" fontSize={0.9} mt={0.5}>
+            {activeSurgeonsCount > 0
+              ? `${activeSurgeonsCount} active Surgeon(s) on level`
+              : 'No Surgeon deployed — Medic fallback'}
+          </Box>
+        </LabeledList.Item>
+      </LabeledList>
+    </Collapsible>
+  );
+};
+
 export const NpcUnitConsole = () => {
   const { act, data } = useBackend<Data>();
   const {
@@ -404,6 +533,14 @@ export const NpcUnitConsole = () => {
     hauler_limit_max = 500,
     hauler_max_rules = 20,
     hauler_unload_shuttle = 0,
+    hauler_sync_mode = 'auto',
+    hauler_min_pickup_sheets = 20,
+    hauler_min_pickup_max = 200,
+    outpost_sheets_ready = 0,
+    miner_unloads_pending = 0,
+    med_surgeon_handoff = 1,
+    med_referral_auto_sedate = 1,
+    active_surgeons_count = 0,
     cargo_shuttle_docked = 0,
     cargo_targets = [],
     cargo_deliveries = [],
@@ -494,6 +631,18 @@ export const NpcUnitConsole = () => {
             />
           ))
         )}
+
+        <TeamCoordinationSection
+          canControl={canControl}
+          haulerSyncMode={hauler_sync_mode}
+          haulerMinPickupSheets={hauler_min_pickup_sheets}
+          haulerMinPickupMax={hauler_min_pickup_max}
+          outpostSheetsReady={outpost_sheets_ready}
+          minerUnloadsPending={miner_unloads_pending}
+          medSurgeonHandoff={med_surgeon_handoff}
+          medReferralAutoSedate={med_referral_auto_sedate}
+          activeSurgeonsCount={active_surgeons_count}
+        />
 
         {hauler_materials.length > 0 && hauler_locations.length > 0 ? (
           <Collapsible

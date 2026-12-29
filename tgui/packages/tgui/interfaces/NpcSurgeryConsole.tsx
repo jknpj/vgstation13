@@ -79,6 +79,8 @@ type Data = {
   can_control: Flag;
   last_notice: string | null;
   last_notice_is_error: Flag;
+  med_surgeon_handoff: Flag;
+  med_referral_auto_sedate: Flag;
   surgeons: SurgeonInfo[];
   patients: PatientInfo[];
   operations: OperationInfo[];
@@ -114,6 +116,8 @@ export const NpcSurgeryConsole = () => {
     can_control,
     last_notice,
     last_notice_is_error,
+    med_surgeon_handoff = 1,
+    med_referral_auto_sedate = 1,
     surgeons = [],
     patients = [],
     operations = [],
@@ -163,7 +167,37 @@ export const NpcSurgeryConsole = () => {
           )}
 
           <Stack.Item>
-            <Section title={`Surgeon Automatons (${surgeons.length})`}>
+            <Section
+              title={`Surgeon Automatons (${surgeons.length})`}
+              buttons={
+                <>
+                  <Button.Checkbox
+                    checked={Boolean(med_surgeon_handoff)}
+                    disabled={!canControl}
+                    tooltip="Medic refers patients needing surgery to active Surgeon units and falls back to self-surgery if none are active."
+                    onClick={() =>
+                      act('med_toggle_surgeon_handoff', {
+                        enabled: !med_surgeon_handoff,
+                      })
+                    }
+                  >
+                    Medic Auto-Referral
+                  </Button.Checkbox>
+                  <Button.Checkbox
+                    checked={Boolean(med_referral_auto_sedate)}
+                    disabled={!canControl || !med_surgeon_handoff}
+                    tooltip="Automatically sedate patients referred by a Medic via Sleeper before surgery."
+                    onClick={() =>
+                      act('med_toggle_referral_sedate', {
+                        enabled: !med_referral_auto_sedate,
+                      })
+                    }
+                  >
+                    Auto-Sedate Referrals
+                  </Button.Checkbox>
+                </>
+              }
+            >
               {surgeons.length === 0 ? (
                 <NoticeBox>
                   No Surgeon Automaton is currently deployed on this level.

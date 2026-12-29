@@ -77,3 +77,10 @@
 	if(pending_surgery_organ && (pending_surgery_organ in choices))
 		return pending_surgery_organ
 	return null
+
+/mob/living/silicon/robot/npc_unit/updateicon(var/overlay_layer = ABOVE_LIGHTING_LAYER, var/overlay_plane = ABOVE_LIGHTING_PLANE)
+	. = ..()
+	if(!stat && get_cell() && eyes && !client)
+		overlays -= eyes
+		eyes.color = NPC_AUTOMATON_EYE_COLOR
+		overlays += eyes
