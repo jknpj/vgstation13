@@ -476,6 +476,12 @@
 	TEST_ASSERT_EQUAL(S.deploy_check(T), null, "surgeon deploys without a fixed optable")
 	var/obj/item/robot_rack/bed/rack = S.brain.actor.module_item(/obj/item/robot_rack/bed)
 	TEST_ASSERT(istype(rack) && length(rack.held) == 1, "surgeon starts with a hover bed in its bed rack")
+	var/obj/machinery/optable/occ_ot = new(locate(T.x, T.y - 2, T.z))
+	occ_ot.stat = 0
+	var/mob/living/carbon/human/occupant = new(occ_ot.loc)
+	occupant.lying = TRUE
+	occupant.resting = TRUE
+	S.optable = occ_ot
 	var/mob/living/carbon/human/H = new(locate(T.x + 2, T.y, T.z))
 	H.sleeping = 10
 	H.lying = TRUE
@@ -499,6 +505,7 @@
 			break
 	TEST_ASSERT(istype(S.deployed_bed, /obj/structure/bed/roller/borg), "surgeon deployed its hover bed when no optable was available")
 	TEST_ASSERT_EQUAL(npc_med_on_surgery_surface(H, TRUE), TRUE, "patient was pulled and buckled onto the hover bed")
+	TEST_ASSERT(H.loc != occ_ot.loc, "surgeon did not drag patient onto occupied cached optable")
 	S.release_order(NPC_SURG_ORDER_CANCELED, "test stow")
 	S.state = SURG_STATE_IDLE
 	for(var/i = 1 to 10)
@@ -525,6 +532,8 @@
 	qdel(order2)
 	qdel(order)
 	SSnpc_units.dispatcher.surgery_orders = list()
+	qdel(occupant)
+	qdel(occ_ot)
 	qdel(H)
 	qdel(doc)
 	qdel(C)

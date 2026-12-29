@@ -906,7 +906,20 @@
 			return
 		warn_once("surg_woke_[ref(patient)]", "[patient.name] woke with an open incision; closing it without anaesthesia.")
 		closing_only = TRUE
-	if(!optable || optable.gcDestroyed || (istype(optable, /obj/structure/bed/roller) && !isturf(optable.loc)))
+	if(optable)
+		var/optable_invalid = (optable.gcDestroyed || !isturf(optable.loc) || optable.z != body.z)
+		if(!optable_invalid && istype(optable, /obj/machinery/optable))
+			var/obj/machinery/optable/OT = optable
+			if(OT.stat & (BROKEN|FORCEDISABLE))
+				optable_invalid = TRUE
+		if(!optable_invalid)
+			for(var/mob/living/carbon/human/occ in optable.loc)
+				if(occ != patient)
+					optable_invalid = TRUE
+					break
+		if(optable_invalid)
+			optable = null
+	if(!optable)
 		optable = npc_med_find_optable(body.z, get_turf(body), brain, patient)
 	if(!optable || optable.gcDestroyed)
 		if(deployed_bed && !deployed_bed.gcDestroyed && isturf(deployed_bed.loc) && deployed_bed.z == body.z && npc_med_is_medbay_area(get_area(deployed_bed)) && !npc_med_is_forbidden_atom(deployed_bed))
@@ -973,7 +986,7 @@
 				brain.actor.api_walk_to(bed_t, FALSE, FALSE, NPC_ROUTE_WALK)
 				return
 			for(var/turf/step_t in orange(1, bed_t))
-				if(!npc_turf_free(step_t) || !npc_med_is_medbay_area(get_area(step_t)) || npc_med_is_forbidden_atom(step_t))
+				if(step_t == get_turf(patient) || !npc_turf_free(step_t) || !npc_med_is_medbay_area(get_area(step_t)) || npc_med_is_forbidden_atom(step_t))
 					continue
 				if(brain.actor.api_step(step_t))
 					break
