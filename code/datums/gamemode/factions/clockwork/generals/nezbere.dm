@@ -58,7 +58,7 @@
 	nezbere_foundry_action = null
 	. = ..()
 
-/mob/living/simple_animal/hostile/clockwork/general/nezbere/proc/clockwork_growth_cap_lifted()
+/mob/living/simple_animal/hostile/clockwork/general/nezbere/clockwork_growth_cap_lifted()
 	return manifested && !departing
 
 /mob/living/simple_animal/hostile/clockwork/general/nezbere/grant_abilities()

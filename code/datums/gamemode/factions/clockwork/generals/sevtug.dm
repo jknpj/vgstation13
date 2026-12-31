@@ -201,20 +201,15 @@
 	if(target.find_held_item_by_type(/obj/item/weapon/nullrod))
 		to_chat(src, "<span class='warning'>The null rod wards [target] against the Geis.</span>")
 		return FALSE
-	var/geis_type = text2path("/datum/clockwork_geis")
-	if(geis_type)
-		new geis_type(target)
+	new /datum/clockwork_geis(target)
 	target.visible_message("<span class='sevtug'>[src] binds [target] in a ring of brass light!</span>", "<span class='userdanger'>You are bound by a ring of brass light!</span>")
 	var/extracted = FALSE
 	var/turf/T = get_turf(src)
 	if(is_clockwork_harvest_target(target) && T)
 		var/obj/item/device/mmi/posibrain/soul_vessel/V = new(T)
 		if(V)
-			try
-				extracted = call(V, "extract")(target, src, TRUE)
-			catch
-				extracted = FALSE
-			if(extracted)
+			if(V.can_extract(target, src, TRUE) && V.extract(target, src, TRUE))
+				extracted = TRUE
 				add_attacklogs(src, target, "harvested with Geis", admin_warn = FALSE)
 			else
 				qdel(V)

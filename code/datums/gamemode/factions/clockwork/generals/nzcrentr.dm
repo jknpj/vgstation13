@@ -143,9 +143,6 @@ var/global/list/clockwork_pulse_jammers = list()
 /mob/living/simple_animal/hostile/clockwork/general/nzcrentr/proc/spatial_gateway()
 	if(!manifested || stat == DEAD)
 		return FALSE
-	if(!text2path("/obj/effect/clockwork_gateway"))
-		to_chat(src, "<span class='warning'>The gateway cannot open here.</span>")
-		return FALSE
 	var/list/targets = list()
 	for(var/obj/structure/clockwork/obelisk/O in world)
 		if(O.anchored)
@@ -168,8 +165,7 @@ var/global/list/clockwork_pulse_jammers = list()
 		return FALSE
 	if(!spend_health(CLOCK_NZCRENTR_GATEWAY_COST))
 		return FALSE
-	var/result = call("/proc/open_clockwork_gateway")(src, target, CLOCK_NZCRENTR_GATEWAY_INVOKERS)
-	if(!result)
+	if(!open_clockwork_gateway(src, target, CLOCK_NZCRENTR_GATEWAY_INVOKERS))
 		return FALSE
 	visible_message("<span class='warning'>[src] tears open a gateway to [target]!</span>")
 	return TRUE

@@ -128,14 +128,7 @@ var/global/datum/clockwork_strike_tracker/clockwork_strike_tracker = null
 /mob/living/simple_animal/hostile/clockwork/general/inath_neq/proc/cast_vanguard(mob/living/target)
 	if(!manifested || stat == DEAD || !target || QDELETED(target) || target.stat == DEAD || !isclockworkservant(target))
 		return FALSE
-	if("clockwork_vanguard" in target.vars)
-		var/datum/existing = target.vars["clockwork_vanguard"]
-		if(existing && !QDELETED(existing))
-			return FALSE
-	var/typepath = text2path("/datum/clockwork_vanguard")
-	if(!typepath)
-		return FALSE
-	var/datum/vanguard = new typepath(target)
+	var/datum/clockwork_vanguard/vanguard = new /datum/clockwork_vanguard(target)
 	if(!vanguard)
 		return FALSE
 	add_logs(src, target, "blessed with Vanguard")

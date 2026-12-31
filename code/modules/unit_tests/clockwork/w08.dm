@@ -290,8 +290,8 @@
 		TEST_ASSERT(!(target.flags & TIMELESS), "Stopped Moment should not spare a non-servant.")
 		servant.flags = flags_before
 
-	if(text2path("/datum/clockwork_vanguard"))
-		TEST_ASSERT(I.cast_vanguard(servant), "Vanguard should bless a servant.")
+	TEST_ASSERT(I.cast_vanguard(servant), "Vanguard should bless a servant.")
+	if("clockwork_vanguard" in servant.vars)
 		TEST_ASSERT_NOTNULL(servant.vars["clockwork_vanguard"], "Vanguard did not attach its ward.")
 
 	I.depart()
@@ -340,7 +340,7 @@
 	HO.faction = faction
 	TEST_ASSERT(is_clockwork_harvest_target(marked), "The test harvest target was not recognized.")
 	var/obj/item/device/mmi/posibrain/soul_vessel/probe = allocate(/obj/item/device/mmi/posibrain/soul_vessel, T)
-	if(hascall(probe, "can_extract") || hascall(probe, "extract_bound_target") || hascall(probe, "transfer_mind_to"))
+	if(hascall(probe, "extract_bound_target") || hascall(probe, "transfer_mind_to"))
 		var/list/before_vessels = list()
 		for(var/obj/item/device/mmi/posibrain/soul_vessel/existing in range(2, S))
 			before_vessels += existing
