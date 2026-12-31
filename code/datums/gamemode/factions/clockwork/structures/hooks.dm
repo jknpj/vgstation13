@@ -97,9 +97,6 @@ var/global/clockwork_w6_test_claimed = null
 				return "there is already a foundry here."
 	return null
 
-/turf/simulated/wall/mineral/clockwork/is_clockwork_brass()
-	return TRUE
-
 /turf/simulated/wall/mineral/clockwork/New()
 	. = ..()
 	if(ticker && ticker.current_state >= GAME_STATE_PLAYING)
@@ -126,9 +123,6 @@ var/global/clockwork_w6_test_claimed = null
 /turf/simulated/wall/r_wall/mineral/clockwork
 	var/dormant = TRUE
 
-/turf/simulated/wall/r_wall/mineral/clockwork/is_clockwork_brass()
-	return TRUE
-
 /turf/simulated/wall/r_wall/mineral/clockwork/New()
 	. = ..()
 	if(ticker && ticker.current_state >= GAME_STATE_PLAYING)
@@ -154,9 +148,6 @@ var/global/clockwork_w6_test_claimed = null
 
 /turf/simulated/floor/mineral/clockwork
 	var/dormant = TRUE
-
-/turf/simulated/floor/mineral/clockwork/is_clockwork_brass()
-	return TRUE
 
 /turf/simulated/floor/mineral/clockwork/New()
 	. = ..()
@@ -198,7 +189,7 @@ var/global/clockwork_w6_test_claimed = null
 		processing_objects -= src
 
 /obj/structure/window/reinforced/clockwork/is_clockwork_brass()
-	return TRUE
+	return !dormant
 
 /obj/structure/window/reinforced/clockwork/New(loc)
 	. = ..(loc)
@@ -227,7 +218,7 @@ var/global/clockwork_w6_test_claimed = null
 	var/dormant = TRUE
 
 /obj/structure/window/full/reinforced/clockwork/is_clockwork_brass()
-	return TRUE
+	return !dormant
 
 /obj/structure/window/full/reinforced/clockwork/New(loc)
 	. = ..(loc)
@@ -253,7 +244,7 @@ var/global/clockwork_w6_test_claimed = null
 	return TRUE
 
 /obj/structure/table/reinforced/clockwork/is_clockwork_brass()
-	return TRUE
+	return !dormant
 
 /obj/structure/table/reinforced/clockwork/New()
 	. = ..()
@@ -286,7 +277,7 @@ var/global/clockwork_w6_test_claimed = null
 	breaks_sound = 'sound/items/Deconstruct.ogg'
 
 /obj/machinery/door/airlock/clockwork/is_clockwork_brass()
-	return TRUE
+	return !dormant
 
 /obj/machinery/door/airlock/clockwork/New()
 	. = ..()
@@ -377,5 +368,7 @@ var/global/clockwork_w6_test_claimed = null
 /obj/structure/clockwork/proc/clear_clockwork_holomap_marker(marker_id)
 	if(marker_id)
 		holomap_markers -= marker_id + "_\ref[src]"
+
+
 
 
