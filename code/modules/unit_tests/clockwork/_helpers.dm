@@ -466,6 +466,8 @@ var/global/list/unit_test_clockwork_hour_areas = list()
 	TEST_ASSERT(!original_mind.clockwork_reciting, "The recruiter callback should clear the held mind's lock even when the mob is mindless.")
 	TEST_ASSERT_EQUAL(original_mind.clockwork_recite_expires, 0, "The held mind's lock deadline should clear.")
 
+#ifndef CLOCKWORK_API_BODIES
+
 /datum/unit_test/clockwork_w0/dynamic_stub
 	uses_test_area = FALSE
 
@@ -498,3 +500,5 @@ var/global/list/unit_test_clockwork_hour_areas = list()
 	TEST_ASSERT(!length(dynamic.executed_rules), "Dynamic roundstart executed a ruleset with only the clockwork stub drafted.")
 	ticker.mode = previous_mode
 	qdel(dynamic)
+
+#endif
