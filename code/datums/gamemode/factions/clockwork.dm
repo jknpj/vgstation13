@@ -126,6 +126,8 @@
 			total++
 			continue
 		var/mob/M = S.antag ? S.antag.current : null
+		if(M && M.is_clockwork_construct())
+			continue
 		if(isliving(M) && !M.isDead())
 			total++
 	return total

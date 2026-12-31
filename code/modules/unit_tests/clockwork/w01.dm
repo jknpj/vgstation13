@@ -66,6 +66,9 @@ var/global/clockwork_unit_test_serial = 0
 /datum/shuttle/escape/clockwork_unit_test/has_area(var/area/A)
 	return A == target
 
+/mob/living/silicon/robot/mommi/cogspider/clockwork_unit_test/is_clockwork_construct()
+	return TRUE
+
 /datum/faction/clockwork/unit_test_offer_faction
 	var/next_answer = null
 	var/reenter = FALSE
@@ -95,7 +98,7 @@ var/global/clockwork_unit_test_serial = 0
 	TEST_ASSERT(CW.execute(), "The roundstart ruleset failed to assign a new_player")
 	var/datum/faction/clockwork/F = find_active_faction_by_type(/datum/faction/clockwork)
 	TEST_ASSERT_NOTNULL(F, "The roundstart ruleset made no faction")
-	var/datum/role/clockwork/servant/R = isclockworkservant(P.mind)
+	var/datum/role/clockwork/servant/R = P.mind.GetRole(CLOCKWORK_SERVANT)
 	TEST_ASSERT_NOTNULL(R, "The roundstart ruleset did not assign the role to the new_player mind")
 	TEST_ASSERT_EQUAL(F.count_servants(), 0, "A new_player was counted as a living servant before post-setup")
 	var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human, T)
@@ -527,6 +530,18 @@ var/global/clockwork_unit_test_serial = 0
 	TEST_ASSERT(findtext(F.GetScoreboard(), "Claimed areas: 1"), "Claimed areas are missing from the scoreboard")
 	F.on_clockwork_area_claimed(test_area, FALSE)
 	TEST_ASSERT_EQUAL(F.claimed_areas.len, 0, "An unclaimed area was not removed")
+
+/datum/unit_test/clockwork/cogspider_not_servant/start()
+	var/datum/faction/clockwork/F = make_faction()
+	var/mob/living/silicon/robot/mommi/cogspider/clockwork_unit_test/spider = allocate(/mob/living/silicon/robot/mommi/cogspider/clockwork_unit_test)
+	give_mind(spider, "Mobile MMI")
+	var/datum/role/clockwork/servant/R = new
+	TEST_ASSERT(R.AssignToRole(spider.mind, 1), "Could not assign the cogspider servant role")
+	F.HandleRecruitedRole(R)
+	TEST_ASSERT_EQUAL(F.count_servants(), 0, "A clockwork construct counted as a servant")
+	var/mob/living/carbon/human/H = make_human()
+	TEST_ASSERT(F.add_servant(H, "unit test"), "A cogspider blocked the first servant slot")
+	TEST_ASSERT_EQUAL(F.count_servants(), 1, "The cogspider counted toward the servant cap")
 
 /datum/unit_test/clockwork/check_win_and_ark_z/start()
 	var/datum/faction/clockwork/F = make_faction()
