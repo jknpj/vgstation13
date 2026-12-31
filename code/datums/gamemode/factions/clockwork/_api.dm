@@ -285,3 +285,13 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 
 /atom/proc/clockwork_convert()
 	return clockworkify()
+
+#ifndef CLOCKWORK_W8_BODIES
+
+/mob/living
+	var/clockwork_servant_strikes = 0
+
+/mob/living/proc/clockwork_record_strike(mob/living/attacker)
+	return FALSE
+
+#endif
