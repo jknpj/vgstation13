@@ -1,21 +1,19 @@
 /obj/item/device/radio_jammer/clockwork_pulse
 	name = "interdiction pulse"
-	on = 1
-	jam_radius = CLOCK_NZCRENTR_PULSE_RANGE
 	invisibility = INVISIBILITY_MAXIMUM
 	mouse_opacity = 0
 
 /obj/item/device/radio_jammer/clockwork_pulse/New()
 	..()
-	radio_jammer_list += src
+#ifdef CLOCKWORK_W6_BODIES
+	register_radio_jammer_source(src)
+#endif
 
 /obj/item/device/radio_jammer/clockwork_pulse/Destroy()
-	radio_jammer_list -= src
-	on = 0
+#ifdef CLOCKWORK_W6_BODIES
+	unregister_radio_jammer_source(src)
+#endif
 	return ..()
-
-/obj/item/device/radio_jammer/clockwork_pulse/process()
-	return
 
 /proc/clockwork_nzcrentr_manifested()
 	for(var/mob/living/simple_animal/hostile/clockwork/general/nzcrentr/N in living_mob_list)

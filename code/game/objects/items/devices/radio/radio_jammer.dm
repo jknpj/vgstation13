@@ -31,7 +31,6 @@ var/global/list/radio_jammer_extra_sources = list()
 	var/base_state = "radio_jammer"
 	var/obj/item/weapon/cell/power_src = null
 	var/power_usage = 500 // approx 1 minute of leisure action on default cells
-	var/jam_radius = 0 // when set, fully silences radios within this many tiles
 
 /obj/item/device/radio_jammer/Destroy()
 	if (on)
@@ -155,9 +154,6 @@ var/global/list/radio_jammer_extra_sources = list()
 // Returns the severity of jamming applied to parameter obj
 // 100 or more severity = silence.
 /proc/radio_jamming_severity(who)
-	for (var/obj/item/device/radio_jammer/J in radio_jammer_list)
-		if (J.jam_radius && get_dist(who, J) <= J.jam_radius)
-			return JAMMING_SILENCE_SEVERITY
 	// could multiply the effect of several jammers tbh but this is faster
 	var/mindist = get_min_radio_jammer_dist(who)
 

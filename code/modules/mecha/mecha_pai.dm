@@ -179,7 +179,7 @@
 	return TRUE
 
 /obj/mecha/proc/pai_take_control(mob/living/silicon/pai/P)
-	if(!occupant_allowed(P) || !pai_can_take_control(P))
+	if(!pai_can_take_control(P))
 		return FALSE
 	if(occupant)
 		go_out()
