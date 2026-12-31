@@ -115,8 +115,8 @@
 		converted = after && after.type != old_type
 	else if(isobj(A))
 		var/obj/OA = A
-		OA.clockworkify()
-		converted = QDELETED(OA) || OA.type != old_type
+		var/convert_result = OA.clockwork_convert()
+		converted = convert_result || QDELETED(OA) || OA.type != old_type
 	if(!converted)
 		return "it cannot be converted."
 	user.visible_message("<span class='notice'>[user] converts [target_name] with [master].</span>", "<span class='notice'>You convert [target_name] with [master].</span>")
