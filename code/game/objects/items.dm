@@ -1570,6 +1570,9 @@ var/global/objects_thrown_when_explode = FALSE
 	spawn(duration + 1)
 		hud_layerise()
 
+/obj/item/proc/apc_insert(obj/machinery/power/apc/A, mob/user)
+	return FALSE
+
 /obj/item/proc/restraint_apply_intent_check(mob/user)
 	if(user.a_intent == I_GRAB)
 		return TRUE

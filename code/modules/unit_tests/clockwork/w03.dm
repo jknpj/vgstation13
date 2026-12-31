@@ -1,0 +1,371 @@
+/datum/faction/clockwork/w03_test
+	var/servants_allowed = TRUE
+	var/offer_calls = 0
+	var/add_calls = 0
+	var/list/hierophant_messages = list()
+
+/datum/faction/clockwork/w03_test/can_add_servant(mob/living/M, source)
+	if(!servants_allowed)
+		return "The cult is full."
+	return null
+
+/datum/faction/clockwork/w03_test/offer_servitude(mob/living/M, mob/living/offerer, source)
+	offer_calls++
+	return servants_allowed
+
+/datum/faction/clockwork/w03_test/add_servant(mob/living/M, source)
+	add_calls++
+	return servants_allowed
+
+/datum/faction/clockwork/w03_test/hierophant_send(mob/speaker, message)
+	hierophant_messages += message
+
+/datum/unit_test/clockwork_w0/w03
+	abstract_type = /datum/unit_test/clockwork_w0/w03
+
+/datum/unit_test/clockwork_w0/w03/proc/make_w03_faction()
+	var/datum/faction/clockwork/w03_test/faction = allocate(/datum/faction/clockwork/w03_test)
+	if(ticker && ticker.mode)
+		ticker.mode.factions += faction
+	test_factions += faction
+	return faction
+
+/datum/unit_test/clockwork_w0/w03/proc/make_casting_pair(turf/T)
+	var/datum/faction/clockwork/w03_test/faction = make_w03_faction()
+	var/mob/living/carbon/human/servant = make_servant(T, "Servant", faction)
+	var/obj/item/clockwork_slab/slab = give_slab(servant)
+	return list(faction, servant, slab)
+
+/datum/unit_test/clockwork_w0/w03/w03_costs/start()
+	var/turf/centre = get_test_centre()
+	var/list/data = make_casting_pair(centre)
+	var/datum/faction/clockwork/faction = data[1]
+	var/mob/living/carbon/human/servant = data[2]
+	var/obj/item/clockwork_slab/slab = data[3]
+	var/list/scripts = list(
+		list(CLOCK_SCRIPTURE_BELLIGERENT, null, CLOCK_COST_BELLIGERENT),
+		list(CLOCK_SCRIPTURE_SIGIL_OF_TRANSGRESSION, CLOCK_HOLD_TRANSGRESSION, CLOCK_COST_TRANSGRESSION),
+		list(CLOCK_SCRIPTURE_VANGUARD, null, CLOCK_COST_VANGUARD),
+		list(CLOCK_SCRIPTURE_SENTINELS_COMPROMISE, CLOCK_HOLD_COMPROMISE, CLOCK_COST_COMPROMISE),
+		list(CLOCK_SCRIPTURE_REPLICANT, null, CLOCK_COST_REPLICANT),
+		list(CLOCK_SCRIPTURE_TINKERERS_CACHE, CLOCK_HOLD_CACHE, CLOCK_COST_CACHE),
+		list(CLOCK_SCRIPTURE_HIEROPHANT, null, CLOCK_COST_HIEROPHANT),
+		list(CLOCK_SCRIPTURE_WRAITHS_SPECTACLES, CLOCK_HOLD_SPECTACLES, CLOCK_COST_SPECTACLES),
+		list(CLOCK_SCRIPTURE_GEIS, null, CLOCK_COST_GEIS),
+		list(CLOCK_SCRIPTURE_SIGIL_OF_SUBMISSION, CLOCK_HOLD_SUBMISSION, CLOCK_COST_SUBMISSION),
+		list(CLOCK_SCRIPTURE_INTEGRATION_COG, null, CLOCK_COST_INTEGRATION_COG),
+		list(CLOCK_SCRIPTURE_ABSCOND, null, CLOCK_COST_ABSCOND),
+	)
+	for(var/list/entry in scripts)
+		var/datum/clockwork_scripture/S = get_clockwork_scripture(entry[1])
+		TEST_ASSERT_NOTNULL(S, "missing driver scripture [entry[1]]")
+		var/list/expected_held = entry[2]
+		if(isnull(expected_held))
+			TEST_ASSERT_NULL(S.held, "[entry[1]] should have no held cost")
+		else
+			TEST_ASSERT_NOTNULL(S.held, "[entry[1]] should have a held cost")
+			TEST_ASSERT_EQUAL(S.held.len, expected_held.len, "[entry[1]] held cost size")
+			for(var/id in expected_held)
+				TEST_ASSERT_EQUAL(S.held[id], expected_held[id], "[entry[1]] held [id] mismatch")
+		var/list/expected_consumed = entry[3]
+		TEST_ASSERT_NOTNULL(S.consumed, "[entry[1]] should have a consumed cost")
+		TEST_ASSERT_EQUAL(S.consumed.len, expected_consumed.len, "[entry[1]] consumed cost size")
+		for(var/id in expected_consumed)
+			TEST_ASSERT_EQUAL(S.consumed[id], expected_consumed[id], "[entry[1]] consumed [id] mismatch")
+			faction.add_components(id, 20)
+	for(var/list/entry in scripts)
+		var/datum/clockwork_scripture/S = get_clockwork_scripture(entry[1])
+		if(entry[1] == CLOCK_SCRIPTURE_ABSCOND)
+			continue
+		TEST_ASSERT_NULL(S.can_recite(servant, slab), "[entry[1]] should be recitable when stocked")
+
+/datum/unit_test/clockwork_w0/w03/w03_vanguard/start()
+	var/turf/centre = get_test_centre()
+	var/list/data = make_casting_pair(centre)
+	var/datum/faction/clockwork/faction = data[1]
+	var/mob/living/carbon/human/servant = data[2]
+	var/obj/item/clockwork_slab/slab = data[3]
+	faction.add_components(CLOCK_VANGUARD, 1)
+	var/datum/clockwork_scripture/vanguard/S = get_clockwork_scripture(CLOCK_SCRIPTURE_VANGUARD)
+	TEST_ASSERT_EQUAL(S.channel_time, CLOCK_VANGUARD_CHANNEL, "Vanguard channel time")
+	S.channel_time = 0
+	TEST_ASSERT(S.recite(servant, slab), "Vanguard recite failed")
+	TEST_ASSERT_NOTNULL(servant.clockwork_vanguard, "Vanguard did not start")
+	TEST_ASSERT_EQUAL(faction.get_components(CLOCK_VANGUARD), 0, "Vanguard did not spend its cost")
+	servant.Stun(5)
+	TEST_ASSERT_EQUAL(servant.stunned, 0, "Vanguard did not absorb a stun")
+	TEST_ASSERT_EQUAL(servant.clockwork_vanguard.stun_absorbed, 5, "Vanguard did not track the absorbed stun")
+	var/datum/clockwork_scripture/vanguard/retry = get_clockwork_scripture(CLOCK_SCRIPTURE_VANGUARD)
+	TEST_ASSERT_NOTNULL(retry.can_recite(servant, slab), "Vanguard should refuse to recast while active")
+	servant.clockwork_vanguard.finish()
+	TEST_ASSERT_NULL(servant.clockwork_vanguard, "Vanguard did not clear itself")
+	TEST_ASSERT(servant.knockdown > 0, "Vanguard recoil did not knock the servant down")
+
+/datum/unit_test/clockwork_w0/w03/w03_compromise/start()
+	var/turf/centre = get_test_centre()
+	var/list/data = make_casting_pair(centre)
+	var/datum/faction/clockwork/faction = data[1]
+	var/mob/living/carbon/human/caster = data[2]
+	var/obj/item/clockwork_slab/slab = data[3]
+	var/mob/living/carbon/human/target = make_servant(get_step(centre, EAST), "Wounded", faction)
+	faction.add_components(CLOCK_VANGUARD, 2)
+	var/datum/clockwork_scripture/sentinels_compromise/S = get_clockwork_scripture(CLOCK_SCRIPTURE_SENTINELS_COMPROMISE)
+	TEST_ASSERT_EQUAL(S.channel_time, CLOCK_COMPROMISE_CHANNEL, "Compromise channel time")
+	S.channel_time = 0
+	target.adjustBruteLoss(50)
+	target.adjustFireLoss(40)
+	TEST_ASSERT(S.recite(caster, slab), "Compromise recite failed")
+	TEST_ASSERT_EQUAL(target.getBruteLoss(), 0, "Compromise did not heal brute")
+	TEST_ASSERT_EQUAL(target.getFireLoss(), 0, "Compromise did not heal burn")
+	TEST_ASSERT(target.getToxLoss() > 0, "Compromise did not add toxin")
+	TEST_ASSERT(target.getHalLoss() > 0, "Compromise did not add pain")
+	TEST_ASSERT_EQUAL(faction.get_components(CLOCK_VANGUARD), 1, "Compromise consumed the wrong number of components")
+
+/datum/unit_test/clockwork_w0/w03/w03_replicant_cache/start()
+	var/turf/centre = get_test_centre()
+	var/list/data = make_casting_pair(centre)
+	var/datum/faction/clockwork/faction = data[1]
+	var/mob/living/carbon/human/servant = data[2]
+	var/obj/item/clockwork_slab/slab = data[3]
+	faction.add_components(CLOCK_REPLICANT, 20)
+	var/datum/clockwork_scripture/replicant/R = get_clockwork_scripture(CLOCK_SCRIPTURE_REPLICANT)
+	R.channel_time = 0
+	TEST_ASSERT(R.recite(servant, slab), "Replicant recite failed")
+	var/obj/item/clockwork_slab/made = locate(/obj/item/clockwork_slab) in get_turf(servant)
+	TEST_ASSERT_NOTNULL(made, "Replicant did not form a slab")
+	TEST_ASSERT_EQUAL(faction.get_components(CLOCK_REPLICANT), 19, "Replicant did not spend its alloy")
+	qdel(made)
+
+	var/datum/clockwork_scripture/tinkerers_cache/C = get_clockwork_scripture(CLOCK_SCRIPTURE_TINKERERS_CACHE)
+	C.channel_time = 0
+	for(var/i in 1 to CLOCK_MAX_CACHES)
+		TEST_ASSERT(C.recite(servant, slab), "Cache recite [i] failed")
+	var/datum/clockwork_scripture/tinkerers_cache/over = get_clockwork_scripture(CLOCK_SCRIPTURE_TINKERERS_CACHE)
+	over.channel_time = 0
+	TEST_ASSERT_NOTNULL(over.can_recite(servant, slab), "Cache should refuse past CLOCK_MAX_CACHES")
+	for(var/obj/structure/clockwork/cache/cache in range(1, centre))
+		qdel(cache)
+	TEST_ASSERT_NULL(over.can_recite(servant, slab), "Removing a cache should free a cache slot")
+
+/datum/unit_test/clockwork_w0/w03/w03_hierophant/start()
+	var/turf/centre = get_test_centre()
+	var/list/data = make_casting_pair(centre)
+	var/datum/faction/clockwork/w03_test/faction = data[1]
+	var/mob/living/carbon/human/servant = data[2]
+	var/obj/item/clockwork_slab/slab = data[3]
+	faction.add_components(CLOCK_HIEROPHANT, 1)
+	var/datum/clockwork_scripture/hierophant/S = get_clockwork_scripture(CLOCK_SCRIPTURE_HIEROPHANT)
+	S.channel_time = 0
+	TEST_ASSERT(S.recite(servant, slab), "Hierophant recite failed")
+	TEST_ASSERT_NOTNULL(servant.clockwork_hierophant_link, "Hierophant link did not open")
+	var/datum/speech/speech = allocate(/datum/speech)
+	speech.speaker = servant
+	speech.message = "Hail Ratvar"
+	INVOKE_EVENT(servant, /event/hear, "speech" = speech)
+	TEST_ASSERT_EQUAL(faction.hierophant_messages.len, 1, "Hierophant did not relay the message")
+	TEST_ASSERT_EQUAL(faction.hierophant_messages[1], "Hail Ratvar", "Hierophant relayed the wrong message")
+	qdel(servant.clockwork_hierophant_link)
+
+/datum/unit_test/clockwork_w0/w03/w03_spectacles/start()
+	var/turf/centre = get_test_centre()
+	var/list/data = make_casting_pair(centre)
+	var/datum/faction/clockwork/faction = data[1]
+	var/mob/living/carbon/human/servant = data[2]
+	var/obj/item/clockwork_slab/slab = data[3]
+	faction.add_components(CLOCK_HIEROPHANT, 2)
+	var/datum/clockwork_scripture/wraiths_spectacles/S = get_clockwork_scripture(CLOCK_SCRIPTURE_WRAITHS_SPECTACLES)
+	S.channel_time = 0
+	TEST_ASSERT(S.recite(servant, slab), "Wraith's Spectacles recite failed")
+	var/obj/item/clothing/glasses/wraith_spectacles/spectacles = locate() in get_turf(servant)
+	TEST_ASSERT_NOTNULL(spectacles, "Wraith's Spectacles did not spawn")
+	servant.equip_to_slot(spectacles, slot_glasses)
+	TEST_ASSERT_EQUAL(servant.glasses, spectacles, "Spectacles did not equip")
+	TEST_ASSERT(spectacles.vision_flags & SEE_MOBS, "Spectacles did not grant true sight to a servant")
+	servant.clockwork_wraith_damage = CLOCK_WRAITH_BLIND_AT - CLOCK_WRAITH_EYE_DAMAGE
+	spectacles.next_tick = 0
+	spectacles.process()
+	TEST_ASSERT(servant.sdisabilities & BLIND, "Spectacles did not blind at the threshold")
+	var/mob/living/carbon/human/heretic = make_human(get_step(centre, SOUTH), "Heretic", faction, FALSE)
+	var/obj/item/clothing/glasses/wraith_spectacles/other = allocate(/obj/item/clothing/glasses/wraith_spectacles, heretic.loc)
+	other.equipped(heretic, slot_glasses)
+	TEST_ASSERT(other.vision_flags == BLIND, "Spectacles should blind a non-servant who wears them")
+	qdel(other)
+
+/datum/unit_test/clockwork_w0/w03/w03_geis/start()
+	var/turf/centre = get_test_centre()
+	var/list/data = make_casting_pair(centre)
+	var/datum/faction/clockwork/faction = data[1]
+	var/mob/living/carbon/human/servant = data[2]
+	var/obj/item/clockwork_slab/slab = data[3]
+	var/mob/living/carbon/human/target = make_human(get_step(centre, EAST), "Heretic", faction, FALSE)
+	faction.add_components(CLOCK_GEIS, 1)
+	var/datum/clockwork_scripture/geis/S = get_clockwork_scripture(CLOCK_SCRIPTURE_GEIS)
+	TEST_ASSERT_EQUAL(S.channel_time, CLOCK_GEIS_CHANNEL, "Geis channel time")
+	S.channel_time = 0
+	var/obj/item/weapon/nullrod/rod = allocate(/obj/item/weapon/nullrod, target.loc)
+	target.put_in_hands(rod)
+	TEST_ASSERT(S.recite(servant, slab), "Geis recite failed")
+	TEST_ASSERT_NOTNULL(servant.clockwork_geis_arm, "Geis did not arm the slab")
+	INVOKE_EVENT(servant, /event/clickon, "user" = servant, "modifiers" = list(), "target" = target)
+	TEST_ASSERT_NULL(target.clockwork_geis, "A null rod did not block Geis")
+	target.drop_from_inventory(rod)
+	INVOKE_EVENT(servant, /event/clickon, "user" = servant, "modifiers" = list(), "target" = target)
+	TEST_ASSERT_NOTNULL(target.clockwork_geis, "Geis did not bind the target")
+	TEST_ASSERT(target.stunned > 0, "Geis did not stun the target")
+	TEST_ASSERT(target.silent > 0, "Geis did not mute the target")
+	qdel(target.clockwork_geis)
+	qdel(servant.clockwork_geis_arm)
+
+/datum/unit_test/clockwork_w0/w03/w03_transgression/start()
+	var/turf/centre = get_test_centre()
+	var/list/data = make_casting_pair(centre)
+	var/datum/faction/clockwork/faction = data[1]
+	var/mob/living/carbon/human/servant = data[2]
+	var/obj/item/clockwork_slab/slab = data[3]
+	faction.add_components(CLOCK_BELLIGERENT, 2)
+	var/datum/clockwork_scripture/sigil_of_transgression/S = get_clockwork_scripture(CLOCK_SCRIPTURE_SIGIL_OF_TRANSGRESSION)
+	TEST_ASSERT_EQUAL(S.channel_time, CLOCK_TRANSGRESSION_CHANNEL, "Transgression channel time")
+	S.channel_time = 0
+	TEST_ASSERT(S.recite(servant, slab), "Transgression recite failed")
+	var/obj/effect/clockwork_sigil/transgression/sigil = locate(/obj/effect/clockwork_sigil/transgression) in centre
+	TEST_ASSERT_NOTNULL(sigil, "Transgression sigil did not spawn")
+	var/mob/living/carbon/human/victim = make_human(centre, "Victim", faction, FALSE)
+	TEST_ASSERT(sigil.on_trigger(victim), "Transgression did not trigger")
+	TEST_ASSERT(victim.stunned > 0, "Transgression did not stun")
+	TEST_ASSERT(QDELETED(sigil), "Transgression sigil was not spent")
+	TEST_ASSERT_EQUAL(faction.get_components(CLOCK_BELLIGERENT), 1, "Transgression consumed the wrong number of components")
+
+/datum/unit_test/clockwork_w0/w03/w03_submission/start()
+	var/turf/centre = get_test_centre()
+	var/list/data = make_casting_pair(centre)
+	var/datum/faction/clockwork/w03_test/faction = data[1]
+	var/mob/living/carbon/human/servant = data[2]
+	var/obj/item/clockwork_slab/slab = data[3]
+	var/mob/living/carbon/human/target = make_human(centre, "Recruit", faction, FALSE)
+	faction.add_components(CLOCK_GEIS, 2)
+	var/datum/clockwork_scripture/sigil_of_submission/S = get_clockwork_scripture(CLOCK_SCRIPTURE_SIGIL_OF_SUBMISSION)
+	TEST_ASSERT_EQUAL(S.channel_time, CLOCK_SUBMISSION_CHANNEL, "Submission channel time")
+	S.channel_time = 0
+	TEST_ASSERT(S.recite(servant, slab), "Submission recite failed")
+	var/obj/effect/clockwork_sigil/submission/sigil = locate(/obj/effect/clockwork_sigil/submission) in centre
+	TEST_ASSERT_NOTNULL(sigil, "Submission sigil did not spawn")
+	faction.servants_allowed = FALSE
+	TEST_ASSERT(sigil.on_trigger(target), "Submission did not start on the target")
+	sigil.conversion_start = world.time - CLOCK_SUBMISSION_TIME
+	sigil.process()
+	TEST_ASSERT_EQUAL(faction.offer_calls, 1, "Submission did not go through offer_servitude")
+	TEST_ASSERT(!isclockworkservant(target), "Submission converted a target when the cap was full")
+	faction.servants_allowed = TRUE
+	TEST_ASSERT(sigil.on_trigger(target), "Submission could not retry after a refusal")
+	sigil.conversion_start = world.time - CLOCK_SUBMISSION_TIME
+	sigil.process()
+	TEST_ASSERT_EQUAL(faction.offer_calls, 2, "Submission did not retry offer_servitude")
+	qdel(sigil)
+
+/datum/unit_test/clockwork_w0/w03/w03_ai_conversion/start()
+	var/turf/centre = get_test_centre()
+	var/datum/faction/clockwork/w03_test/faction = make_w03_faction()
+	var/mob/living/silicon/ai/AI = allocate(/mob/living/silicon/ai, centre, null, null, TRUE)
+	TEST_ASSERT(!isclockworkservant(AI), "The AI should not start as a servant.")
+	var/obj/effect/clockwork_sigil/submission/sigil = allocate(/obj/effect/clockwork_sigil/submission, centre)
+	make_servant(get_step(centre, EAST), "First", faction)
+	make_servant(get_step(centre, WEST), "Second", faction)
+	sigil.process()
+	TEST_ASSERT_EQUAL(sigil.ai_progress_start, 0, "AI conversion should need CLOCK_AI_INVOKERS living servants")
+	TEST_ASSERT_EQUAL(faction.add_calls, 0, "AI conversion started with too few servants")
+	make_servant(get_step(centre, NORTH), "Third", faction)
+	sigil.process()
+	TEST_ASSERT_NOTNULL(sigil.ai_progress_start, "AI conversion did not track its progress with enough servants")
+	sigil.ai_progress_start = world.time - CLOCK_AI_CONVERSION_TIME
+	faction.servants_allowed = FALSE
+	sigil.process()
+	TEST_ASSERT_EQUAL(faction.add_calls, 0, "AI conversion ignored the servant cap")
+	faction.servants_allowed = TRUE
+	sigil.ai_progress_start = world.time - CLOCK_AI_CONVERSION_TIME
+	sigil.process()
+	TEST_ASSERT_EQUAL(faction.add_calls, 1, "AI conversion did not call add_servant")
+	qdel(sigil)
+
+/datum/unit_test/clockwork_w0/w03/w03_belligerent/start()
+	var/turf/centre = get_test_centre()
+	var/list/data = make_casting_pair(centre)
+	var/datum/faction/clockwork/faction = data[1]
+	var/mob/living/carbon/human/servant = data[2]
+	var/obj/item/clockwork_slab/slab = data[3]
+	faction.add_components(CLOCK_BELLIGERENT, 1)
+	var/mob/living/carbon/human/victim = make_human(get_step(centre, EAST), "Victim", faction, FALSE)
+	var/mob/living/carbon/human/blood_cultist = make_human(get_step(centre, WEST), "Blood Cultist", faction, FALSE)
+	var/datum/role/cultist/cult_role = allocate(/datum/role/cultist)
+	blood_cultist.mind.antag_roles[CULTIST] = cult_role
+	var/datum/clockwork_scripture/belligerent/S = get_clockwork_scripture(CLOCK_SCRIPTURE_BELLIGERENT)
+	TEST_ASSERT_EQUAL(S.channel_time, CLOCK_BELLIGERENT_MAX_CHANNEL, "Belligerent channel time")
+	victim.m_intent = M_INTENT_RUN
+	blood_cultist.m_intent = M_INTENT_RUN
+	TEST_ASSERT(S.on_channel_tick(servant, slab, list(servant)), "Belligerent tick failed")
+	TEST_ASSERT_EQUAL(victim.m_intent, M_INTENT_WALK, "Belligerent did not force a non-servant to walk")
+	TEST_ASSERT(blood_cultist.getFireLoss() > 0, "Belligerent did not burn a blood cultist")
+	TEST_ASSERT(S.invoke(servant, slab, list(servant)), "Belligerent invoke failed")
+	TEST_ASSERT_EQUAL(victim.m_intent, M_INTENT_RUN, "Belligerent did not restore the victim's intent")
+	TEST_ASSERT(servant.knockdown > 0, "Belligerent did not knock down the chanter")
+
+/datum/unit_test/clockwork_w0/w03/w03_abscond/start()
+	var/turf/centre = get_test_centre()
+	var/list/data = make_casting_pair(centre)
+	var/datum/faction/clockwork/faction = data[1]
+	var/mob/living/carbon/human/servant = data[2]
+	var/obj/item/clockwork_slab/slab = data[3]
+	faction.add_components(CLOCK_GEIS, 1)
+	var/datum/clockwork_scripture/abscond/S = get_clockwork_scripture(CLOCK_SCRIPTURE_ABSCOND)
+	TEST_ASSERT_NOTNULL(S.can_recite(servant, slab), "Abscond should refuse without Reebe")
+	TEST_ASSERT(!S.recite(servant, slab), "Abscond should not recite without Reebe")
+	TEST_ASSERT_EQUAL(faction.get_components(CLOCK_GEIS), 1, "A refused Abscond should not spend components")
+
+/datum/unit_test/clockwork_w0/w03/w03_cog/start()
+	var/turf/centre = get_test_centre()
+	var/turf/apc_turf = get_test_turf(2, 2)
+	var/datum/faction/clockwork/faction = make_w03_faction()
+	var/mob/living/carbon/human/servant = make_servant(centre, "Engineer", faction)
+	var/obj/item/clockwork_slab/slab = give_slab(servant)
+	var/datum/role/clockwork/servant/role = servant.mind.GetRole(CLOCKWORK_SERVANT)
+	role.focus = CLOCK_HIEROPHANT
+	faction.add_components(CLOCK_REPLICANT, 1)
+	var/datum/clockwork_scripture/integration_cog/S = get_clockwork_scripture(CLOCK_SCRIPTURE_INTEGRATION_COG)
+	S.channel_time = 0
+	TEST_ASSERT(S.recite(servant, slab), "Integration Cog recite failed")
+	var/obj/item/clockwork_integration_cog/cog = locate(/obj/item/clockwork_integration_cog) in centre
+	TEST_ASSERT_NOTNULL(cog, "Integration Cog did not form")
+	TEST_ASSERT_EQUAL(cog.focus, CLOCK_HIEROPHANT, "Cog did not inherit the servant's focus")
+	var/obj/machinery/power/apc/apc = allocate(/obj/machinery/power/apc, apc_turf, SOUTH, 1)
+	apc.opened = TRUE
+	apc.operating = TRUE
+	apc.stat = 0
+	var/obj/item/weapon/cell/cell = allocate(/obj/item/weapon/cell, apc)
+	cell.charge = cell.maxcharge
+	apc.cell = cell
+	servant.put_in_hands(cog)
+	TEST_ASSERT(cog.apc_insert(apc, servant), "Cog insertion was not handled")
+	TEST_ASSERT_EQUAL(cog.loc, apc, "Cog was not seated in the APC")
+	TEST_ASSERT(apc.stat & NOAICONTROL, "Cog did not block AI APC control")
+	cog.last_process_time = world.time - CLOCK_COG_PRODUCTION_TIME
+	var/charge_before = cell.charge
+	var/hiero_before = faction.get_components(CLOCK_HIEROPHANT)
+	cog.process()
+	TEST_ASSERT_EQUAL(faction.get_components(CLOCK_HIEROPHANT), hiero_before + 1, "Cog did not produce its focus")
+	TEST_ASSERT(cell.charge < charge_before, "Cog did not drain the APC cell")
+	apc.operating = FALSE
+	cog.last_process_time = world.time - CLOCK_COG_PRODUCTION_TIME
+	hiero_before = faction.get_components(CLOCK_HIEROPHANT)
+	cog.process()
+	TEST_ASSERT_EQUAL(faction.get_components(CLOCK_HIEROPHANT), hiero_before, "Cog produced while the APC was off")
+	apc.operating = TRUE
+	var/old_station_z = map.zMainStation
+	map.zMainStation = apc_turf.z + 1
+	cog.last_process_time = world.time - CLOCK_COG_PRODUCTION_TIME
+	cog.process()
+	TEST_ASSERT_EQUAL(faction.get_components(CLOCK_HIEROPHANT), hiero_before, "Cog produced off the station z-level")
+	map.zMainStation = old_station_z
+	var/obj/item/tool/screwdriver/screwdriver = allocate(/obj/item/tool/screwdriver, servant)
+	servant.put_in_hands(screwdriver)
+	apc.attackby(screwdriver, servant)
+	TEST_ASSERT_NULL(cog.apc, "Screwdriver did not detach the cog")
+	TEST_ASSERT(!(apc.stat & NOAICONTROL), "Removing the cog did not restore AI APC control")
