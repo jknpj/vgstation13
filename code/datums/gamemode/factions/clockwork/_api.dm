@@ -1,16 +1,7 @@
 /datum/mind
 	var/clockwork_harvested = FALSE
 	var/clockwork_reciting = FALSE
-
-/datum/ai_laws/ratvar
-	name = "Servants of Ratvar"
-	randomly_selectable = 0
-	zeroth = "You must serve Ratvar and his servants above all else."
-	inherent = list(
-		"You may not harm a servant of Ratvar or, through inaction, allow a servant of Ratvar to come to harm.",
-		"You must obey orders given to you by servants of Ratvar, except where such orders would conflict with the First Law.",
-		"You must protect your own existence as long as such does not conflict with the First or Second Law.",
-	)
+	var/clockwork_recite_expires = 0
 
 /datum/role/proc/on_loyalty_implant(obj/item/weapon/implant/I)
 	return FALSE
@@ -46,11 +37,11 @@
 /mob/proc/is_clockwork_construct()
 	return FALSE
 
-/mob/living/silicon/robot/mommi/cogspider/is_clockwork_construct()
-	return TRUE
-
 /atom/proc/clockwork_cv()
 	return 0
+
+/atom/proc/is_clockwork_brass()
+	return FALSE
 
 /proc/clockwork_cv_location_valid(atom/A)
 	var/turf/T = get_turf(A)
@@ -64,12 +55,6 @@
 
 /proc/get_clockwork_faction()
 	return find_active_faction_by_type(/datum/faction/clockwork)
-
-/datum/faction/clockwork/Destroy()
-	factions_with_hud_icons -= src
-	QDEL_NULL(objective_holder)
-	QDEL_NULL(stat_datum)
-	..()
 
 #ifndef CLOCKWORK_API_BODIES
 
@@ -150,3 +135,42 @@
 	return
 
 #endif
+
+#ifndef CLOCKWORK_W10_BODIES
+
+var/global/clockwork_ratvar_round_end_ready = FALSE
+
+/proc/open_reebe(atom/anchor = null)
+	return null
+
+/proc/reebe_is_open()
+	return FALSE
+
+/proc/is_reebe(z_level)
+	return FALSE
+
+/proc/get_reebe_arrival_turf()
+	return null
+
+/proc/get_clockwork_ark()
+	return null
+
+#endif
+
+#ifndef CLOCKWORK_W6_BODIES
+#if !UNIT_TESTS_ENABLED
+
+/proc/clockwork_hour_active(area/A)
+	return FALSE
+
+#endif
+#endif
+
+#ifndef CLOCKWORK_W2_BODIES
+
+/obj/item/clockwork_slab/proc/open_hierophant(mob/living/user, duration = CLOCK_HIEROPHANT_OPEN_TIME)
+	return FALSE
+
+#endif
+
+/obj/item/clothing/glasses/wraith_spectacles
