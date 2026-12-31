@@ -174,3 +174,77 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 #endif
 
 /obj/item/clothing/glasses/wraith_spectacles
+
+#ifndef CLOCKWORK_W4_BODIES
+
+/obj/item/device/mmi/posibrain/soul_vessel/proc/can_extract(mob/living/carbon/human/H, mob/living/user, bound = FALSE)
+	return FALSE
+
+/obj/item/device/mmi/posibrain/soul_vessel/proc/extract(mob/living/carbon/human/H, mob/user, bound = FALSE)
+	return FALSE
+
+/proc/open_clockwork_gateway(atom/movable/origin, atom/movable/target, invokers_count = 1)
+	return null
+
+/obj/effect/clockwork_gateway
+
+#endif
+
+#ifndef CLOCKWORK_W7_BODIES
+
+/proc/clockwork_revenant_pact_count()
+	return 0
+
+/proc/clockwork_revenant_pact_limit()
+	return CLOCK_REVENANT_PACT_MIN
+
+/proc/clockwork_revenant_recital_penalty()
+	return 0
+
+/mob/living/simple_animal/hostile/clockwork/warrior_revenant/proc/bind_host(mob/living/H)
+	return FALSE
+
+#endif
+
+#ifndef CLOCKWORK_W3_BODIES
+
+/datum/clockwork_vanguard
+
+/datum/clockwork_geis
+
+#endif
+
+#ifndef CLOCKWORK_W6_BODIES
+
+/obj/item/device/rcd/clockwork
+	var/metal = 0
+	var/metal_capacity = 0
+
+/proc/clockwork_structure_placement_reason(structure_type, atom/where)
+	return null
+
+#endif
+
+#ifndef CLOCKWORK_W16_BODIES
+
+/mob/proc/clockwork_growth_cap_lifted()
+	return FALSE
+
+#endif
+
+#ifndef CLOCKWORK_W8_BODIES
+
+/proc/clockwork_nzcrentr_manifested()
+	return FALSE
+
+/proc/clockwork_nezbere_growth_multiplier(area/A)
+	return 1
+
+#endif
+
+#ifndef CLOCKWORK_API_BODIES
+
+/datum/faction/clockwork
+	var/list/structures = list()
+
+#endif
