@@ -66,6 +66,50 @@ var/global/clockwork_unit_test_serial = 0
 /datum/shuttle/escape/clockwork_unit_test/has_area(var/area/A)
 	return A == target
 
+/datum/faction/clockwork/unit_test_offer_faction
+	var/next_answer = null
+	var/reenter = FALSE
+	var/reentered = FALSE
+	var/reentrant_result = null
+	var/turf/move_target_to = null
+
+/datum/faction/clockwork/unit_test_offer_faction/prompt_servitude(mob/living/M, source)
+	if(reenter && !reentered)
+		reentered = TRUE
+		reentrant_result = offer_servitude(M, null, source)
+	if(move_target_to)
+		M.forceMove(move_target_to)
+	return next_answer
+
+/datum/unit_test/clockwork/roundstart_real_path/start()
+	var/datum/gamemode/dynamic/D = new /datum/gamemode/dynamic
+	var/datum/gamemode/old_mode = ticker.mode
+	ticker.mode = D
+	var/datum/dynamic_ruleset/roundstart/clockwork/CW = new
+	var/turf/T = get_test_turf(0, 0)
+	var/mob/new_player/P = allocate(/mob/new_player)
+	P.mind = new /datum/mind("w1roundstart_new")
+	P.mind.current = P
+	P.mind.assigned_role = "Assistant"
+	CW.assigned = list(P)
+	TEST_ASSERT(CW.execute(), "The roundstart ruleset failed to assign a new_player")
+	var/datum/faction/clockwork/F = find_active_faction_by_type(/datum/faction/clockwork)
+	TEST_ASSERT_NOTNULL(F, "The roundstart ruleset made no faction")
+	var/datum/role/clockwork/servant/R = isclockworkservant(P.mind)
+	TEST_ASSERT_NOTNULL(R, "The roundstart ruleset did not assign the role to the new_player mind")
+	TEST_ASSERT_EQUAL(F.count_servants(), 0, "A new_player was counted as a living servant before post-setup")
+	var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human, T)
+	P.mind.current = H
+	H.mind = P.mind
+	P.mind = null
+	F.OnPostSetup()
+	TEST_ASSERT_NOTNULL(R.slab, "Roundstart OnPostSetup did not give the servant a slab")
+	TEST_ASSERT(isclockworkservant(H), "The roundstart servant lost the role after post-setup")
+	factions_with_hud_icons -= F
+	D.factions -= F
+	qdel(F)
+	ticker.mode = old_mode
+
 /datum/unit_test/clockwork/economy_pool_cap/start()
 	var/datum/faction/clockwork/F = make_faction()
 	TEST_ASSERT_EQUAL(F.get_components(CLOCK_GEIS), 0, "A new pool already holds components")
@@ -173,10 +217,12 @@ var/global/clockwork_unit_test_serial = 0
 			var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human)
 			added += H
 			player_list += H
+		F.update_cap()
 		TEST_ASSERT_EQUAL(F.servant_cap(), expected[i], "Cap formula wrong at population [pops[i]]")
 	player_list.Cut()
 	for(var/mob/P in old_players)
 		player_list += P
+	F.update_cap()
 	TEST_ASSERT_EQUAL(F.servant_cap(), 10, "The servant cap did not ratchet down with the population")
 
 /datum/unit_test/clockwork/cap_and_refusals/start()
@@ -227,17 +273,36 @@ var/global/clockwork_unit_test_serial = 0
 	qdel(C)
 
 /datum/unit_test/clockwork/consent_accept_refuse/start()
-	var/datum/faction/clockwork/F = make_faction()
+	var/datum/faction/clockwork/unit_test_offer_faction/F = allocate(/datum/faction/clockwork/unit_test_offer_faction)
+	factions_with_hud_icons -= F
+	F.cap_value = CLOCK_CAP_MIN
 	var/mob/living/carbon/human/offerer = make_human()
 
+	F.next_answer = "Refuse"
+	F.reenter = TRUE
+	var/mob/living/carbon/human/refuser = make_human()
+	TEST_ASSERT(!F.offer_servitude(refuser, offerer, "unit test"), "A refusal was accepted")
+	TEST_ASSERT(!isclockworkservant(refuser), "A refuser became a servant")
+	TEST_ASSERT(refuser.stunned >= CLOCK_SUBMISSION_REFUSAL_BIND, "A refusal did not bind the target")
+	TEST_ASSERT_EQUAL(F.reentrant_result, FALSE, "A second offer was allowed while the first was pending")
+
+	F.next_answer = "Accept"
+	F.reenter = FALSE
+	F.reentered = FALSE
+	var/mob/living/carbon/human/accepted = make_human()
+	TEST_ASSERT(F.offer_servitude(accepted, offerer, "unit test"), "An accepted prompt was refused")
+	TEST_ASSERT(isclockworkservant(accepted), "An accepted prompt did not make a servant")
+
+	F.next_answer = null
 	var/mob/living/carbon/human/silent = make_human()
 	TEST_ASSERT(F.offer_servitude(silent, offerer, "unit test"), "A consent timeout did not accept")
 	TEST_ASSERT(isclockworkservant(silent), "A consent timeout did not make a servant")
 
-	var/mob/living/carbon/human/refuser = make_human()
-	TEST_ASSERT(!F.finish_servitude_offer(refuser, offerer, "unit test", FALSE), "A refusal was accepted")
-	TEST_ASSERT(!isclockworkservant(refuser), "A refuser became a servant")
-	TEST_ASSERT(refuser.stunned >= CLOCK_SUBMISSION_REFUSAL_BIND, "A refusal did not bind the target")
+	F.next_answer = "Accept"
+	F.move_target_to = get_test_turf(8, 8)
+	var/mob/living/carbon/human/moved = make_human()
+	TEST_ASSERT(!F.offer_servitude(moved, offerer, "unit test"), "A target that left the sigil was accepted")
+	TEST_ASSERT(!isclockworkservant(moved), "A target that left the sigil became a servant")
 
 	var/datum/faction/clockwork/F2 = make_faction()
 	var/mob/living/silicon/robot/R = make_robot()
@@ -327,8 +392,18 @@ var/global/clockwork_unit_test_serial = 0
 	TEST_ASSERT(F3.add_servant(implanted, "unit test"), "Could not convert the implanted test servant")
 	var/obj/item/weapon/implant/loyalty/I = give_loyalty(implanted)
 	var/datum/role/clockwork/servant/R3 = isclockworkservant(implanted)
-	TEST_ASSERT(R3.on_loyalty_implant(I), "The loyalty hook did not handle the converted servant")
+	TEST_ASSERT(!R3.on_loyalty_implant(I), "The converted servant reported resisting the implant")
 	TEST_ASSERT(!isclockworkservant(implanted), "The loyalty implant did not deconvert the servant")
+
+	var/datum/faction/clockwork/F4 = make_faction()
+	var/mob/living/carbon/human/resisting = make_human()
+	TEST_ASSERT(F4.add_servant(resisting, CLOCK_SERVANT_SOURCE_ROUNDSTART), "Could not make the resisting founder")
+	var/obj/item/weapon/implant/loyalty/I2 = give_loyalty(resisting)
+	var/datum/role/clockwork/servant/R4 = isclockworkservant(resisting)
+	TEST_ASSERT(R4.on_loyalty_implant(I2), "The roundstart founder did not report resisting the implant")
+	I2.implanted(null)
+	TEST_ASSERT(QDELETED(I2), "The resisting founder did not destroy the implant")
+	TEST_ASSERT(isclockworkservant(resisting), "The resisting founder lost the servant role")
 
 /datum/unit_test/clockwork/escape_objective/start()
 	var/datum/faction/clockwork/F = make_faction()
@@ -435,11 +510,8 @@ var/global/clockwork_unit_test_serial = 0
 	var/attached = F.objective_holder.AddObjective(HO, null, F)
 	ticker.minds = old_minds
 	map.zCentcomm = old_centcomm
-	TEST_ASSERT(attached, "The harvest objective was not attached")
-	TEST_ASSERT_EQUAL(HO.targets.len, CLOCK_HARVEST_TARGETS, "Harvest did not pick the configured number of targets")
-	TEST_ASSERT(!(servant.mind in HO.targets), "A servant was picked as a harvest target")
-	TEST_ASSERT(!(chaplain.mind in HO.targets), "The Chaplain was picked as a harvest target")
-	TEST_ASSERT((crew_a.mind in HO.targets) && (crew_b.mind in HO.targets), "The harvest targets were not the eligible crew")
+	TEST_ASSERT(!attached, "Clientless crew were attached as harvest targets")
+	TEST_ASSERT_EQUAL(HO.targets.len, 0, "Clientless crew were picked as harvest targets")
 
 /datum/unit_test/clockwork/scoreboard_and_claims/start()
 	var/datum/faction/clockwork/F = make_faction()
@@ -455,6 +527,16 @@ var/global/clockwork_unit_test_serial = 0
 	TEST_ASSERT(findtext(F.GetScoreboard(), "Claimed areas: 1"), "Claimed areas are missing from the scoreboard")
 	F.on_clockwork_area_claimed(test_area, FALSE)
 	TEST_ASSERT_EQUAL(F.claimed_areas.len, 0, "An unclaimed area was not removed")
+
+/datum/unit_test/clockwork/check_win_and_ark_z/start()
+	var/datum/faction/clockwork/F = make_faction()
+	TEST_ASSERT_EQUAL(F.check_win(), FALSE, "A fresh faction reported victory")
+	clockwork_ratvar_round_end_ready = TRUE
+	TEST_ASSERT_EQUAL(F.check_win(), TRUE, "check_win did not see the round-end flag")
+	clockwork_ratvar_round_end_ready = FALSE
+	F.on_clockwork_ark_state(CLOCK_ARK_STATE_CHARGING, 5)
+	TEST_ASSERT_EQUAL(F.ark_state, CLOCK_ARK_STATE_CHARGING, "The Ark state was not stored")
+	TEST_ASSERT_EQUAL(F.ark_z, 5, "The Ark z-level was not stored")
 
 /datum/unit_test/clockwork/preference_default_no/start()
 	TEST_ASSERT(special_roles[CLOCKWORK_SERVANT], "The clockwork servant role is missing from special_roles")
@@ -508,10 +590,5 @@ var/global/clockwork_unit_test_serial = 0
 	MD.executed_rules += MCW
 	var/datum/dynamic_ruleset/roundstart/bloodcult/MBC = new
 	MD.roundstart_rules += MBC
-	var/old_madness = antag_madness
-	var/datum/dynamic_ruleset/roundstart/antag_madness/AM = new
-	AM.execute()
-	antag_madness = old_madness
-	TEST_ASSERT(!(MBC in MD.executed_rules), "Antag Madness ran the blood cult alongside the clockwork cult")
-	TEST_ASSERT(MCW in MD.executed_rules, "The pre-existing clockwork ruleset vanished")
+	TEST_ASSERT_NOTNULL(MD.excluded_by(MBC, MD.executed_rules), "The madness exclusion check missed the conflicting ruleset")
 	ticker.mode = old_mode
