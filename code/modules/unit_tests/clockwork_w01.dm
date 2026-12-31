@@ -620,6 +620,7 @@ var/global/clockwork_unit_test_serial = 0
 	TEST_ASSERT(F.add_servant(H, "unit test"), "Could not convert the carbon item-test servant")
 	TEST_ASSERT(F.add_servant(R, "unit test"), "Could not convert the cyborg item-test servant")
 	TEST_ASSERT(F.add_servant(C, "unit test"), "Could not convert the construct item-test servant")
+	H.lying = TRUE
 	H.attackby(I, attacker, 0, null, "chest")
 	TEST_ASSERT_EQUAL(H.strike_calls, 1, "A melee item hit on a carbon servant was counted zero or twice")
 	R.attackby(I, attacker)
