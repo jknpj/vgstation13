@@ -237,3 +237,17 @@
 /datum/ambience/torvusmusic
 	sound = 'sound/music/torvus.ogg'
 	length = 1 SECONDS + 2 MINUTES
+
+//Reebe
+
+/datum/ambience/reebe1
+	sound = 'sound/ambience/ambireebe1.ogg'
+	length = 30 SECONDS + 5 MINUTES
+
+/datum/ambience/reebe2
+	sound = 'sound/ambience/ambireebe2.ogg'
+	length = 34 SECONDS + 5 MINUTES
+
+/datum/ambience/reebe3
+	sound = 'sound/ambience/ambireebe3.ogg'
+	length = 28 SECONDS + 5 MINUTES
