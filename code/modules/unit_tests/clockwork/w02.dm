@@ -110,6 +110,10 @@
 	for(var/key in data["records"])
 		TEST_ASSERT(!findtext(key, "servant"), "Records showed an active servant count.")
 	TEST_ASSERT_EQUAL(data["schism"], get_clockwork_schism_line(), "Records did not show the schism line.")
+	test_faction.ark_state = CLOCK_ARK_STATE_CHARGING
+	TEST_ASSERT_EQUAL(slab.ui_data(servant)["ark"], "The Ark is charging.", "The Ark state was not read from the faction.")
+	test_faction.ark_state = CLOCK_ARK_STATE_WAITING
+	TEST_ASSERT_EQUAL(slab.ui_data(servant)["ark"], "The Ark awaits its offering.", "The faction Ark state text did not update.")
 
 /datum/unit_test/clockwork_slab/dormant_brass/start()
 	var/list/dormant_types = list(
