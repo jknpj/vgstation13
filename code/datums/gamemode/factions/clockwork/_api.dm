@@ -279,3 +279,9 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 /datum/religion/proc/on_clockwork_doubt(mob/living/M, amount)
 
 #endif
+
+/atom/proc/clockworkify()
+	return
+
+/atom/proc/clockwork_convert()
+	return clockworkify()
