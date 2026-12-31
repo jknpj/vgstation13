@@ -11,7 +11,8 @@
 /obj/structure/clockwork/mending_motor/New()
 	..()
 	var/area/A = get_area(src)
-	next_convert_at = world.time + CLOCK_MENDING_CONVERT_TIME / clockwork_nezbere_growth_multiplier(A)
+	var/growth_rate = clockwork_growth_allowed(A)
+	next_convert_at = world.time + CLOCK_MENDING_CONVERT_TIME / (growth_rate > 0 ? growth_rate : 1)
 	processing_objects += src
 
 /obj/structure/clockwork/mending_motor/counts_for_claim()
@@ -37,13 +38,13 @@
 				R.updatehealth()
 	if(world.time < next_convert_at)
 		return
-	next_convert_at = world.time + CLOCK_MENDING_CONVERT_TIME / clockwork_nezbere_growth_multiplier(A)
-	var/growth_allowed = clockwork_growth_allowed(A)
+	var/growth_rate = clockwork_growth_allowed(A)
 #if UNIT_TESTS_ENABLED
 	if(!isnull(clockwork_w6_test_growth_allowed))
-		growth_allowed = clockwork_w6_test_growth_allowed
+		growth_rate = clockwork_w6_test_growth_allowed
 #endif
-	if(!growth_allowed)
+	next_convert_at = world.time + (growth_rate > 0 ? CLOCK_MENDING_CONVERT_TIME / growth_rate : CLOCK_MENDING_CONVERT_TIME)
+	if(!growth_rate)
 		return
 	var/list/turfs = A.area_turfs
 	if(!turfs || !turfs.len)

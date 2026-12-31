@@ -1,6 +1,37 @@
+/datum/faction/clockwork/w06_test_faction
+	var/list/test_structures = list()
+
+/datum/faction/clockwork/w06_test_faction/register_structure(atom/S)
+	if(!S || (S in test_structures))
+		return
+	test_structures += S
+
+/datum/faction/clockwork/w06_test_faction/unregister_structure(atom/S)
+	test_structures -= S
+
+/datum/faction/clockwork/w06_test_faction/count_structures(path, powered_only = FALSE)
+	var/count = 0
+	if(!path)
+		return 0
+	for(var/atom/S in test_structures)
+		if(QDELETED(S) || !istype(S, path))
+			continue
+		if(!clockwork_cv_location_valid(S))
+			continue
+		if(powered_only && istype(S, /obj/structure/clockwork))
+			var/obj/structure/clockwork/CS = S
+			if(!isnull(CS.health) && CS.health <= 0)
+				continue
+			if(CS.needs_apc_power)
+				var/area/A = get_area(CS)
+				if(!A || !A.powered(EQUIP))
+					continue
+		count++
+	return count
+
 /datum/unit_test/clockwork_w06
 	abstract_type = /datum/unit_test/clockwork_w06
-	var/datum/faction/clockwork/faction
+	var/datum/faction/clockwork/w06_test_faction/faction
 	var/datum/gamemode/old_mode
 	var/created_mode = FALSE
 
@@ -10,7 +41,7 @@
 	if(!ticker.mode)
 		ticker.mode = new /datum/gamemode
 		created_mode = TRUE
-	faction = allocate(/datum/faction/clockwork)
+	faction = allocate(/datum/faction/clockwork/w06_test_faction)
 	ticker.mode.factions |= faction
 
 /datum/unit_test/clockwork_w06/Destroy()
@@ -570,6 +601,10 @@
 	cache.next_seed_at = 0
 	cache.process()
 	TEST_ASSERT(istype(get_test_turf(0, 0), /turf/simulated/wall/mineral/clockwork), "cache did not seed an adjacent wall while growth was allowed")
+	clockwork_w6_test_growth_allowed = 2
+	cache.next_seed_at = 0
+	cache.process()
+	TEST_ASSERT_EQUAL(cache.next_seed_at - world.time, CLOCK_CACHE_SEED_TIME / 2, "cache seeding did not use the growth rate")
 	clockwork_w6_test_growth_allowed = null
 
 	var/obj/structure/clockwork/mending_motor/motor = allocate(/obj/structure/clockwork/mending_motor, get_test_turf(4, 4))
@@ -600,6 +635,10 @@
 		if(T.is_clockwork_brass())
 			converted_quick++
 	TEST_ASSERT_EQUAL(converted_quick, converted_once, "mending motor converted twice in one interval")
+	clockwork_w6_test_growth_allowed = 2
+	motor.next_convert_at = 0
+	motor.process()
+	TEST_ASSERT_EQUAL(motor.next_convert_at - world.time, CLOCK_MENDING_CONVERT_TIME / 2, "mending motor did not use the growth rate")
 	clockwork_w6_test_growth_allowed = null
 
 /datum/unit_test/clockwork_w06/brass_floor/start()
@@ -640,9 +679,11 @@
 	T0.ChangeTurf(/turf/simulated/wall/mineral/clockwork)
 	var/turf/simulated/wall/mineral/clockwork/wall = get_test_turf(0, 0)
 	wall.dormant = TRUE
+	TEST_ASSERT(!wall.is_clockwork_brass(), "dormant brass wall reported as active brass")
 	TEST_ASSERT_EQUAL(wall.clockwork_cv(), 0, "dormant brass wall counted for CV")
 	TEST_ASSERT(!wall.counts_for_cv(), "dormant brass wall counted for CV")
 	wall.dormant = FALSE
+	TEST_ASSERT(wall.is_clockwork_brass(), "awakened brass wall did not report as brass")
 	TEST_ASSERT_EQUAL(wall.clockwork_cv(), CLOCK_CV_WALL, "awakened brass wall did not count for CV")
 	TEST_ASSERT(wall.counts_for_cv(), "awakened brass wall did not count for CV")
 
