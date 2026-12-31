@@ -157,5 +157,6 @@
 #include "clockwork\w10.dm"
 #include "clockwork\w11.dm"
 #include "clockwork\w15.dm"
+#include "clockwork\warps.dm"
 // END_INCLUDE
 #endif

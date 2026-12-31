@@ -57,6 +57,7 @@
 	name = "Sigil of Submission"
 	plain_role = "conversion"
 	tier = CLOCK_TIER_DRIVER
+	living_invokers_only = TRUE
 
 /datum/clockwork_scripture/integration_cog
 	id = CLOCK_SCRIPTURE_INTEGRATION_COG

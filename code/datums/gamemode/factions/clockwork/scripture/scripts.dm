@@ -33,6 +33,7 @@
 	name = "Fellowship Armory"
 	plain_role = "armor for the group"
 	tier = CLOCK_TIER_SCRIPT
+	living_invokers_only = TRUE
 
 /datum/clockwork_scripture/function_call
 	id = CLOCK_SCRIPTURE_FUNCTION_CALL
