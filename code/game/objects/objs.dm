@@ -253,7 +253,7 @@ var/global/list/reagents_to_always_log = list(AMUTATIONTOXIN, CYANIDE, CHEFSPECI
 /obj/proc/cultify()
 	qdel(src)
 
-/obj/proc/clockworkify()
+/obj/clockworkify()
 	return
 
 /obj/map_element_rotate(var/angle)

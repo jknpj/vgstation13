@@ -152,7 +152,7 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 /proc/get_reebe_arrival_turf()
 	return null
 
-/proc/get_clockwork_ark()
+/proc/get_clockwork_ark() as /obj/structure/clockwork/ark
 	return null
 
 #endif
@@ -246,5 +246,71 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 
 /datum/faction/clockwork
 	var/list/structures = list()
+
+#endif
+
+#ifndef CLOCKWORK_W16_BODIES
+
+/proc/clockwork_growth_record(area/A)
+	return
+
+/proc/clockwork_claim_setup(datum/faction/clockwork/faction)
+	return
+
+/proc/clockwork_claim_process()
+	return
+
+/proc/clockwork_claim_shutdown(datum/faction/clockwork/faction = null)
+	return
+
+#endif
+
+#ifndef CLOCKWORK_W11_BODIES
+
+/atom
+	var/clockwork_cv_multiplier = 1
+
+/proc/get_clockwork_religion()
+	return null
+
+/proc/get_clockwork_schism_line()
+	return null
+
+/datum/religion/proc/on_clockwork_doubt(mob/living/M, amount)
+
+#endif
+
+/atom/proc/clockworkify()
+	return
+
+/atom/proc/clockwork_convert()
+	return clockworkify()
+
+#ifndef CLOCKWORK_W8_BODIES
+
+/mob/living
+	var/clockwork_servant_strikes = 0
+
+/mob/living/proc/clockwork_record_strike(mob/living/attacker)
+	return FALSE
+
+#endif
+
+#ifndef CLOCKWORK_API_BODIES
+
+/datum/faction/clockwork
+	var/ratvar_awoken = FALSE
+	var/ark_state = null
+	var/ark_z = null
+
+/datum/objective/target/clockwork_harvest
+	var/list/datum/mind/targets = list()
+
+#endif
+
+#ifndef CLOCKWORK_W10_BODIES
+
+/obj/structure/clockwork/ark
+	var/state = null
 
 #endif
