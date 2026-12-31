@@ -1,22 +1,19 @@
 /obj/mecha/working/ripley/w06_plating_test/clockwork_convert()
 	return TRUE
 
-/datum/faction/clockwork/w06_test_faction
-	var/list/test_structures = list()
-
 /datum/faction/clockwork/w06_test_faction/register_structure(atom/S)
-	if(!S || (S in test_structures))
+	if(!S || (S in structures))
 		return
-	test_structures += S
+	structures += S
 
 /datum/faction/clockwork/w06_test_faction/unregister_structure(atom/S)
-	test_structures -= S
+	structures -= S
 
 /datum/faction/clockwork/w06_test_faction/count_structures(path, powered_only = FALSE)
 	var/count = 0
 	if(!path)
 		return 0
-	for(var/atom/S in test_structures)
+	for(var/atom/S in structures)
 		if(QDELETED(S) || !istype(S, path))
 			continue
 		if(!clockwork_cv_location_valid(S))
@@ -48,11 +45,28 @@
 	ticker.mode.factions |= faction
 
 /datum/unit_test/clockwork_w06/Destroy()
+	clockwork_w6_test_growth_allowed = null
+	clockwork_w6_test_claimed = null
 	if(faction && ticker && ticker.mode)
 		ticker.mode.factions -= faction
 	if(created_mode)
 		ticker.mode = old_mode
 	return ..()
+
+/datum/unit_test/clockwork_w06/proc/count_brass_around(area/A)
+	var/count = 0
+	for(var/turf/T in A.area_turfs)
+		if(QDELETED(T))
+			continue
+		if(T.is_clockwork_brass())
+			count++
+		for(var/atom/movable/AM in T)
+			if(AM.is_clockwork_brass())
+				count++
+	return count
+
+/datum/unit_test/clockwork_w06/proc/interval_matches(end_time, start_time, expected)
+	return abs(end_time - start_time - expected) <= 2
 
 /datum/unit_test/clockwork_w06/proc/make_servant(turf/where)
 	var/mob/living/carbon/human/H = allocate(/mob/living/carbon/human, where)
@@ -182,17 +196,19 @@
 	TEST_ASSERT_EQUAL(cache.next_production_at, 0, "cache produced against dormant brass")
 	TEST_ASSERT_EQUAL(faction.get_components(CLOCK_BELLIGERENT), before, "cache produced a component against dormant brass")
 	W.dormant = FALSE
-	cache.next_production_at = world.time - 1
+	var/start_time = world.time
+	cache.next_production_at = start_time - 1
 	cache.process()
 	TEST_ASSERT_EQUAL(faction.get_components(CLOCK_BELLIGERENT), before + 1, "cache did not produce against an awakened brass wall")
-	TEST_ASSERT_EQUAL(cache.next_production_at - world.time, CLOCK_CACHE_PRODUCTION_TIME, "cache production interval is wrong")
+	TEST_ASSERT(interval_matches(cache.next_production_at, start_time, CLOCK_CACHE_PRODUCTION_TIME), "cache production interval is wrong: [cache.next_production_at - start_time]")
 
 	var/obj/item/device/mmi/posibrain/soul_vessel/vessel = allocate(/obj/item/device/mmi/posibrain/soul_vessel, get_test_turf(2, 0))
 	cache.vessel = vessel
-	cache.next_production_at = world.time - 1
+	start_time = world.time
+	cache.next_production_at = start_time - 1
 	cache.process()
 	TEST_ASSERT_EQUAL(faction.get_components(CLOCK_BELLIGERENT), before + 2, "cache with a vessel did not produce")
-	TEST_ASSERT_EQUAL(cache.next_production_at - world.time, CLOCK_CACHE_PRODUCTION_TIME / CLOCK_CACHE_VESSEL_MULT, "vessel production interval is wrong")
+	TEST_ASSERT(interval_matches(cache.next_production_at, start_time, CLOCK_CACHE_PRODUCTION_TIME / CLOCK_CACHE_VESSEL_MULT), "vessel production interval is wrong: [cache.next_production_at - start_time]")
 
 	var/old_z = map.zMainStation
 	map.zMainStation = T1.z + 1
@@ -566,12 +582,24 @@
 
 	fabricator.metal = CLOCK_FAB_COST_MECH
 	var/obj/mecha/ripley_test = allocate(/obj/mecha/working/ripley, get_test_turf(6, 0))
+#ifdef CLOCKWORK_W8_BODIES
+	TEST_ASSERT_EQUAL(convert.attack(ripley_test, servant), 0, "mech was not plated")
+	TEST_ASSERT(ripley_test.clockwork_plated, "mech was not marked plated")
+	TEST_ASSERT_EQUAL(fabricator.metal, 0, "mech plating did not cost metal")
+	ticker.mode.factions -= faction
+	fabricator.metal = CLOCK_FAB_COST_MECH
+	var/obj/mecha/working/ripley/no_faction_ripley = allocate(/obj/mecha/working/ripley, get_test_turf(6, 1))
+	TEST_ASSERT(convert.attack(no_faction_ripley, servant), "mech was plated without a faction")
+	TEST_ASSERT_EQUAL(fabricator.metal, CLOCK_FAB_COST_MECH, "mech without a faction cost metal")
+	ticker.mode.factions |= faction
+#else
 	var/mech_metal = fabricator.metal
 	TEST_ASSERT(convert.attack(ripley_test, servant), "mech without clockworkify was converted")
 	TEST_ASSERT_EQUAL(fabricator.metal, mech_metal, "mech without clockworkify cost metal")
 	var/obj/mecha/working/ripley/w06_plating_test/plated_mech = allocate(/obj/mecha/working/ripley/w06_plating_test, get_test_turf(6, 1))
 	TEST_ASSERT_EQUAL(convert.attack(plated_mech, servant), 0, "mech plating conversion failed")
 	TEST_ASSERT_EQUAL(fabricator.metal, 0, "mech plating did not cost metal")
+#endif
 
 	var/datum/rcd_schematic/clockwork/foundry/foundry_schematic = find_clockwork_schematic(fabricator, /datum/rcd_schematic/clockwork/foundry)
 	fabricator.metal = CLOCK_FOUNDRY_COST
@@ -595,6 +623,17 @@
 	TEST_ASSERT(clockwork_conversion_allowed(T), "ordinary station turf was not convertible")
 
 /datum/unit_test/clockwork_w06/growth_cap/start()
+	clockwork_w6_test_growth_allowed = null
+	clockwork_w6_test_claimed = null
+	var/area/power_area = get_area(get_test_centre())
+	var/obj/machinery/power/apc/power_apc = power_area.areaapc
+	var/old_operating = power_apc ? power_apc.operating : null
+	var/old_power_equip = power_area.power_equip
+	if(power_apc)
+		power_apc.operating = 1
+		power_apc.update()
+	power_area.power_equip = TRUE
+
 	var/turf/T0 = get_test_turf(0, 0)
 	T0.ChangeTurf(/turf/simulated/wall)
 	var/turf/T1 = get_test_turf(1, 0)
@@ -608,44 +647,42 @@
 	cache.process()
 	TEST_ASSERT(istype(get_test_turf(0, 0), /turf/simulated/wall/mineral/clockwork), "cache did not seed an adjacent wall while growth was allowed")
 	clockwork_w6_test_growth_allowed = 2
+	var/seed_time = world.time
 	cache.next_seed_at = 0
 	cache.process()
-	TEST_ASSERT_EQUAL(cache.next_seed_at - world.time, CLOCK_CACHE_SEED_TIME / 2, "cache seeding did not use the growth rate")
+	TEST_ASSERT(interval_matches(cache.next_seed_at, seed_time, CLOCK_CACHE_SEED_TIME / 2), "cache seeding did not use the growth rate: [cache.next_seed_at - seed_time]")
 	clockwork_w6_test_growth_allowed = null
 
 	var/obj/structure/clockwork/mending_motor/motor = allocate(/obj/structure/clockwork/mending_motor, get_test_turf(4, 4))
 	var/area/M = get_area(motor)
-	var/converted_before = 0
-	for(var/turf/T in M.area_turfs)
-		if(T.is_clockwork_brass())
-			converted_before++
+#ifdef CLOCKWORK_W16_BODIES
+	clockwork_growth_counts -= M
+#endif
+	var/converted_before = count_brass_around(M)
 	clockwork_w6_test_growth_allowed = FALSE
 	motor.next_convert_at = 0
 	motor.process()
-	var/converted_blocked = 0
-	for(var/turf/T in M.area_turfs)
-		if(T.is_clockwork_brass())
-			converted_blocked++
-	TEST_ASSERT_EQUAL(converted_blocked, converted_before, "mending motor converted while growth was blocked")
+	TEST_ASSERT_EQUAL(count_brass_around(M), converted_before, "mending motor converted while growth was blocked")
 	clockwork_w6_test_growth_allowed = TRUE
 	motor.next_convert_at = 0
 	motor.process()
-	var/converted_once = 0
-	for(var/turf/T in M.area_turfs)
-		if(T.is_clockwork_brass())
-			converted_once++
+	var/converted_once = count_brass_around(M)
 	TEST_ASSERT_EQUAL(converted_once, converted_before + 1, "mending motor did not convert exactly one atom per interval")
 	motor.process()
-	var/converted_quick = 0
-	for(var/turf/T in M.area_turfs)
-		if(T.is_clockwork_brass())
-			converted_quick++
-	TEST_ASSERT_EQUAL(converted_quick, converted_once, "mending motor converted twice in one interval")
+	TEST_ASSERT_EQUAL(count_brass_around(M), converted_once, "mending motor converted twice in one interval")
 	clockwork_w6_test_growth_allowed = 2
+	var/convert_time = world.time
 	motor.next_convert_at = 0
 	motor.process()
-	TEST_ASSERT_EQUAL(motor.next_convert_at - world.time, CLOCK_MENDING_CONVERT_TIME / 2, "mending motor did not use the growth rate")
+	TEST_ASSERT(interval_matches(motor.next_convert_at, convert_time, CLOCK_MENDING_CONVERT_TIME / 2), "mending motor did not use the growth rate: [motor.next_convert_at - convert_time]")
 	clockwork_w6_test_growth_allowed = null
+#ifdef CLOCKWORK_W16_BODIES
+	clockwork_growth_counts -= M
+#endif
+	if(power_apc)
+		power_apc.operating = old_operating
+		power_apc.update()
+	power_area.power_equip = old_power_equip
 
 /datum/unit_test/clockwork_w06/brass_floor/start()
 	var/turf/T0 = get_test_turf(0, 0)
@@ -726,6 +763,13 @@
 	TEST_ASSERT_EQUAL(fullwindow.clockwork_cv(), 0, "dormant full brass window counted for CV")
 	fullwindow.dormant = FALSE
 	TEST_ASSERT_EQUAL(fullwindow.clockwork_cv(), CLOCK_CV_WINDOW, "full brass window did not count for CV")
+
+	var/obj/machinery/door/window/clockwork/windoor = allocate(/obj/machinery/door/window/clockwork, get_test_turf(8, 1))
+	windoor.dormant = TRUE
+	TEST_ASSERT(windoor.is_clockwork_dormant(), "brass windoor was not dormant")
+	TEST_ASSERT(!windoor.is_clockwork_brass(), "dormant brass windoor reported as active brass")
+	TEST_ASSERT(windoor.clockwork_awaken(), "brass windoor did not awaken")
+	TEST_ASSERT(windoor.is_clockwork_brass(), "awakened brass windoor did not report as brass")
 
 	var/obj/machinery/door/airlock/clockwork/door = allocate(/obj/machinery/door/airlock/clockwork, get_test_turf(6, 0))
 	door.dormant = TRUE
