@@ -110,23 +110,23 @@
 				else
 					M.clockworkify()
 			if(claimed)
-				if(get_clockwork_faction())
-					if(brass_turf.type != old_turf_type)
-						if(brass_turf.is_clockwork_dormant())
-							brass_turf.clockwork_awaken()
-						brass_turf.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT
-					for(var/obj/O in brass_turf)
-						if(O.is_clockwork_dormant())
-							O.clockwork_awaken()
-						if(brass_turf.type != old_turf_type || !(O in before_objs))
-							O.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT
-			else if(brass_turf.type != old_turf_type && get_clockwork_faction())
+				if(brass_turf.type != old_turf_type)
+					if(brass_turf.is_clockwork_dormant())
+						brass_turf.clockwork_awaken()
+					brass_turf.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT
+				for(var/obj/O in brass_turf)
+					if(O.is_clockwork_dormant())
+						O.clockwork_awaken()
+					if(brass_turf.type != old_turf_type || !(O in before_objs))
+						O.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT
+			else if(brass_turf.type != old_turf_type)
+				var/recording = !isnull(get_clockwork_faction())
 				brass_turf.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT_UNCLAIMED
-				if(brass_turf.clockwork_artifact_dormantize())
+				if(brass_turf.clockwork_artifact_dormantize() && recording)
 					dormant_brass |= brass_turf
 					brass_turf.register_event(/event/destroyed, src, nameof(src::on_brass_destroyed()))
 				for(var/obj/O in brass_turf)
-					if(O.clockwork_artifact_dormantize())
+					if(O.clockwork_artifact_dormantize() && recording)
 						dormant_brass |= O
 						O.register_event(/event/destroyed, src, nameof(src::on_brass_destroyed()))
 					O.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT_UNCLAIMED

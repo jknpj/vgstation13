@@ -397,7 +397,9 @@
 	var/turf/vanilla_brass = get_test_turf(2, 2)
 	TEST_ASSERT(istype(vanilla_brass, /turf/simulated/floor/mineral/clockwork), "The unclaimed artifact did not brass the floor.")
 	TEST_ASSERT_EQUAL(vanilla.dormant_brass.len, 0, "A no-cult artifact recorded dormant brass.")
-	TEST_ASSERT_EQUAL(vanilla_brass.clockwork_cv_multiplier, 1, "A no-cult artifact changed brass CV.")
+	TEST_ASSERT_EQUAL(vanilla_brass.clockwork_cv_multiplier, CLOCK_ARTIFACT_CV_MULT_UNCLAIMED, "A no-cult artifact left its brass at full CV.")
+	var/turf/simulated/floor/mineral/clockwork/vanilla_brass_floor = vanilla_brass
+	TEST_ASSERT(vanilla_brass_floor.dormant, "A no-cult artifact left its brass awake.")
 	TEST_ASSERT(!vanilla_brass.has_event(/event/destroyed, vanilla, nameof(vanilla::on_brass_destroyed())), "A no-cult artifact registered a destroyed listener.")
 
 	get_test_turf(4, 2).ChangeTurf(/turf/simulated/floor/plating)
