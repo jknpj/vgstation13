@@ -1662,5 +1662,10 @@ About the new airlock wires panel:
 	if(emergency_access_override)
 		return 1
 	if(M && isclockworkservant(M) && is_clockwork_claimed(get_area(src)))
-		return 1
+		var/turf/door_turf = get_turf(src)
+		if(door_turf)
+			var/turf/front_turf = get_step(door_turf, dir)
+			var/turf/back_turf = get_step(door_turf, turn(dir, 180))
+			if(front_turf && back_turf && is_clockwork_claimed(get_area(front_turf)) && is_clockwork_claimed(get_area(back_turf)))
+				return 1
 	return ..(M)
