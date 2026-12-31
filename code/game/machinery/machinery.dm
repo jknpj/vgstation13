@@ -632,7 +632,7 @@ a {
 		if(user.client && user.client.eye == user)
 			return attack_hand(user)
 	else
-		if(stat & NOAICONTROL)
+		if((stat & NOAICONTROL) && !clockwork_lockout_exempt(user))
 			return
 		return attack_hand(user)
 

@@ -408,7 +408,7 @@ About the new airlock wires panel:
 	return wires.IsIndexCut(wireIndex)
 
 /obj/machinery/door/airlock/proc/canAIControl(var/mob/user)
-	return ((src.aiControlDisabled!=1) && (!src.isAllPowerCut()));
+	return (((src.aiControlDisabled!=1) || clockwork_lockout_exempt(user)) && (!src.isAllPowerCut()));
 
 /obj/machinery/door/airlock/proc/canAIHack()
 	return ((src.aiControlDisabled==1) && (!hackProof) && (!src.isAllPowerCut()))

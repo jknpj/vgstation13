@@ -5,6 +5,13 @@
 /mob/living/simple_animal/hostile/clockwork/warp_cap_lifter/clockwork_growth_cap_lifted()
 	return TRUE
 
+/obj/machinery/warp_test_machine
+	var/ai_touched = FALSE
+
+/obj/machinery/warp_test_machine/attack_hand(mob/user, var/ignore_brain_damage = 0)
+	ai_touched = TRUE
+	return TRUE
+
 /datum/unit_test/clockwork_w0/warps
 	abstract_type = /datum/unit_test/clockwork_w0/warps
 	var/list/warp_areas = list()
@@ -121,6 +128,34 @@
 	var/obj/structure/clockwork/obelisk/obelisk = allocate(/obj/structure/clockwork/obelisk, T)
 	INVOKE_EVENT(faction, /event/clockwork_structure_changed, "S" = obelisk, "built" = TRUE)
 	return obelisk
+
+/datum/unit_test/clockwork_w0/warps/proc/make_ai(turf/T, datum/faction/clockwork/faction, servant = FALSE, name = "Warp AI")
+	var/mob/living/silicon/ai/A = allocate(/mob/living/silicon/ai, T, null, null, TRUE)
+	A.mind = new /datum/mind(name)
+	A.mind.current = A
+	if(servant)
+		var/datum/role/clockwork/servant/R = allocate(/datum/role/clockwork/servant, null, faction, CLOCKWORK_SERVANT)
+		A.mind.antag_roles[CLOCKWORK_SERVANT] = R
+	return A
+
+/datum/unit_test/clockwork_w0/warps/proc/make_robot(turf/T, datum/faction/clockwork/faction, servant = FALSE, name = "Warp Borg")
+	var/mob/living/silicon/robot/R = allocate(/mob/living/silicon/robot, T)
+	R.mind = new /datum/mind(name)
+	R.mind.current = R
+	if(servant)
+		var/datum/role/clockwork/servant/role = allocate(/datum/role/clockwork/servant, null, faction, CLOCKWORK_SERVANT)
+		R.mind.antag_roles[CLOCKWORK_SERVANT] = role
+	return R
+
+/datum/unit_test/clockwork_w0/warps/proc/make_warp_area_slots(list/slots)
+	var/area/clockwork_warp_test/A = new /area/clockwork_warp_test()
+	warp_areas += A
+	for(var/slot in slots)
+		var/list/pos = warp_slot(slot)
+		var/turf/T = get_test_turf(pos[1], pos[2])
+		warp_turf_restores += list(pos[1], pos[2], get_area(T))
+		T.set_area(A)
+	return A
 
 /datum/unit_test/clockwork_w0/warps/claim_listener/start()
 	var/datum/faction/clockwork/faction = make_faction()
@@ -257,6 +292,42 @@
 	TEST_ASSERT(!is_clockwork_claimed(A), "Cutting area power should end the claim.")
 	TEST_ASSERT(!door.allowed(servant), "A servant should lose claimed-area access when the claim ends.")
 	APC.toggle_breaker()
+
+/datum/unit_test/clockwork_w0/warps/ai_lockout_exemption/start()
+	var/datum/faction/clockwork/faction = make_faction()
+	listen_claims(faction)
+	var/area/A = make_warp_area(5)
+	make_apc(A, 4)
+	brass_turf(A, 1)
+	brass_turf(A, 2)
+	brass_turf(A, 3)
+	var/turf/machine_turf = get_test_turf(3, 0)
+	var/obj/machinery/warp_test_machine/machine = allocate(/obj/machinery/warp_test_machine, machine_turf)
+	var/obj/machinery/door/airlock/door = allocate(/obj/machinery/door/airlock, machine_turf)
+	place_claimer(A, 0, faction)
+	TEST_ASSERT(is_clockwork_claimed(A), "The area should claim for the AI exemption test.")
+	TEST_ASSERT(machine.stat & NOAICONTROL, "The claimed machine should be flagged locked.")
+	TEST_ASSERT_EQUAL(door.aiControlDisabled, 1, "The claimed airlock should be flagged locked.")
+	var/mob/living/silicon/ai/servant_ai = make_ai(get_test_turf(1, 0), faction, TRUE, "Servant AI")
+	var/mob/living/silicon/ai/plain_ai = make_ai(get_test_turf(2, 0), faction, FALSE, "Plain AI")
+	var/mob/living/silicon/robot/servant_borg = make_robot(get_test_turf(1, 0), faction, TRUE, "Servant Borg")
+	var/mob/living/silicon/robot/plain_borg = make_robot(get_test_turf(2, 0), faction, FALSE, "Plain Borg")
+	TEST_ASSERT(servant_ai.bypasses_clockwork_lockout(), "A servant AI should bypass the lockout.")
+	TEST_ASSERT(!plain_ai.bypasses_clockwork_lockout(), "A non-servant AI should not bypass the lockout.")
+	TEST_ASSERT(servant_borg.bypasses_clockwork_lockout(), "A servant cyborg should bypass the lockout.")
+	TEST_ASSERT(!plain_borg.bypasses_clockwork_lockout(), "A non-servant cyborg should not bypass the lockout.")
+	TEST_ASSERT(machine.clockwork_lockout_exempt(servant_ai), "A servant AI should be exempt on claimed machinery.")
+	TEST_ASSERT(machine.clockwork_lockout_exempt(servant_borg), "A servant cyborg should be exempt on claimed machinery.")
+	TEST_ASSERT(!machine.clockwork_lockout_exempt(plain_ai), "A non-servant AI should not be exempt.")
+	TEST_ASSERT(!machine.clockwork_lockout_exempt(plain_borg), "A non-servant cyborg should not be exempt.")
+	machine.attack_ai(plain_ai)
+	TEST_ASSERT(!machine.ai_touched, "A non-servant AI should stay locked out of claimed machinery.")
+	machine.attack_ai(servant_ai)
+	TEST_ASSERT(machine.ai_touched, "A servant AI should keep control of claimed machinery.")
+	TEST_ASSERT(machine.stat & NOAICONTROL, "The exemption should not clear the machine flag.")
+	TEST_ASSERT(door.aiControlDisabled == 1, "The exemption should not clear the airlock flag.")
+	TEST_ASSERT(!door.canAIControl(plain_ai), "A non-servant AI should stay locked out of claimed airlocks.")
+	TEST_ASSERT(door.canAIControl(servant_ai), "A servant AI should keep control of claimed airlocks.")
 
 /datum/unit_test/clockwork_w0/warps/growth_cap/start()
 	var/area/A = make_warp_area(5)

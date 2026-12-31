@@ -19,6 +19,22 @@ var/global/list/clockwork_tracked_areas = list()
 	return FALSE
 #endif
 
+/mob/proc/bypasses_clockwork_lockout()
+	return FALSE
+
+/mob/living/silicon/bypasses_clockwork_lockout()
+	return isclockworkservant(src)
+
+/obj/machinery/proc/clockwork_lockout_exempt(var/mob/user)
+	if(!user || !user.bypasses_clockwork_lockout())
+		return FALSE
+	if(clockwork_ai_control_wire_cut())
+		return FALSE
+	var/area/A = get_area(src)
+	if(!A || !A.clockwork_claimed || !A.clockwork_claim_disabled)
+		return FALSE
+	return (src in A.clockwork_claim_disabled)
+
 /obj/machinery/proc/clockwork_ai_control_disabled()
 	return (stat & NOAICONTROL) ? TRUE : FALSE
 
