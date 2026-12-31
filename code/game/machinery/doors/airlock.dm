@@ -1661,4 +1661,6 @@ About the new airlock wires panel:
 /obj/machinery/door/airlock/allowed(mob/M)
 	if(emergency_access_override)
 		return 1
+	if(M && isclockworkservant(M) && is_clockwork_claimed(get_area(src)))
+		return 1
 	return ..(M)
