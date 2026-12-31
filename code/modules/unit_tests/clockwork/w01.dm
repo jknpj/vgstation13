@@ -468,6 +468,44 @@ var/global/clockwork_unit_test_serial = 0
 	TEST_ASSERT(!F.has_event(/event/clockwork_structure_changed, F, "clockwork_claim_structure_changed"), "Destroy did not shut down claim tracking")
 #endif
 
+/datum/unit_test/clockwork/servant_attacked_event/start()
+	var/datum/faction/clockwork/F = make_faction()
+	var/mob/living/carbon/human/H = make_human()
+	var/mob/living/carbon/human/attacker = make_human()
+	var/obj/item/I = allocate(/obj/item)
+	TEST_ASSERT(F.add_servant(H, "unit test"), "Could not convert the test servant")
+	var/datum/role/clockwork/servant/R = isclockworkservant(H)
+	var/proc_name = nameof(R::on_attacked_by())
+	TEST_ASSERT(H.has_event(/event/attacked_by, R, proc_name), "The servant's mob did not register the strike handler")
+	TEST_ASSERT_EQUAL(H.registered_events?[/event/attacked_by]?.len, 1, "The servant registered more than one strike handler")
+	R.OnPostSetup()
+	TEST_ASSERT_EQUAL(H.registered_events?[/event/attacked_by]?.len, 1, "Re-running setup duplicated the strike handler")
+	INVOKE_EVENT(H, /event/attacked_by, "attacked" = H, "attacker" = attacker, "item" = I)
+#ifdef CLOCKWORK_W8_BODIES
+	TEST_ASSERT_EQUAL(attacker.clockwork_servant_strikes, 1, "An attack on a servant did not record a strike")
+#endif
+	var/datum/mind/servant_mind = H.mind
+	var/mob/living/carbon/human/new_body = attacker
+	var/datum/mind/old_body_mind = new_body.mind
+	old_body_mind.current = null
+	H.mind = null
+	new_body.mind = servant_mind
+	servant_mind.current = new_body
+	R.PostMindTransfer(new_body, H)
+	TEST_ASSERT(!H.has_event(/event/attacked_by, R, proc_name), "Mind transfer left the strike handler on the old body")
+	TEST_ASSERT(new_body.has_event(/event/attacked_by, R, proc_name), "Mind transfer did not move the strike handler to the new body")
+	TEST_ASSERT_EQUAL(new_body.registered_events?[/event/attacked_by]?.len, 1, "Mind transfer duplicated the strike handler")
+	INVOKE_EVENT(new_body, /event/attacked_by, "attacked" = new_body, "attacker" = H, "item" = I)
+#ifdef CLOCKWORK_W8_BODIES
+	TEST_ASSERT_EQUAL(H.clockwork_servant_strikes, 1, "An attack on the new servant body did not record a strike")
+#endif
+	F.remove_servant(servant_mind, "unit test")
+	TEST_ASSERT_EQUAL(new_body.registered_events?[/event/attacked_by], null, "Removing the servant role left its strike handler")
+	INVOKE_EVENT(new_body, /event/attacked_by, "attacked" = new_body, "attacker" = H, "item" = I)
+#ifdef CLOCKWORK_W8_BODIES
+	TEST_ASSERT_EQUAL(H.clockwork_servant_strikes, 1, "A removed servant still recorded a strike")
+#endif
+
 /datum/unit_test/clockwork/escape_objective/start()
 	var/datum/faction/clockwork/F = make_faction()
 	var/list/servants = add_servants(F, 2)
@@ -495,6 +533,7 @@ var/global/clockwork_unit_test_serial = 0
 	var/turf/spaced_turf = get_test_turf(8, 8)
 	spaced_turf = spaced_turf.ChangeTurf(/turf/space)
 	spaced_turf.set_area(new /area)
+	spaced_turf.can_border_transition = FALSE
 	H2.forceMove(spaced_turf)
 	TEST_ASSERT(!H2.escaped_free(), "A servant in space escaped")
 	TEST_ASSERT_EQUAL(E.count_escaped(), 1, "Escape count did not drop to one")

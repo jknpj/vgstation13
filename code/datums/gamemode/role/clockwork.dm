@@ -26,6 +26,7 @@
 		return
 	setup_done = TRUE
 	var/mob/M = antag.current
+	M.register_event(/event/attacked_by, src, nameof(src::on_attacked_by()))
 	if(issilicon(M))
 		var/mob/living/silicon/S = M
 		S.laws = new /datum/ai_laws/ratvar
@@ -60,7 +61,13 @@
 		else
 			..()
 
+/datum/role/clockwork/servant/proc/on_attacked_by(mob/living/attacker, mob/living/attacked, obj/item/item)
+	if(attacked)
+		attacked.clockwork_record_strike(attacker)
+
 /datum/role/clockwork/servant/RemoveFromRole(var/datum/mind/M, var/msg_admins = TRUE)
+	if(M && M.current)
+		M.current.unregister_event(/event/attacked_by, src, nameof(src::on_attacked_by()))
 	if(slab)
 		if(istype(slab.loc, /mob))
 			var/mob/holder = slab.loc
@@ -73,3 +80,7 @@
 
 /datum/role/clockwork/servant/PostMindTransfer(var/mob/living/new_character, var/mob/living/old_character)
 	. = ..()
+	if(old_character)
+		old_character.unregister_event(/event/attacked_by, src, nameof(src::on_attacked_by()))
+	if(new_character)
+		new_character.register_event(/event/attacked_by, src, nameof(src::on_attacked_by()))
