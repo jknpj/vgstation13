@@ -1,3 +1,6 @@
+/obj/mecha/working/ripley/w06_plating_test/clockwork_convert()
+	return TRUE
+
 /datum/faction/clockwork/w06_test_faction
 	var/list/test_structures = list()
 
@@ -566,6 +569,9 @@
 	var/mech_metal = fabricator.metal
 	TEST_ASSERT(convert.attack(ripley_test, servant), "mech without clockworkify was converted")
 	TEST_ASSERT_EQUAL(fabricator.metal, mech_metal, "mech without clockworkify cost metal")
+	var/obj/mecha/working/ripley/w06_plating_test/plated_mech = allocate(/obj/mecha/working/ripley/w06_plating_test, get_test_turf(6, 1))
+	TEST_ASSERT_EQUAL(convert.attack(plated_mech, servant), 0, "mech plating conversion failed")
+	TEST_ASSERT_EQUAL(fabricator.metal, 0, "mech plating did not cost metal")
 
 	var/datum/rcd_schematic/clockwork/foundry/foundry_schematic = find_clockwork_schematic(fabricator, /datum/rcd_schematic/clockwork/foundry)
 	fabricator.metal = CLOCK_FOUNDRY_COST

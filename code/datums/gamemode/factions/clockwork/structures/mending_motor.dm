@@ -79,7 +79,8 @@
 		recorded = after && after.is_clockwork_brass()
 	else if(isobj(target))
 		var/obj/OC = target
-		OC.clockworkify()
-		recorded = QDELETED(OC)
+		var/old_type = OC.type
+		var/convert_result = OC.clockwork_convert()
+		recorded = convert_result || QDELETED(OC) || OC.type != old_type
 	if(recorded)
 		clockwork_growth_record(A)
