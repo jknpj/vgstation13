@@ -911,7 +911,7 @@ var/highest_player_entry = 0
 /turf/proc/decultify()
 	update_icon()
 
-/turf/proc/clockworkify()
+/turf/clockworkify()
 	return
 
 /turf/projectile_check()
