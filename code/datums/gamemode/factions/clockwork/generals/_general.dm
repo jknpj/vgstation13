@@ -5,14 +5,6 @@
 /mob/living
 	var/clockwork_servant_strikes = 0
 
-#ifndef CLOCKWORK_API_BODIES
-/datum/faction/clockwork
-	var/ratvar_awoken = FALSE
-
-/datum/objective/target/clockwork_harvest
-	var/list/datum/mind/targets = list()
-#endif
-
 #ifndef CLOCKWORK_W3_BODIES
 /mob/living
 	var/datum/clockwork_vanguard/clockwork_vanguard = null

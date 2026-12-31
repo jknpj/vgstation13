@@ -25,7 +25,6 @@
 	energy_drain = 0
 	projectile = /obj/item/projectile/beam/neovgre
 	fire_sound = 'sound/weapons/lasercannonfire.ogg'
-	multi_equipment = FALSE
 
 /obj/effect/decal/mecha_wreckage/neovgre
 	name = "Neovgre wreckage"
