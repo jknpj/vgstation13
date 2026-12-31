@@ -254,11 +254,13 @@
 					bounce()
 				else
 					visible_message("<span class='warning'>\The [A.name] is hit by \the [src.name] in the [parse_zone(def_zone)]!</span>")
+					if(isliving(A)) INVOKE_EVENT(A, /event/projectile, "projectile" = src)
 					A.bullet_act(src, def_zone)
 					admin_warn(A)
 					bulletdies(A)
 			else
 				visible_message("<span class='warning'>\The [A.name] is hit by \the [src.name] in the [parse_zone(def_zone)]!</span>")
+				if(isliving(A)) INVOKE_EVENT(A, /event/projectile, "projectile" = src)
 				A.bullet_act(src, def_zone)
 				admin_warn(A)
 				bulletdies(A)

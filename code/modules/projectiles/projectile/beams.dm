@@ -878,6 +878,7 @@ var/list/laser_tag_vests = list(/obj/item/clothing/suit/tag/redtag, /obj/item/cl
 
 	if(firer && istype(A, /mob/living))
 		var/mob/living/M = A
+		if(isliving(A)) INVOKE_EVENT(A, /event/projectile, "projectile" = src)
 		A.bullet_act(src, def_zone)
 		loc = A.loc
 		permutated.Add(A)

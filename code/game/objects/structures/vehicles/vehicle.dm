@@ -373,6 +373,7 @@
 	if(occupant)
 		if(prob(75))
 			hitrider = 1
+			if(isliving(occupant)) INVOKE_EVENT(occupant, /event/projectile, "projectile" = Proj)
 			var/act = occupant.bullet_act(Proj)
 			if(act >= 0)
 				visible_message("<span class='warning'>[occupant] is hit by \the [Proj]!")
@@ -383,6 +384,7 @@
 			if(prob(25))
 				visible_message("<span class='warning'>\The [src.name] absorbs \the [Proj]")
 				if(!istype(occupant, /mob/living/carbon/human))
+					if(isliving(occupant)) INVOKE_EVENT(occupant, /event/projectile, "projectile" = Proj)
 					occupant.bullet_act(Proj)
 				else
 					var/mob/living/carbon/human/H = occupant
