@@ -136,7 +136,7 @@
 		return is_clockwork_pilot(M)
 	return TRUE
 
-/obj/mecha/proc/clockwork_plate()
+/obj/mecha/clockwork_convert()
 	if(clockwork_plated || !get_clockwork_faction())
 		return FALSE
 	clockwork_plated = TRUE
