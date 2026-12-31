@@ -277,6 +277,8 @@
 
 #define isvampire(H) (H.mind ? H.mind.GetRole(VAMPIRE) : null)
 
+#define isclockworkservant(H) (H.mind ? H.mind.GetRole(CLOCKWORK_SERVANT) : null)
+
 #define isthrall(H) (H.mind ? H.mind.GetRole(THRALL) : null)
 
 #define iscultist(H) (H.mind ? H.mind.GetRole(CULTIST) : null)

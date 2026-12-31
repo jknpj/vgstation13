@@ -69,6 +69,7 @@
 #define POTION "Potion Seller"
 #define IMPLANTLEADER "Grey Leader"
 #define CLOCKWORK_GRAVEKEEPER "clockwork gravekeeper"
+#define CLOCKWORK_SERVANT "clockwork servant"
 #define GRINCH "The Grinch"
 #define CATBEAST "loose catbeast"
 #define TIMEAGENT "Time Agent"
