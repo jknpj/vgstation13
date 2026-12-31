@@ -175,6 +175,11 @@
 	var/turf/unclaimed_brass = get_test_turf(1, 1)
 	TEST_ASSERT(istype(unclaimed_brass, /turf/simulated/wall/mineral/clockwork), "The unclaimed artifact did not brass the wall.")
 	TEST_ASSERT_EQUAL(unclaimed_brass.clockwork_cv_multiplier, CLOCK_ARTIFACT_CV_MULT_UNCLAIMED, "Unclaimed artifact brass should count as no CV.")
+	#ifdef CLOCKWORK_W6_BODIES
+	TEST_ASSERT(unclaimed_brass.is_clockwork_dormant(), "Unclaimed artifact brass should be dormant.")
+	TEST_ASSERT(!unclaimed_brass.is_clockwork_brass(), "Dormant artifact brass should not read as brass.")
+	TEST_ASSERT(unclaimed_brass in unclaimed.dormant_brass, "Unclaimed artifact brass should be remembered for waking.")
+	#endif
 
 	var/turf/claimed_turf = get_test_turf(3, 1)
 	var/obj/machinery/artifact/claimed_artifact = allocate(/obj/machinery/artifact, claimed_turf, null, FALSE)
@@ -187,6 +192,9 @@
 	var/turf/claimed_floor = get_test_turf(3, 1)
 	TEST_ASSERT(istype(claimed_floor, /turf/simulated/floor/mineral/clockwork), "The claimed artifact did not brass the floor.")
 	TEST_ASSERT_EQUAL(claimed_floor.clockwork_cv_multiplier, CLOCK_ARTIFACT_CV_MULT, "Claimed artifact brass should count at the percentage.")
+	#ifdef CLOCKWORK_W6_BODIES
+	TEST_ASSERT(!claimed_floor.is_clockwork_dormant(), "Claimed artifact brass should be awake.")
+	#endif
 	var/obj/structure/table/reinforced/clockwork/brass_table = locate() in claimed_floor
 	TEST_ASSERT_NOTNULL(brass_table, "The claimed artifact did not brass the table.")
 	TEST_ASSERT_EQUAL(brass_table.clockwork_cv_multiplier, CLOCK_ARTIFACT_CV_MULT, "Claimed artifact furniture should count at the percentage.")

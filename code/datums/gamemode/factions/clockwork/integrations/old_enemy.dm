@@ -41,7 +41,6 @@
 			to_chat(S, "<span class='warning'>The Clockwork will not take you.</span>")
 	return TRUE
 
-#ifdef CLOCKWORK_API_BODIES
 /obj/item/clockwork_component
 	var/next_old_enemy_glare = 0
 
@@ -87,4 +86,3 @@
 		to_chat(holder, "<span class='sinister'>The belligerent eye glares [dir2text(direction)].</span>")
 	else
 		to_chat(holder, "<span class='sinister'>The belligerent eye glares right beside you.</span>")
-#endif
