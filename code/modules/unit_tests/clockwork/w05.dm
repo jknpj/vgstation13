@@ -134,6 +134,37 @@
 		snap[id] = faction.get_components(id)
 	return snap
 
+#ifndef CLOCKWORK_API_BODIES
+/datum/faction/clockwork/w5_gate_faction
+	parent_type = /datum/faction/clockwork/w5_test_faction
+	var/list/unlocked_tiers = list()
+	var/highest_tier = CLOCK_TIER_DRIVER
+
+/datum/faction/clockwork/w5_gate_faction/station_cv()
+	var/total = 0
+	for(var/atom/S in test_structures)
+		if(!QDELETED(S) && S.counts_for_cv())
+			total += round(S.clockwork_cv() * S.clockwork_cv_multiplier)
+	return total
+
+/datum/faction/clockwork/w5_gate_faction/tier_unlocked(tier)
+	if(!tier || tier <= CLOCK_TIER_DRIVER)
+		return TRUE
+	if(tier in unlocked_tiers)
+		return TRUE
+	var/can_unlock = FALSE
+	if(tier == CLOCK_TIER_SCRIPT)
+		can_unlock = count_structures(/obj/structure/clockwork/cache) >= CLOCK_SCRIPTS_CACHES && station_cv() >= CLOCK_SCRIPTS_CV
+	else if(tier == CLOCK_TIER_APPLICATION)
+		can_unlock = count_structures(/obj/structure/clockwork/cache) >= CLOCK_APPS_CACHES && station_cv() >= CLOCK_APPS_CV && count_structures(/obj/structure/clockwork/obelisk) >= CLOCK_APPS_OBELISKS
+	if(!can_unlock)
+		return FALSE
+	unlocked_tiers += tier
+	if(tier > highest_tier)
+		highest_tier = tier
+	return TRUE
+#endif
+
 /datum/unit_test/clockwork_w5/proc/check_paid(datum/faction/clockwork/faction, list/costs, list/before)
 	for(var/id in CLOCK_COMPONENT_IDS)
 		var/expected = before[id] - (costs && costs[id] ? costs[id] : 0)
@@ -170,15 +201,15 @@
 	return G
 
 /datum/unit_test/clockwork_w5/metadata
-/datum/unit_test/clockwork_w5/metadata/proc/check_scripture(id, expected_type, list/expected_cost, invokers_required, invokers_max, channel_time, metal_cost, object_path, living_only, needs_ghost)
+/datum/unit_test/clockwork_w5/metadata/proc/check_scripture(id, expected_type, list/expected_cost, invokers_required, invokers_max, channel_time, metal_cost, object_path, living_only, needs_ghost, expected_tier = CLOCK_TIER_APPLICATION)
 	var/datum/clockwork_scripture/S = get_clockwork_scripture(id)
 	if(isnull(S))
 		fail("Missing scripture [id].")
 		return
 	if(S.type != expected_type)
 		fail("Scripture [id] type was [S.type], expected [expected_type].")
-	if(S.tier != CLOCK_TIER_APPLICATION)
-		fail("Scripture [id] was not an Application.")
+	if(S.tier != expected_tier)
+		fail("Scripture [id] tier was [S.tier], expected [expected_tier].")
 	if(S.held && length(S.held))
 		fail("Scripture [id] should not have held components.")
 	if(!S.consumed || length(S.consumed) != length(expected_cost))
@@ -211,7 +242,7 @@
 	check_scripture(CLOCK_SCRIPTURE_INTERDICTION_LENS, /datum/clockwork_scripture/interdiction_lens, CLOCK_COST_LENS, CLOCK_LENS_INVOKERS, 0, CLOCK_LENS_CHANNEL, 0, /obj/structure/clockwork/interdiction_lens, FALSE, FALSE)
 	check_scripture(CLOCK_SCRIPTURE_MANIA_MOTOR, /datum/clockwork_scripture/mania_motor, CLOCK_COST_MANIA, CLOCK_MANIA_INVOKERS, 0, CLOCK_MANIA_CHANNEL, 0, /obj/structure/clockwork/mania_motor, FALSE, FALSE)
 	check_scripture(CLOCK_SCRIPTURE_RATVARS_GAVEL, /datum/clockwork_scripture/ratvars_gavel, CLOCK_COST_GAVEL, CLOCK_GAVEL_INVOKERS, 0, CLOCK_GAVEL_CHANNEL, 0, null, FALSE, FALSE)
-	check_scripture(CLOCK_SCRIPTURE_CLOCKWORK_OBELISK, /datum/clockwork_scripture/clockwork_obelisk, CLOCK_COST_OBELISK, 1, 0, CLOCK_OBELISK_CHANNEL, CLOCK_OBELISK_METAL, /obj/structure/clockwork/obelisk, FALSE, FALSE)
+	check_scripture(CLOCK_SCRIPTURE_CLOCKWORK_OBELISK, /datum/clockwork_scripture/clockwork_obelisk, CLOCK_COST_OBELISK, 1, 0, CLOCK_OBELISK_CHANNEL, CLOCK_OBELISK_METAL, /obj/structure/clockwork/obelisk, FALSE, FALSE, CLOCK_TIER_SCRIPT)
 	check_scripture(CLOCK_SCRIPTURE_MENDING_MOTOR, /datum/clockwork_scripture/mending_motor, CLOCK_COST_MENDING, CLOCK_MENDING_INVOKERS, 0, CLOCK_MENDING_CHANNEL, CLOCK_MENDING_METAL, /obj/structure/clockwork/mending_motor, FALSE, FALSE)
 	check_scripture(CLOCK_SCRIPTURE_VITALITY_MATRIX, /datum/clockwork_scripture/vitality_matrix, CLOCK_COST_VITALITY, CLOCK_VITALITY_MIN_INVOKERS, CLOCK_VITALITY_MAX_INVOKERS, CLOCK_VITALITY_CHANNEL, 0, null, TRUE, FALSE)
 	check_scripture(CLOCK_SCRIPTURE_TINKERERS_DAEMON, /datum/clockwork_scripture/tinkerers_daemon, CLOCK_COST_DAEMON, 1, 0, CLOCK_DAEMON_CHANNEL, CLOCK_DAEMON_METAL, /obj/structure/clockwork/daemon, FALSE, FALSE)
@@ -308,6 +339,62 @@
 	gathered = anima.gather_invokers(servant)
 	if(gathered[2] != 2)
 		fail("Power restored did not restore obelisk invoker weight: [gathered[2]]")
+
+/datum/unit_test/clockwork_w5/obelisk_script_tier/start()
+	var/turf/centre = get_test_centre()
+	var/datum/faction/clockwork/faction = null
+#ifdef CLOCKWORK_API_BODIES
+	faction = allocate(/datum/faction/clockwork)
+#else
+	faction = allocate(/datum/faction/clockwork/w5_gate_faction)
+#endif
+	if(!faction)
+		fail("Could not create the faction.")
+		return
+	if(ticker && ticker.mode)
+		ticker.mode.factions += faction
+	test_factions += faction
+
+	allocate(/obj/structure/clockwork/cache, get_step(centre, WEST))
+	var/obj/structure/clockwork/warden/seed_warden = allocate(/obj/structure/clockwork/warden, get_step(centre, SOUTH))
+	if(!faction.tier_unlocked(CLOCK_TIER_SCRIPT))
+		fail("Scripts did not unlock with one cache and [CLOCK_SCRIPTS_CV] CV.")
+	if(faction.tier_unlocked(CLOCK_TIER_APPLICATION))
+		fail("Applications unlocked before the obelisk gate was met.")
+	qdel(seed_warden)
+	allocate(/obj/structure/clockwork/cache, get_step(centre, EAST))
+	allocate(/obj/structure/clockwork/cache, get_step(centre, NORTH))
+	if(faction.tier_unlocked(CLOCK_TIER_APPLICATION))
+		fail("Applications unlocked before the obelisk was built.")
+	if(faction.count_structures(/obj/structure/clockwork/cache) != CLOCK_APPS_CACHES)
+		fail("Expected [CLOCK_APPS_CACHES] caches, counted [faction.count_structures(/obj/structure/clockwork/cache)].")
+
+	var/mob/living/carbon/human/servant = make_servant(centre, "W5 Obelisk Builder", faction)
+	var/obj/item/clockwork_slab/slab = give_slab(servant)
+	var/starting_metal = CLOCK_OBELISK_METAL * 2
+	var/obj/item/stack/sheet/metal/metal = allocate(/obj/item/stack/sheet/metal, servant.loc, starting_metal)
+	servant.put_in_hands(metal)
+	fill_components(faction)
+	var/list/before = snapshot_components(faction)
+	var/datum/clockwork_scripture/clockwork_obelisk/scripture = get_clockwork_scripture(CLOCK_SCRIPTURE_CLOCKWORK_OBELISK)
+	if(scripture.tier != CLOCK_TIER_SCRIPT)
+		fail("Clockwork Obelisk tier was [scripture.tier], expected Scripts.")
+	scripture.channel_time = 0
+	if(!scripture.recite(servant, slab))
+		fail("Clockwork Obelisk could not be recited with Scripts unlocked.")
+	check_paid(faction, CLOCK_COST_OBELISK, before)
+	if(metal.amount != starting_metal - CLOCK_OBELISK_METAL)
+		fail("Clockwork Obelisk metal was [metal.amount], expected [starting_metal - CLOCK_OBELISK_METAL].")
+	var/obj/structure/clockwork/obelisk/obelisk = locate(/obj/structure/clockwork/obelisk) in centre
+	if(!obelisk)
+		fail("Clockwork Obelisk scripture did not build an obelisk.")
+		return
+	if(faction.station_cv() < CLOCK_APPS_CV)
+		fail("Station CV after the obelisk was [faction.station_cv()], expected at least [CLOCK_APPS_CV].")
+	if(faction.count_structures(/obj/structure/clockwork/obelisk) < CLOCK_APPS_OBELISKS)
+		fail("Obelisk count did not satisfy the Applications gate.")
+	if(!faction.tier_unlocked(CLOCK_TIER_APPLICATION))
+		fail("Applications did not unlock with [CLOCK_APPS_CACHES] caches, [CLOCK_APPS_CV] CV and an obelisk.")
 
 /datum/unit_test/clockwork_w5/object_spells/start()
 	var/datum/faction/clockwork/faction = make_faction(TRUE)

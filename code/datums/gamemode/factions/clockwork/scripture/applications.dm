@@ -215,7 +215,7 @@
 	name = "Clockwork Obelisk"
 	plain_role = "relay and gateway anchor"
 	desc = "Builds a relay obelisk that broadcasts for the cult and anchors Spatial Gateways."
-	tier = CLOCK_TIER_APPLICATION
+	tier = CLOCK_TIER_SCRIPT
 	consumed = CLOCK_COST_OBELISK
 	channel_time = CLOCK_OBELISK_CHANNEL
 	invocation_mode = CLOCK_INVOKE_SPOKEN
