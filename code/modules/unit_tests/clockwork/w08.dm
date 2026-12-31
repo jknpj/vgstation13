@@ -51,14 +51,21 @@
 /datum/faction/clockwork/w08_test_faction/construct_slots_left()
 	return CLOCK_CONSTRUCT_MAX
 
-#if !defined(CLOCKWORK_API_BODIES)
-/datum/objective/clockwork_w08_harvest
-	parent_type = /datum/objective/target/clockwork_harvest
-	var/list/targets = list()
-#endif
-
 /obj/structure/clockwork/w08_weight_structure/invoker_weight()
 	return CLOCK_MACHINE_INVOKER_WEIGHT
+
+/turf/simulated/floor/mineral/clockwork/w08_test_brass/is_clockwork_brass()
+	return TRUE
+
+/mob/living/silicon/pai/w08_test_pai/pai_has_client()
+	return TRUE
+
+/obj/mecha/w08_test_mecha
+	pilot_has_client(mob/M)
+		return TRUE
+
+	get_pai_insert_delay()
+		return 0
 
 /datum/unit_test/clockwork_w08
 	abstract_type = /datum/unit_test/clockwork_w08
@@ -113,13 +120,8 @@
 	return null
 
 /datum/unit_test/clockwork_w08/proc/make_harvest_objective(list/datum/mind/minds)
-#if defined(CLOCKWORK_API_BODIES)
 	var/datum/objective/target/clockwork_harvest/O = new
 	O.targets = minds
-#else
-	var/datum/objective/clockwork_w08_harvest/O = new
-	O.targets = minds
-#endif
 	return O
 
 /datum/unit_test/clockwork_w08/general_limits/start()
@@ -153,6 +155,7 @@
 	var/datum/clockwork_scripture/sevtug/other = allocate(/datum/clockwork_scripture/sevtug)
 	other.ghost = allocate(/mob/dead/observer)
 	TEST_ASSERT(!other.invoke(servant, slab, list(servant)), "A second general should not invoke while one is active.")
+	TEST_ASSERT_NULL(other.ghost, "A failed invocation should clear its ghost.")
 	var/datum/clockwork_scripture/neovgre/neovgre_scripture = allocate(/datum/clockwork_scripture/neovgre)
 	TEST_ASSERT_NOTNULL(neovgre_scripture.can_recite(servant, slab), "Neovgre should refuse without enough invoker weight or metal.")
 
@@ -229,7 +232,7 @@
 	TEST_ASSERT_EQUAL(round(old_health - N.health), round(100 * (100 - CLOCK_NEZBERE_OVERWATCH_ARMOR) / 100), "Overwatch should reduce incoming damage.")
 	var/mob/living/carbon/human/target = make_human(get_step(T, EAST), "Overwatch Target")
 	var/before_burn = target.getFireLoss()
-	N.process()
+	N.Life()
 	TEST_ASSERT(target.getFireLoss() > before_burn, "Overwatch should shoot a nearby non-servant.")
 	TEST_ASSERT(N.toggle_overwatch(), "Overwatch should toggle off.")
 	TEST_ASSERT_EQUAL(round(N.base_movement_tally()), CLOCK_GENERAL_SPEED_PATHETIC, "Turning Overwatch off should restore speed.")
@@ -253,13 +256,18 @@
 	TEST_ASSERT(I.life_rip(target), "Life Rip should affect an adjacent target.")
 	TEST_ASSERT_EQUAL(round(target.getBruteLoss() - target_before), CLOCK_INATH_LIFE_RIP, "Life Rip should wound its target.")
 	TEST_ASSERT_EQUAL(round(I.health - I_before), CLOCK_INATH_LIFE_RIP, "Life Rip should heal Inath-Neq.")
+	TEST_ASSERT(!I.life_rip(target), "Life Rip should respect its cooldown.")
+	I.next_life_rip = 0
+	var/servant_brute = servant.getBruteLoss()
+	TEST_ASSERT(!I.life_rip(servant), "Life Rip should refuse servants.")
+	TEST_ASSERT_EQUAL(servant.getBruteLoss(), servant_brute, "A refused Life Rip should not wound a servant.")
 
 	servant.adjustBruteLoss(50)
 	var/serv_before = servant.getBruteLoss()
 	var/res_before = target.getBruteLoss()
 	TEST_ASSERT(I.start_vitality_resonator(target), "Vitality Resonator should link to a target.")
 	I.next_resonator_tick = 0
-	I.process()
+	I.Life()
 	TEST_ASSERT_EQUAL(round(target.getBruteLoss() - res_before), CLOCK_INATH_RESONATOR_DRAIN, "Vitality Resonator should drain its target.")
 	TEST_ASSERT_EQUAL(round(serv_before - servant.getBruteLoss()), CLOCK_INATH_RESONATOR_DRAIN, "Vitality Resonator should heal nearby servants.")
 	I.resonator_target = null
@@ -274,43 +282,140 @@
 	TEST_ASSERT(I.judgement_ray(attacker), "Judgement Ray should doom a target.")
 	TEST_ASSERT_EQUAL(I.judgement_rays.len, 1, "Judgement Ray did not create its effect.")
 	var/datum/clockwork_judgement_ray/R = I.judgement_rays[1]
+	R.next_tick = 0
 	R.process()
 	TEST_ASSERT_EQUAL(round(attacker.getFireLoss() - fire_before), CLOCK_INATH_RAY_DAMAGE_PER_STRIKE * CLOCK_INATH_RAY_STRIKE_CAP, "Judgement Ray should cap damage at the strike cap.")
+	I.next_ray = 0
+	TEST_ASSERT(I.judgement_ray(attacker), "Judgement Ray should refresh an existing ray.")
+	TEST_ASSERT_EQUAL(I.judgement_rays.len, 1, "Judgement Ray should not stack on one target.")
 	qdel(R)
 
 	I.next_stopped_moment = 0
 	I.use_stopped_moment()
 	TEST_ASSERT(I.next_stopped_moment > world.time, "Stopped Moment should enter cooldown.")
 	TEST_ASSERT(!I.use_stopped_moment(), "Stopped Moment should respect its cooldown.")
-	if(text2path("/datum/clockwork_stopped_moment"))
-		I.next_stopped_moment = 0
-		var/flags_before = servant.flags
-		TEST_ASSERT(I.use_stopped_moment(), "Stopped Moment should activate.")
-		TEST_ASSERT(servant.flags & TIMELESS, "Stopped Moment should spare a servant's movement.")
-		TEST_ASSERT(!(target.flags & TIMELESS), "Stopped Moment should not spare a non-servant.")
-		servant.flags = flags_before
+#ifdef CLOCKWORK_W16_BODIES
+	I.next_stopped_moment = 0
+	var/flags_before = servant.flags
+	TEST_ASSERT(I.use_stopped_moment(), "Stopped Moment should activate.")
+	TEST_ASSERT(servant.flags & TIMELESS, "Stopped Moment should spare a servant's movement.")
+	TEST_ASSERT(!(target.flags & TIMELESS), "Stopped Moment should not spare a non-servant.")
+	servant.flags = flags_before
+#endif
 
 	TEST_ASSERT(I.cast_vanguard(servant), "Vanguard should bless a servant.")
-	if("clockwork_vanguard" in servant.vars)
-		TEST_ASSERT_NOTNULL(servant.vars["clockwork_vanguard"], "Vanguard did not attach its ward.")
+	TEST_ASSERT_NOTNULL(servant.clockwork_vanguard, "Vanguard did not attach its ward.")
 
 	I.depart()
 	TEST_ASSERT(QDELETED(I), "Inath-Neq should depart.")
+
+/datum/unit_test/clockwork_w08/strike_tracker_preexisting/start()
+	setup_faction(10)
+	var/turf/T = get_test_centre()
+	var/mob/living/carbon/human/servant = make_human(T, "Tracker Servant", TRUE)
+	var/mob/living/carbon/human/attacker = make_human(get_step(T, EAST), "Tracker Attacker")
+	get_clockwork_strike_tracker()
+	INVOKE_EVENT(servant, /event/attacked_by, "attacked" = servant, "attacker" = attacker, "item" = null)
+	TEST_ASSERT_EQUAL(attacker.clockwork_servant_strikes, 1, "Strikes should be tracked before a general manifests.")
+	var/mob/living/simple_animal/hostile/clockwork/general/inath_neq/I = allocate(/mob/living/simple_animal/hostile/clockwork/general/inath_neq, T)
+	TEST_ASSERT(I.manifest(CLOCK_GENERAL_DURATION), "Inath-Neq should manifest.")
+	TEST_ASSERT_EQUAL(attacker.clockwork_servant_strikes, 1, "Manifesting should not reset prior strikes.")
+	I.depart()
+
+/datum/unit_test/clockwork_w08/no_cult_plating/start()
+	TEST_ASSERT_NULL(get_clockwork_faction(), "This test needs no active clockwork faction.")
+	var/turf/T = get_test_centre()
+	var/obj/mecha/M = allocate(/obj/mecha, T)
+	M.clockworkify()
+	TEST_ASSERT(!M.clockwork_plated, "An unclaimed artifact should not plate a mech without a cult.")
+	TEST_ASSERT(M.overlays.len == 0, "A no-op clockworkify should not add a plating overlay.")
+	TEST_ASSERT(!M.clockwork_plate(), "Clockwork plating should need an active cult.")
+
+/datum/unit_test/clockwork_w08/pai_refused/start()
+	setup_faction(0)
+	var/turf/T = get_test_centre()
+	var/obj/mecha/brass_mech = allocate(/obj/mecha, get_step(T, EAST))
+	TEST_ASSERT(brass_mech.clockwork_plate(), "The brass mech should plate.")
+	var/obj/item/device/paicard/pai_card = allocate(/obj/item/device/paicard, get_test_turf(0, 0))
+	var/mob/living/silicon/pai/w08_test_pai/pai = allocate(/mob/living/silicon/pai/w08_test_pai, pai_card)
+	pai_card.setPersonality(pai)
+	pai.software += SOFT_MECH
+	brass_mech.install_pai(pai_card)
+	TEST_ASSERT(brass_mech.occupant != pai, "A brass mech should refuse a pAI pilot.")
+	TEST_ASSERT(!brass_mech.pai_take_control(pai), "pai_take_control should refuse a brass mech.")
+	TEST_ASSERT_EQUAL(brass_mech.pai_role(pai), MECH_PAI_COPILOT, "The refused pAI should remain a co-pilot.")
+
+/datum/unit_test/clockwork_w08/ordinary_mech_entry/start()
+	var/turf/T = get_test_centre()
+	var/mob/living/carbon/human/inserter = make_human(get_step(T, WEST), "Mech Inserter")
+	var/obj/mecha/w08_test_mecha/human_mech = allocate(/obj/mecha/w08_test_mecha, T)
+	var/mob/living/carbon/human/pilot = make_human(get_step(T, EAST), "Mech Pilot")
+	TEST_ASSERT(human_mech.pilot_has_client(pilot), "The test mech should report a client for the pilot.")
+	TEST_ASSERT(pilot in range(1, human_mech), "The test pilot should stand next to the mech.")
+	usr = pilot
+	TEST_ASSERT(human_mech.moved_inside(pilot), "An ordinary mech should accept a human pilot.")
+	usr = null
+	TEST_ASSERT_EQUAL(human_mech.occupant, pilot, "The human pilot did not enter the ordinary mech.")
+	human_mech.occupant = null
+	pilot.forceMove(get_step(T, EAST))
+
+	var/obj/mecha/w08_test_mecha/mmi_mech = allocate(/obj/mecha/w08_test_mecha, T)
+	var/obj/item/device/mmi/mmi = allocate(/obj/item/device/mmi, inserter.loc)
+	mmi.brainmob = allocate(/mob/living/carbon/brain, mmi)
+	mmi.brainmob.forceMove(mmi)
+	mmi.brainmob.container = mmi
+	inserter.put_in_hands(mmi)
+	usr = inserter
+	TEST_ASSERT(mmi_mech.mmi_move_inside(mmi, inserter), "An ordinary mech should accept an MMI pilot.")
+	usr = null
+	TEST_ASSERT_EQUAL(mmi_mech.occupant, mmi.brainmob, "The MMI brain did not enter the ordinary mech.")
+	mmi_mech.occupant = null
+	mmi.brainmob.forceMove(mmi)
+	mmi.forceMove(inserter.loc)
+
+	var/obj/mecha/w08_test_mecha/posi_mech = allocate(/obj/mecha/w08_test_mecha, T)
+	var/obj/item/device/mmi/posibrain/posibrain = allocate(/obj/item/device/mmi/posibrain, inserter.loc)
+	inserter.put_in_hands(posibrain)
+	usr = inserter
+	TEST_ASSERT(posi_mech.mmi_move_inside(posibrain, inserter), "An ordinary mech should accept a posibrain pilot.")
+	usr = null
+	TEST_ASSERT_EQUAL(posi_mech.occupant, posibrain.brainmob, "The posibrain did not enter the ordinary mech.")
+	posi_mech.occupant = null
+	posibrain.brainmob.forceMove(posibrain)
+	posibrain.forceMove(inserter.loc)
+
+/datum/unit_test/clockwork_w08/deconverted_pilot/start()
+	setup_faction(0)
+	var/turf/T = get_test_centre()
+	var/mob/living/carbon/human/servant = make_human(get_step(T, EAST), "Brass Pilot", TRUE)
+	var/obj/mecha/w08_test_mecha/M = allocate(/obj/mecha/w08_test_mecha, T)
+	TEST_ASSERT(M.clockwork_plate(), "The brass mech should plate.")
+	M.occupant = servant
+	servant.forceMove(M)
+	TEST_ASSERT(M.occupant_allowed(servant), "A servant should pilot a brass mech.")
+	servant.mind.antag_roles -= CLOCKWORK_SERVANT
+	TEST_ASSERT(!M.occupant_allowed(servant), "A deconverted pilot should not be allowed in a brass mech.")
+	M.process()
+	TEST_ASSERT_NULL(M.occupant, "A deconverted pilot should be ejected from a brass mech.")
+	TEST_ASSERT(servant.loc != M, "A deconverted pilot stayed inside the brass mech.")
 
 /datum/unit_test/clockwork_w08/sevtug/start()
 	setup_faction(30)
 	var/turf/T = get_test_centre()
 	var/mob/living/simple_animal/hostile/clockwork/general/sevtug/S = allocate(/mob/living/simple_animal/hostile/clockwork/general/sevtug, T)
 	TEST_ASSERT(S.manifest(CLOCK_GENERAL_DURATION), "Sevtug should manifest.")
+	TEST_ASSERT(S.sight & SEE_MOBS, "Sevtug should have permanent thermal sight.")
 	var/mob/living/carbon/human/target = make_human(get_step(T, EAST), "Sevtug Target")
 	var/mob/living/carbon/human/servant = make_human(get_step(T, WEST), "Sevtug Servant", TRUE)
 
 	TEST_ASSERT(S.overclock(target), "Overclock should affect a target.")
 	TEST_ASSERT(target.confused >= 5, "Overclock should confuse the target for its duration.")
 	TEST_ASSERT(target.movement_speed_modifier < 1, "Overclock should slow the target.")
+	TEST_ASSERT(!S.overclock(target), "Overclock should respect its cooldown.")
 	TEST_ASSERT(S.mania_pulse(), "Mania Pulse should fire.")
 	TEST_ASSERT(target.brainloss > 0, "Mania Pulse should hurt a non-servant's mind.")
 	TEST_ASSERT(servant.brainloss == 0, "Mania Pulse should spare servants.")
+	TEST_ASSERT(!S.mania_pulse(), "Mania Pulse should respect its cooldown.")
 
 	TEST_ASSERT(S.toggle_haze(), "Sevtug should enter Terror Haze.")
 	TEST_ASSERT(S.haze, "Sevtug did not enter the haze.")
@@ -325,8 +430,9 @@
 
 	var/obj/item/weapon/nullrod/rod = allocate(/obj/item/weapon/nullrod, target.loc)
 	target.put_in_hands(rod)
+	var/rod_brain = target.brainloss
 	TEST_ASSERT(!S.sevtug_geis(target), "A held null rod should block Geis.")
-	TEST_ASSERT(target.brainloss == 0 || target.brainloss < CLOCK_SEVTUG_GEIS_BRAIN, "A blocked Geis should not burn the mind.")
+	TEST_ASSERT_EQUAL(target.brainloss, rod_brain, "A blocked Geis should not burn the mind.")
 	target.drop_from_inventory(rod)
 
 	var/brain_before = target.brainloss
@@ -339,23 +445,27 @@
 	faction.objective_holder.objectives += HO
 	HO.faction = faction
 	TEST_ASSERT(is_clockwork_harvest_target(marked), "The test harvest target was not recognized.")
-	var/obj/item/device/mmi/posibrain/soul_vessel/probe = allocate(/obj/item/device/mmi/posibrain/soul_vessel, T)
-	if(hascall(probe, "extract_bound_target") || hascall(probe, "transfer_mind_to"))
-		var/list/before_vessels = list()
-		for(var/obj/item/device/mmi/posibrain/soul_vessel/existing in range(2, S))
-			before_vessels += existing
-		TEST_ASSERT(S.sevtug_geis(marked), "Geis should bind a harvest target.")
-		var/obj/item/device/mmi/posibrain/soul_vessel/new_vessel = null
-		for(var/obj/item/device/mmi/posibrain/soul_vessel/V in range(2, S))
-			if(!(V in before_vessels))
-				new_vessel = V
-				break
-		TEST_ASSERT_NOTNULL(new_vessel, "Geis did not create a soul vessel for a harvest target.")
-		if(new_vessel)
-			TEST_ASSERT_NOTNULL(new_vessel.brainmob.mind, "The harvest target's mind was not placed in the soul vessel.")
-			TEST_ASSERT(marked_mind.clockwork_harvested, "Geis harvest did not flag the target as harvested.")
-			TEST_ASSERT(is_held_by_ratvar(marked_mind), "The harvested mind should count as held by Ratvar.")
-			TEST_ASSERT_EQUAL(marked.stat, DEAD, "Harvesting should leave the body dead.")
+#ifdef CLOCKWORK_W4_BODIES
+	var/list/before_vessels = list()
+	for(var/obj/item/device/mmi/posibrain/soul_vessel/existing in range(2, S))
+		before_vessels += existing
+	TEST_ASSERT(S.sevtug_geis(marked), "Geis should bind a harvest target.")
+	var/obj/item/device/mmi/posibrain/soul_vessel/new_vessel = null
+	for(var/obj/item/device/mmi/posibrain/soul_vessel/V in range(2, S))
+		if(!(V in before_vessels))
+			new_vessel = V
+			break
+	TEST_ASSERT_NOTNULL(new_vessel, "Geis did not create a soul vessel for a harvest target.")
+	if(new_vessel)
+		TEST_ASSERT_NOTNULL(new_vessel.brainmob.mind, "The harvest target's mind was not placed in the soul vessel.")
+		TEST_ASSERT(marked_mind.clockwork_harvested, "Geis harvest did not flag the target as harvested.")
+		TEST_ASSERT(is_held_by_ratvar(marked_mind), "The harvested mind should count as held by Ratvar.")
+		TEST_ASSERT_EQUAL(marked.stat, DEAD, "Harvesting should leave the body dead.")
+#else
+	var/marked_brain = marked.brainloss
+	TEST_ASSERT(S.sevtug_geis(marked), "Geis should bind a harvest target.")
+	TEST_ASSERT(marked.brainloss >= marked_brain + CLOCK_SEVTUG_GEIS_BRAIN || marked.stat == DEAD, "Geis should burn the mind while the vessel extract is stubbed.")
+#endif
 
 	TEST_ASSERT(S.inquisition(target), "Inquisition should start.")
 	TEST_ASSERT_EQUAL(S.inquisition_target, target, "Inquisition did not remember its target.")
@@ -390,18 +500,26 @@
 	TEST_ASSERT(N.volt_void(), "Volt Void should drain a nearby cell.")
 	TEST_ASSERT(M.cell.charge < charge_before, "Volt Void should drain the mech cell.")
 	TEST_ASSERT(N.health > 100, "Volt Void should restore Nzcrentr's health.")
+	TEST_ASSERT(!N.volt_void(), "Volt Void should respect its cooldown.")
 
 	var/pulse_health = N.health
 	TEST_ASSERT(N.interdiction_pulse(), "Interdiction Pulse should fire.")
 	TEST_ASSERT_EQUAL(round(pulse_health - N.health), CLOCK_NZCRENTR_PULSE_COST, "Interdiction Pulse should cost health.")
 	TEST_ASSERT_EQUAL(radio_jamming_severity(N), 100, "Interdiction Pulse should jam local radios.")
-	TEST_ASSERT(clockwork_pulse_jammers.len >= 1, "Interdiction Pulse did not place a jammer.")
+	TEST_ASSERT_NOTNULL(N.pulse_jammer, "Interdiction Pulse did not place a jammer.")
+	TEST_ASSERT_EQUAL(N.pulse_jammer.jam_radius, CLOCK_NZCRENTR_PULSE_RANGE, "Interdiction Pulse should jam over its whole range.")
 	N.end_pulse()
 	TEST_ASSERT_EQUAL(radio_jamming_severity(N), 0, "Ending the pulse should clear the jamming.")
-	TEST_ASSERT_EQUAL(clockwork_pulse_jammers.len, 0, "Interdiction Pulse left its jammer behind.")
+	TEST_ASSERT_NULL(N.pulse_jammer, "Interdiction Pulse left its jammer behind.")
 
 	N.cable_diving = TRUE
 	N.cable_net = null
+	var/cancel_health = N.health
+	TEST_ASSERT(!N.cable_diver_activate(), "Cable Diver without an exit prompt should not eject.")
+	TEST_ASSERT_EQUAL(N.health, cancel_health, "Cancelling Cable Diver should not hurt Nzcrentr.")
+	N.update_canmove()
+	TEST_ASSERT_EQUAL(N.canmove, FALSE, "Cable Diver should hold Nzcrentr in place.")
+	TEST_ASSERT(!N.Move(get_step(T, EAST)), "Cable Diver should block movement while inside the powernet.")
 	var/cable_health = N.health
 	TEST_ASSERT(N.exit_cable(null), "Leaving the powernet without an APC should still eject.")
 	TEST_ASSERT_EQUAL(round(cable_health - N.health), CLOCK_NZCRENTR_CABLE_EXIT_DAMAGE, "An unsafe Cable Diver exit should hurt Nzcrentr.")
@@ -465,18 +583,30 @@
 
 	var/obj/mecha/brass_mech = allocate(/obj/mecha, get_step(T, SOUTH))
 	TEST_ASSERT(brass_mech.occupant_allowed(non_servant), "An ordinary mech should allow anyone.")
-	brass_mech.clockworkify()
-	TEST_ASSERT(brass_mech.clockwork_plated, "Clockworkify should plate the mech.")
+	TEST_ASSERT(brass_mech.clockwork_plate(), "Clockwork plating should plate the mech.")
+	TEST_ASSERT(brass_mech.clockwork_plated, "Clockwork plating should mark the mech.")
 	TEST_ASSERT(!brass_mech.occupant_allowed(non_servant), "A brass mech should refuse a non-servant.")
 	TEST_ASSERT(brass_mech.occupant_allowed(servant), "A brass mech should allow a servant.")
 	TEST_ASSERT_EQUAL(brass_mech.operation_req_access.len, 0, "A brass mech should clear its access list.")
-	TEST_ASSERT(brass_mech.overlays.len > 0, "Clockworkify should add a brass plating overlay.")
+	TEST_ASSERT(brass_mech.overlays.len > 0, "Clockwork plating should add a brass plating overlay.")
+	brass_mech.dir = EAST
+	brass_mech.process()
+	TEST_ASSERT_EQUAL(brass_mech.clockwork_overlay.dir, EAST, "The brass plating overlay should follow the mech's dir.")
 	var/turf/brass_turf = get_test_turf(5, 5)
-	brass_turf.ChangeTurf(/turf/simulated/floor/mineral/clockwork)
+	brass_turf.ChangeTurf(/turf/simulated/floor/mineral/clockwork/w08_test_brass)
 	brass_mech.forceMove(brass_turf)
 	brass_mech.health = initial(brass_mech.health) - 5
 	brass_mech.clockwork_process()
 	TEST_ASSERT_EQUAL(round(brass_mech.health), round(initial(brass_mech.health) - 5 + CLOCK_BRASS_MECH_REGEN), "A brass mech should regenerate on brass turf.")
+
+	var/mob/living/carbon/human/suppressed = make_human(get_step(T, EAST), "Suppressed Target")
+	var/datum/clockwork_suppress/suppress = new /datum/clockwork_suppress(suppressed)
+	TEST_ASSERT_EQUAL(suppressed.m_intent, M_INTENT_WALK, "Suppress should force walking.")
+	suppressed.m_intent = M_INTENT_RUN
+	suppress.enforce_walk()
+	TEST_ASSERT_EQUAL(suppressed.m_intent, M_INTENT_WALK, "Suppress should keep forcing walking.")
+	suppress.restore()
+	TEST_ASSERT_EQUAL(suppressed.m_intent, M_INTENT_RUN, "Suppress should release the walk lock when it ends.")
 
 	var/mob/living/carbon/human/reciter = make_human(T, "Neovgre Reciter", TRUE)
 	var/obj/item/clockwork_slab/slab = give_slab(reciter)
@@ -486,6 +616,10 @@
 	allocate(/obj/structure/clockwork/w08_weight_structure, get_step(T, WEST))
 	var/datum/clockwork_scripture/neovgre/neovgre_scripture = allocate(/datum/clockwork_scripture/neovgre)
 	TEST_ASSERT_NULL(neovgre_scripture.can_recite(reciter, slab), "Neovgre should be recitable with enough weight and metal.")
+	faction.w08_pool[CLOCK_BELLIGERENT] = 0
+	TEST_ASSERT(!neovgre_scripture.invoke(reciter, slab, list(reciter)), "Invoking Neovgre without components should fail.")
+	TEST_ASSERT_EQUAL(faction.clockwork_neovgre_forged, 0, "A failed Neovgre invocation should not spend its round limit.")
+	faction.give_components(30)
 	faction.clockwork_neovgre_forged = CLOCK_NEOVGRE_MAX
 	TEST_ASSERT_NOTNULL(neovgre_scripture.can_recite(reciter, slab), "Neovgre should be refused after its per-round limit.")
 	TEST_ASSERT(!neovgre_scripture.invoke(reciter, slab, list(reciter)), "Invoking past the Neovgre limit should fail.")

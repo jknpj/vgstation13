@@ -39,10 +39,8 @@
 	for(var/datum/objective/O in faction.objective_holder.objectives)
 		if(!istype(O, /datum/objective/target/clockwork_harvest))
 			continue
-		if(!("targets" in O.vars))
-			continue
-		var/list/targets = O.vars["targets"]
-		if(islist(targets) && (H.mind in targets))
+		var/datum/objective/target/clockwork_harvest/harvest = O
+		if(islist(harvest.targets) && (H.mind in harvest.targets))
 			return TRUE
 	return FALSE
 
@@ -59,6 +57,8 @@
 	var/haze_damage_allowed = FALSE
 	var/mob/living/inquisition_target = null
 	var/inquisition_timer = null
+	var/next_overclock = 0
+	var/next_mania = 0
 
 /mob/living/simple_animal/hostile/clockwork/general/sevtug/Destroy()
 	if(inquisition_timer)
@@ -74,7 +74,7 @@
 	if(!haze)
 		return FALSE
 	var/datum/faction/clockwork/faction = get_clockwork_faction()
-	if(faction && ("ratvar_awoken" in faction.vars) && faction.vars["ratvar_awoken"])
+	if(faction && faction.ratvar_awoken)
 		return FALSE
 	return TRUE
 
@@ -145,6 +145,7 @@
 	return ..()
 
 /mob/living/simple_animal/hostile/clockwork/general/sevtug/grant_abilities()
+	change_sight(adding = SEE_MOBS)
 	add_general_action(new /datum/action/clockwork_general/sevtug_overclock(src))
 	add_general_action(new /datum/action/clockwork_general/sevtug_mania(src))
 	add_general_action(new /datum/action/clockwork_general/sevtug_haze(src))
@@ -155,6 +156,9 @@
 /mob/living/simple_animal/hostile/clockwork/general/sevtug/proc/overclock(mob/living/target)
 	if(!manifested || stat == DEAD || !target || QDELETED(target) || target.stat == DEAD)
 		return FALSE
+	if(world.time < next_overclock)
+		return FALSE
+	next_overclock = world.time + CLOCK_SEVTUG_OVERCLOCK_COOLDOWN
 	target.confused = max(target.confused, max(1, round(CLOCK_SEVTUG_OVERCLOCK_TIME / SSmob.wait)))
 	new /datum/clockwork_sevtug_overclock(target)
 	target.visible_message("<span class='sevtug'>[src] floods [target]'s mind with static!</span>", "<span class='userdanger'>Your thoughts stall and your limbs slow!</span>")
@@ -164,6 +168,9 @@
 /mob/living/simple_animal/hostile/clockwork/general/sevtug/proc/mania_pulse()
 	if(!manifested || stat == DEAD)
 		return FALSE
+	if(world.time < next_mania)
+		return FALSE
+	next_mania = world.time + CLOCK_SEVTUG_MANIA_COOLDOWN
 	visible_message("<span class='sevtug'>[src] pulses with waves of maddening light!</span>")
 	for(var/mob/living/L in range(CLOCK_MANIA_RANGE, src))
 		if(L.stat == DEAD || isclockworkservant(L))
@@ -208,7 +215,7 @@
 	if(is_clockwork_harvest_target(target) && T)
 		var/obj/item/device/mmi/posibrain/soul_vessel/V = new(T)
 		if(V)
-			if(V.can_extract(target, src, TRUE) && V.extract(target, src, TRUE))
+			if(V.extract(target, src, TRUE))
 				extracted = TRUE
 				add_attacklogs(src, target, "harvested with Geis", admin_warn = FALSE)
 			else
@@ -255,24 +262,33 @@
 	name = "Overclock"
 	desc = "Confuse and slow a target's mind and body."
 	button_icon_state = "sevtug_overclock"
+	cooldown = CLOCK_SEVTUG_OVERCLOCK_COOLDOWN
 
 /datum/action/clockwork_general/sevtug_overclock/activate_action()
 	var/mob/living/simple_animal/hostile/clockwork/general/sevtug/S = get_general()
 	if(!S)
 		return FALSE
+	var/previous_use = begin_use()
 	var/mob/living/target = S.select_target(CLOCK_GENERAL_ABILITY_RANGE, FALSE, FALSE)
-	return S.overclock(target)
+	if(!can_continue() || !S.overclock(target))
+		cancel_use(previous_use)
+		return FALSE
+	return TRUE
 
 /datum/action/clockwork_general/sevtug_mania
 	name = "Mania Pulse"
 	desc = "Burst maddening light, bruising nearby minds."
 	button_icon_state = "sevtug_mania"
+	cooldown = CLOCK_SEVTUG_MANIA_COOLDOWN
 
 /datum/action/clockwork_general/sevtug_mania/activate_action()
 	var/mob/living/simple_animal/hostile/clockwork/general/sevtug/S = get_general()
 	if(!S)
 		return FALSE
-	return S.mania_pulse()
+	if(!S.mania_pulse())
+		return FALSE
+	start_cooldown()
+	return TRUE
 
 /datum/action/clockwork_general/sevtug_haze
 	name = "Terror Haze"
@@ -312,10 +328,11 @@
 	var/mob/living/simple_animal/hostile/clockwork/general/sevtug/S = get_general()
 	if(!S)
 		return FALSE
+	var/previous_use = begin_use()
 	var/mob/living/target = S.select_target(1, FALSE, FALSE)
-	if(!S.sevtug_geis(target))
+	if(!can_continue() || !S.sevtug_geis(target))
+		cancel_use(previous_use)
 		return FALSE
-	start_cooldown()
 	return TRUE
 
 /datum/action/clockwork_general/sevtug_inquisition
@@ -328,8 +345,9 @@
 	var/mob/living/simple_animal/hostile/clockwork/general/sevtug/S = get_general()
 	if(!S)
 		return FALSE
+	var/previous_use = begin_use()
 	var/mob/living/target = S.select_target(CLOCK_GENERAL_ABILITY_RANGE, FALSE, FALSE)
-	if(!S.inquisition(target))
+	if(!can_continue() || !S.inquisition(target))
+		cancel_use(previous_use)
 		return FALSE
-	start_cooldown()
 	return TRUE

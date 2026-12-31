@@ -1,12 +1,14 @@
-var/global/datum/clockwork_strike_tracker/clockwork_strike_tracker = null
+var/global/datum/clockwork_strike_tracker/clockwork_strike_tracker = new
 
 /datum/clockwork_strike_tracker
 	var/datum/faction/clockwork/tracked_faction = null
 	var/list/datum/weakref/tracked_servants = list()
 
+/datum/clockwork_strike_tracker/New()
+	spawn(1)
+		addtimer(new /callback(src, nameof(src::sync())), CLOCK_STRIKE_TRACKER_SYNC, TIMER_LOOP)
+
 /proc/get_clockwork_strike_tracker()
-	if(!clockwork_strike_tracker)
-		clockwork_strike_tracker = new
 	clockwork_strike_tracker.sync()
 	return clockwork_strike_tracker
 
@@ -61,15 +63,20 @@ var/global/datum/clockwork_strike_tracker/clockwork_strike_tracker = null
 	var/mob/living/target
 	var/damage_per_tick = 0
 	var/end_time = 0
+	var/next_tick = 0
 
 /datum/clockwork_judgement_ray/New(mob/living/simple_animal/hostile/clockwork/general/inath_neq/caster, mob/living/target, strikes)
 	src.caster = caster
 	src.target = target
-	damage_per_tick = min(strikes, CLOCK_INATH_RAY_STRIKE_CAP) * CLOCK_INATH_RAY_DAMAGE_PER_STRIKE
-	end_time = world.time + CLOCK_INATH_RAY_DURATION
+	refresh(strikes)
 	if(caster)
 		caster.judgement_rays += src
 	processing_objects += src
+
+/datum/clockwork_judgement_ray/proc/refresh(strikes)
+	damage_per_tick = min(strikes, CLOCK_INATH_RAY_STRIKE_CAP) * CLOCK_INATH_RAY_DAMAGE_PER_STRIKE
+	end_time = world.time + CLOCK_INATH_RAY_DURATION
+	next_tick = world.time + CLOCK_INATH_RAY_TICK
 
 /datum/clockwork_judgement_ray/Destroy()
 	processing_objects -= src
@@ -83,10 +90,12 @@ var/global/datum/clockwork_strike_tracker/clockwork_strike_tracker = null
 	if(QDELETED(src) || QDELETED(target) || !isliving(target) || target.stat == DEAD || world.time >= end_time)
 		qdel(src)
 		return
+	if(world.time < next_tick)
+		return
+	next_tick = world.time + CLOCK_INATH_RAY_TICK
 	if(damage_per_tick <= 0)
 		return
 	target.adjustFireLoss(damage_per_tick)
-	add_attacklogs(caster, target, "burned by Judgement Ray", admin_warn = FALSE)
 
 /mob/living/simple_animal/hostile/clockwork/general/inath_neq
 	name = "Inath-Neq, the Resonant Cogwheel"
@@ -98,13 +107,14 @@ var/global/datum/clockwork_strike_tracker/clockwork_strike_tracker = null
 	speed = CLOCK_GENERAL_SPEED_SOLID
 	attacktext = "strikes"
 	var/next_stopped_moment = 0
+	var/next_life_rip = 0
+	var/next_ray = 0
 	var/mob/living/resonator_target = null
 	var/resonator_until = 0
 	var/next_resonator_tick = 0
 	var/list/datum/clockwork_judgement_ray/judgement_rays = list()
 
 /mob/living/simple_animal/hostile/clockwork/general/inath_neq/Destroy()
-	processing_objects -= src
 	for(var/datum/clockwork_judgement_ray/R in judgement_rays)
 		qdel(R)
 	judgement_rays.Cut()
@@ -131,6 +141,8 @@ var/global/datum/clockwork_strike_tracker/clockwork_strike_tracker = null
 	var/datum/clockwork_vanguard/vanguard = new /datum/clockwork_vanguard(target)
 	if(!vanguard)
 		return FALSE
+	if(target.clockwork_vanguard != vanguard)
+		target.clockwork_vanguard = vanguard
 	add_logs(src, target, "blessed with Vanguard")
 	return TRUE
 
@@ -140,54 +152,71 @@ var/global/datum/clockwork_strike_tracker/clockwork_strike_tracker = null
 	resonator_target = target
 	resonator_until = world.time + CLOCK_INATH_RESONATOR_DURATION
 	next_resonator_tick = world.time + CLOCK_INATH_RESONATOR_TICK
-	if(!(src in processing_objects))
-		processing_objects += src
 	visible_message("<span class='warning'>[src] opens a resonant link to [target]!</span>")
 	return TRUE
 
-/mob/living/simple_animal/hostile/clockwork/general/inath_neq/proc/process()
-	if(!manifested || stat == DEAD || !resonator_target)
-		processing_objects -= src
-		return
-	if(QDELETED(resonator_target) || resonator_target.stat == DEAD || world.time >= resonator_until)
+/mob/living/simple_animal/hostile/clockwork/general/inath_neq/Life()
+	. = ..()
+	if(stat == DEAD || !manifested || !resonator_target)
+		return .
+	if(QDELETED(resonator_target) || resonator_target.stat == DEAD || world.time >= resonator_until || !(resonator_target in view(src)))
 		resonator_target = null
-		processing_objects -= src
-		return
+		return .
 	if(world.time < next_resonator_tick)
-		return
+		return .
 	next_resonator_tick = world.time + CLOCK_INATH_RESONATOR_TICK
 	var/amount = CLOCK_INATH_RESONATOR_DRAIN
 	if(resonator_target == src)
-		heal_wounds(amount)
-		return
+		heal_overall_damage(amount, 0)
+		return .
 	resonator_target.adjustBruteLoss(amount)
 	add_attacklogs(src, resonator_target, "drained with Vitality Resonator", admin_warn = FALSE)
+	var/list/mob/living/servants = list()
 	for(var/mob/living/L in range(CLOCK_INATH_RESONATOR_RANGE, src))
 		if(L.stat == DEAD || !isclockworkservant(L))
 			continue
-		L.heal_wounds(amount)
+		servants += L
+	if(servants.len)
+		var/portion = amount / servants.len
+		for(var/mob/living/L in servants)
+			var/brute_heal = min(portion, L.getBruteLoss())
+			var/burn_heal = min(portion - brute_heal, L.getFireLoss())
+			L.heal_overall_damage(brute_heal, burn_heal)
+	return .
 
 /mob/living/simple_animal/hostile/clockwork/general/inath_neq/proc/judgement_ray(mob/living/target)
 	if(!manifested || stat == DEAD || !target || QDELETED(target) || target.stat == DEAD || target == src || isclockworkservant(target))
 		return FALSE
-	var/datum/clockwork_strike_tracker/tracker = get_clockwork_strike_tracker()
-	if(!tracker)
+	if(world.time < next_ray)
 		return FALSE
+	get_clockwork_strike_tracker()
+	next_ray = world.time + CLOCK_INATH_RAY_COOLDOWN
 	var/strikes = target.clockwork_servant_strikes
-	new /datum/clockwork_judgement_ray(src, target, strikes)
+	var/datum/clockwork_judgement_ray/existing = null
+	for(var/datum/clockwork_judgement_ray/R in judgement_rays)
+		if(R.target == target && !QDELETED(R))
+			existing = R
+			break
+	if(existing)
+		existing.refresh(strikes)
+	else
+		new /datum/clockwork_judgement_ray(src, target, strikes)
 	target.visible_message("<span class='warning'>[src] aims a burning blue ray at [target]!</span>", "<span class='danger'>A burning blue ray fixes on you!</span>")
 	add_attacklogs(src, target, "doomed with Judgement Ray", admin_warn = FALSE)
 	return TRUE
 
 /mob/living/simple_animal/hostile/clockwork/general/inath_neq/proc/life_rip(mob/living/target)
-	if(!manifested || stat == DEAD || !target || QDELETED(target) || target.stat == DEAD || target == src)
+	if(!manifested || stat == DEAD || !target || QDELETED(target) || target.stat == DEAD || target == src || isclockworkservant(target))
+		return FALSE
+	if(world.time < next_life_rip)
 		return FALSE
 	if(get_dist(src, target) > 1)
 		to_chat(src, "<span class='warning'>You must be adjacent to [target].</span>")
 		return FALSE
+	next_life_rip = world.time + CLOCK_INATH_LIFE_RIP_COOLDOWN
 	target.adjustBruteLoss(CLOCK_INATH_LIFE_RIP)
 	add_attacklogs(src, target, "rip lifeforce from", admin_warn = FALSE)
-	heal_wounds(CLOCK_INATH_LIFE_RIP)
+	heal_overall_damage(CLOCK_INATH_LIFE_RIP, 0)
 	visible_message("<span class='warning'>[src] draws the life out of [target]!</span>")
 	return TRUE
 
@@ -213,10 +242,11 @@ var/global/datum/clockwork_strike_tracker/clockwork_strike_tracker = null
 	var/mob/living/simple_animal/hostile/clockwork/general/inath_neq/I = get_general()
 	if(!I)
 		return FALSE
+	var/previous_use = begin_use()
 	var/mob/living/target = I.select_target(CLOCK_GENERAL_ABILITY_RANGE, TRUE, TRUE)
-	if(!I.cast_vanguard(target))
+	if(!can_continue() || !I.cast_vanguard(target))
+		cancel_use(previous_use)
 		return FALSE
-	start_cooldown()
 	return TRUE
 
 /datum/action/clockwork_general/inath_resonator
@@ -229,23 +259,27 @@ var/global/datum/clockwork_strike_tracker/clockwork_strike_tracker = null
 	var/mob/living/simple_animal/hostile/clockwork/general/inath_neq/I = get_general()
 	if(!I)
 		return FALSE
+	var/previous_use = begin_use()
 	var/mob/living/target = I.select_target(CLOCK_GENERAL_ABILITY_RANGE, TRUE, FALSE)
-	if(!I.start_vitality_resonator(target))
+	if(!can_continue() || !I.start_vitality_resonator(target))
+		cancel_use(previous_use)
 		return FALSE
-	start_cooldown()
 	return TRUE
 
 /datum/action/clockwork_general/inath_ray
 	name = "Judgement Ray"
 	desc = "Doom a target to burn for the harm they dealt to servants."
 	button_icon_state = "inath_ray"
+	cooldown = CLOCK_INATH_RAY_COOLDOWN
 
 /datum/action/clockwork_general/inath_ray/activate_action()
 	var/mob/living/simple_animal/hostile/clockwork/general/inath_neq/I = get_general()
 	if(!I)
 		return FALSE
+	var/previous_use = begin_use()
 	var/mob/living/target = I.select_target(CLOCK_GENERAL_ABILITY_RANGE, FALSE, FALSE)
-	if(!I.judgement_ray(target))
+	if(!can_continue() || !I.judgement_ray(target))
+		cancel_use(previous_use)
 		return FALSE
 	return TRUE
 
@@ -253,13 +287,16 @@ var/global/datum/clockwork_strike_tracker/clockwork_strike_tracker = null
 	name = "Life Rip"
 	desc = "Steal a chunk of life from an adjacent target."
 	button_icon_state = "inath_life_rip"
+	cooldown = CLOCK_INATH_LIFE_RIP_COOLDOWN
 
 /datum/action/clockwork_general/inath_life_rip/activate_action()
 	var/mob/living/simple_animal/hostile/clockwork/general/inath_neq/I = get_general()
 	if(!I)
 		return FALSE
+	var/previous_use = begin_use()
 	var/mob/living/target = I.select_target(1, FALSE, FALSE)
-	if(!I.life_rip(target))
+	if(!can_continue() || !I.life_rip(target))
+		cancel_use(previous_use)
 		return FALSE
 	return TRUE
 

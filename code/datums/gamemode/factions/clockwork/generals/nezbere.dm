@@ -51,9 +51,7 @@
 
 /mob/living/simple_animal/hostile/clockwork/general/nezbere/Destroy()
 	unarm_foundry()
-	if(overwatch)
-		overwatch = FALSE
-		processing_objects -= src
+	overwatch = FALSE
 	QDEL_NULL(foundry)
 	nezbere_foundry_action = null
 	. = ..()
@@ -118,6 +116,7 @@
 	if(!A)
 		return FALSE
 	visible_message("<span class='warning'>[src] shapes [A] from brass light!</span>")
+	log_game("CLOCKWORK: [key_name(src)] [message ? message : "forged [A]"] at ([T.x],[T.y],[T.z]).")
 	return TRUE
 
 /mob/living/simple_animal/hostile/clockwork/general/nezbere/proc/forge_anima_fragment()
@@ -134,11 +133,8 @@
 		return FALSE
 	overwatch = !overwatch
 	if(overwatch)
-		if(!(src in processing_objects))
-			processing_objects += src
 		visible_message("<span class='warning'>[src] settles into a defensive stance.</span>")
 	else
-		processing_objects -= src
 		visible_message("<span class='notice'>[src] rises from its defensive stance.</span>")
 	update_icon()
 	return TRUE
@@ -158,10 +154,10 @@
 		damage *= (100 - CLOCK_NEZBERE_OVERWATCH_ARMOR) / 100
 	return ..()
 
-/mob/living/simple_animal/hostile/clockwork/general/nezbere/proc/process()
-	if(!manifested || !overwatch || stat == DEAD)
-		processing_objects -= src
-		return
+/mob/living/simple_animal/hostile/clockwork/general/nezbere/Life()
+	. = ..()
+	if(stat == DEAD || !manifested || !overwatch)
+		return .
 	var/list/candidates = list()
 	for(var/mob/living/L in view(CLOCK_WARDEN_RANGE, src))
 		if(L == src || L.stat == DEAD || isclockworkservant(L))
@@ -170,7 +166,7 @@
 			continue
 		candidates += L
 	if(!candidates.len)
-		return
+		return .
 	var/mob/living/target = pick(candidates)
 	var/damage = CLOCK_WARDEN_DAMAGE
 	if(iscultist(target))
@@ -178,6 +174,7 @@
 	target.adjustFireLoss(damage)
 	add_attacklogs(src, target, "shot with Overwatch", admin_warn = FALSE)
 	playsound(src, pick(list('sound/machines/clockcult/ocularwarden-dot1.ogg', 'sound/machines/clockcult/ocularwarden-dot2.ogg')), 50, TRUE)
+	return .
 
 /datum/action/clockwork_general/nezbere_foundry
 	name = "Replica Foundry"

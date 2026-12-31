@@ -5,23 +5,18 @@
 /mob/living
 	var/clockwork_servant_strikes = 0
 
-/mob/living/proc/heal_wounds(amount)
-	if(stat == DEAD || amount <= 0)
-		return
-	var/brute = getBruteLoss()
-	var/heal_brute = min(amount, brute)
-	if(heal_brute > 0)
-		adjustBruteLoss(-heal_brute)
-	var/remaining = amount - heal_brute
-	if(remaining > 0)
-		adjustFireLoss(-remaining)
+#ifndef CLOCKWORK_API_BODIES
+/datum/faction/clockwork
+	var/ratvar_awoken = FALSE
 
-/mob/living/simple_animal/heal_wounds(amount)
-	if(stat == DEAD || amount <= 0)
-		return
-	var/missing = maxHealth - health
-	if(missing > 0)
-		health = min(maxHealth, health + min(amount, missing))
+/datum/objective/target/clockwork_harvest
+	var/list/datum/mind/targets = list()
+#endif
+
+#ifndef CLOCKWORK_W3_BODIES
+/mob/living
+	var/datum/clockwork_vanguard/clockwork_vanguard = null
+#endif
 
 /proc/clockwork_manifested_general_count()
 	var/count = 0
@@ -44,13 +39,18 @@
 		return owner
 	return null
 
-/datum/action/clockwork_general/IsAvailable()
-	if(!..())
-		return FALSE
+/datum/action/clockwork_general/proc/can_continue()
 	var/mob/living/simple_animal/hostile/clockwork/general/G = get_general()
 	if(!G || QDELETED(G) || !G.manifested)
 		return FALSE
 	if(!ignore_haze && G.abilities_blocked())
+		return FALSE
+	return TRUE
+
+/datum/action/clockwork_general/IsAvailable()
+	if(!..())
+		return FALSE
+	if(!can_continue())
 		return FALSE
 	if(world.time < next_use)
 		return FALSE
@@ -59,6 +59,16 @@
 /datum/action/clockwork_general/proc/start_cooldown(amount = cooldown)
 	if(amount > 0)
 		next_use = world.time + amount
+	if(owner)
+		owner.update_action_buttons_icon()
+
+/datum/action/clockwork_general/proc/begin_use()
+	var/previous_use = next_use
+	start_cooldown()
+	return previous_use
+
+/datum/action/clockwork_general/proc/cancel_use(previous_use)
+	next_use = previous_use
 	if(owner)
 		owner.update_action_buttons_icon()
 
@@ -94,6 +104,7 @@
 	var/list/general_actions = list()
 	var/datum/mind/host_mind = null
 	var/obj/item/device/mmi/posibrain/soul_vessel/host_vessel = null
+	var/afk_timer_id = null
 
 /mob/living/simple_animal/hostile/clockwork/general/New()
 	..()
@@ -104,10 +115,31 @@
 	if(timer_id)
 		deltimer(timer_id)
 		timer_id = null
+	clear_afk_timer()
 	if(!departing)
 		release_host()
 	clear_general_actions()
 	. = ..()
+
+/mob/living/simple_animal/hostile/clockwork/general/Login()
+	..()
+	clear_afk_timer()
+
+/mob/living/simple_animal/hostile/clockwork/general/Logout()
+	..()
+	if(manifested && !departing && !afk_timer_id)
+		afk_timer_id = addtimer(new /callback(src, nameof(src::afk_depart())), CLOCK_GENERAL_SSD_DEPART, TIMER_STOPPABLE)
+
+/mob/living/simple_animal/hostile/clockwork/general/proc/clear_afk_timer()
+	if(afk_timer_id)
+		deltimer(afk_timer_id)
+		afk_timer_id = null
+
+/mob/living/simple_animal/hostile/clockwork/general/proc/afk_depart()
+	afk_timer_id = null
+	if(QDELETED(src) || !manifested || departing || client)
+		return
+	depart()
 
 /mob/living/simple_animal/hostile/clockwork/general/FindTarget()
 	return null
@@ -178,6 +210,8 @@
 	timer_id = addtimer(new /callback(src, nameof(src::duration_expired())), duration, TIMER_STOPPABLE)
 	playsound(src, 'sound/magic/clockwork/invoke_general.ogg', 75, TRUE)
 	visible_message("<span class='warning'>[src] manifests in a shimmer of brass!</span>")
+	log_game("CLOCKWORK: [key_name(src)] manifested as [name] at ([x],[y],[z]).")
+	message_admins("CLOCKWORK: [key_name(src)] manifested as [name]. [formatJumpTo(src)]")
 	grant_abilities()
 	return TRUE
 
@@ -185,11 +219,24 @@
 	if(!QDELETED(src) && manifested && !departing)
 		depart()
 
+/mob/living/simple_animal/hostile/clockwork/general/proc/set_host_vessel(obj/item/device/mmi/posibrain/soul_vessel/V)
+	if(host_vessel == V)
+		return
+	if(host_vessel)
+		host_vessel.unregister_event(/event/destroyed, src, nameof(src::on_host_vessel_destroyed()))
+	host_vessel = V
+	if(host_vessel)
+		host_vessel.register_event(/event/destroyed, src, nameof(src::on_host_vessel_destroyed()))
+
+/mob/living/simple_animal/hostile/clockwork/general/proc/on_host_vessel_destroyed(datum/thing)
+	if(host_vessel == thing)
+		host_vessel = null
+
 /mob/living/simple_animal/hostile/clockwork/general/proc/release_host()
 	var/datum/mind/M = host_mind
 	host_mind = null
 	var/obj/item/device/mmi/posibrain/soul_vessel/V = host_vessel
-	host_vessel = null
+	set_host_vessel(null)
 	if(V && !QDELETED(V) && V.brainmob)
 		if(!M)
 			M = V.brainmob.mind
@@ -216,6 +263,8 @@
 	if(timer_id)
 		deltimer(timer_id)
 		timer_id = null
+	clear_afk_timer()
+	log_game("CLOCKWORK: [key_name(src)] departed as [name] at ([x],[y],[z]).")
 	release_host()
 	clear_general_actions()
 	if(!QDELETED(src))

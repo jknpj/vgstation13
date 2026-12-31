@@ -32,11 +32,36 @@
 	needs_ghost = !get_host_vessel(invoker)
 	return null
 
+/datum/clockwork_scripture/general/proc/has_required_components(datum/faction/clockwork/faction, obj/item/clockwork_slab/S)
+	if(!faction)
+		return FALSE
+	if(held && length(held) && !faction.has_components(held, S))
+		return FALSE
+	if(consumed && length(consumed) && !faction.has_components(consumed, S))
+		return FALSE
+	return TRUE
+
+/datum/clockwork_scripture/general/proc/start_ghost_fallback(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
+	if(recruiter)
+		QDEL_NULL(recruiter)
+	recruiter = new /datum/recruiter(invoker)
+	recruiter.display_name = name
+	recruiter.role = ROLE_MINOR
+	recruiter.jobban_roles = list(ROLE_MINOR)
+	recruiter.player_volunteering = new /callback(src, nameof(src::ghost_volunteering()), invoker)
+	recruiter.player_not_volunteering = new /callback(src, nameof(src::ghost_not_volunteering()), invoker)
+	recruiter.recruited = new /callback(src, nameof(src::ghost_recruited()), invoker, S, invokers)
+	recruiter.request_player()
+
 /datum/clockwork_scripture/general/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
+	var/mob/dead/observer/chosen_ghost = ghost
+	ghost = null
 	if(!invoker || !mob_path)
 		return FALSE
 	var/datum/faction/clockwork/faction = get_clockwork_faction()
 	if(!faction)
+		return FALSE
+	if(!has_required_components(faction, S))
 		return FALSE
 	if(clockwork_manifested_general_count() >= CLOCK_GENERALS_ACTIVE_MAX)
 		return FALSE
@@ -46,44 +71,57 @@
 	var/turf/T = get_turf(invoker)
 	if(!T)
 		return FALSE
-	var/obj/item/device/mmi/posibrain/soul_vessel/V = get_host_vessel(invoker)
-	if(V)
-		if(!V.brainmob || !V.brainmob.mind)
-			return FALSE
-		if(V.brainmob.client)
-			var/answer = alert(V.brainmob, "The Clockwork calls you to manifest as [name]. Do you answer?", "Manifestation", "Accept", "Refuse")
-			if(QDELETED(src) || QDELETED(invoker) || !invoker.is_holding_item(V))
-				return FALSE
-			if(answer != "Accept")
-				return FALSE
-		var/datum/mind/M = V.brainmob.mind
+	if(chosen_ghost)
 		var/mob/living/simple_animal/hostile/clockwork/general/G = new mob_path(T)
 		if(!G)
 			return FALSE
-		G.host_mind = M
-		G.host_vessel = V
-		invoker.drop_from_inventory(V)
-		V.forceMove(T)
-		M.transfer_to(G)
+		if(chosen_ghost.key)
+			G.key = chosen_ghost.key
+		faction.clockwork_general_invocations[type] = invocations + 1
 		if(!G.manifest(CLOCK_GENERAL_DURATION))
-			G.host_mind = null
-			G.host_vessel = null
+			faction.clockwork_general_invocations[type] = invocations
 			qdel(G)
 			return FALSE
-		faction.clockwork_general_invocations[type] = invocations + 1
 		return TRUE
-	if(!ghost)
+	var/obj/item/device/mmi/posibrain/soul_vessel/V = get_host_vessel(invoker)
+	if(!V)
 		return FALSE
+	if(!V.brainmob || !V.brainmob.mind)
+		return FALSE
+	if(V.brainmob.client)
+		var/answer = alert(V.brainmob, "The Clockwork calls you to manifest as [name]. Do you answer?", "Manifestation", "Accept", "Refuse")
+		if(QDELETED(src) || QDELETED(invoker) || !invoker.is_holding_item(V))
+			return FALSE
+		if(get_clockwork_faction() != faction)
+			return FALSE
+		if(answer != "Accept")
+			start_ghost_fallback(invoker, S, invokers)
+			return FALSE
+		invocations = faction.clockwork_general_invocations[type] || 0
+		if(invocations >= CLOCK_GENERAL_INVOCATIONS)
+			return FALSE
+		if(clockwork_manifested_general_count() >= CLOCK_GENERALS_ACTIVE_MAX)
+			return FALSE
+		if(!V.brainmob || !V.brainmob.mind)
+			return FALSE
+		if(!has_required_components(faction, S))
+			return FALSE
+	var/datum/mind/M = V.brainmob.mind
 	var/mob/living/simple_animal/hostile/clockwork/general/G = new mob_path(T)
 	if(!G)
 		return FALSE
-	if(ghost.key)
-		G.key = ghost.key
-	ghost = null
+	G.host_mind = M
+	G.set_host_vessel(V)
+	invoker.drop_from_inventory(V)
+	V.forceMove(T)
+	M.transfer_to(G)
+	faction.clockwork_general_invocations[type] = invocations + 1
 	if(!G.manifest(CLOCK_GENERAL_DURATION))
+		faction.clockwork_general_invocations[type] = invocations
+		G.host_mind = null
+		G.set_host_vessel(null)
 		qdel(G)
 		return FALSE
-	faction.clockwork_general_invocations[type] = invocations + 1
 	return TRUE
 
 /datum/clockwork_scripture/neovgre
@@ -111,6 +149,12 @@
 /datum/clockwork_scripture/neovgre/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
 	var/datum/faction/clockwork/faction = get_clockwork_faction()
 	if(!faction || faction.clockwork_neovgre_forged >= CLOCK_NEOVGRE_MAX)
+		return FALSE
+	if(!invoker || !S || !get_turf(invoker))
+		return FALSE
+	if(consumed && length(consumed) && !faction.has_components(consumed, S))
+		return FALSE
+	if(metal_cost > 0 && !find_metal_stack(invoker, metal_cost))
 		return FALSE
 	faction.clockwork_neovgre_forged++
 	return TRUE

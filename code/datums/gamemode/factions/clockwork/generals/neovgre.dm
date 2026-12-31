@@ -35,36 +35,55 @@
 /datum/clockwork_suppress
 	var/mob/living/target
 	var/timer_id
+	var/enforce_timer_id
 
 /datum/clockwork_suppress/New(mob/living/target)
 	if(!target)
 		qdel(src)
 		return
 	src.target = target
+	target.register_event(/event/before_move, src, nameof(src::enforce_walk()))
+	enforce_walk()
+	timer_id = addtimer(new /callback(src, nameof(src::restore())), CLOCK_NEOVGRE_SUPPRESS_TIME, TIMER_STOPPABLE)
+	enforce_timer_id = addtimer(new /callback(src, nameof(src::enforce_walk())), world.tick_lag, TIMER_STOPPABLE | TIMER_LOOP)
+
+/datum/clockwork_suppress/proc/enforce_walk()
+	if(!target || QDELETED(target))
+		return
 	if(target.m_intent != M_INTENT_WALK)
 		target.m_intent = M_INTENT_WALK
 		if(iscarbon(target))
 			var/mob/living/carbon/C = target
 			if(C.hud_used && C.hud_used.move_intent)
 				C.hud_used.move_intent.icon_state = "walking"
-	timer_id = addtimer(new /callback(src, nameof(src::restore())), CLOCK_NEOVGRE_SUPPRESS_TIME, TIMER_STOPPABLE)
 
 /datum/clockwork_suppress/proc/restore()
 	if(timer_id)
 		deltimer(timer_id)
 		timer_id = null
-	if(target && !QDELETED(target) && target.m_intent == M_INTENT_WALK)
-		target.m_intent = M_INTENT_RUN
-		if(iscarbon(target))
-			var/mob/living/carbon/C = target
-			if(C.hud_used && C.hud_used.move_intent)
-				C.hud_used.move_intent.icon_state = "running"
+	if(enforce_timer_id)
+		deltimer(enforce_timer_id)
+		enforce_timer_id = null
+	if(target && !QDELETED(target))
+		target.unregister_event(/event/before_move, src, nameof(src::enforce_walk()))
+		if(target.m_intent == M_INTENT_WALK)
+			target.m_intent = M_INTENT_RUN
+			if(iscarbon(target))
+				var/mob/living/carbon/C = target
+				if(C.hud_used && C.hud_used.move_intent)
+					C.hud_used.move_intent.icon_state = "running"
 	target = null
 	qdel(src)
 
 /datum/clockwork_suppress/Destroy()
-	deltimer(timer_id)
-	timer_id = null
+	if(timer_id)
+		deltimer(timer_id)
+		timer_id = null
+	if(enforce_timer_id)
+		deltimer(enforce_timer_id)
+		enforce_timer_id = null
+	if(target && !QDELETED(target))
+		target.unregister_event(/event/before_move, src, nameof(src::enforce_walk()))
 	target = null
 	return ..()
 
@@ -82,7 +101,7 @@
 	initial_icon = "neovgre"
 	step_in = CLOCK_NEOVGRE_STEP_IN
 	step_energy_drain = CLOCK_NEOVGRE_STEP_ENERGY
-	health = CLOCK_GENERAL_HEALTH_SOLID
+	health = CLOCK_NEOVGRE_HEALTH
 	deflect_chance = CLOCK_NEOVGRE_DEFLECT
 	damage_absorption = list("brute"=0.6,"fire"=0.8,"bullet"=0.6,"laser"=0.7,"energy"=0.7,"bomb"=0.7)
 	max_temperature = 30000
@@ -113,7 +132,7 @@
 	var/brass_turfs = 0
 	var/enemy_turfs = FALSE
 	for(var/turf/T in view(world.view, src))
-		if(T.is_clockwork_brass() || istype(T, /turf/simulated/floor/mineral/clockwork) || istype(T, /turf/simulated/wall/mineral/clockwork) || istype(T, /turf/simulated/wall/r_wall/mineral/clockwork))
+		if(T.is_clockwork_brass())
 			brass_turfs++
 		else if(istype(T, /turf/simulated/floor/engine/cult) || istype(T, /turf/simulated/wall/cult))
 			enemy_turfs = TRUE
@@ -174,16 +193,22 @@
 	name = "Oppress"
 	desc = "Mark nearby turfs for a violent smite."
 	hud_state = "neovgre_oppress"
+	charge_cooldown_max = CLOCK_NEOVGRE_OPPRESS_COOLDOWN
+	charge_counter = CLOCK_NEOVGRE_OPPRESS_COOLDOWN
 	var/list/marked_turfs = list()
 	var/timer_id = null
+
+/spell/mech/neovgre/oppress/proc/clear_markers()
+	for(var/obj/effect/clockwork_oppress_marker/M in marked_turfs)
+		if(!QDELETED(M))
+			qdel(M)
+	marked_turfs.Cut()
 
 /spell/mech/neovgre/oppress/Destroy()
 	if(timer_id)
 		deltimer(timer_id)
 		timer_id = null
-	for(var/obj/effect/clockwork_oppress_marker/M in marked_turfs)
-		qdel(M)
-	marked_turfs.Cut()
+	clear_markers()
 	return ..()
 
 /spell/mech/neovgre/oppress/cast(list/targets, mob/user)
@@ -195,9 +220,7 @@
 	var/list/turfs = circlerangeturfs(centre, CLOCK_GENERAL_ABILITY_RANGE)
 	if(!turfs.len)
 		return
-	for(var/obj/effect/clockwork_oppress_marker/M in marked_turfs)
-		qdel(M)
-	marked_turfs.Cut()
+	clear_markers()
 	for(var/i = 1 to CLOCK_NEOVGRE_OPPRESS_TURFS)
 		if(!turfs.len)
 			break
@@ -212,7 +235,7 @@
 /spell/mech/neovgre/oppress/proc/detonate()
 	timer_id = null
 	if(!linked_mech || QDELETED(linked_mech))
-		marked_turfs.Cut()
+		clear_markers()
 		return
 	var/mob/living/mech_pilot = linked_mech.occupant
 	for(var/obj/effect/clockwork_oppress_marker/M in marked_turfs)
@@ -226,5 +249,4 @@
 			L.hallucination = max(L.hallucination, CLOCK_NEOVGRE_OPPRESS_HALLUCINATION)
 			if(mech_pilot)
 				add_attacklogs(mech_pilot, L, "smited with Oppress")
-		qdel(M)
-	marked_turfs.Cut()
+	clear_markers()
