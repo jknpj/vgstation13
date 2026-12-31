@@ -309,8 +309,31 @@ var/global/clockwork_w6_test_claimed = null
 		return ..(M)
 	return isclockworkservant(M)
 
-/obj/machinery/door/window/clockwork/is_clockwork_brass()
+/obj/machinery/door/window/clockwork
+	var/dormant = TRUE
+
+/obj/machinery/door/window/clockwork/New()
+	. = ..()
+	if(ticker && ticker.current_state >= GAME_STATE_PLAYING)
+		dormant = FALSE
+	clockwork_register()
+
+/obj/machinery/door/window/clockwork/Destroy()
+	clockwork_unregister()
+	return ..()
+
+/obj/machinery/door/window/clockwork/is_clockwork_dormant()
+	return dormant
+
+/obj/machinery/door/window/clockwork/clockwork_awaken()
+	if(!dormant)
+		return FALSE
+	dormant = FALSE
+	refresh_clockwork_cv()
 	return TRUE
+
+/obj/machinery/door/window/clockwork/is_clockwork_brass()
+	return !dormant
 
 /obj/structure/clockwork
 	anchored = TRUE
@@ -368,6 +391,7 @@ var/global/clockwork_w6_test_claimed = null
 /obj/structure/clockwork/proc/clear_clockwork_holomap_marker(marker_id)
 	if(marker_id)
 		holomap_markers -= marker_id + "_\ref[src]"
+
 
 
 
