@@ -154,14 +154,17 @@
 				if(software.Find(target))
 					temp = "Trunk <TT> \"[target]\"</TT> is already installed."
 				else if(available_software.Find(target))
-					var/cost = available_software[target]
-					if(ram >= cost)
-						ram -= cost
-						software.Add(target)
-						if(target == SOFT_CLOCKWORK_SCANNER && !clockwork_scanner_timer)
-							clockwork_scanner_timer = addtimer(new /callback(src, nameof(src::clockwork_scanner_scan())), SSmob.wait, TIMER_LOOP | TIMER_STOPPABLE)
+					if(target == SOFT_CLOCKWORK_SCANNER && !get_clockwork_faction())
+						temp = "Trunk <TT> \"[target]\"</TT> not found."
 					else
-						temp = "Insufficient RAM available. Consider uninstalling unnecessary software."
+						var/cost = available_software[target]
+						if(ram >= cost)
+							ram -= cost
+							software.Add(target)
+							if(target == SOFT_CLOCKWORK_SCANNER && !clockwork_scanner_timer)
+								clockwork_scanner_timer = addtimer(new /callback(src, nameof(src::clockwork_scanner_scan())), SSmob.wait, TIMER_LOOP | TIMER_STOPPABLE)
+						else
+							temp = "Insufficient RAM available. Consider uninstalling unnecessary software."
 				else
 					temp = "Trunk <TT> \"[target]\"</TT> not found."
 
@@ -542,6 +545,8 @@
 		<p style=\"text-align:center\"><b>Trunks available for checkout</b><br>"}
 	for(var/s in available_software)
 		if(!software.Find(s))
+			if(s == SOFT_CLOCKWORK_SCANNER && !get_clockwork_faction())
+				continue
 			var/cost = available_software[s]
 			var/displayName = uppertext(s)
 			dat += "<a href='byond://?src=\ref[src];software=[SOFT_BY];sub=1;buy=[s]'>[displayName]</a> ([cost]) <br>"

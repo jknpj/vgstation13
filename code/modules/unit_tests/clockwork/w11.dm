@@ -339,6 +339,7 @@
 	TEST_ASSERT(isclockworkservant(servant_mind.current), "A servant beholder lost its servant role.")
 
 /datum/unit_test/clockwork_w11/pai_scanner_range/start()
+	setup_faction()
 	var/turf/pai_turf = get_test_turf(0, 0)
 	var/obj/item/device/paicard/card = allocate(/obj/item/device/paicard, pai_turf)
 	var/mob/living/silicon/pai/pai = allocate(/mob/living/silicon/pai, card)
@@ -364,6 +365,60 @@
 	pai.stat = CONSCIOUS
 	pai.software -= SOFT_CLOCKWORK_SCANNER
 	TEST_ASSERT(!pai.clockwork_scanner_scan(), "The scanner scanned without its software installed.")
+
+/datum/unit_test/clockwork_w11/pai_scanner_no_cult/start()
+	var/turf/pai_turf = get_test_turf(0, 0)
+	var/obj/item/device/paicard/card = allocate(/obj/item/device/paicard, pai_turf)
+	var/mob/living/silicon/pai/pai = allocate(/mob/living/silicon/pai, card)
+	card.setPersonality(pai)
+	TEST_ASSERT_NULL(get_clockwork_faction(), "This test needs a no-cult round.")
+	TEST_ASSERT(!findtext(pai.downloadSoftware(), SOFT_CLOCKWORK_SCANNER), "The resonance scanner was offered with no clockwork cult.")
+	var/mob/living/carbon/human/reciter = make_human(get_test_turf(1, 0))
+	reciter.mind.clockwork_reciting = TRUE
+	reciter.mind.clockwork_recite_expires = world.time + CLOCK_RECITE_LOCK_TIMEOUT
+	pai.software += SOFT_CLOCKWORK_SCANNER
+	pai.clockwork_scanner_timer = addtimer(new /callback(pai, nameof(pai::clockwork_scanner_scan())), 60 SECONDS, TIMER_STOPPABLE)
+	TEST_ASSERT(!pai.clockwork_scanner_scan(), "The resonance scanner scanned with no clockwork cult.")
+	TEST_ASSERT_NULL(pai.clockwork_scanner_timer, "The resonance scanner timer survived with no clockwork cult.")
+	pai.software -= SOFT_CLOCKWORK_SCANNER
+	setup_faction()
+	TEST_ASSERT(findtext(pai.downloadSoftware(), SOFT_CLOCKWORK_SCANNER), "The resonance scanner was not offered to a clockwork cult.")
+	reciter.mind.clockwork_reciting = FALSE
+
+/datum/unit_test/clockwork_w11/artifact_no_cult/start()
+	TEST_ASSERT_NULL(get_clockwork_faction(), "This test needs a no-cult round.")
+	get_test_turf(2, 2).ChangeTurf(/turf/simulated/floor/plating)
+	var/turf/plain_floor = get_test_turf(2, 2)
+	var/obj/machinery/artifact/vanilla_artifact = allocate(/obj/machinery/artifact, plain_floor, null, FALSE)
+	var/datum/artifact_effect/clockwork/vanilla = allocate(/datum/artifact_effect/clockwork, vanilla_artifact)
+	vanilla_artifact.primary_effect = vanilla
+	vanilla.effectrange = 0
+	vanilla.DoEffectPulse()
+	var/turf/vanilla_brass = get_test_turf(2, 2)
+	TEST_ASSERT(istype(vanilla_brass, /turf/simulated/floor/mineral/clockwork), "The unclaimed artifact did not brass the floor.")
+	TEST_ASSERT_EQUAL(vanilla.dormant_brass.len, 0, "A no-cult artifact recorded dormant brass.")
+	TEST_ASSERT_EQUAL(vanilla_brass.clockwork_cv_multiplier, 1, "A no-cult artifact changed brass CV.")
+	TEST_ASSERT(!vanilla_brass.has_event(/event/destroyed, vanilla, nameof(vanilla::on_brass_destroyed())), "A no-cult artifact registered a destroyed listener.")
+
+	get_test_turf(4, 2).ChangeTurf(/turf/simulated/floor/plating)
+	var/turf/cult_floor = get_test_turf(4, 2)
+	setup_faction()
+	var/obj/machinery/artifact/cult_artifact = allocate(/obj/machinery/artifact, cult_floor, null, FALSE)
+	var/datum/artifact_effect/clockwork/cult_effect = allocate(/datum/artifact_effect/clockwork, cult_artifact)
+	cult_artifact.primary_effect = cult_effect
+	cult_effect.effectrange = 0
+	var/obj/structure/table/furniture = allocate(/obj/structure/table, cult_floor)
+	cult_effect.DoEffectPulse()
+	var/turf/cult_brass = get_test_turf(4, 2)
+	TEST_ASSERT(istype(cult_brass, /turf/simulated/floor/mineral/clockwork), "The cult artifact did not brass the floor.")
+	TEST_ASSERT(cult_brass in cult_effect.dormant_brass, "The cult artifact did not record its dormant brass turf.")
+	var/obj/structure/table/reinforced/clockwork/cult_table = locate() in cult_brass
+	TEST_ASSERT_NOTNULL(cult_table, "The cult artifact did not brass the table.")
+	TEST_ASSERT(cult_table in cult_effect.dormant_brass, "The cult artifact did not record its dormant brass table.")
+	TEST_ASSERT(cult_table.has_event(/event/destroyed, cult_effect, nameof(cult_effect::on_brass_destroyed())), "The cult artifact did not listen for its dormant brass being destroyed.")
+	qdel(cult_table)
+	TEST_ASSERT(!(cult_table in cult_effect.dormant_brass), "Destroyed dormant brass stayed in the artifact's list.")
+	qdel(furniture)
 
 #ifdef CLOCKWORK_API_BODIES
 /datum/unit_test/clockwork_w11/glare/start()
