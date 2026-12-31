@@ -17,6 +17,9 @@
 	if(anchored)
 		to_chat(user, "<span class='info'>Station Time: [worldtime2text()]")
 
+/obj/structure/clock/clockworkify()
+	GENERIC_CLOCKWORK_CONVERSION(src, /obj/structure/clockwork/chronometer, CLOCKWORK_GENERIC_GLOW)
+
 /obj/structure/clock/attackby(obj/item/weapon/W, mob/user)
 	if(W.is_wrench(user))
 		if(do_after(user, src, 3 SECONDS))

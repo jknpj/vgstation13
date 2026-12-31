@@ -285,6 +285,7 @@
 	mineral = "brass"
 //	dismantle_type = /turf/simulated/floor/engine/clockwork // SOON
 	girder_type = /obj/structure/girder/clockwork
+	var/dormant = TRUE
 
 /turf/simulated/wall/mineral/clockwork/cultify()
 	return

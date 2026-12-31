@@ -197,6 +197,15 @@
 	starting_materials = list(MAT_BRASS = CC_PER_SHEET_BRASS / 4) // Recipe requires 1 sheet for 4 tiles
 	w_type = RECYK_METAL
 
+/obj/item/stack/tile/mineral/brass/adjust_slowdown(mob/living/L, current_slowdown)
+	if(isliving(L) && !isclockworkservant(L))
+		var/turf/T = get_turf(L)
+		if(T && T.is_clockwork_brass() && !T.is_clockwork_dormant() && get_clockwork_faction())
+			current_slowdown *= CLOCK_BRASS_FLOOR_SLOW
+			if(clockwork_hour_active(get_area(T)))
+				current_slowdown *= CLOCK_HOUR_SLOW_MULT
+	return ..()
+
 /obj/item/stack/tile/mineral/gingerbread
 	name = "gingerbread tile"
 	singular_name ="gingerbread floor tile"

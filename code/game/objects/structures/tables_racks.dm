@@ -742,6 +742,7 @@
 	icon_state = "clock_table"
 	parts = /obj/item/weapon/table_parts/clockwork
 	can_optable = FALSE
+	var/dormant = TRUE
 
 /obj/structure/table/reinforced/clockwork/cultify()
 	return

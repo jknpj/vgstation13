@@ -344,6 +344,7 @@
 	glass = -1
 	hackProof = TRUE
 	machine_flags = SCREWTOGGLE //No wirejack.
+	var/dormant = TRUE
 
 /obj/machinery/door/airlock/clockwork/cultify()
 	return
