@@ -20,6 +20,8 @@
 	pick_module(GRAVEKEEPER_MOMMI)
 	..()
 
+/datum/ai_laws/ratvar // Law text lives in ai_laws.dm; this keeps the cult cogspider compiling until it lands.
+
 /mob/living/silicon/robot/mommi/cogspider/ratvar
 	prefix = "Cogspider"
 	desc = "A clockwork scavenger of Nezbere's design, built to gather metal and shape it into Ratvar's works."

@@ -19,7 +19,7 @@ var/global/list/clockwork_revenant_pacts = list()
 
 /proc/clockwork_revenant_pact_count()
 	for(var/mob/living/simple_animal/hostile/clockwork/warrior_revenant/R in clockwork_revenants)
-		if(QDELETED(R) || !R.host)
+		if(QDELETED(R) || QDELETED(R.host))
 			clockwork_revenants -= R
 	return clockwork_revenants.len
 

@@ -68,6 +68,8 @@
 			to_chat(user, "<span class='warning'>\The [M] holds no mind to bind.</span>")
 			return TRUE
 		var/datum/mind/occupant = M.brainmob.mind
+		if(M.brainmob.client && alert(M.brainmob, "Do you accept this brass shell?", "Anima Fragment", "Yes", "No") != "Yes")
+			return TRUE
 		occupant.transfer_to(src)
 		qdel(M)
 		icon_state = icon_living
