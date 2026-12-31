@@ -148,7 +148,7 @@
 		fail("Scripture [id] is missing display text.")
 
 /datum/unit_test/clockwork_w5/metadata/start()
-	check_scripture(CLOCK_SCRIPTURE_ANIMA_FRAGMENT, /datum/clockwork_scripture/anima_fragment, CLOCK_COST_ANIMA, CLOCK_ANIMA_INVOKERS, 0, CLOCK_ANIMA_CHANNEL, CLOCK_ANIMA_METAL, /obj/item/clockwork_anima_shell, FALSE, FALSE)
+	check_scripture(CLOCK_SCRIPTURE_ANIMA_FRAGMENT, /datum/clockwork_scripture/anima_fragment, CLOCK_COST_ANIMA, CLOCK_ANIMA_INVOKERS, 0, CLOCK_ANIMA_CHANNEL, CLOCK_ANIMA_METAL, /mob/living/simple_animal/hostile/clockwork/anima_fragment, FALSE, FALSE)
 	check_scripture(CLOCK_SCRIPTURE_SIGILS_OF_TRANSMISSION, /datum/clockwork_scripture/sigils_of_transmission, CLOCK_COST_TRANSMISSION, 1, INFINITY, CLOCK_TRANSMISSION_CHANNEL, 0, null, FALSE, FALSE)
 	check_scripture(CLOCK_SCRIPTURE_MEMORY_ALLOCATION, /datum/clockwork_scripture/memory_allocation, CLOCK_COST_MEMORY, 1, 0, CLOCK_MEMORY_CHANNEL, 0, null, FALSE, TRUE)
 	check_scripture(CLOCK_SCRIPTURE_INTERDICTION_LENS, /datum/clockwork_scripture/interdiction_lens, CLOCK_COST_LENS, CLOCK_LENS_INVOKERS, 0, CLOCK_LENS_CHANNEL, 0, /obj/structure/clockwork/interdiction_lens, FALSE, FALSE)
@@ -227,10 +227,12 @@
 	var/datum/clockwork_scripture/anima_fragment/anima = get_clockwork_scripture(CLOCK_SCRIPTURE_ANIMA_FRAGMENT)
 	if(!anima.finish_recital(servant, slab, list(servant)))
 		fail("Anima Fragment failed to finish.")
-	var/obj/item/clockwork_anima_shell/shell = locate(/obj/item/clockwork_anima_shell) in get_turf(servant)
+	var/mob/living/simple_animal/hostile/clockwork/anima_fragment/shell = locate(/mob/living/simple_animal/hostile/clockwork/anima_fragment) in get_turf(servant)
 	if(!shell)
 		fail("Anima Fragment did not spawn a shell.")
 	else
+		if(shell.mind)
+			fail("Anima Fragment shell spawned with a mind already inside.")
 		qdel(shell)
 	expected_metal -= CLOCK_ANIMA_METAL
 	check_paid(faction, CLOCK_COST_ANIMA, before)
@@ -482,6 +484,8 @@
 	var/original_wall_type = wall_turf.type
 	var/mob/living/carbon/human/servant = make_servant(invoker_turf, "W5 Gavel", faction)
 	var/obj/item/clockwork_slab/slab = give_slab(servant)
+	make_servant(invoker_turf, "Gavel Helper One", faction)
+	make_servant(invoker_turf, "Gavel Helper Two", faction)
 	fill_components(faction)
 	var/mob/living/carbon/human/target = make_human(target_turf, "Gavel Target", faction, FALSE)
 
@@ -575,73 +579,16 @@
 	var/datum/clockwork_scripture/anima_fragment/anima = get_clockwork_scripture(CLOCK_SCRIPTURE_ANIMA_FRAGMENT)
 	if(!anima.finish_recital(servant, slab, list(servant)))
 		fail("Anima Fragment failed to make a shell.")
-	var/obj/item/clockwork_anima_shell/shell = locate(/obj/item/clockwork_anima_shell) in centre
+	var/mob/living/simple_animal/hostile/clockwork/anima_fragment/shell = locate(/mob/living/simple_animal/hostile/clockwork/anima_fragment) in centre
 	if(!shell)
 		fail("Anima Fragment shell did not appear.")
 		return
+	if(shell.mind)
+		fail("Anima Fragment shell was not empty.")
 	check_paid(faction, CLOCK_COST_ANIMA, before)
 	if(metal.amount != 20 - CLOCK_ANIMA_METAL)
 		fail("Anima Fragment used the wrong amount of metal.")
-
-	var/obj/item/device/mmi/M = allocate(/obj/item/device/mmi, servant.loc)
-	var/mob/living/carbon/brain/brain = allocate(/mob/living/carbon/brain, servant.loc)
-	brain.mind = new /datum/mind("Shell Mind")
-	brain.mind.current = brain
-	brain.real_name = "Shell Mind"
-	brain.name = "Shell Mind"
-	var/datum/mind/inserted_mind = brain.mind
-	var/datum/role/clockwork/servant/SR = allocate(/datum/role/clockwork/servant, null, faction, CLOCKWORK_SERVANT)
-	brain.mind.antag_roles[CLOCKWORK_SERVANT] = SR
-	M.brainmob = brain
-	brain.forceMove(M)
-	brain.container = M
-	if(!shell.attackby(M, servant))
-		fail("The anima shell did not accept an MMI.")
-	if(!QDELETED(shell) || !QDELETED(M))
-		fail("The anima shell and MMI were not consumed.")
-	var/mob/living/simple_animal/hostile/clockwork/anima_fragment/fragment = locate(/mob/living/simple_animal/hostile/clockwork/anima_fragment) in centre
-	if(!fragment)
-		fail("Inserting a mind did not form an anima fragment.")
-	else
-		if(fragment.mind != inserted_mind)
-			fail("Anima fragment did not receive the inserted mind.")
-		qdel(fragment)
-
-	var/obj/item/clockwork_anima_shell/reject_shell = allocate(/obj/item/clockwork_anima_shell, centre)
-	var/obj/item/device/mmi/M2 = allocate(/obj/item/device/mmi, servant.loc)
-	var/mob/living/carbon/brain/brain2 = allocate(/mob/living/carbon/brain, servant.loc)
-	brain2.mind = new /datum/mind("Unbound Mind")
-	brain2.mind.current = brain2
-	brain2.real_name = "Unbound Mind"
-	brain2.name = "Unbound Mind"
-	M2.brainmob = brain2
-	brain2.forceMove(M2)
-	brain2.container = M2
-	if(!reject_shell.attackby(M2, servant))
-		fail("The anima shell did not handle an unbound MMI.")
-	if(QDELETED(reject_shell) || QDELETED(M2))
-		fail("The anima shell consumed an unbound MMI.")
-	if(locate(/mob/living/simple_animal/hostile/clockwork/anima_fragment) in centre)
-		fail("An unbound mind formed an anima fragment.")
-
-	var/obj/item/clockwork_anima_shell/harvested_shell = allocate(/obj/item/clockwork_anima_shell, centre)
-	var/obj/item/device/mmi/M3 = allocate(/obj/item/device/mmi, servant.loc)
-	var/mob/living/carbon/brain/brain3 = allocate(/mob/living/carbon/brain, servant.loc)
-	brain3.mind = new /datum/mind("Harvested Mind")
-	brain3.mind.current = brain3
-	brain3.mind.clockwork_harvested = TRUE
-	brain3.real_name = "Harvested Mind"
-	brain3.name = "Harvested Mind"
-	M3.brainmob = brain3
-	brain3.forceMove(M3)
-	brain3.container = M3
-	if(!harvested_shell.attackby(M3, servant))
-		fail("The anima shell did not accept a harvested mind.")
-	var/mob/living/simple_animal/hostile/clockwork/anima_fragment/harvested_fragment = locate(/mob/living/simple_animal/hostile/clockwork/anima_fragment) in centre
-	if(!harvested_fragment)
-		fail("A harvested mind did not form an anima fragment.")
-	else
-		qdel(harvested_fragment)
+	qdel(shell)
 
 /datum/unit_test/clockwork_w5/rift_limit/start()
 	var/datum/faction/clockwork/faction = make_faction(TRUE)

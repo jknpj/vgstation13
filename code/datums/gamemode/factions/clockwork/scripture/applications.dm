@@ -15,38 +15,7 @@ var/global/datum/gamemode/clockwork_rift_mode = null
 	channel_time = CLOCK_ANIMA_CHANNEL
 	metal_cost = CLOCK_ANIMA_METAL
 	invocation_mode = CLOCK_INVOKE_SPOKEN
-	object_path = /obj/item/clockwork_anima_shell
-
-/obj/item/clockwork_anima_shell
-	name = "anima fragment shell"
-	desc = "An empty brass shell, waiting for a mind to fill it."
-	icon = 'icons/mob/clockwork_mobs.dmi'
-	icon_state = "anima_shell"
-	w_class = W_CLASS_MEDIUM
-
-/obj/item/clockwork_anima_shell/attackby(obj/item/I, mob/user)
-	if(!istype(I, /obj/item/device/mmi))
-		return ..()
-	var/obj/item/device/mmi/M = I
-	var/mob/living/carbon/brain/brain = M.brainmob
-	if(!brain || !brain.mind)
-		to_chat(user, "<span class='warning'>[src] requires a bound mind.</span>")
-		return TRUE
-	var/datum/mind/brain_mind = brain.mind
-	if(!isclockworkservant(brain) && !brain_mind.clockwork_harvested)
-		to_chat(user, "<span class='warning'>The mind inside [M] recoils from [src].</span>")
-		return TRUE
-	var/turf/T = get_turf(src)
-	var/mob/living/simple_animal/hostile/clockwork/anima_fragment/A = new(T)
-	var/brain_name = brain.real_name ? brain.real_name : brain.name
-	brain_mind.transfer_to(A)
-	A.name = brain_name
-	A.real_name = brain_name
-	add_logs(user, brain, "fused into an anima fragment", 1, null, "harvested=[brain_mind.clockwork_harvested]")
-	playsound(T, 'sound/misc/timesuit_activate.ogg', 50, TRUE)
-	qdel(M)
-	qdel(src)
-	return TRUE
+	object_path = /mob/living/simple_animal/hostile/clockwork/anima_fragment
 
 /datum/clockwork_scripture/sigils_of_transmission
 	id = CLOCK_SCRIPTURE_SIGILS_OF_TRANSMISSION
@@ -101,6 +70,32 @@ var/global/datum/gamemode/clockwork_rift_mode = null
 	invocation_mode = CLOCK_INVOKE_WHISPER
 	needs_ghost = TRUE
 
+/datum/clockwork_scripture/memory_allocation/can_recite(mob/living/invoker, obj/item/clockwork_slab/S)
+	var/reason = ..()
+	if(reason)
+		return reason
+	var/pact_count = null
+	var/pact_limit = null
+	try
+		pact_count = call("clockwork_revenant_pact_count")()
+		pact_limit = call("clockwork_revenant_pact_limit")()
+	catch
+		return null
+	if(isnum(pact_count) && isnum(pact_limit) && pact_count >= pact_limit)
+		return "The Hierophant Network cannot bind another revenant."
+	return null
+
+/datum/clockwork_scripture/memory_allocation/get_channel_time(mob/living/invoker, list/invokers)
+	var/base_time = ..()
+	var/penalty = 0
+	try
+		penalty = call("clockwork_revenant_recital_penalty")()
+	catch
+		penalty = 0
+	if(isnum(penalty))
+		base_time += penalty
+	return base_time
+
 /datum/clockwork_scripture/memory_allocation/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
 	if(!invoker || !ghost)
 		if(invoker)
@@ -116,8 +111,8 @@ var/global/datum/gamemode/clockwork_rift_mode = null
 		qdel(R)
 		to_chat(invoker, "<span class='warning'>The spirit slips away before it can be bound.</span>")
 		return FALSE
-	if(hascall(R, "bind_to_host"))
-		call(R, "bind_to_host")(invoker)
+	if(hascall(R, "bind_host"))
+		call(R, "bind_host")(invoker)
 	invoker.visible_message("<span class='warning'>A clockwork revenant takes shape beside [invoker]!</span>",
 		"<span class='sevtug'>A warrior spirit settles into your mind, bound to your soul.</span>")
 	return TRUE
@@ -160,23 +155,26 @@ var/global/datum/gamemode/clockwork_rift_mode = null
 	var/target_name = null
 
 /datum/clockwork_scripture/ratvars_gavel/get_channel_time(mob/living/invoker, list/invokers)
-	if(!target_name && invoker && invoker.client)
+	if(isnull(target_name) && invoker && invoker.client)
 		var/entered = input(invoker, "Speak the name of the one Ratvar shall judge.", name) as text
-		if(entered)
-			target_name = trim(entered)
+		target_name = entered ? trim(entered) : ""
+	if(!length(target_name))
+		return 0
 	return ..()
 
 /datum/clockwork_scripture/ratvars_gavel/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
 	if(!invoker)
 		return FALSE
-	if(!target_name)
-		if(invoker.client)
-			var/entered = input(invoker, "Speak the name of the one Ratvar shall judge.", name) as text
-			if(entered)
-				target_name = trim(entered)
-		if(!target_name)
-			to_chat(invoker, "<span class='warning'>No name was spoken.</span>")
-			return FALSE
+	if(isnull(target_name) && invoker.client)
+		var/entered = input(invoker, "Speak the name of the one Ratvar shall judge.", name) as text
+		target_name = entered ? trim(entered) : ""
+	if(!length(target_name))
+		to_chat(invoker, "<span class='warning'>No name was spoken.</span>")
+		return FALSE
+	var/recheck = can_recite(invoker, S)
+	if(recheck)
+		to_chat(invoker, "<span class='warning'>[recheck]</span>")
+		return FALSE
 	var/lower_name = lowertext(target_name)
 	var/mob/living/target = null
 	var/unseen = FALSE
