@@ -7,14 +7,16 @@
 		return "They already serve Ratvar."
 	if(M.stat == DEAD)
 		return "The dead cannot serve."
+	var/is_construct = M.is_clockwork_construct()
 	if(issilicon(M))
-		if(isMoMMI(M))
-			return "The Mobile MMI's laws hold fast."
-		if(istype(M, /mob/living/silicon/pai))
-			return "That one is beyond Ratvar's reach."
-		if(!isAI(M) && !isrobot(M))
-			return "That one is beyond Ratvar's reach."
-	else if(!ishuman(M))
+		if(!is_construct)
+			if(isMoMMI(M))
+				return "The Mobile MMI's laws hold fast."
+			if(istype(M, /mob/living/silicon/pai))
+				return "That one is beyond Ratvar's reach."
+			if(!isAI(M) && !isrobot(M))
+				return "That one is beyond Ratvar's reach."
+	else if(!ishuman(M) && !is_construct)
 		return "Only the crew and their machines may serve Ratvar."
 	if(iscultist(M))
 		return "Nar-Sie's blood marks them."
@@ -28,7 +30,10 @@
 		return "A malfunctioning intelligence cannot serve."
 	if(isrevhead(M))
 		return "A revolutionary leader cannot serve."
-	if(count_servants() >= servant_cap())
+	if(is_construct)
+		if(!(M in constructs) && construct_slots_left() <= 0)
+			return "There is no room for another construct."
+	else if(count_servants() >= servant_cap())
 		return "There is no room among the Enlightened."
 	return null
 
@@ -112,7 +117,7 @@
 	if(!istype(M) || !M.mind)
 		return FALSE
 	if(isclockworkservant(M))
-		return FALSE
+		return TRUE
 	if(!override)
 		var/reason = can_add_servant(M, source)
 		if(reason)
@@ -129,7 +134,12 @@
 		return FALSE
 	HandleRecruitedRole(R)
 	R.OnPostSetup()
-	INVOKE_EVENT(src, /event/clockwork_servant_added, "M" = M.mind, "source" = source)
+	var/event_source = CLOCK_SERVANT_SOURCE_CONVERTED
+	if(override || source == CLOCK_SERVANT_SOURCE_ADMIN)
+		event_source = CLOCK_SERVANT_SOURCE_ADMIN
+	else if(source == CLOCK_SERVANT_SOURCE_ROUNDSTART)
+		event_source = CLOCK_SERVANT_SOURCE_ROUNDSTART
+	INVOKE_EVENT(src, /event/clockwork_servant_added, "M" = M.mind, "source" = event_source)
 	update_peak_servants()
 	if(isAI(M))
 		var/mob/living/silicon/ai/AI = M

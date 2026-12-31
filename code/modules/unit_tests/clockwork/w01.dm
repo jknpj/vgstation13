@@ -69,6 +69,12 @@ var/global/clockwork_unit_test_serial = 0
 /mob/living/silicon/robot/mommi/cogspider/clockwork_unit_test/is_clockwork_construct()
 	return TRUE
 
+/datum/clockwork_event_probe
+	var/list/sources = list()
+
+/datum/clockwork_event_probe/proc/on_added(datum/mind/M, source)
+	sources += source
+
 /datum/faction/clockwork/unit_test_offer_faction
 	var/next_answer = null
 	var/reenter = FALSE
@@ -95,9 +101,13 @@ var/global/clockwork_unit_test_serial = 0
 	P.mind.current = P
 	P.mind.assigned_role = "Assistant"
 	CW.assigned = list(P)
+	var/datum/faction/clockwork/F = D.CreateFaction(/datum/faction/clockwork, null, 1)
+	var/datum/clockwork_event_probe/probe = allocate(/datum/clockwork_event_probe)
+	F.register_event(/event/clockwork_servant_added, probe, nameof(probe::on_added()))
 	TEST_ASSERT(CW.execute(), "The roundstart ruleset failed to assign a new_player")
-	var/datum/faction/clockwork/F = find_active_faction_by_type(/datum/faction/clockwork)
 	TEST_ASSERT_NOTNULL(F, "The roundstart ruleset made no faction")
+	TEST_ASSERT_EQUAL(probe.sources.len, 1, "The roundstart servant did not fire the added event")
+	TEST_ASSERT_EQUAL(probe.sources[1], CLOCK_SERVANT_SOURCE_ROUNDSTART, "The roundstart event source flag is wrong")
 	var/datum/role/clockwork/servant/R = P.mind.GetRole(CLOCKWORK_SERVANT)
 	TEST_ASSERT_NOTNULL(R, "The roundstart ruleset did not assign the role to the new_player mind")
 	TEST_ASSERT_EQUAL(F.count_servants(), 0, "A new_player was counted as a living servant before post-setup")
@@ -535,13 +545,55 @@ var/global/clockwork_unit_test_serial = 0
 	var/datum/faction/clockwork/F = make_faction()
 	var/mob/living/silicon/robot/mommi/cogspider/clockwork_unit_test/spider = allocate(/mob/living/silicon/robot/mommi/cogspider/clockwork_unit_test)
 	give_mind(spider, "Mobile MMI")
-	var/datum/role/clockwork/servant/R = new
-	TEST_ASSERT(R.AssignToRole(spider.mind, 1), "Could not assign the cogspider servant role")
-	F.HandleRecruitedRole(R)
-	TEST_ASSERT_EQUAL(F.count_servants(), 0, "A clockwork construct counted as a servant")
+	F.register_construct(spider)
+	TEST_ASSERT_NULL(F.can_add_servant(spider, "unit test"), "A clockwork cogspider was refused conversion")
+	TEST_ASSERT(F.add_servant(spider, "unit test"), "add_servant refused a clockwork cogspider")
+	var/datum/role/clockwork/servant/R = isclockworkservant(spider)
+	TEST_ASSERT_NOTNULL(R, "The clockwork cogspider did not get the servant role")
+	TEST_ASSERT(istype(spider.laws, /datum/ai_laws/ratvar), "The clockwork cogspider did not get the ratvar laws")
+	TEST_ASSERT_EQUAL(F.count_servants(), 0, "A clockwork cogspider counted as a servant")
+	TEST_ASSERT(F.add_servant(spider, "unit test"), "A second add_servant for the cogspider failed")
+	TEST_ASSERT_EQUAL(isclockworkservant(spider), R, "A second add_servant duplicated the cogspider role")
+	TEST_ASSERT_EQUAL(F.members.len, 1, "A second add_servant duplicated the cogspider member")
+	var/mob/living/silicon/robot/mommi/cogspider/clockwork_unit_test/spider2 = allocate(/mob/living/silicon/robot/mommi/cogspider/clockwork_unit_test)
+	give_mind(spider2, "Mobile MMI")
+	TEST_ASSERT_NOTNULL(F.can_add_servant(spider2, "unit test"), "A second clockwork cogspider exceeded the construct cap")
 	var/mob/living/carbon/human/H = make_human()
 	TEST_ASSERT(F.add_servant(H, "unit test"), "A cogspider blocked the first servant slot")
 	TEST_ASSERT_EQUAL(F.count_servants(), 1, "The cogspider counted toward the servant cap")
+
+/datum/unit_test/clockwork/event_source_flag/start()
+	var/datum/faction/clockwork/F = make_faction()
+	var/datum/clockwork_event_probe/probe = allocate(/datum/clockwork_event_probe)
+	F.register_event(/event/clockwork_servant_added, probe, nameof(probe::on_added()))
+	var/mob/living/carbon/human/converted = make_human()
+	F.add_servant(converted, "Sigil of Submission")
+	var/mob/living/carbon/human/admin = make_human()
+	F.add_servant(admin, CLOCK_SERVANT_SOURCE_ADMIN)
+	var/mob/living/carbon/human/founder = make_human()
+	F.add_servant(founder, CLOCK_SERVANT_SOURCE_ROUNDSTART)
+	TEST_ASSERT_EQUAL(probe.sources.len, 3, "The servant-added event did not fire for each source")
+	TEST_ASSERT_EQUAL(probe.sources[1], CLOCK_SERVANT_SOURCE_CONVERTED, "A conversion did not report the converted source flag")
+	TEST_ASSERT_EQUAL(probe.sources[2], CLOCK_SERVANT_SOURCE_ADMIN, "An admin servant did not report the admin source flag")
+	TEST_ASSERT_EQUAL(probe.sources[3], CLOCK_SERVANT_SOURCE_ROUNDSTART, "A roundstart servant did not report the roundstart source flag")
+
+/datum/unit_test/clockwork/hierophant_ascended/start()
+	var/datum/faction/clockwork/F = make_faction()
+	var/mob/living/carbon/human/ascended_holder = make_human()
+	var/mob/living/carbon/human/listener = make_human()
+	TEST_ASSERT(F.add_servant(ascended_holder, "unit test"), "Could not add the ascending servant")
+	TEST_ASSERT(F.add_servant(listener, "unit test"), "Could not add the listener servant")
+	var/datum/role/clockwork/servant/R = isclockworkservant(ascended_holder)
+	var/mob/camera/eminence/E = allocate(/mob/camera/eminence)
+	var/datum/mind/M = ascended_holder.mind
+	ascended_holder.mind = null
+	E.mind = M
+	M.current = E
+	R.ascended = TRUE
+	var/list/delivered = F.hierophant_send(listener, "relay test")
+	TEST_ASSERT(E in delivered, "The ascended servant's Eminence did not receive the Hierophant message")
+	TEST_ASSERT(!(ascended_holder in delivered), "The ascended servant's sealed body received the Hierophant message")
+	TEST_ASSERT(listener in delivered, "A held slab did not receive the Hierophant message")
 
 /datum/unit_test/clockwork/check_win_and_ark_z/start()
 	var/datum/faction/clockwork/F = make_faction()

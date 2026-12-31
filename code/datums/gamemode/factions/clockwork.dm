@@ -50,11 +50,14 @@
 	if(speaker)
 		source = speaker.real_name ? speaker.real_name : speaker.name
 	var/rendered = "<span class='brass'><b>[source]</b> transmits over the Hierophant: \"[message]\"</span>"
+	var/list/delivered = list()
 	for(var/datum/role/R in members)
 		var/mob/recipient = null
 		if(istype(R, /datum/role/clockwork/servant))
 			var/datum/role/clockwork/servant/S = R
-			if(S.slab && isliving(S.slab.loc))
+			if(S.ascended)
+				recipient = S.antag ? S.antag.current : null
+			else if(S.slab && isliving(S.slab.loc))
 				recipient = S.slab.loc
 			else if(S.antag)
 				recipient = S.antag.current
@@ -62,6 +65,8 @@
 			recipient = R.antag ? R.antag.current : null
 		if(recipient)
 			to_chat(recipient, rendered)
+			delivered += recipient
+	return delivered
 
 /datum/faction/clockwork/proc/on_clockwork_area_claimed(var/area/A, var/claimed)
 	if(!A)

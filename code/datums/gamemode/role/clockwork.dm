@@ -18,13 +18,13 @@
 	greets = list(GREET_DEFAULT, GREET_CUSTOM, GREET_ROUNDSTART, GREET_MIDROUND, GREET_CONVERTED, GREET_ADMINTOGGLE)
 	var/roundstart = FALSE
 	var/greeting = GREET_CONVERTED
+	var/setup_done = FALSE
 
 /datum/role/clockwork/servant/OnPostSetup(var/laterole = FALSE)
 	. = ..()
-	if(!. || !antag || !antag.current)
+	if(!. || setup_done || !antag || !antag.current)
 		return
-	if(slab)
-		return
+	setup_done = TRUE
 	var/mob/M = antag.current
 	if(issilicon(M))
 		var/mob/living/silicon/S = M
@@ -38,6 +38,8 @@
 			var/datum/faction/clockwork/F = faction
 			if(F)
 				F.ai_converted = TRUE
+	if(M.is_clockwork_construct())
+		return
 	var/turf/T = get_turf(M)
 	var/obj/item/clockwork_slab/slab_item = new(T ? T : M)
 	slab = slab_item

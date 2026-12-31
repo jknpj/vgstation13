@@ -50,6 +50,7 @@
 			new_servant.Drop()
 			continue
 		cult.HandleRecruitedRole(new_servant)
+		INVOKE_EVENT(cult, /event/clockwork_servant_added, "M" = M.mind, "source" = CLOCK_SERVANT_SOURCE_ROUNDSTART)
 	return cult.members.len ? 1 : 0
 
 /datum/dynamic_ruleset/midround/clockwork
