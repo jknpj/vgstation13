@@ -454,6 +454,9 @@
 	if (W.apc_insert(src, user))
 		return
 
+	if (W.is_screwdriver(user) && INVOKE_EVENT(src, /event/attackby, "attacker" = user, "item" = W))
+		return
+
 	if (iswiretool(W) && wiresexposed)
 		wires.Interact(user)
 		return
