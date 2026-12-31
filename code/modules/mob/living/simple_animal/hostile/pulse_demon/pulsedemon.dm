@@ -479,6 +479,7 @@
 	if(!is_under_tile() && target != src)
 		do_attack_animation(target, src)
 		shockMob(target)
+		INVOKE_EVENT(target, /event/unarmed_attack, "attacker" = src, "attacked" = target)
 		INVOKE_EVENT(src, /event/unarmed_attack, "attacker" = target, "attacked" = src)
 
 // For AI, also to stop us smashing tables

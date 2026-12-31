@@ -124,9 +124,10 @@
 		damage_done = target.apply_damage(damage, damage_type, affecting, armor_block)
 
 	target.unarmed_attacked(src, damage, damage_type, zone)
+	INVOKE_EVENT(target, /event/unarmed_attack, "attacker" = src, "attacked" = target)
 	after_unarmed_attack(target, damage_done, damage_type, affecting, armor_block)
 
-	INVOKE_EVENT(src, /event/unarmed_attack, "attacker" = target, "attacked" = src)
+	INVOKE_EVENT(src, /event/unarmed_attack, "attacker" = src, "attacked" = target)
 
 	add_logs(src, target, "attacked ([damage_done]dmg)", admin = (src.ckey && target.ckey) ? TRUE : FALSE) //Only add this to the server logs if both mobs were controlled by player
 	return damage_done
