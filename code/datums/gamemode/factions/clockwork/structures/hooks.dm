@@ -172,12 +172,12 @@ var/global/clockwork_w6_test_claimed = null
 
 /turf/simulated/floor/mineral/clockwork/Crossed(atom/movable/AM)
 	. = ..()
-	if(isliving(AM))
+	if(isliving(AM) && get_clockwork_faction())
 		processing_objects |= src
 
 /turf/simulated/floor/mineral/clockwork/process()
 	var/area/A = get_area(src)
-	if(dormant || !A)
+	if(dormant || !A || !get_clockwork_faction())
 		processing_objects -= src
 		return
 	var/has_living = FALSE
@@ -391,6 +391,7 @@ var/global/clockwork_w6_test_claimed = null
 /obj/structure/clockwork/proc/clear_clockwork_holomap_marker(marker_id)
 	if(marker_id)
 		holomap_markers -= marker_id + "_\ref[src]"
+
 
 
 
