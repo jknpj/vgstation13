@@ -81,6 +81,11 @@
 	register_event(/event/clockwork_ratvar_awakens, src, nameof(src::on_clockwork_ratvar_awakens()))
 	register_event(/event/clockwork_ark_state, src, nameof(src::on_clockwork_ark_state()))
 	register_event(/event/clockwork_area_claimed, src, nameof(src::on_clockwork_area_claimed()))
+	clockwork_claim_setup(src)
+
+/datum/faction/clockwork/Destroy()
+	clockwork_claim_shutdown(src)
+	return ..()
 
 /datum/faction/clockwork/OnPostSetup()
 	..()
@@ -104,6 +109,7 @@
 	station_cv()
 	for(var/tier = CLOCK_TIER_SCRIPT to CLOCK_TIER_JUDGEMENT)
 		tier_unlocked(tier)
+	clockwork_claim_process()
 
 /datum/faction/clockwork/proc/update_cap()
 	var/living = 0

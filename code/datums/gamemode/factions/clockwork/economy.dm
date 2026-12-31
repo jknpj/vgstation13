@@ -104,7 +104,7 @@
 	var/total = 0
 	for(var/atom/S in structures)
 		if(!QDELETED(S) && S.counts_for_cv())
-			total += S.clockwork_cv()
+			total += round(S.clockwork_cv() * S.clockwork_cv_multiplier)
 	if(total > peak_cv)
 		peak_cv = total
 	if(total != cached_cv)

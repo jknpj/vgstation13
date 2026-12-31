@@ -35,7 +35,11 @@
 		H.stuttering = max(H.stuttering, CLOCK_HOLY_WEAKEN_TIME)
 		H.Jitter(CLOCK_HOLY_WEAKEN_TIME)
 		to_chat(H, "<span class='danger'>The cold touch of holy water makes your head spin.</span>")
-	add_doubt(volume * CLOCK_HOLY_DOUBT_PER_UNIT)
+	var/doubt_amount = volume * CLOCK_HOLY_DOUBT_PER_UNIT
+	var/datum/religion/religion = get_clockwork_religion()
+	if(religion)
+		doubt_amount = religion.on_clockwork_doubt(H, doubt_amount)
+	add_doubt(doubt_amount)
 
 /datum/role/clockwork/servant/process()
 	if(!antag)

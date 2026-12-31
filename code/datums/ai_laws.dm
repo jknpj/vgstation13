@@ -2,7 +2,8 @@ var/global/randomize_laws      = 0 // Not right now - N3X
 var/global/base_law_type       = /datum/ai_laws/asimov  //Deinitialize this variable by commenting out Asimov as the base_law_type to activate AI lawset randomization
 var/global/list/mommi_laws = list(
 								"Default" = /datum/ai_laws/keeper, // Asimov is OP as fuck on MoMMIs. - N3X
-								"Gravekeeper" = /datum/ai_laws/gravekeeper)
+								"Gravekeeper" = /datum/ai_laws/gravekeeper,
+								"Ratvar" = /datum/ai_laws/ratvar)
 
 var/sammi_base_law_type = /datum/ai_laws/sammi
 var/sammiemag_base_law_type = /datum/ai_laws/sammiemag

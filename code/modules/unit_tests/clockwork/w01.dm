@@ -164,6 +164,21 @@ var/global/clockwork_unit_test_serial = 0
 	F.unregister_structure(onsite)
 	TEST_ASSERT_EQUAL(F.station_cv(), 0, "Unregistering the station structure did not remove its CV")
 
+/datum/unit_test/clockwork/cv_multiplier_applied/start()
+	var/datum/faction/clockwork/F = make_faction()
+	var/obj/structure/clockwork/unit_test_cv/plain = allocate(/obj/structure/clockwork/unit_test_cv)
+	plain.cv_value = CLOCK_CV_CACHE
+	F.register_structure(plain)
+	for(var/i = 1 to 2)
+		var/obj/structure/clockwork/unit_test_cv/scaled = allocate(/obj/structure/clockwork/unit_test_cv)
+		scaled.cv_value = CLOCK_CV_AIRLOCK
+		scaled.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_PCT / 100
+		F.register_structure(scaled)
+	var/expected = CLOCK_CV_CACHE + 2 * round(CLOCK_CV_AIRLOCK * CLOCK_ARTIFACT_CV_PCT / 100)
+	TEST_ASSERT_EQUAL(F.station_cv(), expected, "Scaled CV did not apply the multiplier and round each structure")
+	TEST_ASSERT_EQUAL(F.peak_cv, expected, "Peak CV did not record the scaled CV")
+	TEST_ASSERT_EQUAL(F.cached_cv, expected, "Cached CV did not record the scaled CV")
+
 /datum/unit_test/clockwork/tier_latch/start()
 	var/datum/faction/clockwork/F = make_faction()
 	var/obj/structure/clockwork/cache/cache = allocate(/obj/structure/clockwork/cache)
@@ -418,6 +433,41 @@ var/global/clockwork_unit_test_serial = 0
 	TEST_ASSERT(QDELETED(I2), "The resisting founder did not destroy the implant")
 	TEST_ASSERT(isclockworkservant(resisting), "The resisting founder lost the servant role")
 
+/datum/unit_test/clockwork/holy_water_doubt_hook/start()
+	var/datum/faction/clockwork/F = make_faction()
+	var/mob/living/carbon/human/H = make_human()
+	TEST_ASSERT(F.add_servant(H, "unit test"), "Could not convert the test servant")
+	var/datum/role/clockwork/servant/R = isclockworkservant(H)
+	R.handle_splashed_reagent(HOLYWATER, TOUCH, 1)
+	TEST_ASSERT_EQUAL(R.doubt, CLOCK_HOLY_DOUBT_PER_UNIT, "Holy water doubt did not use the base amount without a religion")
+#ifdef CLOCKWORK_W11_BODIES
+	var/datum/religion/clockworkcult/religion = allocate(/datum/religion/clockworkcult)
+	ticker.religions += religion
+	var/mob/living/carbon/human/H2 = make_human()
+	TEST_ASSERT(F.add_servant(H2, "unit test"), "Could not convert the second test servant")
+	var/datum/role/clockwork/servant/R2 = isclockworkservant(H2)
+	R2.handle_splashed_reagent(HOLYWATER, TOUCH, 1)
+	TEST_ASSERT_EQUAL(R2.doubt, CLOCK_HOLY_DOUBT_PER_UNIT * CLOCK_SCHISM_DOUBT_MULT, "The Clockwork religion did not scale holy water doubt")
+	ticker.religions -= religion
+#endif
+
+/datum/unit_test/clockwork/faction_lifecycle/start()
+	var/datum/faction/clockwork/F = make_faction()
+	var/datum/objective_holder/OH = F.objective_holder
+	var/datum/stat/faction/SD = F.stat_datum
+#ifdef CLOCKWORK_W16_BODIES
+	TEST_ASSERT(F.has_event(/event/clockwork_structure_changed, F, "clockwork_claim_structure_changed"), "New did not set up claim tracking")
+#endif
+	F.process()
+	TEST_ASSERT(!QDELETED(F), "process destroyed the faction")
+	factions_with_hud_icons -= F
+	qdel(F)
+	TEST_ASSERT(QDELETED(OH), "Destroy did not clean up objectives")
+	TEST_ASSERT(QDELETED(SD), "Destroy did not clean up stats")
+#ifdef CLOCKWORK_W16_BODIES
+	TEST_ASSERT(!F.has_event(/event/clockwork_structure_changed, F, "clockwork_claim_structure_changed"), "Destroy did not shut down claim tracking")
+#endif
+
 /datum/unit_test/clockwork/escape_objective/start()
 	var/datum/faction/clockwork/F = make_faction()
 	var/list/servants = add_servants(F, 2)
@@ -561,6 +611,12 @@ var/global/clockwork_unit_test_serial = 0
 	var/mob/living/carbon/human/H = make_human()
 	TEST_ASSERT(F.add_servant(H, "unit test"), "A cogspider blocked the first servant slot")
 	TEST_ASSERT_EQUAL(F.count_servants(), 1, "The cogspider counted toward the servant cap")
+
+/datum/unit_test/clockwork/mommi_ratvar_law/start()
+	TEST_ASSERT_EQUAL(mommi_laws["Ratvar"], /datum/ai_laws/ratvar, "The Ratvar MoMMI module has no lawset entry")
+	var/law_path = mommi_laws["Ratvar"]
+	var/datum/ai_laws/L = new law_path()
+	TEST_ASSERT(istype(L, /datum/ai_laws/ratvar), "The Ratvar MoMMI lawset entry is not the Ratvar lawset")
 
 /datum/unit_test/clockwork/event_source_flag/start()
 	var/datum/faction/clockwork/F = make_faction()
