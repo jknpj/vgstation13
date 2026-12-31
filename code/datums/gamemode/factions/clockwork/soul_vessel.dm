@@ -111,6 +111,7 @@
 /obj/item/device/mmi/posibrain/soul_vessel/proc/extract(mob/living/carbon/human/H, mob/user, bound = FALSE)
 	if(!can_extract(H, user, bound))
 		return FALSE
+	var/harvested_key = key_name(H)
 	var/datum/organ/internal/brain/brain = H.internal_organs_by_name["brain"]
 	var/datum/organ/external/head = H.get_organ(LIMB_HEAD)
 	if(!brain || !head)
@@ -151,8 +152,8 @@
 	name = "[initial(name)] ([brainmob.name])"
 	playsound(H, 'sound/misc/buzzbeep.ogg', 50, TRUE, -1)
 	var/harvester = user ? key_name(user) : "a Clockwork Geis"
-	log_admin("CLOCKWORK: [harvester] harvested [key_name(H)] into a soul vessel. [formatJumpTo(src, "JMP")]")
-	message_admins("CLOCKWORK: [harvester] harvested [key_name(H)] into a soul vessel. [formatJumpTo(src, "JMP")]")
+	log_admin("CLOCKWORK: [harvester] harvested [harvested_key] into a soul vessel. [formatJumpTo(src, "JMP")]")
+	message_admins("CLOCKWORK: [harvester] harvested [harvested_key] into a soul vessel. [formatJumpTo(src, "JMP")]")
 	if(user)
 		add_logs(user, H, "harvested", admin = FALSE, object = src)
 	else
