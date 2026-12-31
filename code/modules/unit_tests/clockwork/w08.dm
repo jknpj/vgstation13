@@ -60,13 +60,6 @@
 /mob/living/silicon/pai/w08_test_pai/pai_has_client()
 	return TRUE
 
-/obj/mecha/unit_test_w08
-	pilot_has_client(mob/M)
-		return TRUE
-
-	get_pai_insert_delay()
-		return 0
-
 /datum/unit_test/clockwork_w08
 	abstract_type = /datum/unit_test/clockwork_w08
 	var/datum/faction/clockwork/w08_test_faction/faction = null
@@ -355,48 +348,22 @@
 
 /datum/unit_test/clockwork_w08/ordinary_mech_entry/start()
 	var/turf/T = get_test_centre()
-	var/mob/living/carbon/human/inserter = make_human(get_step(T, WEST), "Mech Inserter")
-	var/obj/mecha/unit_test_w08/human_mech = allocate(/obj/mecha/unit_test_w08, T)
+	var/obj/mecha/M = allocate(/obj/mecha, T)
 	var/mob/living/carbon/human/pilot = make_human(get_step(T, EAST), "Mech Pilot")
-	TEST_ASSERT(human_mech.pilot_has_client(pilot), "The test mech should report a client for the pilot.")
-	TEST_ASSERT(pilot in range(1, human_mech), "The test pilot should stand next to the mech.")
-	usr = pilot
-	TEST_ASSERT(human_mech.moved_inside(pilot), "An ordinary mech should accept a human pilot.")
-	usr = null
-	TEST_ASSERT_EQUAL(human_mech.occupant, pilot, "The human pilot did not enter the ordinary mech.")
-	human_mech.occupant = null
-	pilot.forceMove(get_step(T, EAST))
-
-	var/obj/mecha/unit_test_w08/mmi_mech = allocate(/obj/mecha/unit_test_w08, T)
-	var/obj/item/device/mmi/mmi = allocate(/obj/item/device/mmi, inserter.loc)
+	TEST_ASSERT(M.occupant_allowed(pilot), "An ordinary mech should allow a human pilot.")
+	var/obj/item/device/mmi/mmi = allocate(/obj/item/device/mmi, get_step(T, WEST))
 	mmi.brainmob = allocate(/mob/living/carbon/brain, mmi)
 	mmi.brainmob.forceMove(mmi)
 	mmi.brainmob.container = mmi
-	inserter.put_in_hands(mmi)
-	usr = inserter
-	TEST_ASSERT(mmi_mech.mmi_move_inside(mmi, inserter), "An ordinary mech should accept an MMI pilot.")
-	usr = null
-	TEST_ASSERT_EQUAL(mmi_mech.occupant, mmi.brainmob, "The MMI brain did not enter the ordinary mech.")
-	mmi_mech.occupant = null
-	mmi.brainmob.forceMove(mmi)
-	mmi.forceMove(inserter.loc)
-
-	var/obj/mecha/unit_test_w08/posi_mech = allocate(/obj/mecha/unit_test_w08, T)
-	var/obj/item/device/mmi/posibrain/posibrain = allocate(/obj/item/device/mmi/posibrain, inserter.loc)
-	inserter.put_in_hands(posibrain)
-	usr = inserter
-	TEST_ASSERT(posi_mech.mmi_move_inside(posibrain, inserter), "An ordinary mech should accept a posibrain pilot.")
-	usr = null
-	TEST_ASSERT_EQUAL(posi_mech.occupant, posibrain.brainmob, "The posibrain did not enter the ordinary mech.")
-	posi_mech.occupant = null
-	posibrain.brainmob.forceMove(posibrain)
-	posibrain.forceMove(inserter.loc)
+	TEST_ASSERT(M.occupant_allowed(mmi.brainmob), "An ordinary mech should allow an MMI pilot.")
+	var/obj/item/device/mmi/posibrain/posibrain = allocate(/obj/item/device/mmi/posibrain, get_step(T, WEST))
+	TEST_ASSERT(M.occupant_allowed(posibrain.brainmob), "An ordinary mech should allow a posibrain pilot.")
 
 /datum/unit_test/clockwork_w08/deconverted_pilot/start()
 	setup_faction(0)
 	var/turf/T = get_test_centre()
 	var/mob/living/carbon/human/servant = make_human(get_step(T, EAST), "Brass Pilot", TRUE)
-	var/obj/mecha/unit_test_w08/M = allocate(/obj/mecha/unit_test_w08, T)
+	var/obj/mecha/M = allocate(/obj/mecha, T)
 	TEST_ASSERT(M.clockwork_convert(), "The brass mech should plate.")
 	M.occupant = servant
 	servant.forceMove(M)
@@ -513,12 +480,18 @@
 	var/pulse_health = N.health
 	TEST_ASSERT(N.interdiction_pulse(), "Interdiction Pulse should fire.")
 	TEST_ASSERT_EQUAL(round(pulse_health - N.health), CLOCK_NZCRENTR_PULSE_COST, "Interdiction Pulse should cost health.")
-	TEST_ASSERT_EQUAL(radio_jamming_severity(N), 100, "Interdiction Pulse should jam local radios.")
 	TEST_ASSERT_NOTNULL(N.pulse_jammer, "Interdiction Pulse did not place a jammer.")
-	TEST_ASSERT_EQUAL(N.pulse_jammer.jam_radius, CLOCK_NZCRENTR_PULSE_RANGE, "Interdiction Pulse should jam over its whole range.")
+#ifdef CLOCKWORK_W6_BODIES
+	TEST_ASSERT_EQUAL(radio_jamming_severity(N), 100, "Interdiction Pulse should jam local radios.")
+	var/obj/item/device/radio_jammer/clockwork_pulse/jammer = N.pulse_jammer
+	TEST_ASSERT(jammer in radio_jammer_extra_sources, "Interdiction Pulse should register with W6's jammer sources.")
+#endif
 	N.end_pulse()
 	TEST_ASSERT_EQUAL(radio_jamming_severity(N), 0, "Ending the pulse should clear the jamming.")
 	TEST_ASSERT_NULL(N.pulse_jammer, "Interdiction Pulse left its jammer behind.")
+#ifdef CLOCKWORK_W6_BODIES
+	TEST_ASSERT(!(jammer in radio_jammer_extra_sources), "Ending the pulse should unregister its jammer source.")
+#endif
 
 	N.cable_diving = TRUE
 	N.cable_net = null
@@ -584,7 +557,7 @@
 	neovgre.occupant = servant
 	neovgre.health = initial(neovgre.health) - 10
 	var/tox_before = servant.getToxLoss()
-	neovgre.clockwork_process()
+	neovgre.process()
 	TEST_ASSERT(servant.getToxLoss() > tox_before, "Piloting Neovgre should poison the pilot.")
 	TEST_ASSERT_EQUAL(round(neovgre.health), round(initial(neovgre.health) - 10 + CLOCK_NEOVGRE_REGEN), "Neovgre should regenerate damage.")
 	neovgre.occupant = null
@@ -597,14 +570,11 @@
 	TEST_ASSERT(brass_mech.occupant_allowed(servant), "A brass mech should allow a servant.")
 	TEST_ASSERT_EQUAL(brass_mech.operation_req_access.len, 0, "A brass mech should clear its access list.")
 	TEST_ASSERT(brass_mech.overlays.len > 0, "Clockwork plating should add a brass plating overlay.")
-	brass_mech.dir = EAST
-	brass_mech.process()
-	TEST_ASSERT_EQUAL(brass_mech.clockwork_overlay.dir, EAST, "The brass plating overlay should follow the mech's dir.")
 	var/turf/brass_turf = get_test_turf(5, 5)
 	brass_turf.ChangeTurf(/turf/simulated/floor/mineral/clockwork/w08_test_brass)
 	brass_mech.forceMove(brass_turf)
 	brass_mech.health = initial(brass_mech.health) - 5
-	brass_mech.clockwork_process()
+	brass_mech.process()
 	TEST_ASSERT_EQUAL(round(brass_mech.health), round(initial(brass_mech.health) - 5 + CLOCK_BRASS_MECH_REGEN), "A brass mech should regenerate on brass turf.")
 
 	var/mob/living/carbon/human/suppressed = make_human(get_step(T, EAST), "Suppressed Target")

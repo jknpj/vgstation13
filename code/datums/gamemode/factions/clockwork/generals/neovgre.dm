@@ -13,6 +13,32 @@
 			return TRUE
 	return FALSE
 
+/obj/mecha
+	var/clockwork_plated = FALSE
+
+/obj/mecha/clockwork_convert()
+	if(clockwork_plated || !get_clockwork_faction())
+		return FALSE
+	clockwork_plated = TRUE
+	operation_req_access = list()
+	add_req_access = FALSE
+	overlays += image('icons/mecha/mecha.dmi', src, "brass_plating")
+	if(occupant && !occupant_allowed(occupant))
+		go_out()
+	if(!(src in processing_objects))
+		processing_objects += src
+	playsound(src, 'sound/misc/timesuit_activate.ogg', 50, TRUE)
+	return TRUE
+
+/obj/mecha/process()
+	if(!clockwork_plated)
+		processing_objects -= src
+		return
+	if(occupant && !occupant_allowed(occupant))
+		go_out()
+	if(health > 0 && health < initial(health) && loc && loc.is_clockwork_brass())
+		health = min(initial(health), health + CLOCK_BRASS_MECH_REGEN)
+
 /obj/item/projectile/beam/neovgre
 	parent_type = /obj/item/projectile/beam/heavylaser
 	damage = CLOCK_NEOVGRE_CANNON_DAMAGE
@@ -125,7 +151,9 @@
 	if(!(src in processing_objects))
 		processing_objects += src
 
-/obj/mecha/combat/neovgre/clockwork_process()
+/obj/mecha/combat/neovgre/process()
+	if(occupant && !occupant_allowed(occupant))
+		go_out()
 	if(health <= 0)
 		return
 	var/brass_turfs = 0

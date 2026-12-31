@@ -51,16 +51,12 @@
 	for (var/datum/faction/F in factions_with_hud_icons)
 		F.update_hud_icons()
 
-// Overridden in tests to fake a connected pilot.
-/obj/mecha/proc/pilot_has_client(mob/M)
-	return M && M.client
-
 /obj/mecha/proc/moved_inside(var/mob/living/carbon/human/H as mob)
 	if(!occupant_allowed(H))
 		if(H)
 			to_chat(H, "<span class='warning'>\The [src] rejects you.</span>")
 		return 0
-	if(!isnull(src.loc) && H && pilot_has_client(H) && (H in range(1)))
+	if(!isnull(src.loc) && H && H.client && (H in range(1)))
 		H.reset_view(src)
 		H.stop_pulling()
 		H.unlock_from()
@@ -94,7 +90,7 @@
 		return 0
 
 /obj/mecha/proc/mmi_move_inside(var/obj/item/device/mmi/mmi_as_oc as obj,mob/user as mob)
-	if(!mmi_as_oc.brainmob || !pilot_has_client(mmi_as_oc.brainmob))
+	if(!mmi_as_oc.brainmob || !mmi_as_oc.brainmob.client)
 		to_chat(user, "Consciousness matrix not detected.")
 		return 0
 	else if(mmi_as_oc.brainmob.stat)
@@ -118,7 +114,7 @@
 
 	visible_message("<span class='notice'>\The [user] starts to insert \the [mmi_as_oc] into \the [src].</span>")
 
-	if(do_after(user, src, get_pai_insert_delay()))
+	if(do_after(user, src, MECHA_PAI_MMI_INSERT_DELAY))
 		if(!occupant)
 			return mmi_moved_inside(mmi_as_oc,user)
 		else
@@ -129,7 +125,7 @@
 
 /obj/mecha/proc/mmi_moved_inside(var/obj/item/device/mmi/mmi_as_oc as obj,mob/user as mob)
 	if(!isnull(src.loc) && mmi_as_oc && (user in range(1)))
-		if(!mmi_as_oc.brainmob || !pilot_has_client(mmi_as_oc.brainmob))
+		if(!mmi_as_oc.brainmob || !mmi_as_oc.brainmob.client)
 			to_chat(user, "Consciousness matrix not detected.")
 			return 0
 		else if(mmi_as_oc.brainmob.stat)
