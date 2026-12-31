@@ -23,6 +23,7 @@
 	layer = MOB_LAYER //icon draw layer
 	plane = MOB_PLANE
 	infra_luminosity = 15 //byond implementation is bugged. This is supposedly infrared brightness. Lower for combat mechs.
+	var/clockwork_plated = FALSE
 	var/list/hud_list = list()
 	var/initial_icon
 	var/can_move = 1
@@ -129,6 +130,36 @@
 /obj/mecha/get_cell()
 	return cell
 
+/obj/mecha/proc/occupant_allowed(mob/M)
+	if(clockwork_plated)
+		return is_clockwork_pilot(M)
+	return TRUE
+
+/obj/mecha/clockworkify()
+	if(clockwork_plated)
+		return
+	clockwork_plated = TRUE
+	operation_req_access = list()
+	add_req_access = FALSE
+	var/image/plating = image('icons/mecha/mecha.dmi', src, "brass_plating")
+	plating.dir = dir
+	overlays += plating
+	if(occupant && !occupant_allowed(occupant))
+		go_out()
+	if(!(src in processing_objects))
+		processing_objects += src
+	playsound(src, 'sound/misc/timesuit_activate.ogg', 50, TRUE)
+
+/obj/mecha/process()
+	if(!clockwork_plated)
+		processing_objects -= src
+		return
+	clockwork_process()
+
+/obj/mecha/proc/clockwork_process()
+	if(health > 0 && health < initial(health) && loc && (istype(loc, /turf/simulated/floor/mineral/clockwork) || loc.is_clockwork_brass()))
+		health = min(initial(health), health + CLOCK_BRASS_MECH_REGEN)
+
 /obj/mecha/New()
 	hud_list[DIAG_HEALTH_HUD] = new/image/hud('icons/mob/hud.dmi', src, "huddiagmax")
 	hud_list[DIAG_CELL_HUD] = new/image/hud('icons/mob/hud.dmi', src, "hudbattmax")
@@ -184,6 +215,8 @@
 	equipment.Cut() //Equipment is handled above, either by being deleted, or by being moved to the wreckage.
 	mech_parts.Cut() //We don't need this list anymore, too.
 	mechas_list -= src //global mech list
+	processing_objects -= src
+	clockwork_plated = FALSE
 	if(cell)
 		QDEL_NULL(cell)
 	if(internal_tank)

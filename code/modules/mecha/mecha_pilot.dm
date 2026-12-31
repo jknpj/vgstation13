@@ -52,6 +52,10 @@
 		F.update_hud_icons()
 
 /obj/mecha/proc/moved_inside(var/mob/living/carbon/human/H as mob)
+	if(!occupant_allowed(H))
+		if(H)
+			to_chat(H, "<span class='warning'>\The [src] rejects you.</span>")
+		return 0
 	if(!isnull(src.loc) && H && H.client && (H in range(1)))
 		H.reset_view(src)
 		H.stop_pulling()
@@ -92,6 +96,9 @@
 	else if(mmi_as_oc.brainmob.stat)
 		to_chat(user, "Beta-rhythm below acceptable level.")
 		return 0
+	else if(!occupant_allowed(mmi_as_oc.brainmob))
+		to_chat(user, "<span class='warning'>\The [src] rejects \the [mmi_as_oc].</span>")
+		return 0
 	else if(occupant)
 		to_chat(user, "Occupant detected.")
 		return 0
@@ -123,6 +130,9 @@
 			return 0
 		else if(mmi_as_oc.brainmob.stat)
 			to_chat(user, "Beta-rhythm below acceptable level.")
+			return 0
+		else if(!occupant_allowed(mmi_as_oc.brainmob))
+			to_chat(user, "<span class='warning'>\The [src] rejects \the [mmi_as_oc].</span>")
 			return 0
 		user.drop_from_inventory(mmi_as_oc)
 		var/mob/brainmob = mmi_as_oc.brainmob
