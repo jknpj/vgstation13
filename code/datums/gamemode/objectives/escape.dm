@@ -16,14 +16,6 @@
 	return owner.current.escaped_free()
 
 /mob/proc/escaped_free()
-	if(issilicon(src))
-		return FALSE
-	if(isbrain(src) || isborer(src))
-		return FALSE
-	if(emergency_shuttle.location != map.zCentcomm)
-		return FALSE
-	if(isDead())
-		return FALSE
 	var/turf/location = get_turf(loc)
 	if(!location)
 		return FALSE

@@ -593,13 +593,11 @@ var/global/clockwork_unit_test_serial = 0
 	TEST_ASSERT_EQUAL(attacker.clockwork_servant_strikes, 1, "An attack on a servant did not record a strike")
 #endif
 	var/datum/mind/servant_mind = H.mind
-	var/mob/living/carbon/human/new_body = attacker
-	var/datum/mind/old_body_mind = new_body.mind
-	old_body_mind.current = null
+	var/mob/living/carbon/human/new_body = make_human()
+	TEST_ASSERT(servant_mind.has_event(/event/after_mind_transfer, R, nameof(R::on_after_mind_transfer())), "The servant did not register on the mind's transfer event")
 	H.mind = null
-	new_body.mind = servant_mind
-	servant_mind.current = new_body
-	R.PostMindTransfer(new_body, H)
+	servant_mind.current = null
+	servant_mind.transfer_to_without_current(new_body)
 	TEST_ASSERT(!H.has_event(/event/attacked_by, R, proc_name), "Mind transfer left the strike handler on the old body")
 	TEST_ASSERT(new_body.has_event(/event/attacked_by, R, proc_name), "Mind transfer did not move the strike handler to the new body")
 	TEST_ASSERT_EQUAL(new_body.registered_events?[/event/attacked_by]?.len, 1, "Mind transfer duplicated the strike handler")
@@ -609,6 +607,7 @@ var/global/clockwork_unit_test_serial = 0
 #endif
 	F.remove_servant(servant_mind, "unit test")
 	TEST_ASSERT_EQUAL(new_body.registered_events?[/event/attacked_by], null, "Removing the servant role left its strike handler")
+	TEST_ASSERT(!servant_mind.has_event(/event/after_mind_transfer, R, nameof(R::on_after_mind_transfer())), "Removing the servant role left its transfer handler on the mind")
 	INVOKE_EVENT(new_body, /event/attacked_by, "attacked" = new_body, "attacker" = H, "item" = I)
 #ifdef CLOCKWORK_W8_BODIES
 	TEST_ASSERT_EQUAL(H.clockwork_servant_strikes, 1, "A removed servant still recorded a strike")
