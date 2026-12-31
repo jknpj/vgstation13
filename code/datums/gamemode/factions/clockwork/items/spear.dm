@@ -84,8 +84,32 @@
 	check_flags = AB_CHECK_RESTRAINED|AB_CHECK_STUNNED|AB_CHECK_CONSCIOUS
 	var/obj/item/weapon/melee/clockwork_spear/summoned_spear = null
 	var/next_use = 0
+	var/datum/faction/clockwork/registered_faction = null
+
+/datum/action/function_call/Grant(mob/M)
+	..()
+	if(owner && !registered_faction)
+		registered_faction = get_clockwork_faction()
+		if(registered_faction)
+			registered_faction.register_event(/event/clockwork_servant_removed, src, nameof(src::on_servant_removed()))
+
+/datum/action/function_call/Remove(mob/M)
+	unregister_servant_removed()
+	return ..()
+
+/datum/action/function_call/proc/unregister_servant_removed()
+	if(registered_faction)
+		registered_faction.unregister_event(/event/clockwork_servant_removed, src, nameof(src::on_servant_removed()))
+		registered_faction = null
+
+/datum/action/function_call/proc/on_servant_removed(datum/mind/M, reason)
+	if(!owner || !M || owner.mind != M)
+		return
+	Remove(owner)
+	qdel(src)
 
 /datum/action/function_call/Destroy()
+	unregister_servant_removed()
 	if(summoned_spear)
 		var/obj/item/weapon/melee/clockwork_spear/S = summoned_spear
 		summoned_spear = null

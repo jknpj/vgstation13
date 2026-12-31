@@ -33,19 +33,32 @@
 	invocation_mode = CLOCK_INVOKE_CHANT
 	var/energy_absorbed = 0
 	var/last_tick_time = 0
-	var/ticks_done = 0
+	var/channel_start_time = 0
+	var/cost_paid = FALSE
+
+/datum/clockwork_scripture/volt_void/get_channel_time(mob/living/invoker, list/invokers)
+	channel_start_time = world.time
+	return channel_time
 
 /datum/clockwork_scripture/volt_void/on_channel_tick(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
 	if(!invoker || invoker.stat != CONSCIOUS)
 		return FALSE
-	var/elapsed = last_tick_time ? (world.time - last_tick_time) : ((CLOCK_VOLT_MAX_CHANNEL) / CLOCK_VOLT_CHANNEL_STEPS)
+	var/elapsed = world.time - (last_tick_time ? last_tick_time : channel_start_time)
 	last_tick_time = world.time
-	ticks_done++
-	return volt_void_tick(invoker, elapsed)
+	if(elapsed <= 0)
+		return TRUE
+	if(!volt_void_tick(invoker, elapsed))
+		return FALSE
+	if(!cost_paid)
+		if(consumed && length(consumed))
+			var/datum/faction/clockwork/faction = get_clockwork_faction()
+			if(!faction || !faction.spend_components(consumed, S))
+				return FALSE
+			consumed = null
+		cost_paid = TRUE
+	return TRUE
 
 /datum/clockwork_scripture/volt_void/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
-	if(ticks_done == 0)
-		volt_void_tick(invoker)
 	return TRUE
 
 /datum/clockwork_scripture/volt_void/proc/volt_void_tick(mob/living/invoker, elapsed = null)
@@ -60,12 +73,13 @@
 	for(var/atom/A in range(CLOCK_VOLT_RANGE, invoker))
 		if(A == invoker)
 			continue
+		if(!istype(A, /obj/machinery/power/apc) && !istype(A, /obj/mecha) && !istype(A, /obj/spacepod) && !istype(A, /mob/living/silicon/robot))
+			continue
 		var/obj/item/weapon/cell/C = A.get_cell()
 		if(!C || C.charge <= 0)
 			continue
-		if(isliving(A))
-			var/mob/living/AL = A
-			if(isclockworkservant(AL))
+		if(istype(A, /mob/living/silicon/robot))
+			if(isclockworkservant(A))
 				continue
 		if(istype(A, /obj/mecha))
 			var/obj/mecha/M = A
@@ -77,6 +91,8 @@
 		if(!C.use(drained))
 			continue
 		absorbed += drained
+		if(istype(A, /mob/living/silicon/robot))
+			add_logs(invoker, A, "drained charge from", object = "Volt Void")
 	if(absorbed <= 0)
 		return FALSE
 	invoker.visible_message("<span class='warning'>[invoker] flares a brilliant orange!</span>",
@@ -146,16 +162,32 @@
 /datum/clockwork_scripture/fellowship_armory/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
 	if(!invokers || !length(invokers))
 		invokers = list(invoker)
+	var/list/armor_slots = list(slot_head, slot_wear_suit, slot_gloves, slot_shoes)
+	var/list/armor_paths = list(
+		/obj/item/clothing/head/helmet/ratvarian,
+		/obj/item/clothing/suit/armor/ratvarian,
+		/obj/item/clothing/gloves/ratvarian,
+		/obj/item/clothing/shoes/magboots/ratvarian,
+	)
 	for(var/mob/living/C in invokers)
 		if(!C || C.stat != CONSCIOUS || !isclockworkservant(C))
 			continue
-		C.visible_message("<span class='warning'>Strange armor appears on [C]!</span>",
-			"<span class='heavy_brass'>A bright shimmer runs down your body, equipping you with Ratvarian armor.</span>")
-		playsound(C, 'sound/magic/clockwork/fellowship_armory.ogg', 50, TRUE)
-		C.equip_to_slot_or_del(new /obj/item/clothing/head/helmet/ratvarian(null), slot_head)
-		C.equip_to_slot_or_del(new /obj/item/clothing/suit/armor/ratvarian(null), slot_wear_suit)
-		C.equip_to_slot_or_del(new /obj/item/clothing/gloves/ratvarian(null), slot_gloves)
-		C.equip_to_slot_or_del(new /obj/item/clothing/shoes/magboots/ratvarian(null), slot_shoes)
+		var/equipped_any = FALSE
+		for(var/i = 1 to armor_slots.len)
+			var/slot = armor_slots[i]
+			if(C.get_item_by_slot(slot))
+				continue
+			var/path = armor_paths[i]
+			var/obj/item/piece = new path(null)
+			C.equip_to_slot_or_del(piece, slot)
+			if(C.get_item_by_slot(slot) == piece)
+				equipped_any = TRUE
+		if(equipped_any)
+			C.visible_message("<span class='warning'>Ratvarian armor shimmers into place on [C]!</span>",
+				"<span class='heavy_brass'>A bright shimmer runs down your body, equipping you with Ratvarian armor.</span>")
+			playsound(C, 'sound/magic/clockwork/fellowship_armory.ogg', 50, TRUE)
+		else
+			to_chat(C, "<span class='heavy_brass'>The brass shimmer fades; your armor is already whole.</span>")
 	return TRUE
 
 /datum/clockwork_scripture/function_call
@@ -182,7 +214,7 @@
 	var/datum/action/function_call/A = new()
 	A.Grant(invoker)
 	invoker.visible_message("<span class='warning'>A shimmer of yellow light infuses [invoker]!</span>",
-		"<span class='brass'>You bind a Ratvarian spear to yourself. Use Function Call to summon it.</span>")
+		"<span class='brass'>You bind a Ratvarian spear to yourself; it will answer your call.</span>")
 	return TRUE
 
 /datum/clockwork_scripture/spatial_gateway
@@ -192,7 +224,6 @@
 	tier = CLOCK_TIER_SCRIPT
 	desc = "Opens a two-way gateway to an obelisk, chronometer, servant's slab, or Nzcrentr."
 	consumed = CLOCK_COST_GATEWAY
-	channel_time = CLOCK_GATEWAY_BASE_CHANNEL
 	invokers_max = CLOCK_GATEWAY_MAX_INVOKERS
 	invocation = "Trarengr jenvgu ghaary!"
 	invocation_mode = CLOCK_INVOKE_CHANT
@@ -231,24 +262,34 @@
 	var/list/targets = list()
 	if(!invoker)
 		return targets
-	for(var/obj/structure/clockwork/obelisk/O in world)
-		if(O && O.anchored)
-			add_gateway_target(targets, O, invoker)
-	for(var/obj/structure/clockwork/chronometer/C in world)
-		if(C && C.anchored)
-			add_gateway_target(targets, C, invoker)
+	var/datum/faction/clockwork/faction = get_clockwork_faction()
+	var/list/registered = faction ? faction.vars["structures"] : null
+	if(islist(registered))
+		for(var/obj/structure/clockwork/obelisk/O in registered)
+			if(O && !O.gcDestroyed && O.anchored)
+				add_gateway_target(targets, O, invoker)
+		for(var/obj/structure/clockwork/chronometer/C in registered)
+			if(C && !C.gcDestroyed && C.anchored)
+				add_gateway_target(targets, C, invoker)
 	for(var/mob/living/L in living_mob_list)
-		if(!L || L == invoker || L.stat != CONSCIOUS || !isclockworkservant(L))
+		if(!L || L == invoker)
+			continue
+		if(istype(L, /mob/living/simple_animal/hostile/clockwork/general/nzcrentr))
+			add_gateway_target(targets, L, invoker)
+			continue
+		if(L.stat != CONSCIOUS || !isclockworkservant(L))
 			continue
 		for(var/obj/item/clockwork_slab/Slab in L)
 			add_gateway_target(targets, L, invoker)
 			break
-	for(var/mob/living/simple_animal/hostile/clockwork/general/nzcrentr/N in living_mob_list)
-		if(N)
-			add_gateway_target(targets, N, invoker)
 	return targets
 
 /datum/clockwork_scripture/spatial_gateway/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
+	if(!invoker || !S)
+		return FALSE
+	var/turf/origin_turf = get_turf(invoker)
+	if(!origin_turf || !isturf(invoker.loc))
+		return FALSE
 	var/list/targets = list_gateway_targets(invoker)
 	if(!length(targets))
 		return FALSE
@@ -262,7 +303,19 @@
 	if(!target_key)
 		return FALSE
 	var/atom/movable/target = targets[target_key]
-	if(!target || target.gcDestroyed)
+	if(!invoker || invoker.stat != CONSCIOUS || !invoker.is_holding_item(S) || !isturf(invoker.loc) || get_turf(invoker) != origin_turf)
+		return FALSE
+	if(can_recite(invoker, S))
+		return FALSE
+	if(!target || target.gcDestroyed || !isturf(target.loc))
+		return FALSE
+	var/list/current_targets = list_gateway_targets(invoker)
+	var/target_valid = FALSE
+	for(var/current_key in current_targets)
+		if(current_targets[current_key] == target)
+			target_valid = TRUE
+			break
+	if(!target_valid)
 		return FALSE
 	var/weight = total_invoker_weight
 	if(weight <= 0)
@@ -293,6 +346,9 @@
 /datum/clockwork_scripture/construct
 	needs_ghost = TRUE
 	var/mob_path = null
+	var/obj/item/device/mmi/posibrain/soul_vessel/selected_vessel = null
+	var/vessel_asked = FALSE
+	var/vessel_accepted = FALSE
 
 /datum/clockwork_scripture/construct/can_recite(mob/living/invoker, obj/item/clockwork_slab/S)
 	var/reason = ..()
@@ -301,15 +357,31 @@
 	var/datum/faction/clockwork/faction = get_clockwork_faction()
 	if(!faction || faction.construct_slots_left() <= 0)
 		return "The Clockwork cannot sustain another construct."
-	needs_ghost = !find_held_soul_vessel(invoker)
+	var/obj/item/device/mmi/posibrain/soul_vessel/V = find_held_soul_vessel(invoker)
+	if(!vessel_asked || V != selected_vessel)
+		selected_vessel = V
+		vessel_asked = TRUE
+		vessel_accepted = V ? ask_vessel(V) : FALSE
+	needs_ghost = !vessel_accepted
 	return null
+
+/datum/clockwork_scripture/construct/proc/ask_vessel(obj/item/device/mmi/posibrain/soul_vessel/V)
+	if(!V || !V.brainmob)
+		return FALSE
+	if(V.brainmob.client)
+		return alert(V.brainmob, "You are offered the shape of \a [name]. Will you answer?", name, "Yes", "No") == "Yes"
+	if(V.brainmob.ckey)
+		return FALSE
+	return TRUE
 
 /datum/clockwork_scripture/construct/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
 	var/turf/T = get_turf(invoker)
 	if(!T)
 		return FALSE
-	var/obj/item/device/mmi/posibrain/soul_vessel/V = find_held_soul_vessel(invoker)
-	if(V)
+	if(vessel_accepted)
+		var/obj/item/device/mmi/posibrain/soul_vessel/V = find_held_soul_vessel(invoker)
+		if(!V || V != selected_vessel)
+			return FALSE
 		var/mob/M = new mob_path(T)
 		if(!M)
 			return FALSE
@@ -336,8 +408,7 @@
 		invoker.visible_message("<span class='warning'>[M] takes shape from the brass!</span>",
 			"<span class='brass'>The Clockwork shapes [M] into being.</span>")
 
-/datum/clockwork_scripture/clockwork_beholder
-	parent_type = /datum/clockwork_scripture/construct
+/datum/clockwork_scripture/construct/clockwork_beholder
 	id = CLOCK_SCRIPTURE_CLOCKWORK_BEHOLDER
 	name = "Clockwork Beholder"
 	plain_role = "ghost-played flying turret"
@@ -349,8 +420,7 @@
 	invocation_mode = CLOCK_INVOKE_SPOKEN
 	mob_path = /mob/living/simple_animal/hostile/clockwork/beholder
 
-/datum/clockwork_scripture/scavenging_cogspider
-	parent_type = /datum/clockwork_scripture/construct
+/datum/clockwork_scripture/construct/scavenging_cogspider
 	id = CLOCK_SCRIPTURE_SCAVENGING_COGSPIDER
 	name = "Scavenging Cogspider"
 	plain_role = "ghost-played builder"
@@ -370,18 +440,16 @@
 	if(!T1 || !T2)
 		return null
 	var/count = clamp(invokers_count, 1, length(CLOCK_GATEWAY_TIMES))
-	var/lifetime = CLOCK_GATEWAY_DURATION * count
+	var/duration = CLOCK_GATEWAY_DURATION * count
 	var/unsafe = count >= CLOCK_GATEWAY_UNSAFE_INVOKERS
 	var/obj/effect/clockwork_gateway/G1 = new(T1)
 	var/obj/effect/clockwork_gateway/G2 = new(T2)
 	G1.linked_gateway = G2
 	G2.linked_gateway = G1
-	G1.lifetime = lifetime
-	G2.lifetime = lifetime
 	G1.unsafe = unsafe
 	G2.unsafe = unsafe
-	G1.timerid = addtimer(new /callback(G1, nameof(G1::expire_gateway())), lifetime, TIMER_STOPPABLE)
-	G2.timerid = addtimer(new /callback(G2, nameof(G2::expire_gateway())), lifetime, TIMER_STOPPABLE)
+	G1.timerid = addtimer(new /callback(G1, nameof(G1::expire_gateway())), duration, TIMER_STOPPABLE)
+	G2.timerid = addtimer(new /callback(G2, nameof(G2::expire_gateway())), duration, TIMER_STOPPABLE)
 	return list(G1, G2)
 
 /obj/effect/clockwork_gateway
@@ -391,7 +459,6 @@
 	icon_state = "spatial_gateway"
 	density = TRUE
 	var/obj/effect/clockwork_gateway/linked_gateway = null
-	var/lifetime = 0
 	var/unsafe = FALSE
 	var/timerid = null
 
@@ -409,19 +476,6 @@
 				other.timerid = null
 			qdel(other)
 	return ..()
-
-/obj/effect/clockwork_gateway/proc/link_gateways(obj/effect/clockwork_gateway/other, set_lifetime, set_unsafe)
-	if(!other)
-		return FALSE
-	linked_gateway = other
-	other.linked_gateway = src
-	lifetime = set_lifetime
-	other.lifetime = set_lifetime
-	unsafe = set_unsafe
-	other.unsafe = set_unsafe
-	timerid = addtimer(new /callback(src, nameof(src::expire_gateway())), lifetime, TIMER_STOPPABLE)
-	other.timerid = addtimer(new /callback(other, nameof(src::expire_gateway())), lifetime, TIMER_STOPPABLE)
-	return TRUE
 
 /obj/effect/clockwork_gateway/proc/expire_gateway()
 	if(gcDestroyed)
@@ -443,8 +497,18 @@
 /obj/effect/clockwork_gateway/proc/pass_through(atom/movable/A)
 	if(gcDestroyed || !linked_gateway || !A || A.gcDestroyed)
 		return FALSE
-	var/mob/AM = ismob(A) ? A : null
-	if(AM && !isclockworkservant(AM) && unsafe)
+	var/list/mob/living/victims = list()
+	if(isliving(A))
+		victims += A
+	for(var/mob/living/L in A)
+		victims += L
+	var/unsafe_teleport = FALSE
+	if(unsafe)
+		for(var/mob/living/L in victims)
+			if(!isclockworkservant(L))
+				unsafe_teleport = TRUE
+				break
+	if(unsafe_teleport)
 		var/turf/dest = null
 		for(var/i = 1 to CLOCK_GATEWAY_RANDOM_TURF_ATTEMPTS)
 			var/turf/T = locate(rand(1, world.maxx), rand(1, world.maxy), map.zMainStation)
@@ -453,21 +517,31 @@
 			var/area/AR = get_area(T)
 			if(!AR || AR == get_space_area())
 				continue
+			var/blocked = FALSE
+			for(var/atom/movable/AM in T)
+				if(AM.density)
+					blocked = TRUE
+					break
+			if(blocked)
+				continue
 			dest = T
 			break
-		if(dest)
-			if(do_teleport(A, dest, FALSE, TRUE))
-				if(isliving(A))
-					var/mob/living/L = A
-					L.adjustBrainLoss(CLOCK_GATEWAY_TRAUMA)
-				return TRUE
+		if(dest && do_teleport(A, dest, FALSE, TRUE))
+			for(var/mob/living/L in victims)
+				if(isclockworkservant(L))
+					continue
+				L.adjustBrainLoss(CLOCK_GATEWAY_TRAUMA)
+				var/log_message = "[key_name(L)] was thrown by an unsafe Spatial Gateway to [formatJumpTo(dest)]."
+				log_attack(log_message)
+				message_admins(log_message)
+			return TRUE
 	var/turf/destination = get_turf(linked_gateway)
 	if(!destination)
 		return FALSE
 	if(!do_teleport(A, destination, FALSE, TRUE))
 		return FALSE
-	var/mob/TM = ismob(A) ? A : null
-	if(TM && !isclockworkservant(TM) && isliving(TM))
-		var/mob/living/L = TM
+	for(var/mob/living/L in victims)
+		if(isclockworkservant(L))
+			continue
 		L.adjustBrainLoss(CLOCK_GATEWAY_TRAUMA)
 	return TRUE

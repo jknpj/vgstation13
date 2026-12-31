@@ -24,7 +24,7 @@
 		return
 	if(isclockworkservant(user))
 		set_worn_state(TRUE, user)
-		to_chat(user, "<span class='brass'>Judicial visor active. Use the action button to gain the ability to smite the unworthy.</span>")
+		to_chat(user, "<span class='brass'>The visor's lens kindles with judgement.</span>")
 	else
 		set_worn_state(FALSE, user)
 
@@ -53,33 +53,44 @@
 /obj/item/clothing/glasses/judicial_visor/proc/toggle_targeting(mob/living/user)
 	if(!user || !isclockworkservant(user) || user.get_item_by_slot(slot_glasses) != src)
 		return FALSE
+	if(user.isStunned() || user.restrained())
+		to_chat(user, "<span class='warning'>You cannot focus the visor while incapacitated.</span>")
+		return FALSE
 	if(world.time < next_use)
 		to_chat(user, "<span class='warning'>The visor's lens is still dark and recharging.</span>")
 		return FALSE
 	if(armed)
 		disarm_targeting()
-		to_chat(user, "<span class='brass'>You dispel the power of \the [src].</span>")
+		to_chat(user, "<span class='brass'>The visor's gaze withdraws.</span>")
 		return FALSE
 	armed = TRUE
 	armed_user = user
-	user.register_event(/event/uattack, src, nameof(src::visor_click()))
-	to_chat(user, "<span class='brass'><i>You harness \the [src]'s power.</i> <b>Left-click a turf to place a judicial marker!</b></span>")
+	user.register_event(/event/clickon, src, nameof(src::visor_click()))
+	to_chat(user, "<span class='brass'><i>You draw upon the visor's judgement; a place of reckoning awaits your mark.</i></span>")
 	return TRUE
 
 /obj/item/clothing/glasses/judicial_visor/proc/disarm_targeting()
 	if(armed && armed_user)
-		armed_user.unregister_event(/event/uattack, src, nameof(src::visor_click()))
+		armed_user.unregister_event(/event/clickon, src, nameof(src::visor_click()))
 	armed = FALSE
 	armed_user = null
 
-/obj/item/clothing/glasses/judicial_visor/proc/visor_click(var/atom/atom)
-	if(!armed || !armed_user)
+/obj/item/clothing/glasses/judicial_visor/proc/visor_click(mob/user, list/modifiers, atom/target)
+	if(!armed || !armed_user || user != armed_user)
 		return FALSE
-	var/mob/living/user = armed_user
-	if(user.get_item_by_slot(slot_glasses) != src || !isclockworkservant(user) || user.stat != CONSCIOUS || world.time < next_use)
+	if(!modifiers || !modifiers["right"] || modifiers["middle"] || modifiers["shift"] || modifiers["alt"] || modifiers["ctrl"])
+		return FALSE
+	if(user.isStunned() || user.restrained() || user.stat != CONSCIOUS)
+		disarm_targeting()
+		to_chat(user, "<span class='warning'>The visor's focus slips as you falter.</span>")
+		return TRUE
+	if(user.get_item_by_slot(slot_glasses) != src || !isclockworkservant(user))
 		disarm_targeting()
 		return TRUE
-	var/turf/T = get_turf(atom)
+	if(world.time < next_use)
+		disarm_targeting()
+		return TRUE
+	var/turf/T = get_turf(target)
 	if(!T || !(T in view(CLOCK_VISOR_RANGE, user)))
 		disarm_targeting()
 		to_chat(user, "<span class='warning'>That is beyond the visor's reach.</span>")
@@ -138,6 +149,7 @@
 		L.visible_message("<span class='warning'>[L] is struck by a judicial explosion!</span>",
 			"<span class='userdanger'>[issilicon(L) ? "ERROR: Motor servos disabled by external source!" : "An unseen force slams you into the ground!"]</span>")
 		L.apply_damage(CLOCK_VISOR_DAMAGE, BRUTE)
+		add_logs(caster, L, "struck with a judicial blast", object = "judicial visor")
 	if(caster)
 		to_chat(caster, "<span class='brass'><b>The visor's judgement falls.</b></span>")
 	qdel(src)

@@ -20,11 +20,33 @@
 		icon_state = "soulvessel"
 
 /obj/item/device/mmi/posibrain/soul_vessel/transfer_personality(mob/candidate)
-	. = ..()
-	if(.)
-		icon_state = "soulvessel-occupied"
-		if(brainmob)
-			name = "[initial(name)] ([brainmob.name])"
+	if(!candidate || !brainmob)
+		return FALSE
+	searching = 0
+	brainmob.ckey = candidate.ckey
+	brainmob.stat = CONSCIOUS
+	name = "[initial(name)] ([brainmob.name])"
+	to_chat(brainmob, "<span class='heavy_brass'>You awaken inside a vessel of brass. The cogwheel turns, and the will of Ratvar hums through you.</span>")
+	if(brainmob.mind)
+		brainmob.mind.assigned_role = "Soul Vessel"
+	var/turf/T = get_turf(loc)
+	for(var/mob/M in viewers(T))
+		M.show_message("<span class='notice'>\The [src] hums and pulses with brass light.</span>")
+	playsound(src, 'sound/misc/buzzbeep.ogg', 50, TRUE)
+	icon_state = "soulvessel-occupied"
+	investigation_log(I_GHOST, "|| has been occupied by: [key_name(brainmob)]")
+	return TRUE
+
+/obj/item/device/mmi/posibrain/soul_vessel/radio_for_activation()
+	var/turf/T = get_turf(src)
+	if(!T)
+		return
+	var/area/A = get_area(src)
+	var/datum/speech/speech = create_speech(message = "A soul vessel lies dormant in [A ? A.name : "an unknown location"].", frequency = SCI_FREQ, transmitter = src)
+	speech.name = "[src]"
+	speech.job = "Soul Vessel"
+	Broadcast_Message(speech, data = 0, compression = 0, level = list(T.z), virtual_z = list(T.get_virtual_z()))
+	qdel(speech)
 
 /obj/item/device/mmi/posibrain/soul_vessel/OnMobDeath(mob/living/carbon/brain/B)
 	. = ..()
@@ -52,7 +74,7 @@
 		"<span class='brass'>You press [src] to [target]'s head and begin drawing out their consciousness.</span>")
 	if(!do_after(user, target, CLOCK_SOUL_VESSEL_CHANNEL))
 		return TRUE
-	if(!src || !user.is_holding_item(src))
+	if(gcDestroyed || !user.is_holding_item(src))
 		return TRUE
 	extract(target, user)
 	return TRUE
@@ -93,14 +115,12 @@
 	var/datum/organ/external/head = H.get_organ(LIMB_HEAD)
 	if(!brain || !head)
 		return FALSE
-	var/obj/item/organ/internal/brain/brain_item = brain.remove(H)
-	if(!brain_item)
+	var/mob/extractor = user || H
+	var/obj/item/organ/internal/brain/brain_item = H.remove_internal_organ(extractor, brain, head)
+	if(!istype(brain_item))
 		return FALSE
-	H.internal_organs_by_name["brain"] = null
-	H.internal_organs_by_name -= "brain"
-	H.internal_organs -= brain
-	head.internal_organs -= brain
-	brain_item.removed(H, user)
+	if(extractor.is_holding_item(brain_item))
+		extractor.drop_from_inventory(brain_item)
 	if(!brain_item.brainmob || !brain_item.brainmob.mind)
 		qdel(brain_item)
 		return FALSE
@@ -115,7 +135,8 @@
 	brainmob.silent = 0
 	brainmob.container = src
 	brainmob.forceMove(src)
-	brainmob.languages = H.languages
+	if(H.languages)
+		brainmob.languages = H.languages.Copy()
 	brainmob.default_language = H.default_language
 	brain_item.brainmob.key = null
 	QDEL_NULL(brain_item.brainmob)
@@ -129,10 +150,11 @@
 	icon_state = "soulvessel-occupied"
 	name = "[initial(name)] ([brainmob.name])"
 	playsound(H, 'sound/misc/buzzbeep.ogg', 50, TRUE, -1)
+	var/harvester = user ? key_name(user) : "a Clockwork Geis"
+	log_admin("CLOCKWORK: [harvester] harvested [key_name(H)] into a soul vessel. [formatJumpTo(src, "JMP")]")
+	message_admins("CLOCKWORK: [harvester] harvested [key_name(H)] into a soul vessel. [formatJumpTo(src, "JMP")]")
+	add_logs(user, H, "harvested", admin = FALSE, object = src)
 	return TRUE
-
-/obj/item/device/mmi/posibrain/soul_vessel/proc/extract_bound_target(mob/living/carbon/human/H, mob/user)
-	return extract(H, user, TRUE)
 
 /obj/item/device/mmi/posibrain/soul_vessel/proc/transfer_mind_to(mob/new_character)
 	if(!new_character || !brainmob || !brainmob.mind)
