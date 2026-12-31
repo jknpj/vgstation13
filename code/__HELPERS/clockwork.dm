@@ -12,7 +12,7 @@
 		A.invisibility = INVISIBILITY_MAXIMUM;\
 		var/atom/movable/D = new B(A.loc);\
 		if(!A.gcDestroyed){\
-			D.dir = A.dir;\
+			D.change_dir(A.dir);\
 			qdel(A);\
         };\
 		anim(target = D, a_icon = 'icons/effects/effects.dmi', a_icon_state = C, direction = D.dir, sleeptime = 1 SECONDS);\

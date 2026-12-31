@@ -628,6 +628,10 @@ var/list/one_way_windows
 	update_nearby_tiles() //Compel updates before
 	. = ..()
 	relativewall()
+	relativewall_neighbours()
+	for(var/obj/structure/window/W in range(1, src))
+		if(W != src)
+			W.relativewall()
 	update_nearby_tiles()
 
 /obj/structure/window/Destroy()
