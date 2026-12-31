@@ -1318,7 +1318,9 @@ var/list/all_bible_styles = list(
 	return amount * CLOCK_SCHISM_DOUBT_MULT
 
 /datum/religion/clockworkcult/convertCheck(mob/living/subject)
-	var/choice = tgui_alert(subject, "Do you wish to become a follower of [name]?", "Religious converting", list("Yes", "No"), CLOCK_SUBMISSION_CONSENT_TIME)
+	if(!get_clockwork_faction())
+		return ..()
+	var/choice = tgui_alert(subject, "Do you wish to become a follower of [name]?", "Religious converting", list("Yes", "No"), CLOCK_SCHISM_CONSENT_TIME)
 	return choice == "Yes"
 
 /datum/religion/clockworkcult/equip_chaplain(var/mob/living/carbon/human/H)

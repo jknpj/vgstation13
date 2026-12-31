@@ -192,9 +192,3 @@
 	baseprice = 75
 	maxunits = 1
 	restocks_left = 2
-
-/datum/trade_product/ratvar_relic
-	name = "Ratvarian relic"
-	path = /obj/item/weapon/ratvar_relic
-	baseprice = CLOCK_RELIC_TRADE_VALUE
-	maxunits = 1

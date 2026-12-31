@@ -4,6 +4,7 @@
 	effect = list(ARTIFACT_EFFECT_AURA, ARTIFACT_EFFECT_PULSE)
 	effect_hint = EFFECT_HINT_ATOMIC_SYNTHESIS
 	var/claimed = FALSE
+	var/claiming = FALSE
 	var/image/claimed_overlay = null
 
 /datum/artifact_effect/clockwork/New(location, generate_trigger = 0, primary_effect = TRUE)
@@ -18,6 +19,7 @@
 	if(istype(holder, /obj/machinery/artifact))
 		holder.unregister_event(/event/attackby, src, nameof(src::on_artifact_attackby()))
 	claimed = FALSE
+	claiming = FALSE
 	return ..()
 
 /datum/artifact_effect/clockwork/OnToggleActivate()
@@ -31,30 +33,26 @@
 	on_slab_touch(attacker, item)
 
 /datum/artifact_effect/clockwork/on_slab_touch(mob/user, obj/item/clockwork_slab/S)
-	if(claimed || !activated || !holder || !user || !S)
+	if(claimed || claiming || !activated || !holder)
 		return FALSE
-	if(IsContained() || !isclockworkservant(user) || !user.is_holding_item(S) || !get_clockwork_faction())
+	if(!user || !S || IsContained() || !isclockworkservant(user) || !user.is_holding_item(S) || !user.Adjacent(holder) || !get_clockwork_faction())
 		return FALSE
-	if(!do_after(user, S, CLOCK_ARTIFACT_CLAIM_TIME))
-		return FALSE
-	if(QDELETED(src) || QDELETED(holder) || QDELETED(user))
-		return FALSE
-	return claim_artifact(user, S)
-
-/datum/artifact_effect/clockwork/proc/claim_artifact(mob/user, obj/item/clockwork_slab/S)
-	if(claimed || !activated || !holder || !user || !S)
-		return FALSE
-	if(IsContained() || !isclockworkservant(user) || !user.is_holding_item(S) || !get_clockwork_faction())
-		return FALSE
-	claimed = TRUE
-	if(!claimed_overlay)
-		claimed_overlay = image('icons/effects/clockwork_effects.dmi', holder, "relic_engine")
-	holder.overlays += claimed_overlay
-	playsound(holder, 'sound/misc/timesuit_activate.ogg', 50)
-	user.visible_message("<span class='brass'>Gold light rings [holder].</span>", "<span class='brass'>The artifact answers your slab. The brass it makes will be thin stuff, yet it will serve Ratvar.</span>")
-	log_admin("CLOCKWORK: [key_name(user)] claimed a clockwork artifact. [formatJumpTo(holder)]")
-	message_admins("CLOCKWORK: [key_name(user)] claimed a clockwork artifact. [formatJumpTo(holder)]")
-	add_logs(user, holder, "claimed a clockwork artifact", admin = FALSE, object = S)
+	claiming = TRUE
+	spawn(0)
+		var/channelled = FALSE
+		if(!QDELETED(src) && !QDELETED(holder) && !QDELETED(user) && !QDELETED(S))
+			channelled = do_after(user, holder, CLOCK_ARTIFACT_CLAIM_TIME)
+		if(channelled && !QDELETED(src) && !QDELETED(holder) && !QDELETED(user) && !QDELETED(S) && !claimed && activated && !IsContained() && isclockworkservant(user) && user.is_holding_item(S) && user.Adjacent(holder) && get_clockwork_faction())
+			claimed = TRUE
+			if(!claimed_overlay)
+				claimed_overlay = image('icons/effects/clockwork_effects.dmi', holder, "relic_engine")
+			holder.overlays += claimed_overlay
+			playsound(holder, 'sound/misc/timesuit_activate.ogg', 50)
+			user.visible_message("<span class='brass'>Gold light rings [holder].</span>", "<span class='brass'>The artifact answers your slab. The brass it makes will be thin stuff, yet it will serve Ratvar.</span>")
+			log_admin("CLOCKWORK: [key_name(user)] claimed a clockwork artifact. [formatJumpTo(holder)]")
+			message_admins("CLOCKWORK: [key_name(user)] claimed a clockwork artifact. [formatJumpTo(holder)]")
+			add_logs(user, holder, "claimed a clockwork artifact", admin = FALSE, object = S)
+		claiming = FALSE
 	return TRUE
 
 /datum/artifact_effect/clockwork/DoEffectAura()
@@ -64,34 +62,46 @@
 	make_clockworky(min(20, effectrange))
 
 /datum/artifact_effect/clockwork/proc/make_clockworky(var/range)
-	if(holder)
-		playsound(holder, 'sound/misc/timesuit_activate.ogg', 50)
-		for(var/turf/T in spiral_block(get_turf(holder), range))
-			clockworkify_turf(T)
+	if(!holder)
+		return
+	playsound(holder, 'sound/misc/timesuit_activate.ogg', 50)
+	var/list/turfs = spiral_block(get_turf(holder), range)
+	for(var/i = 1 to turfs.len)
+		var/turf/T = turfs[i]
+		var/tx = T.x
+		var/ty = T.y
+		var/tz = T.z
+		var/old_turf_type = T.type
+		var/list/before_objs = null
+		if(claimed)
+			before_objs = list()
+			for(var/obj/O in T)
+				before_objs += O
+		if(claimed)
+			T.clockwork_convert()
+		else
+			T.clockworkify()
+		var/turf/brass_turf = locate(tx, ty, tz)
+		if(brass_turf)
+			for(var/obj/O in brass_turf)
+				if(claimed)
+					O.clockwork_convert()
+				else
+					O.clockworkify()
+			for(var/mob/M in brass_turf)
+				if(claimed)
+					M.clockwork_convert()
+				else
+					M.clockworkify()
+			if(brass_turf.type != old_turf_type)
+				brass_turf.clockwork_cv_multiplier = claimed ? CLOCK_ARTIFACT_CV_MULT : CLOCK_ARTIFACT_CV_MULT_UNCLAIMED
+			if(claimed)
+				for(var/obj/O in brass_turf)
+					if(!(O in before_objs))
+						O.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT
+			else if(brass_turf.type != old_turf_type)
+				for(var/obj/O in brass_turf)
+					if(O.is_clockwork_brass())
+						O.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT_UNCLAIMED
+		if(i < turfs.len)
 			sleep(1)
-
-/datum/artifact_effect/clockwork/proc/clockworkify_turf(var/turf/T)
-	if(!T)
-		return
-	var/tx = T.x
-	var/ty = T.y
-	var/tz = T.z
-	var/old_turf_type = T.type
-	var/list/before_objs = list()
-	for(var/obj/O in T)
-		before_objs += O
-	T.clockworkify()
-	var/turf/brass_turf = locate(tx, ty, tz)
-	if(!brass_turf)
-		return
-	for(var/obj/O in brass_turf)
-		O.clockworkify()
-	for(var/mob/M in brass_turf)
-		M.clockworkify()
-	if(!claimed)
-		return
-	if(brass_turf.type != old_turf_type && brass_turf.is_clockwork_brass())
-		brass_turf.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT
-	for(var/obj/O in brass_turf)
-		if(O.is_clockwork_brass() && !(O in before_objs))
-			O.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT
