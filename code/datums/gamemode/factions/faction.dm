@@ -74,6 +74,12 @@ var/list/factions_with_hud_icons = list()
 
 	stat_datum = new stat_datum_type()
 
+/datum/faction/Destroy()
+	factions_with_hud_icons -= src
+	QDEL_NULL(objective_holder)
+	QDEL_NULL(stat_datum)
+	return ..()
+
 /datum/faction/proc/OnPostSetup()
 	for(var/datum/role/R in members)
 		R.OnPostSetup()
