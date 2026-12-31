@@ -340,6 +340,7 @@
 	cost = 30
 	requirements = list(90,80,60,30,20,10,10,10,10,10)
 	high_population_requirement = 40
+	exclusion_group = CLOCK_CULT_EXCLUSION_GROUP
 	var/cultist_cap = list(2,2,3,4,4,4,4,4,4,4)
 	//Readd this once proper round ending rituals are added
 	//flags = HIGHLANDER_RULESET
@@ -927,6 +928,10 @@ var/antag_madness = ANTAG_MADNESS_OFF
 	for (var/madness_ruleset in the_madness)
 		for (var/datum/dynamic_ruleset/roundstart/rule in mode.roundstart_rules)
 			if (madness_ruleset == rule.name)
+				if (mode.excluded_by(rule, mode.executed_rules))
+					message_admins("ANTAG MADNESS: <font size='3'>[rule.name]</font> refused as it conflicts with an already active ruleset.")
+					log_admin("ANTAG MADNESS: [rule.name] refused as it conflicts with an already active ruleset.")
+					continue
 				rule.candidates = candidates.Copy()
 				rule.trim_candidates()
 				if (rule.ready(TRUE))

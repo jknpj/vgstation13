@@ -39,6 +39,15 @@
 	var/list/possible_rituals = list()
 	var/list/rituals = list(RITUAL_CULTIST_1,RITUAL_CULTIST_2)
 
+/datum/role/cultist/CanBeAssigned(var/datum/mind/M)
+	if(!..())
+		return FALSE
+	if(!M)
+		return FALSE
+	if(M.GetRole(CLOCKWORK_SERVANT))
+		return FALSE
+	return TRUE
+
 /datum/role/cultist/New(var/datum/mind/M, var/datum/faction/fac=null, var/new_id)
 	..()
 	wikiroute = role_wiki[CULTIST]

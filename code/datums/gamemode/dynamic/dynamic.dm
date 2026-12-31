@@ -307,6 +307,10 @@ var/stacking_limit = 90
 	for (var/datum/forced_ruleset/forced_rule in forced_roundstart_ruleset)//By checking in this order we allow admins to set up priorities among the forced rulesets.
 		for (var/datum/dynamic_ruleset/roundstart/rule in roundstart_rules)
 			if (forced_rule.name == rule.name)
+				if (excluded_by(rule, executed_rules))
+					message_admins("DYNAMIC MODE: Forced ruleset [rule.name] refused as it conflicts with an already active ruleset.")
+					log_admin("DYNAMIC MODE: Forced ruleset [rule.name] refused as it conflicts with an already active ruleset.")
+					continue
 				rule.candidates = candidates.Copy()
 				rule.trim_candidates()
 				if (rule.ready(TRUE))
@@ -342,6 +346,14 @@ var/stacking_limit = 90
 		message_admins("DYNAMIC MODE: Not a single forced ruleset could be executed. Sad! Will now start a regular round of dynamic.")
 		log_admin("DYNAMIC MODE: Not a single forced ruleset could be executed. Sad! Will now start a regular round of dynamic.")
 		roundstart()
+
+/datum/gamemode/dynamic/proc/excluded_by(var/datum/dynamic_ruleset/rule, var/list/against)
+	if(!rule || !rule.exclusion_group)
+		return null
+	for(var/datum/dynamic_ruleset/DR in against)
+		if(DR && DR.exclusion_group == rule.exclusion_group)
+			return DR
+	return null
 
 /datum/gamemode/dynamic/proc/roundstart()
 	if (admin_disable_rulesets)
@@ -440,6 +452,11 @@ var/stacking_limit = 90
 					log_admin("DYNAMIC MODE: Ruleset [my_rule.name] refused as we already have a round-ending ruleset.")
 					drafted_rules -= my_rule
 					my_rule = null
+		if (my_rule && excluded_by(my_rule, candidate_rules + executed_rules))
+			message_admins("DYNAMIC MODE: Ruleset [my_rule.name] refused as it conflicts with an already active ruleset.")
+			log_admin("DYNAMIC MODE: Ruleset [my_rule.name] refused as it conflicts with an already active ruleset.")
+			drafted_rules -= my_rule
+			my_rule = null
 	return my_rule
 
 // -- A rule has been picked. We have to clean its assigned candidates from other rules to avoid someone getting multiple antags. We also check if that new rule has enough remaining candidates.
@@ -557,6 +574,10 @@ var/stacking_limit = 90
 	current_players[CURRENT_LIVING_ANTAGS] = living_antags.Copy()
 	current_players[CURRENT_DEAD_PLAYERS] = dead_players.Copy()
 	current_players[CURRENT_OBSERVERS] = list_observers.Copy()
+	if(new_rule && excluded_by(new_rule, executed_rules))
+		message_admins("DYNAMIC MODE: Ruleset [new_rule.name] refused as it conflicts with an already active ruleset.")
+		log_admin("DYNAMIC MODE: Ruleset [new_rule.name] refused as it conflicts with an already active ruleset.")
+		return 0
 	if (new_rule && (forced || new_rule.acceptable()))
 		new_rule.candidates = current_players.Copy()
 		new_rule.trim_candidates()
@@ -618,6 +639,9 @@ var/stacking_limit = 90
 					// Classic secret : only autotraitor/minor roles
 					if (classic_secret && !((rule.flags & TRAITOR_RULESET) || (rule.flags & MINOR_RULESET)))
 						message_admins("[rule] was refused because we're on classic secret mode.")
+						continue
+					if (excluded_by(rule, executed_rules))
+						message_admins("[rule] was refused because a conflicting ruleset is already active.")
 						continue
 					// No stacking : only one round-enter, unless > stacking_limit threat.
 					if (midround_threat < stacking_limit && no_stacking)
@@ -737,6 +761,9 @@ var/stacking_limit = 90
 				if (classic_secret && !((rule.flags & TRAITOR_RULESET) || (rule.flags & MINOR_RULESET)))
 					message_admins("[rule] was refused because we're on classic secret mode.")
 					continue
+				if (excluded_by(rule, executed_rules))
+					message_admins("[rule] was refused because a conflicting ruleset is already active.")
+					continue
 				// No stacking : only one round-enter, unless > stacking_limit threat.
 				if (midround_threat < stacking_limit && no_stacking)
 					var/skip_ruleset = 0
@@ -801,6 +828,9 @@ var/stacking_limit = 90
 		if (!choice || choice == "None")
 			done = 1
 		var/datum/dynamic_ruleset/to_test = choices[choice]
+		if (to_test && excluded_by(to_test, rules_to_simulate + executed_rules))
+			message_admins("The rule was not added, because it conflicts with an active ruleset.")
+			continue
 		if (threat < stacking_limit && no_stacking)
 			var/skip_ruleset = 0
 			for (var/datum/dynamic_ruleset/roundstart/DR in rules_to_simulate)
@@ -848,6 +878,9 @@ var/stacking_limit = 90
 	if (classic_secret && !((to_test.flags & TRAITOR_RULESET) || (to_test.flags & MINOR_RULESET)))
 		message_admins("[to_test] was refused because we're on classic secret mode.")
 		return
+	if (excluded_by(to_test, rules_to_simulate + executed_rules))
+		message_admins("[to_test] was refused because it conflicts with an active ruleset.")
+		return
 	// No stacking : only one round-enter, unless > stacking_limit threat.
 	if (threat < stacking_limit && no_stacking)
 		var/skip_ruleset = 0
@@ -890,6 +923,9 @@ var/stacking_limit = 90
 
 	if (classic_secret && !((to_test.flags & TRAITOR_RULESET) || (to_test.flags & MINOR_RULESET)))
 		message_admins("[to_test] was refused because we're on classic secret mode.")
+		return
+	if (excluded_by(to_test, rules_to_simulate + executed_rules))
+		message_admins("[to_test] was refused because it conflicts with an active ruleset.")
 		return
 	// No stacking : only one round-enter, unless > stacking_limit threat.
 	if (threat < stacking_limit && no_stacking)
