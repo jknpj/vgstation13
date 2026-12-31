@@ -97,9 +97,6 @@ var/global/clockwork_w6_test_claimed = null
 				return "there is already a foundry here."
 	return null
 
-/turf/simulated/wall/mineral/clockwork/is_clockwork_brass()
-	return TRUE
-
 /turf/simulated/wall/mineral/clockwork/New()
 	. = ..()
 	if(ticker && ticker.current_state >= GAME_STATE_PLAYING)
@@ -126,9 +123,6 @@ var/global/clockwork_w6_test_claimed = null
 /turf/simulated/wall/r_wall/mineral/clockwork
 	var/dormant = TRUE
 
-/turf/simulated/wall/r_wall/mineral/clockwork/is_clockwork_brass()
-	return TRUE
-
 /turf/simulated/wall/r_wall/mineral/clockwork/New()
 	. = ..()
 	if(ticker && ticker.current_state >= GAME_STATE_PLAYING)
@@ -154,9 +148,6 @@ var/global/clockwork_w6_test_claimed = null
 
 /turf/simulated/floor/mineral/clockwork
 	var/dormant = TRUE
-
-/turf/simulated/floor/mineral/clockwork/is_clockwork_brass()
-	return TRUE
 
 /turf/simulated/floor/mineral/clockwork/New()
 	. = ..()
