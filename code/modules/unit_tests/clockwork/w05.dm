@@ -109,6 +109,8 @@
 	H.mind.current = H
 	H.name = name
 	H.real_name = name
+	// Unit test turfs are unlit; Life is not running to light them for view().
+	H.see_in_dark = 8
 	if(servant)
 		var/datum/role/clockwork/servant/R = allocate(/datum/role/clockwork/servant, null, faction, CLOCKWORK_SERVANT)
 		H.mind.antag_roles[CLOCKWORK_SERVANT] = R
@@ -796,28 +798,32 @@
 	G.mind = new /datum/mind("W5 Memory Ghost")
 	G.mind.current = G
 	G.key = "w5_unit_ghost"
-	var/mob/living/simple_animal/hostile/clockwork/warrior_revenant/probe = allocate(/mob/living/simple_animal/hostile/clockwork/warrior_revenant, get_test_turf(0, 1))
-	var/bind_supported = probe.bind_host(servant)
-	qdel(probe)
 	var/datum/clockwork_scripture/memory_allocation/with_ghost = get_clockwork_scripture(CLOCK_SCRIPTURE_MEMORY_ALLOCATION)
 	with_ghost.ghost = G
 	before = snapshot_components(faction)
 	var/memory_ok = with_ghost.finish_recital(servant, slab, list(servant))
-	var/mob/living/simple_animal/hostile/clockwork/warrior_revenant/R = locate(/mob/living/simple_animal/hostile/clockwork/warrior_revenant) in get_turf(servant)
-	if(bind_supported && G.key)
-		if(!memory_ok)
-			fail("Memory Allocation failed with a bindable spirit.")
-		if(!R)
-			fail("Memory Allocation did not make a warrior revenant.")
-		else
-			qdel(R)
-		check_paid(faction, CLOCK_COST_MEMORY, before)
+#ifdef CLOCKWORK_W7_BODIES
+	if(!memory_ok)
+		fail("Memory Allocation failed with a bindable spirit.")
+	var/mob/living/simple_animal/hostile/clockwork/warrior_revenant/bound = locate(/mob/living/simple_animal/hostile/clockwork/warrior_revenant) in servant
+	if(!bound)
+		fail("Memory Allocation did not bind a warrior revenant inside its host.")
 	else
-		if(memory_ok)
-			fail("Memory Allocation succeeded when bind_host failed.")
-		if(R)
-			fail("Memory Allocation left a revenant behind when bind_host failed.")
-		check_paid(faction, null, before)
+		if(bound.get_host() != servant)
+			fail("Memory Allocation bound the revenant to the wrong host.")
+		if(bound.manifested)
+			fail("Memory Allocation left the bound revenant manifested.")
+		qdel(bound)
+	check_paid(faction, CLOCK_COST_MEMORY, before)
+#else
+	if(memory_ok)
+		fail("Memory Allocation succeeded when bind_host failed.")
+	if(locate(/mob/living/simple_animal/hostile/clockwork/warrior_revenant) in get_turf(servant))
+		fail("Memory Allocation left a revenant behind when bind_host failed.")
+	if(locate(/mob/living/simple_animal/hostile/clockwork/warrior_revenant) in servant)
+		fail("Memory Allocation left a bound revenant behind when bind_host failed.")
+	check_paid(faction, null, before)
+#endif
 
 /datum/unit_test/clockwork_w5/anima_shell/start()
 	var/datum/faction/clockwork/faction = make_faction(TRUE)

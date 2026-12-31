@@ -1,23 +1,6 @@
 /datum/faction/clockwork
 	var/clockwork_rifts_opened = 0
 
-/proc/clockwork_gavel_sees(atom/source, atom/target, sight_range)
-	var/turf/start_turf = get_turf(source)
-	var/turf/end_turf = get_turf(target)
-	if(!start_turf || !end_turf || start_turf.z != end_turf.z)
-		return FALSE
-	if(get_dist(start_turf, end_turf) > sight_range)
-		return FALSE
-	var/turf/current = start_turf
-	while(current && current != end_turf)
-		if(current.opacity)
-			return FALSE
-		for(var/atom/A in current)
-			if(A.opacity)
-				return FALSE
-		current = locate(current.x + sign(end_turf.x - current.x), current.y + sign(end_turf.y - current.y), current.z)
-	return current == end_turf
-
 /datum/clockwork_scripture/anima_fragment
 	id = CLOCK_SCRIPTURE_ANIMA_FRAGMENT
 	name = "Anima Fragment"
@@ -188,22 +171,22 @@
 		for(var/mob/living/watcher in range(CLOCK_GAVEL_SIGHT_RANGE, M))
 			if(watcher.stat != CONSCIOUS || !isclockworkservant(watcher))
 				continue
-			if(clockwork_gavel_sees(watcher, M, CLOCK_GAVEL_SIGHT_RANGE))
+			if(watcher.z == M.z && (M in view(CLOCK_GAVEL_SIGHT_RANGE, watcher)))
 				seen = TRUE
 				break
 		if(!seen)
 			for(var/obj/structure/clockwork/warden/W in range(CLOCK_WARDEN_RANGE, M))
-				if(clockwork_gavel_sees(W, M, CLOCK_WARDEN_RANGE))
+				if(W.z == M.z && (M in view(CLOCK_WARDEN_RANGE, W)))
 					seen = TRUE
 					break
 		if(!seen)
 			for(var/obj/structure/clockwork/obelisk/O in range(CLOCK_GAVEL_RELAY_RANGE, M))
-				if(clockwork_gavel_sees(O, M, CLOCK_GAVEL_RELAY_RANGE))
+				if(O.z == M.z && (M in view(CLOCK_GAVEL_RELAY_RANGE, O)))
 					seen = TRUE
 					break
 		if(!seen)
 			for(var/obj/structure/clockwork/chronometer/C in range(CLOCK_GAVEL_RELAY_RANGE, M))
-				if(clockwork_gavel_sees(C, M, CLOCK_GAVEL_RELAY_RANGE))
+				if(C.z == M.z && (M in view(CLOCK_GAVEL_RELAY_RANGE, C)))
 					seen = TRUE
 					break
 		if(!seen)
