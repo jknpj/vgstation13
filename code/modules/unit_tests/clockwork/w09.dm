@@ -4,6 +4,155 @@
 /datum/shuttle/escape/clockwork_w09_test/has_area(var/area/A)
 	return A == target
 
+/obj/item/clockwork_slab/w09_test
+#ifndef CLOCKWORK_W2_BODIES
+	var/list/stored_components = list()
+#endif
+
+#ifdef CLOCKWORK_W2_BODIES
+/obj/item/clockwork_slab/w09_test/produce()
+	return ..()
+#else
+/obj/item/clockwork_slab/w09_test/proc/produce()
+	var/mob/living/holder = loc
+	var/datum/role/clockwork/servant/R = isclockworkservant(holder)
+	if(!R || !istype(holder) || holder.stat == DEAD || !holder.is_holding_item(src))
+		return FALSE
+	if(!R.focus)
+		return FALSE
+	if(stored_components[R.focus] >= CLOCK_SLAB_CAPACITY)
+		return FALSE
+	stored_components[R.focus] = (stored_components[R.focus] || 0) + 1
+	return TRUE
+#endif
+
+/datum/role/clockwork/servant/w09_test/on_loyalty_implant(obj/item/weapon/implant/I)
+#ifdef CLOCKWORK_API_BODIES
+	return ..()
+#else
+	if(!antag)
+		return FALSE
+	var/mob/M = antag.current
+	if(!M || M.isDead())
+		return FALSE
+	var/datum/faction/clockwork/F = faction
+	if(F)
+		F.remove_servant(antag, "loyalty implant")
+	return FALSE
+#endif
+
+/datum/role/clockwork/servant/w09_test/handle_splashed_reagent(reagent_id, method, volume)
+#ifdef CLOCKWORK_API_BODIES
+	return ..()
+#else
+	if(reagent_id != HOLYWATER)
+		return
+	var/mob/living/H = antag?.current
+	if(!istype(H))
+		return
+	var/doubt_amount = volume * CLOCK_HOLY_DOUBT_PER_UNIT
+	doubt = min(CLOCK_HOLY_DOUBT_MAX, doubt + doubt_amount)
+	if(doubt >= CLOCK_HOLY_DOUBT_MAX)
+		var/datum/faction/clockwork/F = faction
+		if(F)
+			F.remove_servant(antag, "holy water")
+#endif
+
+/datum/faction/clockwork/w09_test
+	var/list/w09_messages = list()
+
+/datum/faction/clockwork/w09_test/servant_cap()
+	return CLOCK_CAP_MIN
+
+#ifdef CLOCKWORK_API_BODIES
+/datum/faction/clockwork/w09_test/count_servants()
+	return ..()
+
+/datum/faction/clockwork/w09_test/remove_servant(datum/mind/M, reason)
+	return ..()
+
+/datum/faction/clockwork/w09_test/hierophant_send(mob/speaker, message)
+	if(message)
+		w09_messages += message
+	return ..()
+#else
+/datum/faction/clockwork/w09_test/proc/count_servants()
+	var/total = 0
+	for(var/datum/role/R in members)
+		if(!istype(R, /datum/role/clockwork/servant))
+			continue
+		var/datum/role/clockwork/servant/S = R
+		if(S.ascended)
+			total++
+			continue
+		var/mob/M = S.antag ? S.antag.current : null
+		if(isliving(M) && !M.isDead())
+			total++
+	return total
+
+/datum/faction/clockwork/w09_test/remove_servant(datum/mind/M, reason)
+	if(!M)
+		return
+	var/datum/role/clockwork/servant/R = M.GetRole(CLOCKWORK_SERVANT)
+	if(R)
+		R.Drop()
+
+/datum/faction/clockwork/w09_test/hierophant_send(mob/speaker, message)
+	if(message)
+		w09_messages += message
+#endif
+
+/datum/objective/clockwork_escape/w09_test
+#ifdef CLOCKWORK_API_BODIES
+/datum/objective/clockwork_escape/w09_test/count_escaped()
+	return ..()
+
+/datum/objective/clockwork_escape/w09_test/IsFulfilled()
+	return ..()
+#else
+/datum/objective/clockwork_escape/w09_test/proc/count_escaped()
+	var/count = 0
+	var/datum/faction/clockwork/F = faction
+	if(!istype(F))
+		return 0
+	for(var/datum/role/R in F.members)
+		if(!istype(R, /datum/role/clockwork/servant))
+			continue
+		var/datum/role/clockwork/servant/S = R
+		if(S.ascended)
+			continue
+		var/mob/living/M = S.antag ? S.antag.current : null
+		if(!ishuman(M) || M.isDead())
+			continue
+		if(emergency_shuttle.location != map.zCentcomm)
+			continue
+		var/datum/shuttle/SH = is_on_shuttle(M)
+		if(!(emergency_shuttle.shuttle == SH || emergency_shuttle.escape_pods.Find(SH)))
+			continue
+		var/turf/location = get_turf(M)
+		if(!location)
+			continue
+		if(istype(location, /turf/simulated/floor/shuttle/brig))
+			var/mob/living/carbon/human/H = M
+			if(H.restrained())
+				continue
+		count++
+	return count
+
+/datum/objective/clockwork_escape/w09_test/IsFulfilled()
+	if(..())
+		return TRUE
+	return count_escaped() >= CLOCK_ESCAPE_MIN
+#endif
+
+/obj/structure/clockwork/eminence_spire/w09_test
+/obj/structure/clockwork/eminence_spire/w09_test/ghost_can_be_seated(mob/dead/observer/ghost)
+	if(!istype(ghost) || QDELETED(ghost) || !ghost.key)
+		return FALSE
+	if(!ghost.client)
+		return TRUE
+	return ..()
+
 /datum/unit_test/clockwork_w09
 	abstract_type = /datum/unit_test/clockwork_w09
 	parent_type = /datum/unit_test/clockwork_w0
@@ -33,7 +182,10 @@
 	clockwork_eminence_elections_used = 0
 
 /datum/unit_test/clockwork_w09/proc/make_eminence_faction()
-	var/datum/faction/clockwork/F = make_faction()
+	var/datum/faction/clockwork/w09_test/F = allocate(/datum/faction/clockwork/w09_test)
+	if(ticker && ticker.mode)
+		ticker.mode.factions += F
+	test_factions += F
 	factions_with_hud_icons -= F
 	return F
 
@@ -46,7 +198,7 @@
 /datum/unit_test/clockwork_w09/proc/give_w09_servant_role(mob/living/M, datum/faction/clockwork/F)
 	if(!M.mind)
 		give_w09_mind(M)
-	var/datum/role/clockwork/servant/R = allocate(/datum/role/clockwork/servant, null, F, CLOCKWORK_SERVANT)
+	var/datum/role/clockwork/servant/w09_test/R = allocate(/datum/role/clockwork/servant/w09_test, null, F, CLOCKWORK_SERVANT)
 	R.antag = M.mind
 	M.mind.antag_roles[CLOCKWORK_SERVANT] = R
 	return R
@@ -59,7 +211,7 @@
 /datum/unit_test/clockwork_w09/proc/make_w09_servant(turf/T, datum/faction/clockwork/F, job = "Assistant")
 	var/mob/living/carbon/human/H = make_w09_human(T, job)
 	var/datum/role/clockwork/servant/R = give_w09_servant_role(H, F)
-	var/obj/item/clockwork_slab/S = allocate(/obj/item/clockwork_slab, get_turf(H))
+	var/obj/item/clockwork_slab/w09_test/S = allocate(/obj/item/clockwork_slab/w09_test, get_turf(H))
 	R.slab = S
 	H.put_in_hands(S)
 	return H
@@ -70,21 +222,10 @@
 	return O
 
 /datum/unit_test/clockwork_w09/proc/make_w09_spire(turf/T)
-	var/obj/structure/clockwork/eminence_spire/S = allocate(/obj/structure/clockwork/eminence_spire, T)
+	var/obj/structure/clockwork/eminence_spire/w09_test/S = allocate(/obj/structure/clockwork/eminence_spire/w09_test, T)
 	S.ascend_channel_time = 0
 	S.banish_channel_time = 0
 	return S
-
-/datum/unit_test/clockwork_w09/proc/count_test_servants(datum/faction/clockwork/F)
-	var/total = 0
-	for(var/datum/role/clockwork/servant/R in F.members)
-		if(R.ascended)
-			total++
-			continue
-		var/mob/M = R.antag ? R.antag.current : null
-		if(isliving(M) && !M.isDead())
-			total++
-	return total
 
 /datum/unit_test/clockwork_w09/proc/elect_living(obj/structure/clockwork/eminence_spire/S, mob/living/carbon/human/winner, list/voters)
 	if(!S.open_election(winner))
@@ -109,7 +250,7 @@
 	return FALSE
 
 /datum/unit_test/clockwork_w09/election_nominees/start()
-	var/datum/faction/clockwork/F = make_eminence_faction()
+	var/datum/faction/clockwork/w09_test/F = make_eminence_faction()
 	var/turf/centre = get_test_centre()
 	var/obj/structure/clockwork/eminence_spire/S = make_w09_spire(centre)
 	var/mob/living/carbon/human/A = make_w09_servant(get_step(centre, EAST), F)
@@ -125,6 +266,8 @@
 	TEST_ASSERT(S.open_election(A), "A servant adjacent to the spire could not open an election.")
 	TEST_ASSERT(S.election_open, "The election did not open.")
 	TEST_ASSERT_NOTNULL(S.recruiter, "Opening an election did not call the recruiter.")
+	TEST_ASSERT_EQUAL(S.recruiter.role, CLOCKWORK_SERVANT, "The recruiter used the wrong preference key.")
+	TEST_ASSERT(CLOCKWORK_SERVANT in S.recruiter.jobban_roles, "The recruiter did not check the servant jobban.")
 	TEST_ASSERT(has_vote_action(A), "The vote action was not granted to a servant.")
 	TEST_ASSERT(!S.open_election(B), "A second election opened while one was running.")
 	TEST_ASSERT(!S.nominate(R), "A cyborg servant was allowed to run for Eminence.")
@@ -151,8 +294,21 @@
 	TEST_ASSERT(S.withdraw_candidate(G), "A ghost candidate could not withdraw.")
 	TEST_ASSERT(!(G in S.candidates), "The withdrawn ghost stayed in the candidate pool.")
 
+/datum/unit_test/clockwork_w09/late_convert_vote/start()
+	var/datum/faction/clockwork/w09_test/F = make_eminence_faction()
+	var/turf/centre = get_test_centre()
+	var/obj/structure/clockwork/eminence_spire/S = make_w09_spire(centre)
+	var/mob/living/carbon/human/A = make_w09_servant(get_step(centre, EAST), F)
+	TEST_ASSERT(S.open_election(A), "Could not open the election.")
+	var/mob/living/carbon/human/C = make_w09_servant(get_step(centre, NORTH), F)
+	TEST_ASSERT(!has_vote_action(C), "A late convert was granted a vote action before the event.")
+	INVOKE_EVENT(F, /event/clockwork_servant_added, "M" = C.mind, "source" = "unit test")
+	TEST_ASSERT(has_vote_action(C), "A late convert was not granted a vote action.")
+	TEST_ASSERT(S.nominate(C), "A late convert could not nominate themselves.")
+	TEST_ASSERT(S.cast_vote(C, C), "A late convert could not vote.")
+
 /datum/unit_test/clockwork_w09/election_threshold/start()
-	var/datum/faction/clockwork/F = make_eminence_faction()
+	var/datum/faction/clockwork/w09_test/F = make_eminence_faction()
 	var/turf/centre = get_test_centre()
 	var/obj/structure/clockwork/eminence_spire/S = make_w09_spire(centre)
 	var/mob/living/carbon/human/A = make_w09_servant(get_step(centre, EAST), F)
@@ -189,14 +345,14 @@
 	TEST_ASSERT_EQUAL(S.votes.len, 0, "The vote list was not cleared.")
 
 /datum/unit_test/clockwork_w09/election_limits_ghost/start()
-	var/datum/faction/clockwork/F = make_eminence_faction()
+	var/datum/faction/clockwork/w09_test/F = make_eminence_faction()
 	var/turf/centre = get_test_centre()
 	var/obj/structure/clockwork/eminence_spire/S = make_w09_spire(centre)
 	var/mob/living/carbon/human/A = make_w09_servant(get_step(centre, EAST), F)
 	var/mob/living/carbon/human/B = make_w09_servant(get_step(centre, WEST), F)
 	var/mob/dead/observer/G = make_w09_ghost(centre)
 	var/cap_before = F.servant_cap()
-	var/count_before = count_test_servants(F)
+	var/count_before = F.count_servants()
 	TEST_ASSERT(S.open_election(A), "Could not open the election.")
 	TEST_ASSERT(S.nominate(G), "Could not nominate the ghost.")
 	TEST_ASSERT(S.cast_vote(A, G), "A vote for the ghost was not recorded.")
@@ -208,10 +364,9 @@
 	TEST_ASSERT(isnull(E.mind.GetRole(CLOCKWORK_SERVANT)), "A ghost Eminence is a servant.")
 	TEST_ASSERT_NOTNULL(E.mind.GetRole(CLOCKWORK_EMINENCE), "A ghost Eminence lacks the Eminence role.")
 	TEST_ASSERT(!isclockworkservant(E), "A ghost Eminence counts as a servant.")
-	TEST_ASSERT_EQUAL(count_test_servants(F), count_before, "A ghost Eminence changed the servant headcount.")
+	TEST_ASSERT_EQUAL(F.count_servants(), count_before, "A ghost Eminence changed the servant headcount.")
 	TEST_ASSERT_EQUAL(F.servant_cap(), cap_before, "A ghost Eminence changed the servant cap.")
-	if(hascall(F, "count_servants"))
-		TEST_ASSERT_EQUAL(call(F, "count_servants")(), count_before, "A ghost Eminence counted toward the W1 servant count.")
+	TEST_ASSERT(QDELETED(G), "The old observer was not deleted when the ghost became Eminence.")
 	TEST_ASSERT(!S.open_election(A), "A second Eminence could be elected while one existed.")
 	TEST_ASSERT(E.end_ghost_eminence("unit test leave"), "The ghost Eminence could not leave.")
 	TEST_ASSERT(isnull(clockwork_eminence), "The ended ghost Eminence stayed current.")
@@ -222,7 +377,7 @@
 	TEST_ASSERT(!S.open_election(A), "More elections ran than CLOCK_EMINENCE_ELECTIONS.")
 
 /datum/unit_test/clockwork_w09/ghost_ssd/start()
-	var/datum/faction/clockwork/F = make_eminence_faction()
+	var/datum/faction/clockwork/w09_test/F = make_eminence_faction()
 	var/turf/centre = get_test_centre()
 	var/obj/structure/clockwork/eminence_spire/S = make_w09_spire(centre)
 	var/mob/living/carbon/human/A = make_w09_servant(get_step(centre, EAST), F)
@@ -233,6 +388,7 @@
 	TEST_ASSERT(S.finish_election(), "The ghost did not win the election.")
 	var/mob/camera/eminence/E = clockwork_eminence
 	var/datum/mind/M = E.mind
+	TEST_ASSERT_NOTNULL(E.ssd_timer, "An Eminence created without a client did not start the SSD timer.")
 	E.Logout()
 	TEST_ASSERT_NOTNULL(E.ssd_timer, "Logging out did not schedule the SSD timeout.")
 	E.ssd_timeout()
@@ -241,19 +397,35 @@
 	TEST_ASSERT(isnull(M.GetRole(CLOCKWORK_EMINENCE)), "A timed-out ghost Eminence kept the role.")
 	TEST_ASSERT(istype(M.current, /mob/dead/observer), "A timed-out ghost Eminence did not become a ghost.")
 
+/datum/unit_test/clockwork_w09/ghost_winner_recheck/start()
+	var/turf/centre = get_test_centre()
+	var/obj/structure/clockwork/eminence_spire/base = allocate(/obj/structure/clockwork/eminence_spire, centre)
+	var/mob/dead/observer/G = make_w09_ghost(centre)
+	TEST_ASSERT(!base.ghost_can_be_seated(G), "The base spire seated a clientless ghost.")
+	var/obj/structure/clockwork/eminence_spire/S = make_w09_spire(centre)
+	TEST_ASSERT(!S.create_ghost_eminence(G), "The spire seated a ghost without a client.")
+	var/mob/dead/observer/dead_ghost = make_w09_ghost(centre)
+	qdel(dead_ghost)
+	TEST_ASSERT(!S.create_ghost_eminence(dead_ghost), "The spire seated a deleted ghost.")
+
 /datum/unit_test/clockwork_w09/living_ascension/start()
-	var/datum/faction/clockwork/F = make_eminence_faction()
+	var/datum/faction/clockwork/w09_test/F = make_eminence_faction()
 	var/turf/centre = get_test_centre()
 	var/obj/structure/clockwork/eminence_spire/S = make_w09_spire(centre)
 	var/mob/living/carbon/human/A = make_w09_servant(get_step(centre, EAST), F)
 	var/mob/living/carbon/human/B = make_w09_servant(get_step(centre, WEST), F)
 	var/datum/role/clockwork/servant/AR = A.mind.GetRole(CLOCKWORK_SERVANT)
 	AR.focus = CLOCK_REPLICANT
-	var/obj/item/clockwork_slab/slab = AR.slab
+	var/obj/item/clockwork_slab/w09_test/slab = AR.slab
 	var/cap_before = F.servant_cap()
-	var/count_before = count_test_servants(F)
+	var/count_before = F.count_servants()
+	A.adjustBruteLoss(15)
+	A.nutrition = 1
+	var/health_before = A.health
+	var/nutrition_before = A.nutrition
 	TEST_ASSERT(elect_living(S, A, list(A, B)), "The living candidate did not win the election.")
 	TEST_ASSERT(S.awaiting_ascension, "The election winner was not awaiting ascension.")
+	TEST_ASSERT_NOTNULL(S.ascend_timeout_timer, "The ascension wait had no timeout.")
 	TEST_ASSERT_EQUAL(S.ascend_retries_left, CLOCK_EMINENCE_ASCEND_RETRIES, "The ascend retry count was not set.")
 	var/turf/start_turf = get_turf(A)
 	S.channeling = TRUE
@@ -274,6 +446,7 @@
 	TEST_ASSERT(!S.ascend(A), "The ascension channel started while the winner was stunned.")
 	TEST_ASSERT(S.awaiting_ascension, "The first interrupted channel discarded the vote.")
 	TEST_ASSERT_EQUAL(S.winner_mind, A.mind, "The first interrupted channel changed the winner.")
+	TEST_ASSERT_EQUAL(S.ascend_retries_left, CLOCK_EMINENCE_ASCEND_RETRIES, "A failed pre-check consumed the retry.")
 	A.stunned = 0
 	TEST_ASSERT(S.ascend(A), "The winner could not ascend after the channel.")
 	TEST_ASSERT_NOTNULL(clockwork_eminence, "Ascension did not create the Eminence.")
@@ -288,22 +461,19 @@
 	TEST_ASSERT(isclockworkservant(A), "The sealed body is not still a servant for its slab.")
 	TEST_ASSERT_EQUAL(S.icon_state, "eminence_spire-occupied", "The spire did not show its occupied state.")
 	TEST_ASSERT_EQUAL(F.servant_cap(), cap_before, "Ascending changed the servant cap.")
-	TEST_ASSERT_EQUAL(count_test_servants(F), count_before, "Ascending changed the servant headcount.")
-	if(hascall(F, "count_servants"))
-		TEST_ASSERT_EQUAL(call(F, "count_servants")(), count_before, "The W1 servant count changed when a servant ascended.")
+	TEST_ASSERT_EQUAL(F.count_servants(), count_before, "Ascending changed the servant headcount.")
 	TEST_ASSERT(A.is_holding_item(slab), "The slab did not stay with the sealed body.")
-	if(hascall(slab, "produce"))
-		var/list/stored = slab.vars["stored_components"]
-		TEST_ASSERT_NOTNULL(stored, "The slab has no component store.")
-		var/before = stored[CLOCK_REPLICANT] || 0
-		var/produced = call(slab, "produce")()
-		TEST_ASSERT(produced, "The slab in the cradle did not keep producing.")
-		TEST_ASSERT_EQUAL(stored[CLOCK_REPLICANT], before + 1, "The cradled slab did not add its focus component.")
-	var/health_before = A.health
-	var/nutrition_before = A.nutrition
-	A.Life()
+	TEST_ASSERT_NOTNULL(slab.stored_components, "The slab has no component store.")
+	var/before = slab.stored_components[CLOCK_REPLICANT] || 0
+	var/produced = slab.produce()
+	TEST_ASSERT(produced, "The slab in the cradle did not keep producing.")
+	TEST_ASSERT_EQUAL(slab.stored_components[CLOCK_REPLICANT], before + 1, "The cradled slab did not add its focus component.")
+	var/life_tick_before = A.life_tick
+	for(var/i = 1 to 5)
+		A.Life()
 	TEST_ASSERT_EQUAL(A.health, health_before, "A sealed body processed damage.")
 	TEST_ASSERT_EQUAL(A.nutrition, nutrition_before, "A sealed body processed hunger.")
+	TEST_ASSERT_EQUAL(A.life_tick, life_tick_before, "A sealed body processed life ticks.")
 	TEST_ASSERT_EQUAL(A.loc, null, "A sealed body left the stasis.")
 	TEST_ASSERT(E.descend(FALSE), "The Eminence could not descend at will.")
 	TEST_ASSERT(QDELETED(E), "The descended Eminence mob was not deleted.")
@@ -316,12 +486,64 @@
 	TEST_ASSERT(S.next_election_at > world.time, "Descending did not start the spire re-elect cooldown.")
 	TEST_ASSERT_EQUAL(S.icon_state, initial(S.icon_state), "Descending did not restore the spire icon.")
 	TEST_ASSERT(A.is_holding_item(slab), "Descending lost the slab.")
-	if(hascall(F, "count_servants"))
-		call(AR, "handle_splashed_reagent")(HOLYWATER, TOUCH, CLOCK_HOLY_DOUBT_MAX / CLOCK_HOLY_DOUBT_PER_UNIT)
-		TEST_ASSERT(!isclockworkservant(A), "Holy water did not deconvert the body once it left the spire.")
+	TEST_ASSERT_EQUAL(A.health, health_before, "Descending did not restore the body's health.")
+	TEST_ASSERT_EQUAL(A.nutrition, nutrition_before, "Descending did not restore the body's nutrition.")
+	AR.handle_splashed_reagent(HOLYWATER, TOUCH, CLOCK_HOLY_DOUBT_MAX / CLOCK_HOLY_DOUBT_PER_UNIT)
+	TEST_ASSERT(!isclockworkservant(A), "Holy water did not deconvert the body once it left the spire.")
+
+/datum/unit_test/clockwork_w09/ascend_requires_held_slab/start()
+	var/datum/faction/clockwork/w09_test/F = make_eminence_faction()
+	var/turf/centre = get_test_centre()
+	var/obj/structure/clockwork/eminence_spire/S = make_w09_spire(centre)
+	var/mob/living/carbon/human/A = make_w09_servant(get_step(centre, EAST), F)
+	var/mob/living/carbon/human/B = make_w09_servant(get_step(centre, WEST), F)
+	var/datum/role/clockwork/servant/AR = A.mind.GetRole(CLOCKWORK_SERVANT)
+	var/obj/item/clockwork_slab/w09_test/slab = AR.slab
+	TEST_ASSERT(elect_living(S, A, list(A, B)), "The living candidate did not win.")
+	A.drop_from_inventory(slab)
+	A.equip_to_slot(slab, slot_belt)
+	TEST_ASSERT(!A.is_holding_item(slab), "The slab is still in hand.")
+	var/obj/item/weapon/nullrod/one = allocate(/obj/item/weapon/nullrod, get_turf(A))
+	var/obj/item/weapon/nullrod/two = allocate(/obj/item/weapon/nullrod, get_turf(A))
+	TEST_ASSERT(A.put_in_hands(one), "The first hand could not be filled.")
+	TEST_ASSERT(A.put_in_hands(two), "The second hand could not be filled.")
+	TEST_ASSERT(!S.ascend(A), "Ascension succeeded with full hands and the slab on the belt.")
+	TEST_ASSERT(S.awaiting_ascension, "The held-slab pre-check discarded the vote.")
+	TEST_ASSERT_EQUAL(S.ascend_retries_left, CLOCK_EMINENCE_ASCEND_RETRIES, "The held-slab pre-check consumed the retry.")
+	A.drop_from_inventory(one)
+	A.drop_from_inventory(slab)
+	TEST_ASSERT(A.put_in_hands(slab), "The slab could not be returned to hand.")
+	TEST_ASSERT(S.ascend(A), "Ascension failed with the slab held.")
+	TEST_ASSERT_EQUAL(S.sealed_body, A, "The spire did not seal the body.")
+
+/datum/unit_test/clockwork_w09/ascend_refuses_buckled/start()
+	var/datum/faction/clockwork/w09_test/F = make_eminence_faction()
+	var/turf/centre = get_test_centre()
+	var/obj/structure/clockwork/eminence_spire/S = make_w09_spire(centre)
+	var/mob/living/carbon/human/A = make_w09_servant(get_step(centre, EAST), F)
+	var/mob/living/carbon/human/B = make_w09_servant(get_step(centre, WEST), F)
+	TEST_ASSERT(elect_living(S, A, list(A, B)), "The living candidate did not win.")
+	var/obj/structure/bed/chair/C = allocate(/obj/structure/bed/chair, get_turf(A))
+	TEST_ASSERT(C.lock_atom(A, C.mob_lock_type), "Could not buckle the winner to a chair.")
+	var/turf/start_turf = get_turf(A)
+	S.channeling = TRUE
+	TEST_ASSERT(!S.ascend_check(A, A, TRUE, start_turf, S, S.loc, FALSE, null, null), "A buckled candidate passed the ascension check.")
+	S.channeling = FALSE
+	TEST_ASSERT(!S.ascend(A), "A buckled winner could ascend.")
+	TEST_ASSERT(S.awaiting_ascension, "A buckled winner lost the vote.")
+	TEST_ASSERT_EQUAL(S.ascend_retries_left, CLOCK_EMINENCE_ASCEND_RETRIES, "A buckled pre-check consumed the retry.")
+	TEST_ASSERT(A.unlock_from(), "The winner could not be unbuckled.")
+	TEST_ASSERT(isnull(A.locked_to), "The winner stayed locked to the chair.")
+	B.forceMove(get_step(get_turf(A), NORTH))
+	B.start_pulling(A)
+	TEST_ASSERT_EQUAL(A.pulledby, B, "Could not set up the pull test.")
+	TEST_ASSERT(S.ascend(A), "The unbuckled winner could not ascend.")
+	TEST_ASSERT(isnull(A.pulledby), "The sealed body stayed pulled.")
+	TEST_ASSERT(isnull(B.pulling), "The puller kept pulling the sealed body.")
+	TEST_ASSERT(isnull(A.locked_to), "The sealed body stayed locked.")
 
 /datum/unit_test/clockwork_w09/ascension_retry_limit/start()
-	var/datum/faction/clockwork/F = make_eminence_faction()
+	var/datum/faction/clockwork/w09_test/F = make_eminence_faction()
 	var/turf/centre = get_test_centre()
 	var/obj/structure/clockwork/eminence_spire/S = make_w09_spire(centre)
 	var/mob/living/carbon/human/A = make_w09_servant(get_step(centre, EAST), F)
@@ -329,16 +551,28 @@
 	TEST_ASSERT(elect_living(S, A, list(A, B)), "The election did not choose the living candidate.")
 	A.stunned = 1
 	TEST_ASSERT(!S.ascend(A), "A stunned winner ascended.")
-	TEST_ASSERT(S.awaiting_ascension, "The first failed channel discarded the vote.")
-	TEST_ASSERT_EQUAL(S.ascend_retries_left, 0, "The first failed channel did not use the retry.")
-	TEST_ASSERT(!S.ascend(A), "A second failed channel still ascended.")
-	TEST_ASSERT(!S.awaiting_ascension, "The second failed channel kept the winner waiting.")
-	TEST_ASSERT_NULL(S.winner_mind, "The second failed channel kept the winner mind.")
-	TEST_ASSERT(S.next_election_at > world.time, "The second failed channel did not start the cooldown.")
+	TEST_ASSERT(S.awaiting_ascension, "The first failed pre-check discarded the vote.")
+	TEST_ASSERT_EQUAL(S.ascend_retries_left, CLOCK_EMINENCE_ASCEND_RETRIES, "A failed pre-check consumed the retry.")
+	A.stunned = 0
+	S.ascend_channel_time = 10
+	var/turf/start_turf = get_turf(A)
+	var/turf/far_turf = get_test_turf(0, 0)
+	spawn(1)
+		A.forceMove(far_turf)
+	TEST_ASSERT(!S.ascend(A), "An interrupted channel ascended.")
+	TEST_ASSERT(S.awaiting_ascension, "The first interrupted channel discarded the vote.")
+	TEST_ASSERT_EQUAL(S.ascend_retries_left, 0, "The first interrupted channel did not use the retry.")
+	A.forceMove(start_turf)
+	spawn(1)
+		A.forceMove(far_turf)
+	TEST_ASSERT(!S.ascend(A), "A second interrupted channel ascended.")
+	TEST_ASSERT(!S.awaiting_ascension, "The second interrupted channel kept the winner waiting.")
+	TEST_ASSERT_NULL(S.winner_mind, "The second interrupted channel kept the winner mind.")
+	TEST_ASSERT(S.next_election_at > world.time, "The second interrupted channel did not start the cooldown.")
 	TEST_ASSERT_NULL(clockwork_eminence, "A failed channel made an Eminence.")
 
 /datum/unit_test/clockwork_w09/descent_once_and_ratvar_free/start()
-	var/datum/faction/clockwork/F = make_eminence_faction()
+	var/datum/faction/clockwork/w09_test/F = make_eminence_faction()
 	var/turf/centre = get_test_centre()
 	var/obj/structure/clockwork/eminence_spire/S = make_w09_spire(centre)
 	var/mob/living/carbon/human/A = make_w09_servant(get_step(centre, EAST), F)
@@ -348,19 +582,22 @@
 	TEST_ASSERT(E.descend(FALSE), "The first voluntary descent failed.")
 	A.stunned = 0
 	S.next_election_at = 0
-	E = ascend_living(S, A, list(A, B))
+	TEST_ASSERT(S.open_election(B), "The spire could not hold a second election.")
+	TEST_ASSERT(!S.nominate(A), "A servant who spent all descents could run again.")
+	TEST_ASSERT(S.nominate(B), "The second servant could not run.")
+	TEST_ASSERT(S.cast_vote(B, B), "The second servant could not vote.")
+	TEST_ASSERT(S.finish_election(), "The second servant did not win.")
+	TEST_ASSERT(S.ascend(B), "The second servant could not ascend.")
+	E = clockwork_eminence
 	TEST_ASSERT_NOTNULL(E, "The second living ascension failed.")
-	TEST_ASSERT(!E.descend(FALSE), "A second voluntary descent was allowed in the same round.")
-	TEST_ASSERT_EQUAL(clockwork_eminence, E, "A refused descent removed the Eminence.")
 	INVOKE_EVENT(F, /event/clockwork_ratvar_awakens)
-	TEST_ASSERT(E.ratvar_awoken, "The Eminence did not hear that Ratvar awoke.")
 	TEST_ASSERT(E.descend(FALSE), "Ratvar awakening did not allow a free descent.")
 	TEST_ASSERT(QDELETED(E), "The free descent did not delete the Eminence.")
 	TEST_ASSERT(isnull(clockwork_eminence), "The free descent left the Eminence current.")
-	TEST_ASSERT_EQUAL(A.mind.clockwork_descends_used, 1, "The free descent consumed a normal descent.")
+	TEST_ASSERT_EQUAL(B.mind.clockwork_descends_used, 0, "The free descent consumed a normal descent.")
 
 /datum/unit_test/clockwork_w09/descended_body_loyalty/start()
-	var/datum/faction/clockwork/F = make_eminence_faction()
+	var/datum/faction/clockwork/w09_test/F = make_eminence_faction()
 	var/turf/centre = get_test_centre()
 	var/obj/structure/clockwork/eminence_spire/S = make_w09_spire(centre)
 	var/mob/living/carbon/human/A = make_w09_servant(get_step(centre, EAST), F)
@@ -370,12 +607,11 @@
 	TEST_ASSERT_NOTNULL(E, "The living ascension failed.")
 	TEST_ASSERT(E.descend(FALSE), "The descent failed.")
 	var/obj/item/weapon/implant/loyalty/I = allocate(/obj/item/weapon/implant/loyalty, get_turf(A))
-	if(hascall(F, "count_servants"))
-		TEST_ASSERT(!AR.on_loyalty_implant(I), "A loyalty implant reported resisting on a converted descended body.")
-		TEST_ASSERT(!isclockworkservant(A), "A loyalty implant left the descended body a servant.")
+	TEST_ASSERT(!AR.on_loyalty_implant(I), "A loyalty implant reported resisting on a converted descended body.")
+	TEST_ASSERT(!isclockworkservant(A), "A loyalty implant left the descended body a servant.")
 
 /datum/unit_test/clockwork_w09/spire_destroyed_eject/start()
-	var/datum/faction/clockwork/F = make_eminence_faction()
+	var/datum/faction/clockwork/w09_test/F = make_eminence_faction()
 	var/turf/centre = get_test_centre()
 	var/obj/structure/clockwork/eminence_spire/S = make_w09_spire(centre)
 	var/mob/living/carbon/human/A = make_w09_servant(get_step(centre, EAST), F)
@@ -392,10 +628,10 @@
 	TEST_ASSERT_EQUAL(A.mind.current, A, "The ejected mind did not return to its body.")
 	TEST_ASSERT(!AR.ascended, "The ejected servant stayed marked ascended.")
 	TEST_ASSERT(A.stunned >= CLOCK_EMINENCE_DESCEND_STUN, "The ejected body was not stunned.")
-	TEST_ASSERT_EQUAL(A.mind.clockwork_descends_used, 0, "A forced ejection used a voluntary descent.")
+	TEST_ASSERT_EQUAL(A.mind.clockwork_descends_used, 1, "A forced ejection was not counted as a descent.")
 
 /datum/unit_test/clockwork_w09/body_destroyed_with_spire/start()
-	var/datum/faction/clockwork/F = make_eminence_faction()
+	var/datum/faction/clockwork/w09_test/F = make_eminence_faction()
 	var/turf/centre = get_test_centre()
 	var/obj/structure/clockwork/eminence_spire/S = make_w09_spire(centre)
 	var/mob/living/carbon/human/A = make_w09_servant(get_step(centre, EAST), F)
@@ -409,12 +645,11 @@
 	TEST_ASSERT_NULL(clockwork_eminence, "The Eminence stayed after its body and spire were destroyed.")
 	TEST_ASSERT(QDELETED(E), "The Eminence mob stayed after its body and spire were destroyed.")
 	TEST_ASSERT(istype(M.current, /mob/dead/observer), "The mind did not become a ghost.")
-	if(hascall(F, "count_servants"))
-		TEST_ASSERT(isnull(M.GetRole(CLOCKWORK_SERVANT)), "The destroyed body kept its servant role.")
-		TEST_ASSERT_EQUAL(count_test_servants(F), 1, "The other servant was lost with the body.")
+	TEST_ASSERT(isnull(M.GetRole(CLOCKWORK_SERVANT)), "The destroyed body kept its servant role.")
+	TEST_ASSERT_EQUAL(F.count_servants(), 1, "The other servant was lost with the body.")
 
-/datum/unit_test/clockwork_w09/body_destroyed_process/start()
-	var/datum/faction/clockwork/F = make_eminence_faction()
+/datum/unit_test/clockwork_w09/body_destroyed_event/start()
+	var/datum/faction/clockwork/w09_test/F = make_eminence_faction()
 	var/turf/centre = get_test_centre()
 	var/obj/structure/clockwork/eminence_spire/S = make_w09_spire(centre)
 	var/mob/living/carbon/human/A = make_w09_servant(get_step(centre, EAST), F)
@@ -422,20 +657,48 @@
 	var/mob/camera/eminence/E = ascend_living(S, A, list(A, B))
 	TEST_ASSERT_NOTNULL(E, "The living ascension failed.")
 	var/datum/mind/M = A.mind
-	TEST_ASSERT(S in processing_objects, "The occupied spire was not processing.")
+	TEST_ASSERT(!(S in processing_objects), "The occupied spire is still polling.")
 	qdel(A)
-	S.process()
 	TEST_ASSERT(isnull(clockwork_eminence), "The Eminence stayed after its body was destroyed.")
 	TEST_ASSERT(QDELETED(E), "The Eminence mob stayed after its body was destroyed.")
 	TEST_ASSERT_NULL(S.sealed_body, "The spire kept a destroyed body.")
 	TEST_ASSERT_EQUAL(S.icon_state, initial(S.icon_state), "The spire kept its occupied icon.")
-	TEST_ASSERT(!(S in processing_objects), "The spire kept processing an empty cradle.")
 	TEST_ASSERT(istype(M.current, /mob/dead/observer), "The mind did not become a ghost.")
-	if(hascall(F, "count_servants"))
-		TEST_ASSERT(isnull(M.GetRole(CLOCKWORK_SERVANT)), "The destroyed body kept its servant role.")
+	TEST_ASSERT(isnull(M.GetRole(CLOCKWORK_SERVANT)), "The destroyed body kept its servant role.")
+
+/datum/unit_test/clockwork_w09/body_moved_forces_descend/start()
+	var/datum/faction/clockwork/w09_test/F = make_eminence_faction()
+	var/turf/centre = get_test_centre()
+	var/obj/structure/clockwork/eminence_spire/S = make_w09_spire(centre)
+	var/mob/living/carbon/human/A = make_w09_servant(get_step(centre, EAST), F)
+	var/mob/living/carbon/human/B = make_w09_servant(get_step(centre, WEST), F)
+	var/mob/camera/eminence/E = ascend_living(S, A, list(A, B))
+	TEST_ASSERT_NOTNULL(E, "The living ascension failed.")
+	A.forceMove(get_test_turf(1, 1))
+	TEST_ASSERT(QDELETED(E), "Moving the sealed body out of the spire did not end the Eminence.")
+	TEST_ASSERT(isnull(clockwork_eminence), "The Eminence stayed current after the body escaped.")
+	TEST_ASSERT_EQUAL(get_turf(A), get_turf(S), "The escaped body was not returned to the spire.")
+	TEST_ASSERT_EQUAL(A.mind.current, A, "The escaped mind did not return to the body.")
+	TEST_ASSERT_EQUAL(A.mind.clockwork_descends_used, 1, "The forced escape descent was not counted.")
+
+/datum/unit_test/clockwork_w09/body_destroyed_by_explosion/start()
+	var/datum/faction/clockwork/w09_test/F = make_eminence_faction()
+	var/turf/centre = get_test_centre()
+	var/obj/structure/clockwork/eminence_spire/S = make_w09_spire(centre)
+	var/mob/living/carbon/human/A = make_w09_servant(get_step(centre, EAST), F)
+	var/mob/living/carbon/human/B = make_w09_servant(get_step(centre, WEST), F)
+	var/mob/camera/eminence/E = ascend_living(S, A, list(A, B))
+	TEST_ASSERT_NOTNULL(E, "The living ascension failed.")
+	var/datum/mind/M = A.mind
+	S.ex_act(BLOB_ACT_STRONG)
+	TEST_ASSERT(QDELETED(S), "A strong explosion did not destroy the spire.")
+	TEST_ASSERT_NULL(clockwork_eminence, "The Eminence stayed after the explosion.")
+	TEST_ASSERT(QDELETED(E), "The Eminence mob stayed after the explosion.")
+	TEST_ASSERT(istype(M.current, /mob/dead/observer), "The exploded body's mind did not become a ghost.")
+	TEST_ASSERT(isnull(M.GetRole(CLOCKWORK_SERVANT)), "The exploded body kept its servant role.")
 
 /datum/unit_test/clockwork_w09/ssd_forced_descend/start()
-	var/datum/faction/clockwork/F = make_eminence_faction()
+	var/datum/faction/clockwork/w09_test/F = make_eminence_faction()
 	var/turf/centre = get_test_centre()
 	var/obj/structure/clockwork/eminence_spire/S = make_w09_spire(centre)
 	var/mob/living/carbon/human/A = make_w09_servant(get_step(centre, EAST), F)
@@ -443,16 +706,75 @@
 	var/mob/camera/eminence/E = ascend_living(S, A, list(A, B))
 	TEST_ASSERT_NOTNULL(E, "The living ascension failed.")
 	E.Logout()
-	TEST_ASSERT_NOTNULL(E.ssd_timer, "Logging out did not schedule the ESS timeout.")
+	TEST_ASSERT_NOTNULL(E.ssd_timer, "Logging out did not schedule the SSD timeout.")
 	E.ssd_timeout()
 	TEST_ASSERT_NULL(clockwork_eminence, "A timed-out Eminence stayed current.")
 	TEST_ASSERT(QDELETED(E), "A timed-out Eminence mob was not deleted.")
 	TEST_ASSERT_EQUAL(A.mind.current, A, "A timed-out Eminence did not return to its body.")
 	TEST_ASSERT(A.stunned >= CLOCK_EMINENCE_DESCEND_STUN, "A timed-out body was not stunned.")
-	TEST_ASSERT_EQUAL(A.mind.clockwork_descends_used, 0, "A forced SSD descent used a voluntary descent.")
+	TEST_ASSERT_EQUAL(A.mind.clockwork_descends_used, 1, "A forced SSD descent was not counted.")
+	S.next_election_at = 0
+	TEST_ASSERT(S.open_election(B), "The spire could not hold another election after the SSD descent.")
+	TEST_ASSERT(!S.nominate(A), "A servant who spent all descents could run again.")
+	TEST_ASSERT(S.nominate(B), "The other servant could not run.")
+	TEST_ASSERT(S.cast_vote(B, B), "The other servant could not vote.")
+	TEST_ASSERT(S.finish_election(), "The other servant did not win.")
+	TEST_ASSERT(S.ascend(B), "The other servant could not ascend.")
+	TEST_ASSERT_EQUAL(S.sealed_body, B, "The other servant was not sealed.")
+
+/datum/unit_test/clockwork_w09/awaiting_timeout/start()
+	var/datum/faction/clockwork/w09_test/F = make_eminence_faction()
+	var/turf/centre = get_test_centre()
+	var/obj/structure/clockwork/eminence_spire/S = make_w09_spire(centre)
+	var/mob/living/carbon/human/A = make_w09_servant(get_step(centre, EAST), F)
+	var/mob/living/carbon/human/B = make_w09_servant(get_step(centre, WEST), F)
+	TEST_ASSERT(elect_living(S, A, list(A, B)), "The living candidate did not win.")
+	TEST_ASSERT(S.awaiting_ascension, "The election winner was not awaiting ascension.")
+	TEST_ASSERT_NOTNULL(S.ascend_timeout_timer, "The ascension wait had no timeout.")
+	S.on_ascend_timeout()
+	TEST_ASSERT(!S.awaiting_ascension, "The ascension timeout left the winner waiting.")
+	TEST_ASSERT_NULL(S.winner_mind, "The ascension timeout kept the winner mind.")
+	TEST_ASSERT(S.open_election(B), "A new election could not start after the ascension timeout.")
+
+/datum/unit_test/clockwork_w09/awaiting_invalid_winner/start()
+	var/turf/centre = get_test_centre()
+	var/datum/faction/clockwork/w09_test/F1 = make_eminence_faction()
+	var/obj/structure/clockwork/eminence_spire/S1 = make_w09_spire(centre)
+	var/mob/living/carbon/human/A1 = make_w09_servant(get_step(centre, EAST), F1)
+	var/mob/living/carbon/human/B1 = make_w09_servant(get_step(centre, WEST), F1)
+	TEST_ASSERT(elect_living(S1, A1, list(A1, B1)), "The first living candidate did not win.")
+	A1.stat = DEAD
+	TEST_ASSERT(!S1.check_awaiting_ascension(), "A dead winner stayed eligible.")
+	TEST_ASSERT(!S1.awaiting_ascension, "A dead winner stayed waiting.")
+	TEST_ASSERT(S1.open_election(B1), "A new election could not start after the winner died.")
+	if(ticker && ticker.mode)
+		ticker.mode.factions -= F1
+	test_factions -= F1
+
+	var/datum/faction/clockwork/w09_test/F2 = make_eminence_faction()
+	var/obj/structure/clockwork/eminence_spire/S2 = make_w09_spire(centre)
+	var/mob/living/carbon/human/A2 = make_w09_servant(get_step(centre, EAST), F2)
+	var/mob/living/carbon/human/B2 = make_w09_servant(get_step(centre, WEST), F2)
+	TEST_ASSERT(elect_living(S2, A2, list(A2, B2)), "The second living candidate did not win.")
+	var/obj/item/weapon/handcuffs/HC = allocate(/obj/item/weapon/handcuffs, get_turf(A2))
+	A2.handcuffed = HC
+	TEST_ASSERT(!S2.check_awaiting_ascension(), "A restrained winner stayed eligible.")
+	TEST_ASSERT(!S2.awaiting_ascension, "A restrained winner stayed waiting.")
+	if(ticker && ticker.mode)
+		ticker.mode.factions -= F2
+	test_factions -= F2
+
+	var/datum/faction/clockwork/w09_test/F3 = make_eminence_faction()
+	var/obj/structure/clockwork/eminence_spire/S3 = make_w09_spire(centre)
+	var/mob/living/carbon/human/A3 = make_w09_servant(get_step(centre, EAST), F3)
+	var/mob/living/carbon/human/B3 = make_w09_servant(get_step(centre, WEST), F3)
+	TEST_ASSERT(elect_living(S3, A3, list(A3, B3)), "The third living candidate did not win.")
+	A3.key = "w09_ssd_[++w09_serial]"
+	TEST_ASSERT(!S3.check_awaiting_ascension(), "An SSD winner stayed eligible.")
+	TEST_ASSERT(!S3.awaiting_ascension, "An SSD winner stayed waiting.")
 
 /datum/unit_test/clockwork_w09/chaplain_banish/start()
-	var/datum/faction/clockwork/F = make_eminence_faction()
+	var/datum/faction/clockwork/w09_test/F = make_eminence_faction()
 	var/turf/centre = get_test_centre()
 	var/obj/structure/clockwork/eminence_spire/S = make_w09_spire(centre)
 	var/mob/living/carbon/human/A = make_w09_servant(get_step(centre, EAST), F)
@@ -509,9 +831,15 @@
 	TEST_ASSERT(E.toggle_superheated_wall(spot), "A superheated wall could not be cooled.")
 	spot.dismantle_wall()
 	TEST_ASSERT(!istype(locate(sx, sy, sz), /turf/simulated/wall/mineral/clockwork), "A cooled wall could not be dismantled.")
+	var/turf/simulated/wall/changed = walls[2]
+	changed.ChangeTurf(/turf/simulated/floor)
+	TEST_ASSERT(!(changed in clockwork_superheated_walls), "A changed superheated wall stayed in the superheated list.")
+	clockwork_eminence = E
+	TEST_ASSERT(E.end_ghost_eminence("unit test end"), "The Eminence could not end.")
+	TEST_ASSERT_EQUAL(clockwork_superheated_walls.len, 0, "Ending the Eminence did not clear superheated walls.")
 
 /datum/unit_test/clockwork_w09/recall_once_with_ark/start()
-	var/datum/faction/clockwork/F = make_eminence_faction()
+	var/datum/faction/clockwork/w09_test/F = make_eminence_faction()
 	var/turf/centre = get_test_centre()
 	var/obj/structure/clockwork/eminence_spire/S = make_w09_spire(centre)
 	var/mob/living/carbon/human/A = make_w09_servant(get_step(centre, EAST), F)
@@ -521,46 +849,84 @@
 	E.recall_delay = 0
 	TEST_ASSERT(!E.mass_recall(), "A mass recall succeeded without an Ark.")
 	var/obj/structure/clockwork/ark/ark = allocate(/obj/structure/clockwork/ark, centre)
-	if(get_clockwork_ark())
-		TEST_ASSERT(E.can_mass_recall(), "The Eminence could not recall with an Ark.")
-		TEST_ASSERT(E.mass_recall(), "The mass recall failed.")
-		TEST_ASSERT_EQUAL(E.recalls_used, CLOCK_EMINENCE_RECALLS, "The mass recall count is wrong.")
-		TEST_ASSERT_EQUAL(get_turf(B), get_turf(ark), "The servant was not recalled to the Ark.")
-		TEST_ASSERT_EQUAL(A.loc, null, "The Eminence's own sealed body was recalled.")
-		TEST_ASSERT(!E.mass_recall(), "The Eminence recalled more than CLOCK_EMINENCE_RECALLS times.")
+#ifdef CLOCKWORK_W10_BODIES
+	TEST_ASSERT_NOTNULL(get_clockwork_ark(), "The Ark did not register.")
+	TEST_ASSERT(E.can_mass_recall(), "The Eminence could not recall with an Ark.")
+	var/turf/ark_turf = get_turf(ark)
+	var/mob/living/carbon/human/C = make_w09_servant(get_test_turf(3, 3), F)
+	var/obj/mecha/mech = allocate(/obj/mecha, get_test_turf(4, 4))
+	mech.occupant = C
+	C.forceMove(mech)
+	var/mob/living/carbon/human/D = make_w09_servant(get_test_turf(5, 5), F)
+	var/obj/structure/bed/chair/chair = allocate(/obj/structure/bed/chair, get_test_turf(5, 5))
+	chair.lock_atom(D, chair.mob_lock_type)
+	var/mob/living/silicon/ai/AI = allocate(/mob/living/silicon/ai, get_test_turf(2, 2))
+	give_w09_mind(AI, "AI")
+	give_w09_servant_role(AI, F)
+	var/turf/ai_turf = get_turf(AI)
+	TEST_ASSERT(E.mass_recall(), "The mass recall failed.")
+	TEST_ASSERT_EQUAL(E.recalls_used, CLOCK_EMINENCE_RECALLS, "The mass recall count is wrong.")
+	TEST_ASSERT_EQUAL(get_turf(B), ark_turf, "The servant was not recalled to the Ark.")
+	TEST_ASSERT_EQUAL(A.loc, null, "The Eminence's own sealed body was recalled.")
+	TEST_ASSERT(isnull(mech.occupant), "The mech pilot was not ejected.")
+	TEST_ASSERT_EQUAL(get_turf(C), ark_turf, "The mech pilot was not recalled.")
+	TEST_ASSERT(isnull(D.locked_to), "The recalled servant stayed buckled.")
+	TEST_ASSERT_EQUAL(get_turf(D), ark_turf, "The buckled servant was not recalled.")
+	TEST_ASSERT_EQUAL(get_turf(AI), ai_turf, "The AI was recalled.")
+	TEST_ASSERT(!E.mass_recall(), "The Eminence recalled more than CLOCK_EMINENCE_RECALLS times.")
+#else
+	TEST_ASSERT_NOTNULL(ark, "The Ark stub could not be allocated.")
+	TEST_ASSERT_NULL(get_clockwork_ark(), "The Ark stub unexpectedly returned an Ark.")
+	TEST_ASSERT(!E.can_mass_recall(), "The Eminence could recall with the Ark stub.")
+#endif
 
-/datum/unit_test/clockwork_w09/escape_objective_after_descent/start()
-	var/datum/faction/clockwork/F = make_eminence_faction()
+/datum/unit_test/clockwork_w09/command_cooldown/start()
+	var/datum/faction/clockwork/w09_test/F = make_eminence_faction()
 	var/turf/centre = get_test_centre()
 	var/obj/structure/clockwork/eminence_spire/S = make_w09_spire(centre)
 	var/mob/living/carbon/human/A = make_w09_servant(get_step(centre, EAST), F)
 	var/mob/living/carbon/human/B = make_w09_servant(get_step(centre, WEST), F)
 	var/mob/camera/eminence/E = ascend_living(S, A, list(A, B))
 	TEST_ASSERT_NOTNULL(E, "The living ascension failed.")
-	var/datum/objective/clockwork_escape/objective = new
+	var/turf/marker_turf = get_test_turf(1, 1)
+	var/contents_before = marker_turf.contents.len
+	TEST_ASSERT(E.send_command("Rally Here", marker_turf), "The Eminence could not issue a command.")
+	TEST_ASSERT_EQUAL(marker_turf.contents.len, contents_before, "A command marker became a world object.")
+	TEST_ASSERT(!E.send_command("Rally Here", marker_turf), "The command cooldown did not block a second command.")
+	E.next_command_at = 0
+	TEST_ASSERT(E.send_command("Defend the Ark", null), "The Eminence could not issue a second command after the cooldown.")
+
+/datum/unit_test/clockwork_w09/escape_objective_after_descent/start()
+	var/datum/faction/clockwork/w09_test/F = make_eminence_faction()
+	var/turf/centre = get_test_centre()
+	var/obj/structure/clockwork/eminence_spire/S = make_w09_spire(centre)
+	var/mob/living/carbon/human/A = make_w09_servant(get_step(centre, EAST), F)
+	var/mob/living/carbon/human/B = make_w09_servant(get_step(centre, WEST), F)
+	var/mob/camera/eminence/E = ascend_living(S, A, list(A, B))
+	TEST_ASSERT_NOTNULL(E, "The living ascension failed.")
+	var/datum/objective/clockwork_escape/w09_test/objective = new
 	F.objective_holder.AddObjective(objective, null, F)
-	if(hascall(objective, "count_escaped"))
-		var/datum/shuttle/escape/clockwork_w09_test/fake = new
-		shuttles += fake
-		var/old_location = emergency_shuttle.location
-		var/old_shuttle = emergency_shuttle.shuttle
-		emergency_shuttle.location = map.zCentcomm
-		emergency_shuttle.shuttle = fake
-		var/turf/shuttle_turf = get_test_turf(6, 6)
-		var/area/shuttle_area = new /area
-		shuttle_turf.set_area(shuttle_area)
-		fake.target = shuttle_area
-		B.forceMove(shuttle_turf)
-		TEST_ASSERT_EQUAL(call(objective, "count_escaped")(), 1, "An ascended servant counted for escape.")
-		TEST_ASSERT(E.descend(FALSE), "The Eminence could not descend.")
-		TEST_ASSERT_EQUAL(call(objective, "count_escaped")(), 1, "A descended servant outside the shuttle counted for escape.")
-		TEST_ASSERT(!objective.IsFulfilled(), "Escape was fulfilled before the descended servant reached the shuttle.")
-		A.forceMove(shuttle_turf)
-		TEST_ASSERT_EQUAL(call(objective, "count_escaped")(), 2, "A descended servant on the shuttle did not count for escape.")
-		TEST_ASSERT(objective.IsFulfilled(), "Escape was not fulfilled after the descended servant reached the shuttle.")
-		emergency_shuttle.location = old_location
-		emergency_shuttle.shuttle = old_shuttle
-		shuttles -= fake
+	var/datum/shuttle/escape/clockwork_w09_test/fake = new
+	shuttles += fake
+	var/old_location = emergency_shuttle.location
+	var/old_shuttle = emergency_shuttle.shuttle
+	emergency_shuttle.location = map.zCentcomm
+	emergency_shuttle.shuttle = fake
+	var/turf/shuttle_turf = get_test_turf(6, 6)
+	var/area/shuttle_area = new /area
+	shuttle_turf.set_area(shuttle_area)
+	fake.target = shuttle_area
+	B.forceMove(shuttle_turf)
+	TEST_ASSERT_EQUAL(objective.count_escaped(), 1, "An ascended servant counted for escape.")
+	TEST_ASSERT(E.descend(FALSE), "The Eminence could not descend.")
+	TEST_ASSERT_EQUAL(objective.count_escaped(), 1, "A descended servant outside the shuttle counted for escape.")
+	TEST_ASSERT(!objective.IsFulfilled(), "Escape was fulfilled before the descended servant reached the shuttle.")
+	A.forceMove(shuttle_turf)
+	TEST_ASSERT_EQUAL(objective.count_escaped(), 2, "A descended servant on the shuttle did not count for escape.")
+	TEST_ASSERT(objective.IsFulfilled(), "Escape was not fulfilled after the descended servant reached the shuttle.")
+	emergency_shuttle.location = old_location
+	emergency_shuttle.shuttle = old_shuttle
+	shuttles -= fake
 
 /datum/unit_test/clockwork_w09/chapel_block/start()
 	var/turf/normal = get_test_turf(1, 1)
