@@ -76,10 +76,16 @@
 				var/drained = L.getToxLoss() - before
 				if(drained <= 0)
 					continue
-				essence += drained
+				if(is_reebe(src))
+					essence += drained * CLOCK_REEBE_HEAL_MULT
+				else
+					essence += drained
 				add_logs(owner ? owner : L, L, "drained by a vitality matrix", 1, null, "+[CLOCK_VITALITY_DRAIN] toxin")
 			else
-				essence += CLOCK_VITALITY_DRAIN
+				if(is_reebe(src))
+					essence += CLOCK_VITALITY_DRAIN * CLOCK_REEBE_HEAL_MULT
+				else
+					essence += CLOCK_VITALITY_DRAIN
 			L.clockwork_vitality_drains++
 			if(L.clockwork_vitality_drains >= CLOCK_VITALITY_MAX_USES)
 				if(ishuman(L))

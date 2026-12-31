@@ -313,7 +313,7 @@ var/global/datum/gamemode/clockwork_rift_mode = null
 	if(ticker && ticker.mode != clockwork_rift_mode)
 		clockwork_rift_mode = ticker.mode
 		clockwork_rifts_opened = 0
-	if(clockwork_rifts_opened >= CLOCK_RIFT_MAX)
+	if(reebe_is_open() || clockwork_rifts_opened >= CLOCK_RIFT_MAX)
 		return "The City of Cogs already touches the station."
 	return null
 
@@ -323,7 +323,7 @@ var/global/datum/gamemode/clockwork_rift_mode = null
 	if(ticker && ticker.mode != clockwork_rift_mode)
 		clockwork_rift_mode = ticker.mode
 		clockwork_rifts_opened = 0
-	if(clockwork_rifts_opened >= CLOCK_RIFT_MAX)
+	if(reebe_is_open() || clockwork_rifts_opened >= CLOCK_RIFT_MAX)
 		to_chat(invoker, "<span class='warning'>The City of Cogs already touches the station.</span>")
 		return FALSE
 	if(!open_reebe(get_turf(invoker)))
