@@ -8,6 +8,7 @@
 						"Chief Medical Officer", "Research Director", "Chaplain", "Head of Personnel",
 						"Internal Affairs Agent", "Merchant")
 	logo_state = "cult-logo"
+	protected_antags = list(CLOCKWORK_SERVANT)
 	greets = list(GREET_DEFAULT,GREET_CUSTOM,GREET_ROUNDSTART,GREET_ADMINTOGGLE)
 	default_admin_voice = "<span class='danger'>Nar-Sie</span>" // Nar-Sie's name always appear in red in the chat, makes it stand out.
 	admin_voice_style = "sinister"
@@ -38,15 +39,6 @@
 	var/initial_rituals = FALSE
 	var/list/possible_rituals = list()
 	var/list/rituals = list(RITUAL_CULTIST_1,RITUAL_CULTIST_2)
-
-/datum/role/cultist/CanBeAssigned(var/datum/mind/M)
-	if(!..())
-		return FALSE
-	if(!M)
-		return FALSE
-	if(M.GetRole(CLOCKWORK_SERVANT))
-		return FALSE
-	return TRUE
 
 /datum/role/cultist/New(var/datum/mind/M, var/datum/faction/fac=null, var/new_id)
 	..()

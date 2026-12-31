@@ -44,23 +44,40 @@
 	M.Silent(CLOCK_SUBMISSION_REFUSAL_BIND)
 	M.visible_message("<span class='warning'>Brass light closes around [M]!</span>", "<span class='danger'>The brass light closes around you and holds you fast.</span>")
 
-/datum/faction/clockwork/proc/finish_servitude_offer(mob/living/M, mob/living/offerer, source, accepted)
-	if(QDELETED(src))
+/datum/faction/clockwork/proc/prompt_servitude(mob/living/M, source)
+	return tgui_alert(M, "The Clockwork calls. Do you answer?", "Servitude to Ratvar", list("Accept", "Refuse"), CLOCK_SUBMISSION_CONSENT_TIME)
+
+/datum/faction/clockwork/proc/resolve_servitude_offer(mob/living/M, answer)
+	if(QDELETED(src) || !istype(M))
 		return FALSE
-	if(!istype(M))
+	var/list/offer = pending_offers[M]
+	if(!offer)
 		return FALSE
-	if(accepted)
-		var/reason = can_add_servant(M, source)
-		if(reason)
-			if(!issilicon(M))
-				refuse_servitude(M, offerer, reason)
-			return FALSE
-		return add_servant(M, source)
-	refuse_servitude(M, offerer, "The offer of service was refused.")
-	return FALSE
+	pending_offers -= M
+	var/source = offer["source"]
+	var/mob/living/offerer = offer["offerer"]
+	var/turf/start_turf = offer["turf"]
+	var/turf/now_turf = get_turf(M)
+	if(start_turf && (!now_turf || now_turf.z != start_turf.z || get_dist(now_turf, start_turf) > 1))
+		if(offerer && offerer != M)
+			to_chat(offerer, "<span class='warning'>They have left the sigil.</span>")
+		return FALSE
+	if(answer == "Refuse")
+		refuse_servitude(M, offerer, "The offer of service was refused.")
+		return FALSE
+	var/reason = can_add_servant(M, source)
+	if(reason)
+		if(!issilicon(M))
+			refuse_servitude(M, offerer, reason)
+		else if(offerer)
+			to_chat(offerer, "<span class='warning'>[reason]</span>")
+		return FALSE
+	return add_servant(M, source)
 
 /datum/faction/clockwork/proc/offer_servitude(mob/living/M, mob/living/offerer, source)
 	if(!istype(M))
+		return FALSE
+	if(pending_offers[M])
 		return FALSE
 	var/reason = can_add_servant(M, source)
 	if(reason)
@@ -71,13 +88,24 @@
 		return FALSE
 	if(issilicon(M))
 		return add_servant(M, source)
-	if(!M.mind || !M.client)
-		return finish_servitude_offer(M, offerer, source, TRUE)
+	if(!M.mind)
+		return FALSE
+	pending_offers[M] = list("offerer" = offerer, "source" = source, "turf" = get_turf(M))
+	if(!M.client)
+		return resolve_servitude_offer(M, prompt_servitude(M, source))
 	spawn()
-		if(QDELETED(src) || QDELETED(M))
+		if(QDELETED(src))
 			return
-		var/answer = M.timed_alert(CLOCK_SUBMISSION_CONSENT_TIME, "The Clockwork calls. Do you answer?", "Servitude to Ratvar", "Accept", "Refuse")
-		finish_servitude_offer(M, offerer, source, answer != "Refuse")
+		if(QDELETED(M))
+			pending_offers -= M
+			return
+		var/answer = prompt_servitude(M, source)
+		if(QDELETED(src))
+			return
+		if(QDELETED(M))
+			pending_offers -= M
+			return
+		resolve_servitude_offer(M, answer)
 	return TRUE
 
 /datum/faction/clockwork/proc/add_servant(mob/living/M, source, override = FALSE)
@@ -91,32 +119,16 @@
 			return FALSE
 	var/datum/role/clockwork/servant/R = new
 	R.roundstart = (source == CLOCK_SERVANT_SOURCE_ROUNDSTART)
+	R.greeting = GREET_CONVERTED
+	if(source == CLOCK_SERVANT_SOURCE_ROUNDSTART)
+		R.greeting = GREET_ROUNDSTART
+	else if(source == CLOCK_SERVANT_SOURCE_MIDROUND)
+		R.greeting = GREET_MIDROUND
 	if(!R.AssignToRole(M.mind, override))
 		R.Drop()
 		return FALSE
 	HandleRecruitedRole(R)
-	if(issilicon(M))
-		var/mob/living/silicon/S = M
-		S.laws = new /datum/ai_laws/ratvar
-		to_chat(S, "<span class='sinister'>Laws updated.</span>")
-		S << sound('sound/machines/lawsync.ogg')
-		if(isrobot(S))
-			var/mob/living/silicon/robot/ROB = S
-			ROB.UnlinkSelf()
-		if(isAI(S))
-			ai_converted = TRUE
 	R.OnPostSetup()
-	var/turf/T = get_turf(M)
-	var/obj/item/clockwork_slab/slab = new(T ? T : M)
-	R.slab = slab
-	if(!isAI(M))
-		M.put_in_hands(slab)
-	var/greeting = GREET_CONVERTED
-	if(source == CLOCK_SERVANT_SOURCE_ROUNDSTART)
-		greeting = GREET_ROUNDSTART
-	else if(source == CLOCK_SERVANT_SOURCE_MIDROUND)
-		greeting = GREET_MIDROUND
-	R.Greet(greeting)
 	INVOKE_EVENT(src, /event/clockwork_servant_added, "M" = M.mind, "source" = source)
 	update_peak_servants()
 	if(isAI(M))

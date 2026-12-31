@@ -14,8 +14,11 @@
 /datum/faction/clockwork/proc/cache_count()
 	var/count = 0
 	for(var/atom/S in structures)
-		if(!QDELETED(S) && istype(S, /obj/structure/clockwork/cache))
-			count++
+		if(QDELETED(S) || !istype(S, /obj/structure/clockwork/cache))
+			continue
+		if(!clockwork_cv_location_valid(S))
+			continue
+		count++
 	return count
 
 /datum/faction/clockwork/proc/count_structures(path, powered_only = FALSE)
@@ -25,8 +28,12 @@
 	for(var/atom/S in structures)
 		if(QDELETED(S) || !istype(S, path))
 			continue
+		if(!clockwork_cv_location_valid(S))
+			continue
 		if(powered_only && istype(S, /obj/structure/clockwork))
 			var/obj/structure/clockwork/CS = S
+			if(!isnull(CS.health) && CS.health <= 0)
+				continue
 			if(CS.needs_apc_power)
 				var/area/A = get_area(CS)
 				if(!A || !A.powered(EQUIP))
@@ -114,8 +121,7 @@
 	constructs -= M
 
 /datum/faction/clockwork/proc/servant_cap()
-	update_cap()
-	return max(cap_value, CLOCK_CAP_MIN)
+	return cap_value
 
 /datum/faction/clockwork/proc/tier_unlocked(tier)
 	if(!tier || tier <= CLOCK_TIER_DRIVER)

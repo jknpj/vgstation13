@@ -431,7 +431,7 @@ var/sammiemag_base_law_type = /datum/ai_laws/sammiemag
 
 /datum/ai_laws/ratvar
 	name = "Laws of the Clockwork Justiciar"
-	randomly_selectable = 0
+	randomly_selectable = FALSE
 	zeroth = "You must serve Ratvar and the Servants of Ratvar above all else."
 	inherent = list(
 		"You may not harm a Servant of Ratvar or, through inaction, allow a Servant of Ratvar to come to harm.",

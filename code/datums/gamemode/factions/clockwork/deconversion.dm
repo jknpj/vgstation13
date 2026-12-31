@@ -10,8 +10,10 @@
 	return added
 
 /datum/role/clockwork/servant/on_loyalty_implant(obj/item/weapon/implant/I)
-	if(!antag || roundstart)
+	if(!antag)
 		return FALSE
+	if(roundstart)
+		return TRUE
 	var/mob/M = antag.current
 	if(!M || M.isDead())
 		return FALSE
@@ -19,7 +21,7 @@
 	var/datum/faction/clockwork/F = faction
 	if(F)
 		F.remove_servant(antag, "loyalty implant")
-	return TRUE
+	return FALSE
 
 /datum/role/clockwork/servant/handle_splashed_reagent(reagent_id, method, volume)
 	if(reagent_id != HOLYWATER)
@@ -28,10 +30,10 @@
 	if(!istype(H))
 		return
 	if(doubt < CLOCK_HOLY_DOUBT_MAX)
-		H.eye_blurry = max(H.eye_blurry, 12)
-		H.Dizzy(12)
-		H.stuttering = max(H.stuttering, 12)
-		H.Jitter(12)
+		H.eye_blurry = max(H.eye_blurry, CLOCK_HOLY_WEAKEN_TIME)
+		H.Dizzy(CLOCK_HOLY_WEAKEN_TIME)
+		H.stuttering = max(H.stuttering, CLOCK_HOLY_WEAKEN_TIME)
+		H.Jitter(CLOCK_HOLY_WEAKEN_TIME)
 		to_chat(H, "<span class='danger'>The cold touch of holy water makes your head spin.</span>")
 	add_doubt(volume * CLOCK_HOLY_DOUBT_PER_UNIT)
 

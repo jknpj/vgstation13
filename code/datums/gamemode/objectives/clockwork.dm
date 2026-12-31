@@ -85,6 +85,8 @@
 	for(var/datum/mind/M in ticker.minds)
 		if(!M || !M.current || M.current.stat == DEAD)
 			continue
+		if(!M.current.client)
+			continue
 		if(!ishuman(M.current))
 			continue
 		if(M.current.z == map.zCentcomm)

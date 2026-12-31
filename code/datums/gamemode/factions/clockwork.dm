@@ -20,8 +20,9 @@
 	var/list/components_spent = list()
 	var/cached_cv = 0
 	var/peak_cv = 0
-	var/cap_value = 0
+	var/cap_value = CLOCK_CAP_MIN
 	var/peak_servants = 0
+	var/list/pending_offers = list()
 	var/highest_tier = CLOCK_TIER_DRIVER
 	var/list/unlocked_tiers = list(CLOCK_TIER_DRIVER)
 	var/ai_converted = FALSE
@@ -34,8 +35,33 @@
 /datum/faction/clockwork/proc/on_clockwork_ratvar_awakens()
 	ratvar_awoken = TRUE
 
-/datum/faction/clockwork/proc/on_clockwork_ark_state(state)
+/datum/faction/clockwork/proc/on_clockwork_ark_state(state, new_z)
 	ark_state = state
+	if(!isnull(new_z))
+		ark_z = new_z
+
+/datum/faction/clockwork/check_win()
+	return clockwork_ratvar_round_end_ready ? TRUE : FALSE
+
+/datum/faction/clockwork/proc/hierophant_send(mob/speaker, message)
+	if(!message)
+		return
+	var/source = "Ratvar"
+	if(speaker)
+		source = speaker.real_name ? speaker.real_name : speaker.name
+	var/rendered = "<span class='brass'><b>[source]</b> transmits over the Hierophant: \"[message]\"</span>"
+	for(var/datum/role/R in members)
+		var/mob/recipient = null
+		if(istype(R, /datum/role/clockwork/servant))
+			var/datum/role/clockwork/servant/S = R
+			if(S.slab && isliving(S.slab.loc))
+				recipient = S.slab.loc
+			else if(S.antag)
+				recipient = S.antag.current
+		else if(istype(R, /datum/role/clockwork/eminence))
+			recipient = R.antag ? R.antag.current : null
+		if(recipient)
+			to_chat(recipient, rendered)
 
 /datum/faction/clockwork/proc/on_clockwork_area_claimed(var/area/A, var/claimed)
 	if(!A)

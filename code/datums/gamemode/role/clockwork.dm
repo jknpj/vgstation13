@@ -12,30 +12,38 @@
 	name = "Servant of Ratvar"
 	id = CLOCKWORK_SERVANT
 	required_pref = CLOCKWORK_SERVANT
+	protected_antags = list(CULTIST, HEADREV, MALF)
 	logo_state = "clockwork-logo"
 	stat_datum_type = /datum/stat/role/clockwork
 	greets = list(GREET_DEFAULT, GREET_CUSTOM, GREET_ROUNDSTART, GREET_MIDROUND, GREET_CONVERTED, GREET_ADMINTOGGLE)
 	var/roundstart = FALSE
-
-/datum/role/clockwork/servant/CanBeAssigned(var/datum/mind/M)
-	if(!..())
-		return FALSE
-	if(!M)
-		return FALSE
-	if(M.GetRole(CULTIST))
-		return FALSE
-	if(M.GetRole(HEADREV))
-		return FALSE
-	if(M.GetRole(MALF))
-		return FALSE
-	if(M.GetRole(CLOCKWORK_SERVANT))
-		return FALSE
-	return TRUE
+	var/greeting = GREET_CONVERTED
 
 /datum/role/clockwork/servant/OnPostSetup(var/laterole = FALSE)
 	. = ..()
-	if(!.)
+	if(!. || !antag || !antag.current)
 		return
+	if(slab)
+		return
+	var/mob/M = antag.current
+	if(issilicon(M))
+		var/mob/living/silicon/S = M
+		S.laws = new /datum/ai_laws/ratvar
+		to_chat(S, "<span class='sinister'>Laws updated.</span>")
+		S << sound('sound/machines/lawsync.ogg')
+		if(isrobot(S))
+			var/mob/living/silicon/robot/ROB = S
+			ROB.UnlinkSelf()
+		if(isAI(S))
+			var/datum/faction/clockwork/F = faction
+			if(F)
+				F.ai_converted = TRUE
+	var/turf/T = get_turf(M)
+	var/obj/item/clockwork_slab/slab_item = new(T ? T : M)
+	slab = slab_item
+	if(!isAI(M))
+		M.put_in_hands(slab_item)
+	Greet(greeting)
 
 /datum/role/clockwork/servant/Greet(var/greeting, var/custom)
 	if(!antag || !antag.current)

@@ -41,8 +41,16 @@
 	if(!cult)
 		return 0
 	for(var/mob/M in assigned)
-		cult.add_servant(M, CLOCK_SERVANT_SOURCE_ROUNDSTART)
-	return cult.count_servants() > 0 ? 1 : 0
+		if(!M.mind)
+			continue
+		var/datum/role/clockwork/servant/new_servant = new
+		new_servant.roundstart = TRUE
+		new_servant.greeting = GREET_ROUNDSTART
+		if(!new_servant.AssignToRole(M.mind))
+			new_servant.Drop()
+			continue
+		cult.HandleRecruitedRole(new_servant)
+	return cult.members.len ? 1 : 0
 
 /datum/dynamic_ruleset/midround/clockwork
 	name = "Clockwork Awakening"
