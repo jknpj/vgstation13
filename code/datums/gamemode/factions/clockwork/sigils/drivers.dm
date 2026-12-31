@@ -19,7 +19,9 @@
 /obj/effect/clockwork_sigil/submission/on_trigger(mob/living/L)
 	if(!L || isclockworkservant(L) || L.stat == DEAD)
 		return FALSE
-	if(target && target != L && !QDELETED(target))
+	if(istype(L, /mob/living/silicon/ai))
+		return FALSE
+	if(target && !QDELETED(target))
 		return FALSE
 	target = L
 	conversion_start = world.time

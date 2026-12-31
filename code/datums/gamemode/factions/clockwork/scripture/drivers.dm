@@ -139,6 +139,7 @@
 	var/obj/item/clockwork_slab/slab
 	var/end_time = 0
 	var/timer_id
+	var/shackling = FALSE
 
 /datum/clockwork_geis_arm/New(mob/living/holder, obj/item/clockwork_slab/slab)
 	if(!istype(holder) || !slab || holder.clockwork_geis_arm)
@@ -173,7 +174,7 @@
 	if(world.time >= end_time || !holder.is_holding_item(slab) || holder.stat == DEAD)
 		qdel(src)
 		return FALSE
-	if(!isliving(target) || target == holder || !holder.Adjacent(target))
+	if(shackling || !isliving(target) || target == holder || !holder.Adjacent(target))
 		return FALSE
 	var/mob/living/L = target
 	if(isclockworkservant(L) || L.stat == DEAD)
@@ -192,21 +193,36 @@
 		if(ishuman(C) && !C.has_organ_for_slot(slot_handcuffed))
 			to_chat(holder, "<span class='warning'>[C] has no wrists to bind.</span>")
 			return FALSE
-		holder.visible_message("<span class='warning'>[holder] begins shaping brass manacles around [C]'s wrists!</span>", "<span class='notice'>You begin shaping brass manacles around [C]'s wrists...</span>")
-		if(!do_mob(holder, C, CLOCK_MANACLES_TIME))
-			to_chat(holder, "<span class='warning'>You fail to shackle [C].</span>")
-			return FALSE
-		if(QDELETED(src) || QDELETED(holder) || QDELETED(C) || !holder.Adjacent(C) || C.handcuffed || C.stat == DEAD || isclockworkservant(C) || !holder.is_holding_item(slab))
-			return FALSE
-		var/obj/item/weapon/handcuffs/clockwork/M = new(C)
-		C.equip_to_slot(M, slot_handcuffed)
-		to_chat(holder, "<span class='notice'>You snap the brass manacles shut around [C].</span>")
+		shackling = TRUE
+		shackle_target(C)
 		return TRUE
 	if(L.clockwork_geis)
 		qdel(L.clockwork_geis)
 	new /datum/clockwork_geis(L)
 	holder.visible_message("<span class='sevtug'>[holder] binds [L] in a ring of brass light!</span>", "<span class='sevtug'>You bind [L] in a ring of brass light!</span>")
+	qdel(src)
 	return TRUE
+
+/datum/clockwork_geis_arm/proc/shackle_target(mob/living/carbon/C)
+	set waitfor = FALSE
+	holder.visible_message("<span class='warning'>[holder] begins shaping brass manacles around [C]'s wrists!</span>", "<span class='notice'>You begin shaping brass manacles around [C]'s wrists...</span>")
+	if(!do_mob(holder, C, CLOCK_MANACLES_TIME))
+		to_chat(holder, "<span class='warning'>You fail to shackle [C].</span>")
+		if(!QDELETED(src))
+			shackling = FALSE
+		return
+	if(QDELETED(src) || QDELETED(holder) || QDELETED(C) || !holder.Adjacent(C) || C.handcuffed || C.stat == DEAD || isclockworkservant(C) || !holder.is_holding_item(slab))
+		if(!QDELETED(src))
+			shackling = FALSE
+		return
+	var/obj/item/weapon/handcuffs/clockwork/M = new(C)
+	if(!C.equip_to_slot_or_del(M, slot_handcuffed))
+		to_chat(holder, "<span class='warning'>You fail to shackle [C].</span>")
+		if(!QDELETED(src))
+			shackling = FALSE
+		return
+	to_chat(holder, "<span class='notice'>You snap the brass manacles shut around [C].</span>")
+	qdel(src)
 
 /datum/clockwork_hierophant_link
 	var/mob/living/holder
@@ -248,8 +264,12 @@
 	if(world.time >= end_time || !holder.is_holding_item(slab))
 		qdel(src)
 		return
+	if(speech.speaker != holder && !(speech.mode == SPEECH_MODE_WHISPER && !speech.frequency))
+		return
+	if(!ismob(speech.speaker) || !speech.message)
+		return
 	var/datum/faction/clockwork/faction = get_clockwork_faction()
-	if(faction && speech.speaker)
+	if(faction)
 		faction.hierophant_send(speech.speaker, speech.message)
 
 /obj/item/clothing/glasses/wraith_spectacles
@@ -334,6 +354,11 @@
 	invocation = "Chant with me, and kneel!"
 	invocation_mode = CLOCK_INVOKE_CHANT
 	var/list/mob/living/forced_walk = list()
+	var/restore_timer
+
+/datum/clockwork_scripture/belligerent/Destroy()
+	restore_forced_walk()
+	return ..()
 
 /datum/clockwork_scripture/belligerent/on_channel_tick(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
 	if(!invoker || invoker.stat == DEAD)
@@ -351,19 +376,27 @@
 					C.hud_used.move_intent.icon_state = "walking"
 			if(!(M in forced_walk))
 				forced_walk += M
+	if(restore_timer)
+		deltimer(restore_timer)
+	restore_timer = addtimer(new /callback(src, nameof(src::restore_forced_walk())), CLOCK_BELLIGERENT_WALK_LINGER, TIMER_STOPPABLE)
 	return TRUE
 
-/datum/clockwork_scripture/belligerent/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
+/datum/clockwork_scripture/belligerent/proc/restore_forced_walk()
+	if(restore_timer)
+		deltimer(restore_timer)
+		restore_timer = null
 	for(var/mob/living/M in forced_walk)
-		if(QDELETED(M))
+		if(QDELETED(M) || M.m_intent != M_INTENT_WALK)
 			continue
-		if(M.m_intent == M_INTENT_WALK)
-			M.m_intent = M_INTENT_RUN
-			if(iscarbon(M))
-				var/mob/living/carbon/C = M
-				if(C.hud_used && C.hud_used.move_intent)
-					C.hud_used.move_intent.icon_state = "running"
+		M.m_intent = M_INTENT_RUN
+		if(iscarbon(M))
+			var/mob/living/carbon/C = M
+			if(C.hud_used && C.hud_used.move_intent)
+				C.hud_used.move_intent.icon_state = "running"
 	forced_walk.Cut()
+
+/datum/clockwork_scripture/belligerent/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
+	restore_forced_walk()
 	if(invoker && !QDELETED(invoker))
 		var/recoil = round(CLOCK_BELLIGERENT_RECOIL / (2 SECONDS))
 		if(recoil > 0)
@@ -483,27 +516,15 @@
 	channel_time = CLOCK_CACHE_CHANNEL
 	invocation = "Constructing a cache!"
 	invocation_mode = CLOCK_INVOKE_SPOKEN
-	var/static/list/tracked_caches = list()
+	object_path = /obj/structure/clockwork/cache
 
 /datum/clockwork_scripture/tinkerers_cache/can_recite(mob/living/invoker, obj/item/clockwork_slab/S)
 	. = ..()
 	if(.)
 		return
-	if(length(tracked_caches) >= CLOCK_MAX_CACHES)
+	var/datum/faction/clockwork/faction = get_clockwork_faction()
+	if(faction && faction.count_structures(/obj/structure/clockwork/cache) >= CLOCK_MAX_CACHES)
 		return "The cult cannot maintain another cache."
-
-/datum/clockwork_scripture/tinkerers_cache/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
-	var/turf/T = get_turf(invoker)
-	if(!T)
-		return FALSE
-	var/obj/structure/clockwork/cache/C = new(T)
-	tracked_caches += C
-	C.register_event(/event/destroyed, src, nameof(src::on_cache_destroyed()))
-	to_chat(invoker, "<span class='brass'>You form a tinkerer's cache, which is capable of storing components for the cult.</span>")
-	return TRUE
-
-/datum/clockwork_scripture/tinkerers_cache/proc/on_cache_destroyed(datum/thing)
-	tracked_caches -= thing
 
 /datum/clockwork_scripture/hierophant
 	id = CLOCK_SCRIPTURE_HIEROPHANT
@@ -556,7 +577,14 @@
 	if(invoker.clockwork_geis_arm)
 		return "Your slab is already charged with a Geis."
 
+/datum/clockwork_scripture/geis/on_channel_tick(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
+	if(!invoker || invoker.stat == DEAD || invoker.clockwork_geis_arm)
+		return FALSE
+	return ..()
+
 /datum/clockwork_scripture/geis/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
+	if(QDELETED(invoker) || invoker.clockwork_geis_arm)
+		return FALSE
 	new /datum/clockwork_geis_arm(invoker, S)
 	return TRUE
 
