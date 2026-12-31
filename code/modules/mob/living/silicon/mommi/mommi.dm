@@ -47,7 +47,10 @@ They can only use one tool at a time, they can't choose modules, and they have 1
 	var/obj/item/head_state = null
 
 /mob/living/silicon/robot/mommi/getModules()
-	return mommi_modules //Default non-subtype mommis aren't supposed to spawn outside of bus anyways
+	var/list/modules = mommi_modules.Copy() //Default non-subtype mommis aren't supposed to spawn outside of bus anyways
+	if(is_clockwork_construct() || isclockworkservant(src))
+		modules += ratvar_mommi_modules
+	return modules
 
 /mob/living/silicon/robot/mommi/track_globally()
 	return //don't track
