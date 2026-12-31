@@ -9,7 +9,7 @@
 // Arguments: datum/mind/M, reason
 
 /event/clockwork_structure_changed
-// Arguments: obj/structure/clockwork/S, built
+// Arguments: atom/S, built
 
 /event/clockwork_cv_changed
 // Arguments: new_cv
@@ -18,7 +18,7 @@
 // Arguments: datum/mind/M
 
 /event/clockwork_ark_state
-// Arguments: state (CLOCK_ARK_STATE_*)
+// Arguments: state (CLOCK_ARK_STATE_* in __DEFINES/clockwork/_core.dm)
 
 /event/clockwork_ratvar_awakens
 
