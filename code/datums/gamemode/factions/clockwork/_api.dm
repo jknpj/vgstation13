@@ -146,7 +146,7 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 /proc/reebe_is_open()
 	return FALSE
 
-/proc/is_reebe(z_level)
+/proc/is_reebe(atom/A)
 	return FALSE
 
 /proc/get_reebe_arrival_turf()
