@@ -5,14 +5,10 @@
 
 /obj/item/device/radio_jammer/clockwork_pulse/New()
 	..()
-#ifdef CLOCKWORK_W6_BODIES
 	register_radio_jammer_source(src)
-#endif
 
 /obj/item/device/radio_jammer/clockwork_pulse/Destroy()
-#ifdef CLOCKWORK_W6_BODIES
 	unregister_radio_jammer_source(src)
-#endif
 	return ..()
 
 /proc/clockwork_nzcrentr_manifested()
