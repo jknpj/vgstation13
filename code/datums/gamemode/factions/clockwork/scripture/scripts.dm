@@ -46,6 +46,7 @@
 	name = "Spatial Gateway"
 	plain_role = "portal"
 	tier = CLOCK_TIER_SCRIPT
+	invokers_max = CLOCK_GATEWAY_MAX_INVOKERS
 
 /datum/clockwork_scripture/soul_vessel
 	id = CLOCK_SCRIPTURE_SOUL_VESSEL
