@@ -451,6 +451,9 @@
 
 	src.add_fingerprint(user)
 
+	if (W.apc_insert(src, user))
+		return
+
 	if (iswiretool(W) && wiresexposed)
 		wires.Interact(user)
 		return
