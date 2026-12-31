@@ -329,6 +329,23 @@
 	TEST_ASSERT(!door.canAIControl(plain_ai), "A non-servant AI should stay locked out of claimed airlocks.")
 	TEST_ASSERT(door.canAIControl(servant_ai), "A servant AI should keep control of claimed airlocks.")
 
+/datum/unit_test/clockwork_w0/warps/claim_ai_hackback/start()
+	var/datum/faction/clockwork/faction = make_faction()
+	listen_claims(faction)
+	var/area/A = make_warp_area(5)
+	make_apc(A, 4)
+	brass_turf(A, 1)
+	brass_turf(A, 2)
+	brass_turf(A, 3)
+	var/obj/machinery/door/airlock/door = allocate(/obj/machinery/door/airlock, get_test_turf(2, 0))
+	place_claimer(A, 0, faction)
+	var/mob/living/silicon/ai/plain_ai = make_ai(get_test_turf(1, 0), faction, FALSE, "Hackback AI")
+	TEST_ASSERT(is_clockwork_claimed(A), "The area should claim for the hack-back test.")
+	TEST_ASSERT_EQUAL(door.aiControlDisabled, 1, "A claimed area should disable AI control of the door.")
+	TEST_ASSERT(!door.canAIControl(plain_ai), "A non-servant AI should not have direct door control while claimed.")
+	TEST_ASSERT(door.canAIHack(), "A non-servant AI should keep its vanilla hack-back on a claimed door.")
+	TEST_ASSERT(!door.hackProof, "The plain door should still be hackable.")
+
 /datum/unit_test/clockwork_w0/warps/growth_cap/start()
 	var/area/A = make_warp_area(5)
 	clockwork_growth_counts[A] = 0
