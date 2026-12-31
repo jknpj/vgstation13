@@ -7,7 +7,7 @@
 /datum/clockwork_vanguard
 	var/mob/living/owner
 	var/datum/faction/clockwork/linked_faction
-	var/image/aura
+	var/mutable_appearance/aura
 	var/end_time = 0
 	var/stun_absorbed = 0
 	var/timer_id
@@ -20,7 +20,7 @@
 	src.owner = owner
 	owner.clockwork_vanguard = src
 	end_time = world.time + CLOCK_VANGUARD_DURATION
-	aura = image(icon = 'icons/effects/clockwork_effects.dmi', icon_state = "vanguard_aura", layer = MOB_LAYER + 0.1)
+	aura = mutable_appearance('icons/effects/clockwork_effects.dmi', "vanguard_aura", layer = MOB_LAYER + 0.1)
 	owner.add_overlay(aura)
 	owner.register_event(/event/death, src, nameof(src::on_death()))
 	linked_faction = get_clockwork_faction()

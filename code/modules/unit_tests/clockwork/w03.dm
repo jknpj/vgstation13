@@ -99,7 +99,7 @@
 	S.channel_time = 0
 	TEST_ASSERT(S.recite(servant, slab), "Vanguard recite failed")
 	TEST_ASSERT_NOTNULL(servant.clockwork_vanguard, "Vanguard did not start")
-	var/image/aura = servant.clockwork_vanguard.aura
+	var/mutable_appearance/aura = servant.clockwork_vanguard.aura
 	var/has_aura_art = ("vanguard_aura" in icon_states('icons/effects/clockwork_effects.dmi'))
 	if(has_aura_art)
 		TEST_ASSERT(aura in servant.overlays, "Vanguard did not show its aura overlay")
