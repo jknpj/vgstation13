@@ -6,6 +6,7 @@
 	var/claimed = FALSE
 	var/claiming = FALSE
 	var/image/claimed_overlay = null
+	var/list/dormant_brass = list()
 
 /datum/artifact_effect/clockwork/New(location, generate_trigger = 0, primary_effect = TRUE)
 	..()
@@ -20,6 +21,8 @@
 		holder.unregister_event(/event/attackby, src, nameof(src::on_artifact_attackby()))
 	claimed = FALSE
 	claiming = FALSE
+	dormant_brass.Cut()
+	dormant_brass = null
 	return ..()
 
 /datum/artifact_effect/clockwork/OnToggleActivate()
@@ -47,6 +50,14 @@
 			if(!claimed_overlay)
 				claimed_overlay = image('icons/effects/clockwork_effects.dmi', holder, "relic_engine")
 			holder.overlays += claimed_overlay
+			for(var/atom/A in dormant_brass)
+				if(QDELETED(A))
+					continue
+				#ifdef CLOCKWORK_W6_BODIES
+				A.clockwork_awaken()
+				#endif
+				A.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT
+			dormant_brass.Cut()
 			playsound(holder, 'sound/misc/timesuit_activate.ogg', 50)
 			user.visible_message("<span class='brass'>Gold light rings [holder].</span>", "<span class='brass'>The artifact answers your slab. The brass it makes will be thin stuff, yet it will serve Ratvar.</span>")
 			log_admin("CLOCKWORK: [key_name(user)] claimed a clockwork artifact. [formatJumpTo(holder)]")
@@ -93,15 +104,31 @@
 					M.clockwork_convert()
 				else
 					M.clockworkify()
-			if(brass_turf.type != old_turf_type)
-				brass_turf.clockwork_cv_multiplier = claimed ? CLOCK_ARTIFACT_CV_MULT : CLOCK_ARTIFACT_CV_MULT_UNCLAIMED
 			if(claimed)
+				if(brass_turf.type != old_turf_type)
+					#ifdef CLOCKWORK_W6_BODIES
+					if(brass_turf.is_clockwork_dormant())
+						brass_turf.clockwork_awaken()
+					#endif
+					brass_turf.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT
 				for(var/obj/O in brass_turf)
-					if(!(O in before_objs))
+					#ifdef CLOCKWORK_W6_BODIES
+					if(O.is_clockwork_dormant())
+						O.clockwork_awaken()
+					#endif
+					if(brass_turf.type != old_turf_type || !(O in before_objs))
 						O.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT
 			else if(brass_turf.type != old_turf_type)
+				brass_turf.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT_UNCLAIMED
+				#ifdef CLOCKWORK_W6_BODIES
+				if(brass_turf.clockwork_artifact_dormantize())
+					dormant_brass |= brass_turf
+				#endif
 				for(var/obj/O in brass_turf)
-					if(O.is_clockwork_brass())
-						O.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT_UNCLAIMED
+					#ifdef CLOCKWORK_W6_BODIES
+					if(O.clockwork_artifact_dormantize())
+						dormant_brass |= O
+					#endif
+					O.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT_UNCLAIMED
 		if(i < turfs.len)
 			sleep(1)
