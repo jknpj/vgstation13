@@ -26,14 +26,6 @@
 	processing_objects -= src
 	production_progress = 0
 
-/obj/item/tool/screwdriver/apc_insert(obj/machinery/power/apc/A, mob/user)
-	if(!istype(A) || !user || !A.opened)
-		return FALSE
-	var/obj/item/clockwork_integration_cog/cog = locate(/obj/item/clockwork_integration_cog) in A
-	if(!cog || QDELETED(cog))
-		return FALSE
-	return INVOKE_EVENT(A, /event/attackby, "attacker" = user, "item" = src)
-
 /obj/item/clockwork_integration_cog/apc_insert(obj/machinery/power/apc/A, mob/user)
 	if(!istype(A) || !user)
 		return FALSE

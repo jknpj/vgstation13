@@ -466,12 +466,13 @@
 	cog.process()
 	TEST_ASSERT_EQUAL(faction.get_components(CLOCK_HIEROPHANT), hiero_before, "Cog produced off the station z-level")
 	map.zMainStation = old_station_z
-	var/obj/item/tool/screwdriver/screwdriver = allocate(/obj/item/tool/screwdriver, servant)
-	servant.put_in_hands(screwdriver)
-	apc.attackby(screwdriver, servant)
-	TEST_ASSERT_NULL(cog.apc, "Screwdriver did not detach the cog")
+	var/obj/item/tool/solder/screw/tool = allocate(/obj/item/tool/solder/screw, servant)
+	servant.put_in_hands(tool)
+	TEST_ASSERT(tool.is_screwdriver(servant), "The test tool should count as a screwdriver")
+	TEST_ASSERT(INVOKE_EVENT(apc, /event/attackby, "attacker" = servant, "item" = tool), "The cog event handler did not handle a screwdriver-like tool")
+	TEST_ASSERT_NULL(cog.apc, "A screwdriver-like tool did not detach the cog")
 	TEST_ASSERT(!(apc.stat & NOAICONTROL), "Removing the cog did not restore AI APC control")
-	qdel(screwdriver)
+	qdel(tool)
 	servant.put_in_hands(cog)
 	TEST_ASSERT(cog.apc_insert(apc, servant), "Cog reinsertion was not handled")
 	var/ai_wire = 0
