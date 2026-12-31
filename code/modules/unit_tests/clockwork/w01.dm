@@ -69,6 +69,42 @@ var/global/clockwork_unit_test_serial = 0
 /mob/living/silicon/robot/mommi/cogspider/clockwork_unit_test/is_clockwork_construct()
 	return TRUE
 
+/mob/living/carbon/human/clockwork_strike_test
+	var/strike_calls = 0
+	var/mob/living/last_striker = null
+
+/mob/living/carbon/human/clockwork_strike_test/clockwork_record_strike(mob/living/attacker)
+	strike_calls++
+	last_striker = attacker
+	return TRUE
+
+/mob/living/carbon/human/clockwork_strike_test/get_unarmed_damage(atom/victim)
+	return 10
+
+/mob/living/carbon/human/clockwork_strike_test/zero_damage/apply_damage(var/damage = 0,var/damagetype = BRUTE, var/def_zone = null, var/blocked = 0, var/sharp = 0, var/edge = 0, var/obj/used_weapon = null, ignore_events = 0)
+	return 0
+
+/mob/living/carbon/human/clockwork_strike_test/armoured/run_armor_check(var/def_zone = null, var/attack_flag = "melee", var/absorb_text = null, var/soften_text = null, modifier = 1, var/quiet = 0, var/armor_penetration = 0)
+	return 100
+
+/mob/living/silicon/robot/clockwork_strike_test
+	var/strike_calls = 0
+	var/mob/living/last_striker = null
+
+/mob/living/silicon/robot/clockwork_strike_test/clockwork_record_strike(mob/living/attacker)
+	strike_calls++
+	last_striker = attacker
+	return TRUE
+
+/mob/living/simple_animal/hostile/clockwork/clockwork_strike_test
+	var/strike_calls = 0
+	var/mob/living/last_striker = null
+
+/mob/living/simple_animal/hostile/clockwork/clockwork_strike_test/clockwork_record_strike(mob/living/attacker)
+	strike_calls++
+	last_striker = attacker
+	return TRUE
+
 /datum/clockwork_event_probe
 	var/list/sources = list()
 
@@ -468,6 +504,116 @@ var/global/clockwork_unit_test_serial = 0
 	TEST_ASSERT(!F.has_event(/event/clockwork_structure_changed, F, "clockwork_claim_structure_changed"), "Destroy did not shut down claim tracking")
 #endif
 
+/datum/unit_test/clockwork/servant_strike_unarmed/start()
+	var/datum/faction/clockwork/F = make_faction()
+	var/mob/living/carbon/human/clockwork_strike_test/servant = allocate(/mob/living/carbon/human/clockwork_strike_test)
+	give_mind(servant)
+	var/mob/living/carbon/human/clockwork_strike_test/attacker = allocate(/mob/living/carbon/human/clockwork_strike_test)
+	give_mind(attacker)
+	var/mob/living/carbon/human/clockwork_strike_test/target = allocate(/mob/living/carbon/human/clockwork_strike_test)
+	give_mind(target)
+	TEST_ASSERT(F.add_servant(servant, "unit test"), "Could not convert the punch-test servant")
+	servant.unarmed_attack_mob(target)
+	TEST_ASSERT_EQUAL(target.strike_calls, 0, "A servant attacker recorded a strike on its target")
+	TEST_ASSERT_EQUAL(servant.strike_calls, 0, "A servant attacker recorded a strike on itself")
+	attacker.unarmed_attack_mob(servant)
+	TEST_ASSERT_EQUAL(servant.strike_calls, 1, "A punch did not record exactly one strike on the servant")
+	TEST_ASSERT_EQUAL(servant.last_striker, attacker, "The punch recorded the wrong attacker")
+	var/mob/living/carbon/human/clockwork_strike_test/zero_damage/zero = allocate(/mob/living/carbon/human/clockwork_strike_test/zero_damage)
+	give_mind(zero)
+	TEST_ASSERT(F.add_servant(zero, "unit test"), "Could not convert the zero-damage-test servant")
+	attacker.unarmed_attack_mob(zero)
+	TEST_ASSERT_EQUAL(zero.strike_calls, 1, "A 0-damage punch did not record exactly one strike")
+	TEST_ASSERT_EQUAL(zero.last_striker, attacker, "The 0-damage punch recorded the wrong attacker")
+	var/mob/living/carbon/human/clockwork_strike_test/armoured/armoured = allocate(/mob/living/carbon/human/clockwork_strike_test/armoured)
+	give_mind(armoured)
+	TEST_ASSERT(F.add_servant(armoured, "unit test"), "Could not convert the armoured-test servant")
+	attacker.unarmed_attack_mob(armoured)
+	TEST_ASSERT_EQUAL(armoured.strike_calls, 1, "A fully armour-blocked punch did not record exactly one strike")
+	TEST_ASSERT_EQUAL(armoured.last_striker, attacker, "The armour-blocked punch recorded the wrong attacker")
+
+/datum/unit_test/clockwork/servant_strike_projectile/start()
+	var/datum/faction/clockwork/F = make_faction()
+	var/mob/living/carbon/human/clockwork_strike_test/H = allocate(/mob/living/carbon/human/clockwork_strike_test)
+	give_mind(H)
+	var/mob/living/carbon/human/clockwork_strike_test/attacker = allocate(/mob/living/carbon/human/clockwork_strike_test)
+	give_mind(attacker)
+	TEST_ASSERT(F.add_servant(H, "unit test"), "Could not convert the gun-test servant")
+	var/obj/item/projectile/bullet/P = allocate(/obj/item/projectile/bullet)
+	P.firer = attacker
+	H.bullet_act(P)
+	TEST_ASSERT_EQUAL(H.strike_calls, 1, "A gun hit did not record exactly one strike on the human servant")
+	TEST_ASSERT_EQUAL(H.last_striker, attacker, "The gun hit recorded the wrong attacker")
+
+	var/mob/living/silicon/robot/clockwork_strike_test/R = allocate(/mob/living/silicon/robot/clockwork_strike_test)
+	give_mind(R, "Cyborg")
+	TEST_ASSERT(F.add_servant(R, "unit test"), "Could not convert the silicon-test servant")
+	var/obj/item/projectile/bullet/P2 = allocate(/obj/item/projectile/bullet)
+	P2.firer = attacker
+	P2.nodamage = TRUE
+	R.bullet_act(P2)
+	TEST_ASSERT_EQUAL(R.strike_calls, 1, "A fully blocked gun hit on a silicon servant did not record exactly one strike")
+	TEST_ASSERT_EQUAL(R.last_striker, attacker, "The blocked gun hit recorded the wrong attacker")
+
+/datum/unit_test/clockwork/servant_strike_attackby/start()
+	var/datum/faction/clockwork/F = make_faction()
+	var/mob/living/carbon/human/clockwork_strike_test/H = allocate(/mob/living/carbon/human/clockwork_strike_test)
+	give_mind(H)
+	var/mob/living/silicon/robot/clockwork_strike_test/R = allocate(/mob/living/silicon/robot/clockwork_strike_test)
+	give_mind(R, "Cyborg")
+	var/mob/living/simple_animal/hostile/clockwork/clockwork_strike_test/C = allocate(/mob/living/simple_animal/hostile/clockwork/clockwork_strike_test)
+	give_mind(C)
+	var/mob/living/carbon/human/clockwork_strike_test/attacker = allocate(/mob/living/carbon/human/clockwork_strike_test)
+	give_mind(attacker)
+	var/obj/item/weapon/hatchet/I = allocate(/obj/item/weapon/hatchet)
+	TEST_ASSERT(F.add_servant(H, "unit test"), "Could not convert the carbon item-test servant")
+	TEST_ASSERT(F.add_servant(R, "unit test"), "Could not convert the cyborg item-test servant")
+	TEST_ASSERT(F.add_servant(C, "unit test"), "Could not convert the construct item-test servant")
+	H.attackby(I, attacker, 0, null, "chest")
+	TEST_ASSERT_EQUAL(H.strike_calls, 1, "A melee item hit on a carbon servant was counted zero or twice")
+	R.attackby(I, attacker)
+	TEST_ASSERT_EQUAL(R.strike_calls, 1, "An item hit on a cyborg servant was counted zero or twice")
+	C.attackby(I, attacker)
+	TEST_ASSERT_EQUAL(C.strike_calls, 1, "An item hit on a construct servant was counted zero or twice")
+
+/datum/unit_test/clockwork/servant_attacked_event/start()
+	var/datum/faction/clockwork/F = make_faction()
+	var/mob/living/carbon/human/H = make_human()
+	var/mob/living/carbon/human/attacker = make_human()
+	var/obj/item/I = allocate(/obj/item)
+	TEST_ASSERT(F.add_servant(H, "unit test"), "Could not convert the test servant")
+	var/datum/role/clockwork/servant/R = isclockworkservant(H)
+	var/proc_name = nameof(R::on_attacked_by())
+	TEST_ASSERT(H.has_event(/event/attacked_by, R, proc_name), "The servant's mob did not register the strike handler")
+	TEST_ASSERT_EQUAL(H.registered_events?[/event/attacked_by]?.len, 1, "The servant registered more than one strike handler")
+	R.OnPostSetup()
+	TEST_ASSERT_EQUAL(H.registered_events?[/event/attacked_by]?.len, 1, "Re-running setup duplicated the strike handler")
+	INVOKE_EVENT(H, /event/attacked_by, "attacked" = H, "attacker" = attacker, "item" = I)
+#ifdef CLOCKWORK_W8_BODIES
+	TEST_ASSERT_EQUAL(attacker.clockwork_servant_strikes, 1, "An attack on a servant did not record a strike")
+#endif
+	var/datum/mind/servant_mind = H.mind
+	var/mob/living/carbon/human/new_body = attacker
+	var/datum/mind/old_body_mind = new_body.mind
+	old_body_mind.current = null
+	H.mind = null
+	new_body.mind = servant_mind
+	servant_mind.current = new_body
+	R.PostMindTransfer(new_body, H)
+	TEST_ASSERT(!H.has_event(/event/attacked_by, R, proc_name), "Mind transfer left the strike handler on the old body")
+	TEST_ASSERT(new_body.has_event(/event/attacked_by, R, proc_name), "Mind transfer did not move the strike handler to the new body")
+	TEST_ASSERT_EQUAL(new_body.registered_events?[/event/attacked_by]?.len, 1, "Mind transfer duplicated the strike handler")
+	INVOKE_EVENT(new_body, /event/attacked_by, "attacked" = new_body, "attacker" = H, "item" = I)
+#ifdef CLOCKWORK_W8_BODIES
+	TEST_ASSERT_EQUAL(H.clockwork_servant_strikes, 1, "An attack on the new servant body did not record a strike")
+#endif
+	F.remove_servant(servant_mind, "unit test")
+	TEST_ASSERT_EQUAL(new_body.registered_events?[/event/attacked_by], null, "Removing the servant role left its strike handler")
+	INVOKE_EVENT(new_body, /event/attacked_by, "attacked" = new_body, "attacker" = H, "item" = I)
+#ifdef CLOCKWORK_W8_BODIES
+	TEST_ASSERT_EQUAL(H.clockwork_servant_strikes, 1, "A removed servant still recorded a strike")
+#endif
+
 /datum/unit_test/clockwork/escape_objective/start()
 	var/datum/faction/clockwork/F = make_faction()
 	var/list/servants = add_servants(F, 2)
@@ -495,6 +641,7 @@ var/global/clockwork_unit_test_serial = 0
 	var/turf/spaced_turf = get_test_turf(8, 8)
 	spaced_turf = spaced_turf.ChangeTurf(/turf/space)
 	spaced_turf.set_area(new /area)
+	spaced_turf.can_border_transition = FALSE
 	H2.forceMove(spaced_turf)
 	TEST_ASSERT(!H2.escaped_free(), "A servant in space escaped")
 	TEST_ASSERT_EQUAL(E.count_escaped(), 1, "Escape count did not drop to one")

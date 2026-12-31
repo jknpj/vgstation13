@@ -26,6 +26,10 @@
 		return
 	setup_done = TRUE
 	var/mob/M = antag.current
+	M.register_event(/event/attacked_by, src, nameof(src::on_attacked_by()))
+	M.register_event(/event/unarmed_attacked, src, nameof(src::on_unarmed_attacked()))
+	M.register_event(/event/projectile, src, nameof(src::on_projectile()))
+	M.register_event(/event/attackby, src, nameof(src::on_attackby()))
 	if(issilicon(M))
 		var/mob/living/silicon/S = M
 		S.laws = new /datum/ai_laws/ratvar
@@ -60,7 +64,41 @@
 		else
 			..()
 
+/datum/role/clockwork/servant/proc/on_attacked_by(mob/living/attacker, mob/living/attacked, obj/item/item)
+	if(!attacked || !isliving(attacker) || isclockworkservant(attacker))
+		return
+	attacked.clockwork_record_strike(attacker)
+
+/datum/role/clockwork/servant/proc/on_unarmed_attacked(mob/living/attacker, mob/living/attacked)
+	if(!attacked || !isliving(attacker) || isclockworkservant(attacker))
+		return
+	attacked.clockwork_record_strike(attacker)
+
+/datum/role/clockwork/servant/proc/on_projectile(obj/item/projectile/projectile)
+	if(!projectile)
+		return
+	var/mob/living/attacker = projectile.firer
+	if(!attacker || !isliving(attacker) || isclockworkservant(attacker))
+		return
+	var/mob/living/M = antag ? antag.current : null
+	if(!M)
+		return
+	M.clockwork_record_strike(attacker)
+
+/datum/role/clockwork/servant/proc/on_attackby(mob/living/attacker, obj/item/item)
+	if(!isliving(attacker) || isclockworkservant(attacker))
+		return
+	var/mob/living/M = antag ? antag.current : null
+	if(!M || iscarbon(M))
+		return
+	M.clockwork_record_strike(attacker)
+
 /datum/role/clockwork/servant/RemoveFromRole(var/datum/mind/M, var/msg_admins = TRUE)
+	if(M && M.current)
+		M.current.unregister_event(/event/attacked_by, src, nameof(src::on_attacked_by()))
+		M.current.unregister_event(/event/unarmed_attacked, src, nameof(src::on_unarmed_attacked()))
+		M.current.unregister_event(/event/projectile, src, nameof(src::on_projectile()))
+		M.current.unregister_event(/event/attackby, src, nameof(src::on_attackby()))
 	if(slab)
 		if(istype(slab.loc, /mob))
 			var/mob/holder = slab.loc
@@ -73,3 +111,13 @@
 
 /datum/role/clockwork/servant/PostMindTransfer(var/mob/living/new_character, var/mob/living/old_character)
 	. = ..()
+	if(old_character)
+		old_character.unregister_event(/event/attacked_by, src, nameof(src::on_attacked_by()))
+		old_character.unregister_event(/event/unarmed_attacked, src, nameof(src::on_unarmed_attacked()))
+		old_character.unregister_event(/event/projectile, src, nameof(src::on_projectile()))
+		old_character.unregister_event(/event/attackby, src, nameof(src::on_attackby()))
+	if(new_character)
+		new_character.register_event(/event/attacked_by, src, nameof(src::on_attacked_by()))
+		new_character.register_event(/event/unarmed_attacked, src, nameof(src::on_unarmed_attacked()))
+		new_character.register_event(/event/projectile, src, nameof(src::on_projectile()))
+		new_character.register_event(/event/attackby, src, nameof(src::on_attackby()))
