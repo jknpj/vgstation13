@@ -199,8 +199,8 @@
 	var/obj/structure/clockwork/ark/ark = get_clockwork_ark()
 	if(!ark)
 		return FALSE
-	var/ark_state = get_faction_ark_state()
-	if(ark_state == CLOCK_ARK_STATE_COMPLETE || ark_state == CLOCK_ARK_STATE_DESTROYED)
+	var/datum/faction/clockwork/faction = clockwork_faction || get_clockwork_faction()
+	if(faction && (faction.ark_state == CLOCK_ARK_STATE_COMPLETE || faction.ark_state == CLOCK_ARK_STATE_DESTROYED))
 		return FALSE
 	return TRUE
 
@@ -235,11 +235,10 @@
 	var/obj/structure/clockwork/ark/ark = get_clockwork_ark()
 	if(!ark)
 		return FALSE
-	var/ark_state = get_faction_ark_state()
-	if(ark_state == CLOCK_ARK_STATE_COMPLETE || ark_state == CLOCK_ARK_STATE_DESTROYED)
-		return FALSE
 	var/datum/faction/clockwork/faction = clockwork_faction || get_clockwork_faction()
 	if(!faction)
+		return FALSE
+	if(faction.ark_state == CLOCK_ARK_STATE_COMPLETE || faction.ark_state == CLOCK_ARK_STATE_DESTROYED)
 		return FALSE
 	var/turf/ark_turf = get_turf(ark)
 	if(!ark_turf)

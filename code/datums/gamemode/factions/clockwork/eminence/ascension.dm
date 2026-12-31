@@ -133,11 +133,7 @@
 		return FALSE
 	var/datum/role/clockwork/servant/R = M.GetRole(CLOCKWORK_SERVANT)
 	var/datum/faction/clockwork/faction = clockwork_faction || get_clockwork_faction()
-#ifdef CLOCKWORK_API_BODIES
 	var/awoken = faction ? faction.ratvar_awoken : FALSE
-#else
-	var/awoken = ratvar_awoken
-#endif
 	if(!forced && !awoken && (M.clockwork_descends_used || 0) >= CLOCK_EMINENCE_DESCENDS)
 		to_chat(src, "<span class='warning'>You have already returned to your body as often as you can.</span>")
 		return FALSE

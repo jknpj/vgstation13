@@ -42,10 +42,6 @@ var/global/clockwork_eminence_elections_used = 0
 	var/ssd_timer = null
 	var/welcomed = FALSE
 	var/last_area_warning = 0
-#ifndef CLOCKWORK_API_BODIES
-	var/ark_state = null
-	var/ratvar_awoken = FALSE
-#endif
 	var/recalls_used = 0
 	var/recall_pending = FALSE
 	var/recall_timer = null
@@ -154,10 +150,8 @@ var/global/clockwork_eminence_elections_used = 0
 	if(clockwork_faction)
 		clockwork_faction.register_event(/event/clockwork_area_claimed, src, nameof(src::on_clockwork_area_claimed()))
 		clockwork_faction.register_event(/event/clockwork_brass_changed, src, nameof(src::on_clockwork_brass_changed()))
-#ifndef CLOCKWORK_API_BODIES
 		clockwork_faction.register_event(/event/clockwork_ark_state, src, nameof(src::on_ark_state()))
 		clockwork_faction.register_event(/event/clockwork_ratvar_awakens, src, nameof(src::on_ratvar_awakens()))
-#endif
 	var/datum/action/A = new /datum/action/eminence/descend
 	A.Grant(src)
 	eminence_actions += A
@@ -172,21 +166,17 @@ var/global/clockwork_eminence_elections_used = 0
 	eminence_actions += A
 	start_ssd_timer()
 
-#ifndef CLOCKWORK_API_BODIES
-/mob/camera/eminence/proc/on_ark_state(state)
-	ark_state = state
+/mob/camera/eminence/proc/on_ark_state(state, new_z)
+	var/datum/faction/clockwork/faction = clockwork_faction || get_clockwork_faction()
+	if(faction)
+		faction.ark_state = state
+		if(!isnull(new_z))
+			faction.ark_z = new_z
 
 /mob/camera/eminence/proc/on_ratvar_awakens()
-	ratvar_awoken = TRUE
-#endif
-
-/mob/camera/eminence/proc/get_faction_ark_state()
-#ifdef CLOCKWORK_API_BODIES
 	var/datum/faction/clockwork/faction = clockwork_faction || get_clockwork_faction()
-	return faction ? faction.ark_state : null
-#else
-	return ark_state
-#endif
+	if(faction)
+		faction.ratvar_awoken = TRUE
 
 /mob/camera/eminence/proc/register_body_hooks(mob/living/carbon/human/H)
 	if(!H)
@@ -262,10 +252,8 @@ var/global/clockwork_eminence_elections_used = 0
 	if(clockwork_faction)
 		clockwork_faction.unregister_event(/event/clockwork_area_claimed, src, nameof(src::on_clockwork_area_claimed()))
 		clockwork_faction.unregister_event(/event/clockwork_brass_changed, src, nameof(src::on_clockwork_brass_changed()))
-#ifndef CLOCKWORK_API_BODIES
 		clockwork_faction.unregister_event(/event/clockwork_ark_state, src, nameof(src::on_ark_state()))
 		clockwork_faction.unregister_event(/event/clockwork_ratvar_awakens, src, nameof(src::on_ratvar_awakens()))
-#endif
 	if(eminence_actions)
 		for(var/datum/action/A in eminence_actions)
 			if(!QDELETED(A))
