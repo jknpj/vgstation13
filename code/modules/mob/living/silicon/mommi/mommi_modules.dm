@@ -108,8 +108,7 @@
 /obj/item/weapon/robot_module/mommi/ratvar/New(var/mob/living/silicon/robot/R)
 	..()
 	fabricator = new /obj/item/device/rcd/clockwork(src)
-	if("metal_capacity" in fabricator.vars)
-		fabricator.vars["metal_capacity"] = CLOCK_COGSPIDER_METAL_CAP
+	fabricator.metal_capacity = CLOCK_COGSPIDER_METAL_CAP
 	modules += fabricator
 	fix_modules()
 

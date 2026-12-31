@@ -35,31 +35,106 @@
 	icon_state = "cogspider_foundry"
 	mommi_type = /mob/living/silicon/robot/mommi/cogspider/ratvar
 	locked_to_vlevel = FALSE
+	var/datum/recruiter/recruiter = null
+	var/consent_pending = FALSE
+
+/obj/machinery/mommi_spawner/clockwork/Destroy()
+	QDEL_NULL(recruiter)
+	return ..()
 
 /obj/machinery/mommi_spawner/clockwork/update_icon()
-	icon_state = building ? "cogspider_foundry-active" : "cogspider_foundry"
+	if(stat & (FORCEDISABLE|NOPOWER))
+		icon = 'icons/obj/robotics.dmi'
+		icon_state = "mommispawner-nopower"
+	else if(metal < metalPerMoMMI)
+		icon = 'icons/obj/robotics.dmi'
+		icon_state = "mommispawner-recharging"
+	else
+		icon = 'icons/obj/clockwork/structures.dmi'
+		icon_state = building ? "cogspider_foundry-active" : "cogspider_foundry"
 
 /obj/machinery/mommi_spawner/clockwork/is_valid_user(var/mob/user)
 	if(!..())
 		return FALSE
 	var/datum/faction/clockwork/faction = get_clockwork_faction()
-	if(faction && faction.construct_slots_left() <= 0)
+	if(!faction)
+		to_chat(user, "<span class='warning'>\The [src] is silent. The Clockwork must be listening.</span>")
+		return FALSE
+	if(faction.construct_slots_left() <= 0)
 		to_chat(user, "<span class='warning'>\The [src] cannot shape another of Ratvar's constructs right now.</span>")
 		return FALSE
 	return TRUE
+
+/obj/machinery/mommi_spawner/clockwork/proc/make_recruiter()
+	var/datum/recruiter/R = new(src)
+	R.display_name = "Scavenging Cogspider"
+	R.role = CLOCKWORK_SERVANT
+	R.jobban_roles = list(CLOCKWORK_SERVANT)
+	R.logging = TRUE
+	R.player_volunteering = new /callback(src, nameof(src::recruiter_volunteering()))
+	R.player_not_volunteering = new /callback(src, nameof(src::recruiter_not_volunteering()))
+	R.recruited = new /callback(src, nameof(src::recruiter_recruited()))
+	return R
+
+/obj/machinery/mommi_spawner/clockwork/proc/recruiter_volunteering(mob/dead/observer/player, controls)
+	to_chat(player, "<span class='recruit'>You are a possible candidate for a Scavenging Cogspider. Get ready. ([controls])</span>")
+
+/obj/machinery/mommi_spawner/clockwork/proc/recruiter_not_volunteering(mob/dead/observer/player, controls)
+	if(player.client)
+		to_chat(player, "<span class='recruit'>A Scavenging Cogspider awaits a spirit. ([controls])</span>")
+
+/obj/machinery/mommi_spawner/clockwork/proc/recruiter_recruited(mob/dead/observer/player)
+	QDEL_NULL(recruiter)
+	if(!player || QDELETED(src) || !is_valid_user(player))
+		return
+	makeMoMMI(player)
+
+/obj/machinery/mommi_spawner/clockwork/attack_ghost(var/mob/dead/observer/user)
+	if(recruiter)
+		return
+	if(!is_valid_user(user))
+		return
+	recruiter = make_recruiter()
+	recruiter.request_player()
+
+/obj/machinery/mommi_spawner/clockwork/attackby(var/obj/item/O, var/mob/user)
+	if(!istype(O, /obj/item/device/mmi))
+		return ..()
+	var/obj/item/device/mmi/M = O
+	if(!M.brainmob || !M.brainmob.mind)
+		return ..()
+	if(consent_pending)
+		to_chat(user, "<span class='warning'>Someone is already offering a mind to \the [src].</span>")
+		return TRUE
+	var/mob/living/carbon/brain/occupant_mob = M.brainmob
+	if(!clockwork_occupant_eligible(occupant_mob))
+		to_chat(user, "<span class='warning'>\The [M] refuses the foundry; only a servant of Ratvar or a mind claimed by Ratvar may enter.</span>")
+		return TRUE
+	if(!is_valid_user(user))
+		return TRUE
+	var/datum/mind/occupant = occupant_mob.mind
+	consent_pending = TRUE
+	var/accepted = occupant_mob.clockwork_consent("Cogspider Foundry", "Do you accept the cogspider shell?")
+	consent_pending = FALSE
+	if(!accepted || QDELETED(src) || QDELETED(M) || QDELETED(user))
+		if(!accepted && user)
+			to_chat(user, "<span class='warning'>The mind inside \the [M] refuses the foundry.</span>")
+		return TRUE
+	if(M.loc != user || !user.is_holding_item(M) || M.brainmob != occupant_mob || occupant_mob.mind != occupant || !clockwork_occupant_eligible(occupant_mob))
+		to_chat(user, "<span class='warning'>The mind inside \the [M] is no longer ready.</span>")
+		return TRUE
+	if(!is_valid_user(user) || !is_valid_user(occupant_mob))
+		return TRUE
+	return ..()
 
 /obj/machinery/mommi_spawner/clockwork/PostMoMMIMaking(var/mob/living/silicon/robot/mommi/M)
 	if(!M || !M.mind)
 		return
 	..()
 	var/datum/faction/clockwork/clockwork = get_clockwork_faction()
-	if(!clockwork && ticker && ticker.mode)
-		clockwork = ticker.mode.CreateFaction(/datum/faction/clockwork)
 	if(istype(M, /mob/living/silicon/robot/mommi/cogspider/ratvar))
 		var/mob/living/silicon/robot/mommi/cogspider/ratvar/C = M
 		C.ensure_servant()
-		if(clockwork)
-			clockwork.register_construct(C)
 		return
 	var/datum/role/clockwork/gravekeeper/GK = new
 	if(!GK.AssignToRole(M.mind, 1))

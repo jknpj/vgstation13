@@ -7,9 +7,9 @@
 	icon_dead = "clockwork_beholder_dead"
 	maxHealth = CLOCK_BEHOLDER_HEALTH
 	health = CLOCK_BEHOLDER_HEALTH
-	flying = 1
+	flying = TRUE
 	treadmill_speed = 0
-	ranged = 1
+	ranged = TRUE
 	projectiletype = /obj/item/projectile/beam
 	projectilesound = 'sound/weapons/Laser.ogg'
 	melee_damage_lower = 0
@@ -36,15 +36,6 @@
 	vision_range += CLOCK_BEHOLDER_VIEW_BONUS
 	aggro_vision_range += CLOCK_BEHOLDER_VIEW_BONUS
 	idle_vision_range += CLOCK_BEHOLDER_VIEW_BONUS
-	var/datum/faction/clockwork/faction = get_clockwork_faction()
-	if(faction)
-		faction.register_construct(src)
-
-/mob/living/simple_animal/hostile/clockwork/beholder/Destroy()
-	var/datum/faction/clockwork/faction = get_clockwork_faction()
-	if(faction)
-		faction.unregister_construct(src)
-	return ..()
 
 /mob/living/simple_animal/hostile/clockwork/beholder/Life()
 	. = ..()
@@ -60,7 +51,7 @@
 
 /mob/living/simple_animal/hostile/clockwork/beholder/Shoot(var/target_turf, var/start, var/mob/user, var/bullet = 0)
 	if(shots_left <= 0)
-		return 0
+		return FALSE
 	. = ..()
 	if(. && shots_left > 0)
 		if(shots_left == CLOCK_BEHOLDER_SHOTS)
@@ -71,18 +62,3 @@
 	var/obj/item/projectile/beam/B = ..()
 	B.damage = CLOCK_BEHOLDER_DAMAGE
 	return B
-
-/mob/living/simple_animal/hostile/clockwork/beholder/death(gibbed)
-	var/datum/faction/clockwork/faction = get_clockwork_faction()
-	if(faction)
-		faction.unregister_construct(src)
-	if(mind)
-		ghostize()
-	return ..(gibbed)
-
-/mob/living/simple_animal/hostile/clockwork/beholder/CanAttack(atom/the_target)
-	if(isliving(the_target))
-		var/mob/living/L = the_target
-		if(isclockworkservant(L) || istype(L, /mob/living/simple_animal/hostile/clockwork) || L.is_clockwork_construct())
-			return FALSE
-	return ..()

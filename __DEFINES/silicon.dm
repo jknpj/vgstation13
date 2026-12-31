@@ -45,12 +45,15 @@ var/global/list/special_robot_modules = list(
 var/global/list/mommi_modules = list(
 	NANOTRASEN_MOMMI   		= /obj/item/weapon/robot_module/mommi/nt,
 	SOVIET_MOMMI 	    	= /obj/item/weapon/robot_module/mommi/soviet,
-	GRAVEKEEPER_MOMMI		= /obj/item/weapon/robot_module/mommi/cogspider,
+	GRAVEKEEPER_MOMMI		= /obj/item/weapon/robot_module/mommi/cogspider
+	)
+
+var/global/list/ratvar_mommi_modules = list(
 	RATVAR_MOMMI			= /obj/item/weapon/robot_module/mommi/ratvar
 	)
 
 //Global list of all Cyborg/MoMMI modules. If you add a new list and forget to add it to this one i'll fucking break your neck.
-var/global/list/all_robot_modules = default_nanotrasen_robot_modules + emergency_nanotrasen_robot_modules + syndicate_robot_modules + special_robot_modules + mommi_modules
+var/global/list/all_robot_modules = default_nanotrasen_robot_modules + emergency_nanotrasen_robot_modules + syndicate_robot_modules + special_robot_modules + mommi_modules + ratvar_mommi_modules
 
 /proc/getAvailableRobotModules(mob/user)
 	var/list/pickable_modules = default_nanotrasen_robot_modules.Copy()
