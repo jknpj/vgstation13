@@ -35,6 +35,7 @@
 	var/last_tick_time = 0
 	var/channel_start_time = 0
 	var/cost_paid = FALSE
+	var/absorbed_any = FALSE
 
 /datum/clockwork_scripture/volt_void/get_channel_time(mob/living/invoker, list/invokers)
 	channel_start_time = world.time
@@ -50,7 +51,8 @@
 	if(elapsed <= 0)
 		return TRUE
 	if(!volt_void_tick(invoker, elapsed))
-		return FALSE
+		return absorbed_any ? CLOCK_CHANNEL_COMPLETED_EARLY : FALSE
+	absorbed_any = TRUE
 	if(!cost_paid)
 		if(consumed && length(consumed))
 			var/datum/faction/clockwork/faction = get_clockwork_faction()
@@ -236,13 +238,7 @@
 	invocation_mode = CLOCK_INVOKE_CHANT
 
 /datum/clockwork_scripture/spatial_gateway/get_channel_time(mob/living/invoker, list/invokers)
-	var/weight = total_invoker_weight
-	if(weight <= 0 && invoker)
-		var/list/gathered = gather_invokers(invoker)
-		weight = gathered[2]
-		total_invoker_weight = weight
-	if(weight <= 0)
-		weight = invokers ? length(invokers) : 1
+	var/weight = max(1, total_invoker_weight)
 	var/duration = CLOCK_GATEWAY_TIMES[max(1, min(weight, length(CLOCK_GATEWAY_TIMES)))]
 	if(clockwork_hour_active(get_area(invoker)))
 		duration *= CLOCK_HOUR_CHANNEL_MULT
@@ -273,7 +269,9 @@
 	if(!invoker)
 		return targets
 	var/datum/faction/clockwork/faction = get_clockwork_faction()
-	var/list/registered = faction ? faction.vars["structures"] : null
+	var/list/registered = null
+	if(faction && ("structures" in faction.vars))
+		registered = faction.vars["structures"]
 	if(islist(registered))
 		for(var/obj/structure/clockwork/obelisk/O in registered)
 			if(O && !O.gcDestroyed && O.anchored)
@@ -384,6 +382,11 @@
 		return FALSE
 	return TRUE
 
+/datum/clockwork_scripture/construct/proc/spawn_construct_mob(turf/T)
+	if(!mob_path)
+		return null
+	return new mob_path(T)
+
 /datum/clockwork_scripture/construct/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
 	var/turf/T = get_turf(invoker)
 	if(!T)
@@ -392,7 +395,7 @@
 		var/obj/item/device/mmi/posibrain/soul_vessel/V = find_held_soul_vessel(invoker)
 		if(!V || V != selected_vessel)
 			return FALSE
-		var/mob/M = new mob_path(T)
+		var/mob/M = spawn_construct_mob(T)
 		if(!M)
 			return FALSE
 		if(!V.transfer_mind_to(M))
@@ -402,7 +405,7 @@
 		return TRUE
 	if(!ghost)
 		return FALSE
-	var/mob/M = new mob_path(T)
+	var/mob/M = spawn_construct_mob(T)
 	if(!M)
 		return FALSE
 	M.key = ghost.key
@@ -440,7 +443,7 @@
 	channel_time = CLOCK_COGSPIDER_CHANNEL
 	invocation = "S'betr phyg gval nezbere."
 	invocation_mode = CLOCK_INVOKE_SPOKEN
-	mob_path = /mob/living/silicon/robot/mommi/cogspider
+	mob_path = /mob/living/silicon/robot/mommi/cogspider/ratvar
 
 /proc/open_clockwork_gateway(atom/movable/origin, atom/movable/target, invokers_count = 1)
 	if(!origin || !target)
@@ -555,3 +558,5 @@
 			continue
 		L.adjustBrainLoss(CLOCK_GATEWAY_TRAUMA)
 	return TRUE
+// W7 supplies the cogspider body; the bare type keeps W4 compiling until W7 merges.
+/mob/living/silicon/robot/mommi/cogspider/ratvar

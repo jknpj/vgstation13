@@ -1,6 +1,6 @@
 #define CLOCK_COST_VISOR list(CLOCK_BELLIGERENT = 1, CLOCK_VANGUARD = 1)
 #define CLOCK_VISOR_RADIUS 1
-#define CLOCK_VISOR_STUN 1 // Life ticks (2 SECONDS each); the shortest expression of the design's 0.5 seconds
+#define CLOCK_VISOR_STUN max(1, round((0.5 SECONDS) / SSmob.wait))
 #define CLOCK_VISOR_RANGE 7
 #define CLOCK_VISOR_CULTIST_FIRE_STACKS 2
 #define CLOCK_VISOR_MARKER_OFFSET 32
@@ -54,7 +54,7 @@
 #define CLOCK_FUNCTION_CALL_CHANNEL 2 SECONDS
 #define CLOCK_SPEAR_DURATION 3 MINUTES
 #define CLOCK_SPEAR_COOLDOWN 30 SECONDS
-#define CLOCK_SPEAR_THROW_STUN 2 // Life ticks (2 SECONDS each)
+#define CLOCK_SPEAR_THROW_STUN max(1, round((4 SECONDS) / SSmob.wait))
 #define CLOCK_SPEAR_BONUS_SILICON 25
 #define CLOCK_SPEAR_BONUS_CULTIST 15
 #define CLOCK_SPEAR_FORCE 15
@@ -77,4 +77,3 @@
 
 #define CLOCK_COST_SPIRE list(CLOCK_VANGUARD = 1, CLOCK_HIEROPHANT = 2)
 #define CLOCK_WRAITH_BLUR_AMOUNT 5
-#define CLOCK_WRAITH_CULTIST_BLIND 12 // Life ticks of temporary blind from broken eyes

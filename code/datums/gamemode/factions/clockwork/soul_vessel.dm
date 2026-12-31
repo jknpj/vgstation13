@@ -153,7 +153,10 @@
 	var/harvester = user ? key_name(user) : "a Clockwork Geis"
 	log_admin("CLOCKWORK: [harvester] harvested [key_name(H)] into a soul vessel. [formatJumpTo(src, "JMP")]")
 	message_admins("CLOCKWORK: [harvester] harvested [key_name(H)] into a soul vessel. [formatJumpTo(src, "JMP")]")
-	add_logs(user, H, "harvested", admin = FALSE, object = src)
+	if(user)
+		add_logs(user, H, "harvested", admin = FALSE, object = src)
+	else
+		H.attack_log += "\[[time_stamp()]\] Has been harvested into a soul vessel by a Clockwork Geis."
 	return TRUE
 
 /obj/item/device/mmi/posibrain/soul_vessel/proc/transfer_mind_to(mob/new_character)

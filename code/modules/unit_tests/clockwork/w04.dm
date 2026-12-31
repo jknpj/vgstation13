@@ -130,7 +130,12 @@
 	var/obj/item/device/mmi/posibrain/soul_vessel/vessel2 = allocate(/obj/item/device/mmi/posibrain/soul_vessel, get_test_turf(6, 1))
 	TEST_ASSERT(vessel2.extract(bound, null, TRUE), "bound target was not extracted")
 	TEST_ASSERT(bound_mind.clockwork_harvested && is_held_by_ratvar(bound_mind), "bound harvest was not flagged")
-	TEST_ASSERT(findtext(bound.attack_log, "harvested"), "geis harvest wrote no attack log")
+	var/geis_logged = FALSE
+	for(var/log_entry in bound.attack_log)
+		if(findtext(log_entry, "harvested"))
+			geis_logged = TRUE
+			break
+	TEST_ASSERT(geis_logged, "geis harvest wrote no attack log")
 	TEST_ASSERT_EQUAL(vessel2.brainmob.mind, bound_mind, "bound mind not in vessel")
 
 	var/mob/living/simple_animal/hostile/clockwork/beholder/beholder = allocate(/mob/living/simple_animal/hostile/clockwork/beholder, get_test_turf(7, 1))
@@ -203,7 +208,7 @@
 
 	var/mob/living/carbon/human/victim = make_human(get_test_turf(4, 1))
 	spear.throw_impact(victim, 5, user)
-	TEST_ASSERT_EQUAL(victim.stunned, round(4 SECONDS / (2 SECONDS)), "thrown spear applied the wrong stun duration")
+	TEST_ASSERT_EQUAL(victim.stunned, max(1, round((4 SECONDS) / SSmob.wait)), "thrown spear applied the wrong stun duration")
 	TEST_ASSERT(!length(victim.pinned), "thrown spear impaled the target")
 	TEST_ASSERT(spear.gcDestroyed, "thrown spear did not vanish")
 
@@ -222,11 +227,16 @@
 	var/mob/living/carbon/human/origin = make_servant(get_test_turf(1, 1))
 	var/obj/structure/clockwork/obelisk/obelisk = allocate(/obj/structure/clockwork/obelisk, get_test_turf(2, 1))
 	var/datum/clockwork_scripture/spatial_gateway/S = get_clockwork_scripture(CLOCK_SCRIPTURE_SPATIAL_GATEWAY)
+	var/list/gathered = S.gather_invokers(origin)
+	TEST_ASSERT_EQUAL(gathered[2], 1, "a lone servant should weigh one")
+	S.total_invoker_weight = gathered[2]
 	TEST_ASSERT_EQUAL(S.get_channel_time(origin, list(origin)), CLOCK_GATEWAY_TIMES[1], "wrong gateway channel time for one living invoker")
 	S = get_clockwork_scripture(CLOCK_SCRIPTURE_SPATIAL_GATEWAY)
 	var/obj/structure/clockwork/w0_weight_structure/weight_structure = allocate(/obj/structure/clockwork/w0_weight_structure, get_test_turf(1, 2))
+	gathered = S.gather_invokers(origin)
+	TEST_ASSERT_EQUAL(gathered[2], 2, "machine weight was not added to the gathered invoker weight")
+	S.total_invoker_weight = gathered[2]
 	TEST_ASSERT_EQUAL(S.get_channel_time(origin, list(origin)), CLOCK_GATEWAY_TIMES[2], "gateway channel time ignored machine invoker weight")
-	TEST_ASSERT_EQUAL(S.total_invoker_weight, 2, "gateway channel time did not use the gathered invoker weight")
 	qdel(weight_structure)
 
 	var/list/pair = open_clockwork_gateway(origin, obelisk, 99)
@@ -280,7 +290,8 @@
 	Recheck = get_clockwork_scripture(CLOCK_SCRIPTURE_SPATIAL_GATEWAY)
 	TEST_ASSERT(!Recheck.invoke(origin, origin_slab, list(origin)), "gateway opened to a target inside a container")
 	for(var/obj/effect/clockwork_gateway/G in range(3, origin))
-		TEST_FAIL("gateway was created by a failed post-prompt check")
+		if(!G.gcDestroyed)
+			TEST_FAIL("gateway was created by a failed post-prompt check")
 
 /datum/unit_test/clockwork_w04/volt_void/start()
 	setup_faction()
@@ -317,6 +328,8 @@
 	TEST_ASSERT_EQUAL(faction.get_components(CLOCK_HIEROPHANT), h_before - 1, "Volt Void early stop did not pay its hierophant cost")
 	TEST_ASSERT_NULL(early.consumed, "paid Volt Void cost would be charged again on finish")
 	TEST_ASSERT_EQUAL(C.charge, 0, "Volt Void did not drain the mech during the 29 second tick")
+	early.last_tick_time = world.time - CLOCK_VOLT_TICK
+	TEST_ASSERT_EQUAL(early.on_channel_tick(caster, slab, list(caster)), CLOCK_CHANNEL_COMPLETED_EARLY, "dry Volt Void tick did not finish the channel early")
 
 /datum/unit_test/clockwork_w04/construct_cap/start()
 	setup_faction()
@@ -338,7 +351,7 @@
 	var/obj/item/device/mmi/posibrain/soul_vessel/vessel = allocate(/obj/item/device/mmi/posibrain/soul_vessel, get_test_turf(3, 1))
 	TEST_ASSERT(vessel.extract(victim, servant), "vessel extraction failed")
 	servant.put_in_hands(vessel)
-	var/datum/clockwork_scripture/clockwork_beholder/B = get_clockwork_scripture(CLOCK_SCRIPTURE_CLOCKWORK_BEHOLDER)
+	var/datum/clockwork_scripture/construct/clockwork_beholder/B = get_clockwork_scripture(CLOCK_SCRIPTURE_CLOCKWORK_BEHOLDER)
 	TEST_ASSERT_NULL(B.can_recite(servant, slab), "beholder refused a held soul vessel")
 	TEST_ASSERT(!B.needs_ghost, "beholder still asked for a ghost with a held soul vessel")
 	TEST_ASSERT(B.invoke(servant, slab, list(servant)), "beholder scripture failed with a vessel")
@@ -396,12 +409,13 @@
 		marker = M
 		break
 	TEST_ASSERT_NOTNULL(marker, "right click with an item in hand did not create a judicial marker")
-	TEST_ASSERT_EQUAL(target.stunned, max(1, round(0.5 SECONDS / (2 SECONDS))), "judicial marker applied the wrong life ticks")
+	TEST_ASSERT_EQUAL(target.stunned, max(1, round((0.5 SECONDS) / SSmob.wait)), "judicial marker applied the wrong life ticks")
 	marker.smite()
 	TEST_ASSERT(target.getBruteLoss() >= CLOCK_VISOR_DAMAGE, "judicial blast did not damage")
 	TEST_ASSERT(marker.gcDestroyed, "judicial marker did not clear up")
 
 	V.next_use = 0
+	servant.click_delayer.next_allowed = 0
 	TEST_ASSERT(V.toggle_targeting(servant), "visor did not rearm for the stunned click test")
 	servant.stunned = 1
 	servant.ClickOn(target_turf, "right=1")

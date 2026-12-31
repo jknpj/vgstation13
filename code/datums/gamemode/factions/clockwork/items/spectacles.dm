@@ -19,6 +19,7 @@
 	if(worn_processing)
 		processing_objects -= src
 		worn_processing = FALSE
+	vision_flags = 0
 
 /obj/item/clothing/glasses/wraith_spectacles/proc/reset_warnings()
 	warned_blur = FALSE
@@ -38,7 +39,7 @@
 		H.emote("scream")
 		if(eyes)
 			eyes.damage = max(eyes.damage, eyes.min_broken_damage)
-			H.eye_blind = max(H.eye_blind, CLOCK_WRAITH_CULTIST_BLIND)
+			H.eye_blind = max(H.eye_blind, 1)
 		vision_flags = BLIND
 		H.handle_regular_hud_updates()
 		return
@@ -83,6 +84,8 @@
 	var/mob/living/carbon/human/H = loc
 	if(H.glasses != src || !isclockworkservant(H))
 		stop_processing()
+		return
+	if(H.stat == DEAD)
 		return
 	if(world.time < next_damage_tick)
 		return
