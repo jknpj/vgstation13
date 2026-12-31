@@ -1662,11 +1662,19 @@ About the new airlock wires panel:
 /obj/machinery/door/airlock/allowed(mob/M)
 	if(emergency_access_override)
 		return 1
-	if(M && isclockworkservant(M) && is_clockwork_claimed(get_area(src)))
+	if(is_clockwork_claimed(get_area(src)) && ismob(M) && isclockworkservant(M))
 		var/turf/door_turf = get_turf(src)
 		if(door_turf)
-			var/turf/front_turf = get_step(door_turf, dir)
-			var/turf/back_turf = get_step(door_turf, turn(dir, 180))
-			if(front_turf && back_turf && is_clockwork_claimed(get_area(front_turf)) && is_clockwork_claimed(get_area(back_turf)))
+			var/open_passage = FALSE
+			var/claimed_passage = TRUE
+			for(var/side in list(NORTH, EAST))
+				var/turf/side_a = get_step(door_turf, side)
+				var/turf/side_b = get_step(door_turf, turn(side, 180))
+				if(!side_a || !side_b || side_a.density || side_b.density)
+					continue
+				open_passage = TRUE
+				if(!is_clockwork_claimed(get_area(side_a)) || !is_clockwork_claimed(get_area(side_b)))
+					claimed_passage = FALSE
+			if(open_passage && claimed_passage)
 				return 1
 	return ..(M)
