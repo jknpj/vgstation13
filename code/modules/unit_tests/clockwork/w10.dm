@@ -183,6 +183,8 @@
 	TEST_ASSERT(CLOCK_ARK_STATE_CHARGING in listener.states, "The Ark should report its charging state.")
 	TEST_ASSERT_EQUAL(listener.last_z, ark.z, "The Ark state event should carry the Ark z-level.")
 	TEST_ASSERT_EQUAL(clockwork_ark_stopped_moment_calls, 1, "The countdown start should call the Stopped Moment stub once.")
+	var/holomap_key = CLOCK_HOLOMAP_MARKER_ARK + "_\ref[ark]"
+	TEST_ASSERT_NOTNULL(holomap_markers[holomap_key], "The Ark should register a holomap marker.")
 	TEST_ASSERT_NOTNULL(ark.countdown_timer, "The Ark should schedule its countdown.")
 	TEST_ASSERT_NOTNULL(ark.ping_timer, "The Ark should schedule its location pings.")
 	var/countdown_left = timeleft(ark.countdown_timer)
@@ -240,7 +242,10 @@
 	var/datum/clockwork_w10_listener/listener = allocate(/datum/clockwork_w10_listener)
 	faction.register_event(/event/clockwork_ark_state, listener, nameof(listener::on_ark_state()))
 	var/obj/structure/clockwork/ark/ark = allocate(/obj/structure/clockwork/ark, get_test_centre())
+	var/holomap_key = CLOCK_HOLOMAP_MARKER_ARK + "_\ref[ark]"
+	TEST_ASSERT_NOTNULL(holomap_markers[holomap_key], "The Ark should have a holomap marker before destruction.")
 	ark.take_damage(CLOCK_ARK_HEALTH)
+	TEST_ASSERT_NULL(holomap_markers[holomap_key], "Destroying the Ark should remove its holomap marker.")
 	TEST_ASSERT_EQUAL(faction.stage, FACTION_DEFEATED, "Destroying the Ark should defeat the faction.")
 	TEST_ASSERT(CLOCK_ARK_STATE_DESTROYED in listener.states, "The Ark should report its destroyed state.")
 	TEST_ASSERT_NULL(faction.emergency_shuttle_lockdown, "Destroying the Ark must not lock the shuttle.")

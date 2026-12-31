@@ -72,6 +72,14 @@ var/global/datum/clockwork_round_end/clockwork_round_end_manager = new /datum/cl
 		qdel(src)
 		return
 	clockwork_ark = src
+	var/datum/holomap_marker/holomarker = new()
+	holomarker.id = CLOCK_HOLOMAP_MARKER_ARK
+	holomarker.icon = CLOCK_HOLOMAP_ICON
+	holomarker.filter = CLOCK_HOLOMAP_FILTER
+	holomarker.x = x
+	holomarker.y = y
+	holomarker.z = z
+	holomap_markers[CLOCK_HOLOMAP_MARKER_ARK + "_\ref[src]"] = holomarker
 	set_state(CLOCK_ARK_STATE_FORMING)
 	play_clockwork_global_sound('sound/effects/clockcult_gateway_charging.ogg', 80)
 	playsound(src, 'sound/magic/clockwork/ark_activation_sequence.ogg', 75, FALSE)
@@ -250,6 +258,7 @@ var/global/datum/clockwork_round_end/clockwork_round_end_manager = new /datum/cl
 
 /obj/structure/clockwork/ark/Destroy()
 	stop_timers()
+	holomap_markers -= CLOCK_HOLOMAP_MARKER_ARK + "_\ref[src]"
 	if(clockwork_ark == src)
 		clockwork_ark = null
 	if(!destroyed && state && state != CLOCK_ARK_STATE_COMPLETE && state != CLOCK_ARK_STATE_DESTROYED)
