@@ -121,7 +121,7 @@
 	return
 
 /turf/simulated/floor/mineral/clockwork/is_clockwork_brass()
-	return TRUE
+	return is_clockwork_dormant() ? FALSE : TRUE
 
 //GINGERBREAD
 /turf/simulated/floor/mineral/gingerbread_floor

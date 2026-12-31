@@ -293,7 +293,7 @@
 	return
 
 /turf/simulated/wall/mineral/clockwork/is_clockwork_brass()
-	return TRUE
+	return is_clockwork_dormant() ? FALSE : TRUE
 
 /turf/simulated/wall/mineral/gingerbread
 	name = "gingerbread wall"

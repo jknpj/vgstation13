@@ -109,6 +109,30 @@
 	TEST_ASSERT_EQUAL(data["records"]["harvests"], 1, "A harvest should count.")
 	for(var/key in data["records"])
 		TEST_ASSERT(!findtext(key, "servant"), "Records showed an active servant count.")
+	TEST_ASSERT_EQUAL(data["schism"], get_clockwork_schism_line(), "Records did not show the schism line.")
+
+/datum/unit_test/clockwork_slab/dormant_brass/start()
+	var/list/dormant_types = list(
+		/turf/simulated/wall/mineral/clockwork/w02_dormant,
+		/turf/simulated/wall/r_wall/mineral/clockwork/w02_dormant,
+		/turf/simulated/floor/mineral/clockwork/w02_dormant,
+	)
+	var/list/awake_types = list(
+		/turf/simulated/wall/mineral/clockwork/w02_awake,
+		/turf/simulated/wall/r_wall/mineral/clockwork/w02_awake,
+		/turf/simulated/floor/mineral/clockwork/w02_awake,
+	)
+	var/dx = 0
+	for(var/dormant_type in dormant_types)
+		var/turf/B = get_test_turf(dx, 0)
+		B.ChangeTurf(dormant_type)
+		TEST_ASSERT_EQUAL(get_test_turf(dx, 0).is_clockwork_brass(), FALSE, "Dormant [dormant_type] counted as brass.")
+		dx++
+	for(var/awake_type in awake_types)
+		var/turf/B = get_test_turf(dx, 0)
+		B.ChangeTurf(awake_type)
+		TEST_ASSERT_EQUAL(get_test_turf(dx, 0).is_clockwork_brass(), TRUE, "Awake [awake_type] did not count as brass.")
+		dx++
 
 /datum/unit_test/clockwork_slab/focus_cooldown/start()
 	test_faction = allocate(/datum/faction/clockwork)
@@ -159,3 +183,27 @@
 	if(brass)
 		var/pixel = brass.GetPixel(px, py)
 		TEST_ASSERT(findtext(lowertext(pixel), "a97f1b"), "A brass area was tinted [pixel] instead of the brass gold color.")
+
+/turf/simulated/wall/mineral/clockwork/w02_dormant
+/turf/simulated/wall/mineral/clockwork/w02_dormant/is_clockwork_dormant()
+	return TRUE
+
+/turf/simulated/wall/mineral/clockwork/w02_awake
+/turf/simulated/wall/mineral/clockwork/w02_awake/is_clockwork_dormant()
+	return FALSE
+
+/turf/simulated/wall/r_wall/mineral/clockwork/w02_dormant
+/turf/simulated/wall/r_wall/mineral/clockwork/w02_dormant/is_clockwork_dormant()
+	return TRUE
+
+/turf/simulated/wall/r_wall/mineral/clockwork/w02_awake
+/turf/simulated/wall/r_wall/mineral/clockwork/w02_awake/is_clockwork_dormant()
+	return FALSE
+
+/turf/simulated/floor/mineral/clockwork/w02_dormant
+/turf/simulated/floor/mineral/clockwork/w02_dormant/is_clockwork_dormant()
+	return TRUE
+
+/turf/simulated/floor/mineral/clockwork/w02_awake
+/turf/simulated/floor/mineral/clockwork/w02_awake/is_clockwork_dormant()
+	return FALSE
