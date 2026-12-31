@@ -139,8 +139,7 @@ var/list/impact_master = list()
 
 	QDEL_NULL(tracker_datum)
 
-	if(isliving(atarget))
-		INVOKE_EVENT(atarget, /event/projectile, "projectile" = src)
+	if(isliving(atarget)) INVOKE_EVENT(atarget, /event/projectile, "projectile" = src)
 	if(blocked >= 100)
 		return 0//Full block
 	if(!isliving(atarget))
