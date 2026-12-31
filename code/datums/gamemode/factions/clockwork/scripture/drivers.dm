@@ -2,6 +2,7 @@
 	var/datum/clockwork_vanguard/clockwork_vanguard = null
 	var/datum/clockwork_geis/clockwork_geis = null
 	var/datum/clockwork_geis_arm/clockwork_geis_arm = null
+	var/clockwork_geis_cooldown_until = 0
 	var/datum/clockwork_hierophant_link/clockwork_hierophant_link = null
 
 /mob/living/carbon/human
@@ -31,7 +32,7 @@
 /datum/clockwork_vanguard/proc/absorb(amount)
 	if(QDELETED(src) || !owner || world.time >= end_time || amount <= 0)
 		return FALSE
-	stun_absorbed += amount
+	stun_absorbed = max(stun_absorbed, amount)
 	return TRUE
 
 /datum/clockwork_vanguard/proc/finish()
@@ -51,17 +52,47 @@
 	qdel(src)
 
 /mob/living/Stun(amount)
-	if(amount > 0 && clockwork_vanguard && clockwork_vanguard.absorb(amount))
+	if(amount > 0 && (status_flags & CANSTUN) && clockwork_vanguard && clockwork_vanguard.absorb(amount))
+		return
+	return ..()
+
+/mob/living/SetStunned(amount)
+	if(amount > 0 && (status_flags & CANSTUN) && clockwork_vanguard && clockwork_vanguard.absorb(amount))
+		return
+	return ..()
+
+/mob/living/AdjustStunned(amount)
+	if(amount > 0 && (status_flags & CANSTUN) && clockwork_vanguard && clockwork_vanguard.absorb(amount))
 		return
 	return ..()
 
 /mob/living/Knockdown(amount)
-	if(amount > 0 && clockwork_vanguard && clockwork_vanguard.absorb(amount))
+	if(amount > 0 && (status_flags & CANKNOCKDOWN) && clockwork_vanguard && clockwork_vanguard.absorb(amount))
+		return
+	return ..()
+
+/mob/living/SetKnockdown(amount)
+	if(amount > 0 && (status_flags & CANKNOCKDOWN) && clockwork_vanguard && clockwork_vanguard.absorb(amount))
+		return
+	return ..()
+
+/mob/living/AdjustKnockdown(amount)
+	if(amount > 0 && (status_flags & CANKNOCKDOWN) && clockwork_vanguard && clockwork_vanguard.absorb(amount))
 		return
 	return ..()
 
 /mob/living/Paralyse(amount)
-	if(amount > 0 && clockwork_vanguard && clockwork_vanguard.absorb(amount))
+	if(amount > 0 && (status_flags & CANPARALYSE) && clockwork_vanguard && clockwork_vanguard.absorb(amount))
+		return
+	return ..()
+
+/mob/living/SetParalysis(amount)
+	if(amount > 0 && (status_flags & CANPARALYSE) && clockwork_vanguard && clockwork_vanguard.absorb(amount))
+		return
+	return ..()
+
+/mob/living/AdjustParalysis(amount)
+	if(amount > 0 && (status_flags & CANPARALYSE) && clockwork_vanguard && clockwork_vanguard.absorb(amount))
 		return
 	return ..()
 
@@ -82,8 +113,9 @@
 	target.clockwork_geis = src
 	end_time = world.time + CLOCK_GEIS_BIND_TIME
 	mute_end_time = world.time + CLOCK_GEIS_MUTE_TIME
-	applied_stun = round(CLOCK_GEIS_BIND_TIME / (2 SECONDS))
-	applied_silent = round(CLOCK_GEIS_MUTE_TIME / (2 SECONDS))
+	target.clockwork_geis_cooldown_until = world.time + CLOCK_GEIS_COOLDOWN
+	applied_stun = round(CLOCK_GEIS_BIND_TIME / CLOCK_LIFE_TICK)
+	applied_silent = round(CLOCK_GEIS_MUTE_TIME / CLOCK_LIFE_TICK)
 	target.Stun(applied_stun)
 	target.Silent(applied_silent)
 	target.register_event(/event/damaged, src, nameof(src::on_damaged()))
@@ -114,10 +146,10 @@
 			if(L.clockwork_geis == src)
 				L.clockwork_geis = null
 			if(broken)
-				var/remaining_stun = max(0, round((end_time - world.time) / (2 SECONDS)))
+				var/remaining_stun = max(0, round((end_time - world.time) / CLOCK_LIFE_TICK))
 				if(remaining_stun && !QDELETED(L))
 					L.AdjustStunned(-remaining_stun)
-				var/remaining_mute = max(0, round((mute_end_time - world.time) / (2 SECONDS)))
+				var/remaining_mute = max(0, round((mute_end_time - world.time) / CLOCK_LIFE_TICK))
 				if(remaining_mute && !QDELETED(L))
 					L.silent = max((L.silent || 0) - remaining_mute, 0)
 				L.visible_message("<span class='warning'>The ring of brass light around [L] shatters!</span>", "<span class='notice'>The ring of brass light around you shatters!</span>")
@@ -137,6 +169,7 @@
 /datum/clockwork_geis_arm
 	var/mob/living/holder
 	var/obj/item/clockwork_slab/slab
+	var/mob/living/bound_target
 	var/end_time = 0
 	var/timer_id
 	var/shackling = FALSE
@@ -166,10 +199,15 @@
 				holder.clockwork_geis_arm = null
 		holder = null
 	slab = null
+	bound_target = null
 	. = ..()
 
 /datum/clockwork_geis_arm/proc/on_clickon(mob/user, list/modifiers, atom/target)
 	if(QDELETED(src) || !holder)
+		return FALSE
+	if(modifiers["shift"] || modifiers["ctrl"] || modifiers["alt"] || modifiers["middle"] || modifiers["right"] || modifiers["xbutton1"] || modifiers["xbutton2"])
+		return FALSE
+	if(holder.incapacitated() || holder.restrained())
 		return FALSE
 	if(world.time >= end_time || !holder.is_holding_item(slab) || holder.stat == DEAD)
 		qdel(src)
@@ -179,6 +217,11 @@
 	var/mob/living/L = target
 	if(isclockworkservant(L) || L.stat == DEAD)
 		return FALSE
+	if(bound_target && QDELETED(bound_target))
+		bound_target = null
+	if(bound_target && bound_target != L)
+		to_chat(holder, "<span class='warning'>Your slab is already linked to [bound_target].</span>")
+		return FALSE
 	if(L.find_held_item_by_type(/obj/item/weapon/nullrod))
 		to_chat(holder, "<span class='warning'>The null rod wards [L] against the Geis.</span>")
 		return FALSE
@@ -187,41 +230,67 @@
 			to_chat(holder, "<span class='warning'>[L] cannot be shackled.</span>")
 			return FALSE
 		var/mob/living/carbon/C = L
-		if(C.handcuffed)
+		if(C.handcuffed || C.mutual_handcuffs)
 			to_chat(holder, "<span class='warning'>[C] is already restrained.</span>")
 			return FALSE
 		if(ishuman(C) && !C.has_organ_for_slot(slot_handcuffed))
 			to_chat(holder, "<span class='warning'>[C] has no wrists to bind.</span>")
 			return FALSE
 		shackling = TRUE
+		modifiers["xbutton1"] = TRUE
 		shackle_target(C)
 		return TRUE
+	if(world.time < L.clockwork_geis_cooldown_until)
+		to_chat(holder, "<span class='warning'>[L] is still warded against the Geis.</span>")
+		return FALSE
 	if(L.clockwork_geis)
 		qdel(L.clockwork_geis)
 	new /datum/clockwork_geis(L)
+	bound_target = L
 	holder.visible_message("<span class='sevtug'>[holder] binds [L] in a ring of brass light!</span>", "<span class='sevtug'>You bind [L] in a ring of brass light!</span>")
-	qdel(src)
+	add_logs(holder, L, "bound with Geis")
+	modifiers["xbutton1"] = TRUE
 	return TRUE
 
 /datum/clockwork_geis_arm/proc/shackle_target(mob/living/carbon/C)
 	set waitfor = FALSE
-	holder.visible_message("<span class='warning'>[holder] begins shaping brass manacles around [C]'s wrists!</span>", "<span class='notice'>You begin shaping brass manacles around [C]'s wrists...</span>")
-	if(!do_mob(holder, C, CLOCK_MANACLES_TIME))
-		to_chat(holder, "<span class='warning'>You fail to shackle [C].</span>")
+	var/mob/living/Lholder = holder
+	if(QDELETED(Lholder) || QDELETED(C))
+		return
+	playsound(Lholder, 'sound/weapons/handcuffs.ogg', 30, TRUE, -2)
+	Lholder.attack_log += text("\[[time_stamp()]\] Attempted to restrain [C.name] ([C.ckey]) with brass manacles.")
+	C.attack_log += text("\[[time_stamp()]\] Has been restrained (attempt) by [Lholder.name] ([Lholder.ckey]) with brass manacles.")
+	C.assaulted_by(Lholder)
+	log_attack("[Lholder.name] ([Lholder.ckey]) Attempted to restrain [C.name] ([C.ckey]) with brass manacles.")
+	Lholder.visible_message("<span class='warning'>[Lholder] begins shaping brass manacles around [C]'s wrists!</span>", "<span class='notice'>You begin shaping brass manacles around [C]'s wrists...</span>")
+	if(!do_mob(Lholder, C, CLOCK_MANACLES_TIME))
+		to_chat(Lholder, "<span class='warning'>You fail to shackle [C].</span>")
 		if(!QDELETED(src))
 			shackling = FALSE
 		return
-	if(QDELETED(src) || QDELETED(holder) || QDELETED(C) || !holder.Adjacent(C) || C.handcuffed || C.stat == DEAD || isclockworkservant(C) || !holder.is_holding_item(slab))
-		if(!QDELETED(src))
-			shackling = FALSE
+	if(QDELETED(src))
+		to_chat(Lholder, "<span class='warning'>The Geis fades before the manacles close!</span>")
+		return
+	if(QDELETED(Lholder) || QDELETED(C) || !Lholder.Adjacent(C) || C.handcuffed || C.mutual_handcuffs || C.stat == DEAD || isclockworkservant(C) || !Lholder.is_holding_item(slab))
+		to_chat(Lholder, "<span class='warning'>You fail to shackle [C].</span>")
+		shackling = FALSE
+		return
+	if(!C.clockwork_geis || world.time >= C.clockwork_geis.end_time)
+		to_chat(Lholder, "<span class='warning'>The Geis has already faded from [C].</span>")
+		shackling = FALSE
+		return
+	if(C.find_held_item_by_type(/obj/item/weapon/nullrod))
+		to_chat(Lholder, "<span class='warning'>The null rod wards [C] against the Geis.</span>")
+		shackling = FALSE
 		return
 	var/obj/item/weapon/handcuffs/clockwork/M = new(C)
 	if(!C.equip_to_slot_or_del(M, slot_handcuffed))
-		to_chat(holder, "<span class='warning'>You fail to shackle [C].</span>")
-		if(!QDELETED(src))
-			shackling = FALSE
+		to_chat(Lholder, "<span class='warning'>You fail to shackle [C].</span>")
+		shackling = FALSE
 		return
-	to_chat(holder, "<span class='notice'>You snap the brass manacles shut around [C].</span>")
+	M.on_restraint_apply(C)
+	add_logs(Lholder, C, "shackled with brass manacles")
+	to_chat(Lholder, "<span class='notice'>You snap the brass manacles shut around [C].</span>")
 	qdel(src)
 
 /datum/clockwork_hierophant_link
@@ -368,6 +437,7 @@
 			continue
 		if(iscultist(M))
 			M.adjustFireLoss(CLOCK_BELLIGERENT_CULTIST_DAMAGE)
+			add_logs(invoker, M, "burned with Belligerent")
 		if(M.m_intent != M_INTENT_WALK)
 			M.m_intent = M_INTENT_WALK
 			if(iscarbon(M))
@@ -398,7 +468,7 @@
 /datum/clockwork_scripture/belligerent/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
 	restore_forced_walk()
 	if(invoker && !QDELETED(invoker))
-		var/recoil = round(CLOCK_BELLIGERENT_RECOIL / (2 SECONDS))
+		var/recoil = round(CLOCK_BELLIGERENT_RECOIL / CLOCK_LIFE_TICK)
 		if(recoil > 0)
 			invoker.Knockdown(recoil)
 	return TRUE
@@ -414,7 +484,14 @@
 	channel_time = CLOCK_TRANSGRESSION_CHANNEL
 	invocation = "Divinity, smite those who trespass here!"
 	invocation_mode = CLOCK_INVOKE_WHISPER
-	object_path = /obj/effect/clockwork_sigil/transgression
+
+/datum/clockwork_scripture/sigil_of_transgression/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
+	var/turf/T = get_turf(invoker)
+	if(!T)
+		return FALSE
+	var/obj/effect/clockwork_sigil/transgression/sigil = new(T)
+	sigil.creator = invoker
+	return TRUE
 
 /datum/clockwork_scripture/vanguard
 	id = CLOCK_SCRIPTURE_VANGUARD
@@ -478,6 +555,12 @@
 		if(!L)
 			L = candidates[1]
 	if(!istype(L) || L.stat == DEAD || !isclockworkservant(L))
+		return FALSE
+	if(!invoker.is_holding_item(S))
+		to_chat(invoker, "<span class='warning'>You must hold your slab to recite.</span>")
+		return FALSE
+	var/turf/invoker_turf = get_turf(invoker)
+	if(!invoker_turf || !(L in view(CLOCK_COMPROMISE_RANGE, invoker_turf)))
 		return FALSE
 	var/brute = L.getBruteLoss()
 	var/burn = L.getFireLoss()
@@ -599,8 +682,22 @@
 	channel_time = CLOCK_SUBMISSION_CHANNEL
 	invocation = "Divinity, enlighten those who trespass here!"
 	invocation_mode = CLOCK_INVOKE_WHISPER
-	object_path = /obj/effect/clockwork_sigil/submission
 	living_invokers_only = TRUE
+
+/datum/clockwork_scripture/sigil_of_submission/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
+	var/turf/T = get_turf(invoker)
+	if(!T)
+		return FALSE
+	for(var/mob/living/silicon/ai/AI in range(1, invoker))
+		if(AI.stat == DEAD || isclockworkservant(AI))
+			continue
+		var/turf/ai_turf = get_turf(AI)
+		if(ai_turf)
+			new /obj/effect/clockwork_sigil/submission(ai_turf)
+			to_chat(invoker, "<span class='brass'>The luminous sigil forms beneath [AI].</span>")
+			return TRUE
+	new /obj/effect/clockwork_sigil/submission(T)
+	return TRUE
 
 /datum/clockwork_scripture/integration_cog
 	id = CLOCK_SCRIPTURE_INTEGRATION_COG

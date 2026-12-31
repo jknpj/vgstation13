@@ -8,7 +8,6 @@
 	var/obj/machinery/power/apc/apc
 	var/production_progress = 0
 	var/last_process_time = 0
-	var/had_no_ai_control = FALSE
 
 /obj/item/clockwork_integration_cog/Destroy()
 	detach()
@@ -22,11 +21,18 @@
 			old_apc.unregister_event(/event/examined, src, nameof(src::on_apc_examined()))
 			old_apc.unregister_event(/event/attackby, src, nameof(src::on_apc_attackby()))
 			old_apc.unregister_event(/event/destroyed, src, nameof(src::on_apc_destroyed()))
-			if(!had_no_ai_control)
-				old_apc.stat &= ~NOAICONTROL
+			if(!old_apc.wires.IsIndexCut(APC_WIRE_AI_CONTROL))
+				old_apc.enable_AI_control()
 	processing_objects -= src
 	production_progress = 0
-	had_no_ai_control = FALSE
+
+/obj/item/tool/screwdriver/apc_insert(obj/machinery/power/apc/A, mob/user)
+	if(!istype(A) || !user || !A.opened)
+		return FALSE
+	var/obj/item/clockwork_integration_cog/cog = locate(/obj/item/clockwork_integration_cog) in A
+	if(!cog || QDELETED(cog))
+		return FALSE
+	return INVOKE_EVENT(A, /event/attackby, "attacker" = user, "item" = src)
 
 /obj/item/clockwork_integration_cog/apc_insert(obj/machinery/power/apc/A, mob/user)
 	if(!istype(A) || !user)
@@ -46,8 +52,7 @@
 	if(!user.drop_item(src, A, failmsg = TRUE))
 		return TRUE
 	apc = A
-	had_no_ai_control = !!(A.stat & NOAICONTROL)
-	A.stat |= NOAICONTROL
+	A.disable_AI_control(disrupt = FALSE)
 	A.register_event(/event/examined, src, nameof(src::on_apc_examined()))
 	A.register_event(/event/attackby, src, nameof(src::on_apc_attackby()))
 	A.register_event(/event/destroyed, src, nameof(src::on_apc_destroyed()))
@@ -83,6 +88,8 @@
 	if(!apc || QDELETED(apc) || loc != apc)
 		detach()
 		return
+	if(!(apc.stat & NOAICONTROL))
+		apc.disable_AI_control(disrupt = FALSE)
 	var/delta = world.time - last_process_time
 	last_process_time = world.time
 	if(delta <= 0)
@@ -93,7 +100,6 @@
 	var/obj/item/weapon/cell/cell = apc.cell
 	if(!cell || cell.exact_percent() <= CLOCK_COG_DRAIN_FLOOR_PCT)
 		return
-	apc.stat |= NOAICONTROL
 	cell.use(CLOCK_COG_DRAIN)
 	production_progress += delta
 	while(production_progress >= CLOCK_COG_PRODUCTION_TIME)

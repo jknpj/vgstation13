@@ -103,6 +103,16 @@
 	servant.Stun(5)
 	TEST_ASSERT_EQUAL(servant.stunned, 0, "Vanguard did not absorb a stun")
 	TEST_ASSERT_EQUAL(servant.clockwork_vanguard.stun_absorbed, 5, "Vanguard did not track the absorbed stun")
+	servant.SetStunned(7)
+	TEST_ASSERT_EQUAL(servant.stunned, 0, "Vanguard did not absorb SetStunned")
+	TEST_ASSERT_EQUAL(servant.clockwork_vanguard.stun_absorbed, 7, "Vanguard should keep the largest absorbed stun, not the sum")
+	servant.AdjustStunned(4)
+	TEST_ASSERT_EQUAL(servant.stunned, 0, "Vanguard did not absorb AdjustStunned")
+	TEST_ASSERT_EQUAL(servant.clockwork_vanguard.stun_absorbed, 7, "Vanguard summed a smaller absorbed stun")
+	servant.SetKnockdown(6)
+	TEST_ASSERT_EQUAL(servant.knockdown, 0, "Vanguard did not absorb SetKnockdown")
+	servant.Knockdown(3)
+	TEST_ASSERT_EQUAL(servant.knockdown, 0, "Vanguard did not absorb Knockdown")
 	var/datum/clockwork_scripture/vanguard/retry = get_clockwork_scripture(CLOCK_SCRIPTURE_VANGUARD)
 	TEST_ASSERT_NOTNULL(retry.can_recite(servant, slab), "Vanguard should refuse to recast while active")
 	servant.clockwork_vanguard.finish()
@@ -222,11 +232,22 @@
 	TEST_ASSERT_NULL(target.clockwork_geis, "A null rod did not block Geis")
 	TEST_ASSERT_NOTNULL(servant.clockwork_geis_arm, "A null rod should not consume the Geis charge")
 	target.drop_from_inventory(rod)
+	INVOKE_EVENT(servant, /event/clickon, "user" = servant, "modifiers" = list("shift" = 1), "target" = target)
+	TEST_ASSERT_NULL(target.clockwork_geis, "A modified click should not bind with Geis")
 	INVOKE_EVENT(servant, /event/clickon, "user" = servant, "modifiers" = list(), "target" = target)
 	TEST_ASSERT_NOTNULL(target.clockwork_geis, "Geis did not bind the target")
 	TEST_ASSERT(target.stunned > 0, "Geis did not stun the target")
 	TEST_ASSERT(target.silent > 0, "Geis did not mute the target")
-	TEST_ASSERT_NULL(servant.clockwork_geis_arm, "Geis did not consume its charge")
+	TEST_ASSERT_NOTNULL(servant.clockwork_geis_arm, "Geis should keep its charge for the second touch")
+	TEST_ASSERT_EQUAL(servant.clockwork_geis_arm.bound_target, target, "Geis did not keep the bound target")
+	qdel(target.clockwork_geis)
+	target.SetStunned(0)
+	INVOKE_EVENT(servant, /event/clickon, "user" = servant, "modifiers" = list(), "target" = target)
+	TEST_ASSERT_NULL(target.clockwork_geis, "Geis tried to rebind during its cooldown")
+	TEST_ASSERT_NOTNULL(servant.clockwork_geis_arm, "A cooldown refusal should not consume the Geis charge")
+	target.clockwork_geis_cooldown_until = world.time - 1
+	INVOKE_EVENT(servant, /event/clickon, "user" = servant, "modifiers" = list(), "target" = target)
+	TEST_ASSERT_NOTNULL(target.clockwork_geis, "Geis could not bind after its cooldown expired")
 	qdel(target.clockwork_geis)
 
 /datum/unit_test/clockwork_w0/w03/w03_transgression/start()
@@ -242,6 +263,9 @@
 	TEST_ASSERT(S.recite(servant, slab), "Transgression recite failed")
 	var/obj/effect/clockwork_sigil/transgression/sigil = locate(/obj/effect/clockwork_sigil/transgression) in centre
 	TEST_ASSERT_NOTNULL(sigil, "Transgression sigil did not spawn")
+	var/mob/living/simple_animal/mouse/mouse = allocate(/mob/living/simple_animal/mouse, centre)
+	TEST_ASSERT(!sigil.on_trigger(mouse), "Transgression should not trigger on a mouse")
+	TEST_ASSERT(!QDELETED(sigil), "A mouse spent the Transgression sigil")
 	var/mob/living/carbon/human/victim = make_human(centre, "Victim", faction, FALSE)
 	TEST_ASSERT(sigil.on_trigger(victim), "Transgression did not trigger")
 	TEST_ASSERT(victim.stunned > 0, "Transgression did not stun")
@@ -274,6 +298,16 @@
 	sigil.conversion_start = world.time - CLOCK_SUBMISSION_TIME
 	sigil.process()
 	TEST_ASSERT_EQUAL(faction.offer_calls, 2, "Submission did not retry offer_servitude")
+	var/mob/living/carbon/human/second = make_human(get_step(centre, WEST), "Second Recruit", faction, FALSE)
+	target.forceMove(get_step(centre, SOUTH))
+	second.forceMove(centre)
+	sigil.process()
+	TEST_ASSERT_EQUAL(sigil.target, second, "Submission did not pick up the next non-servant on its tile")
+	var/mob/living/carbon/human/third = make_human(get_step(centre, NORTH), "Third Recruit", faction, FALSE)
+	second.forceMove(get_step(centre, SOUTH))
+	third.forceMove(centre)
+	sigil.process()
+	TEST_ASSERT_EQUAL(sigil.target, third, "Submission did not pick up a replacement when its target left")
 	qdel(sigil)
 
 /datum/unit_test/clockwork_w0/w03/w03_ai_conversion/start()
@@ -281,14 +315,22 @@
 	var/datum/faction/clockwork/w03_test/faction = make_w03_faction()
 	var/mob/living/silicon/ai/AI = allocate(/mob/living/silicon/ai, centre, null, null, TRUE)
 	TEST_ASSERT(!isclockworkservant(AI), "The AI should not start as a servant.")
-	var/obj/effect/clockwork_sigil/submission/sigil = allocate(/obj/effect/clockwork_sigil/submission, centre)
+	var/mob/living/carbon/human/caster = make_servant(get_step(centre, WEST), "Caster", faction)
+	var/obj/item/clockwork_slab/slab = give_slab(caster)
+	faction.add_components(CLOCK_GEIS, 2)
+	var/datum/clockwork_scripture/sigil_of_submission/S = get_clockwork_scripture(CLOCK_SCRIPTURE_SIGIL_OF_SUBMISSION)
+	S.channel_time = 0
+	TEST_ASSERT(S.recite(caster, slab), "AI conversion cast failed")
+	var/obj/effect/clockwork_sigil/submission/sigil = locate(/obj/effect/clockwork_sigil/submission) in centre
+	TEST_ASSERT_NOTNULL(sigil, "AI conversion did not place the sigil under the core")
+	TEST_ASSERT_EQUAL(sigil.loc, centre, "AI conversion sigil did not form on the AI core's turf")
 	make_servant(get_step(centre, EAST), "First", faction)
-	make_servant(get_step(centre, WEST), "Second", faction)
 	allocate(/obj/structure/clockwork/w0_weight_structure, get_step(centre, SOUTH))
 	sigil.process()
 	TEST_ASSERT_EQUAL(sigil.ai_progress_start, 0, "AI conversion should need CLOCK_AI_INVOKERS living servants")
 	TEST_ASSERT_EQUAL(faction.add_calls, 0, "AI conversion started with too few servants")
-	make_servant(get_step(centre, NORTH), "Third", faction)
+	TEST_ASSERT(sigil in processing_objects, "The submission sigil stopped processing while the AI was on it")
+	make_servant(get_step(centre, NORTH), "Second", faction)
 	sigil.process()
 	TEST_ASSERT_NOTNULL(sigil.ai_progress_start, "AI conversion did not track its progress with enough servants")
 	sigil.ai_progress_start = world.time - CLOCK_AI_CONVERSION_TIME
@@ -314,6 +356,7 @@
 	blood_cultist.mind.antag_roles[CULTIST] = cult_role
 	var/datum/clockwork_scripture/belligerent/S = get_clockwork_scripture(CLOCK_SCRIPTURE_BELLIGERENT)
 	TEST_ASSERT_EQUAL(S.channel_time, CLOCK_BELLIGERENT_MAX_CHANNEL, "Belligerent channel time")
+	TEST_ASSERT(CLOCK_BELLIGERENT_WALK_LINGER > CLOCK_BELLIGERENT_MAX_CHANNEL / 10, "Belligerent walk linger should outlast the channel tick interval")
 	victim.m_intent = M_INTENT_RUN
 	blood_cultist.m_intent = M_INTENT_RUN
 	TEST_ASSERT(S.on_channel_tick(servant, slab, list(servant)), "Belligerent tick failed")
@@ -373,6 +416,10 @@
 	TEST_ASSERT(cog.apc_insert(apc, servant), "Cog insertion was not handled")
 	TEST_ASSERT_EQUAL(cog.loc, apc, "Cog was not seated in the APC")
 	TEST_ASSERT(apc.stat & NOAICONTROL, "Cog did not block AI APC control")
+	apc.enable_AI_control()
+	TEST_ASSERT(!(apc.stat & NOAICONTROL), "Test APC AI control did not clear")
+	cog.process()
+	TEST_ASSERT(apc.stat & NOAICONTROL, "Cog did not re-apply AI control after a wire pulse")
 	cog.last_process_time = world.time - CLOCK_COG_PRODUCTION_TIME
 	var/charge_before = cell.charge
 	var/hiero_before = faction.get_components(CLOCK_HIEROPHANT)
@@ -396,3 +443,15 @@
 	apc.attackby(screwdriver, servant)
 	TEST_ASSERT_NULL(cog.apc, "Screwdriver did not detach the cog")
 	TEST_ASSERT(!(apc.stat & NOAICONTROL), "Removing the cog did not restore AI APC control")
+	qdel(screwdriver)
+	servant.put_in_hands(cog)
+	TEST_ASSERT(cog.apc_insert(apc, servant), "Cog reinsertion was not handled")
+	var/ai_wire = 0
+	for(var/colour in apc.wires.wires)
+		if(apc.wires.wire_names["[apc.wires.wires[colour]]"] == "AI Control")
+			ai_wire = apc.wires.wires[colour]
+	TEST_ASSERT(ai_wire, "Could not identify the APC AI control wire")
+	apc.wires.wires_status |= ai_wire
+	cog.detach()
+	TEST_ASSERT(apc.stat & NOAICONTROL, "Removing the cog restored AI control while the AI wire was cut")
+	apc.wires.wires_status &= ~ai_wire
