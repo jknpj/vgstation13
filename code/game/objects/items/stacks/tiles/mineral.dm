@@ -199,9 +199,11 @@
 
 /obj/item/stack/tile/mineral/brass/adjust_slowdown(mob/living/L, current_slowdown)
 	if(isliving(L) && !isclockworkservant(L))
-		current_slowdown *= CLOCK_BRASS_FLOOR_SLOW
-		if(clockwork_hour_active(get_area(L)))
-			current_slowdown *= CLOCK_HOUR_SLOW_MULT
+		var/turf/T = get_turf(L)
+		if(T && T.is_clockwork_brass() && !T.is_clockwork_dormant() && get_clockwork_faction())
+			current_slowdown *= CLOCK_BRASS_FLOOR_SLOW
+			if(clockwork_hour_active(get_area(T)))
+				current_slowdown *= CLOCK_HOUR_SLOW_MULT
 	return ..()
 
 /obj/item/stack/tile/mineral/gingerbread

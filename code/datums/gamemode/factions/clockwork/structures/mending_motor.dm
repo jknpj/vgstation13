@@ -14,42 +14,50 @@
 	processing_objects += src
 
 /obj/structure/clockwork/mending_motor/process()
-	if(!anchored || !has_apc_power())
-		return
 	var/area/A = get_area(src)
-	if(!A)
+	if(!anchored || !A || !A.powered(EQUIP))
 		return
-	for(var/turf/T in A.contents)
-		for(var/mob/living/L in T)
-			if(istype(L, /mob/living/simple_animal/hostile/clockwork))
-				if(L.health < L.maxHealth)
-					L.adjustBruteLoss(-CLOCK_MENDING_HEAL)
-			else if(istype(L, /mob/living/silicon/robot) && isclockworkservant(L))
-				var/mob/living/silicon/robot/R = L
-				if(R.health < R.maxHealth)
-					R.adjustBruteLoss(-CLOCK_MENDING_HEAL)
-					R.adjustFireLoss(-CLOCK_MENDING_HEAL)
-					R.updatehealth()
+	A.use_power(CLOCK_MACHINE_POWER, EQUIP)
+	for(var/mob/living/L in A)
+		if(istype(L, /mob/living/simple_animal/hostile/clockwork))
+			if(L.health < L.maxHealth)
+				L.adjustBruteLoss(-CLOCK_MENDING_HEAL)
+		else if(istype(L, /mob/living/silicon/robot) && isclockworkservant(L))
+			var/mob/living/silicon/robot/R = L
+			if(R.health < R.maxHealth)
+				R.adjustBruteLoss(-CLOCK_MENDING_HEAL)
+				R.adjustFireLoss(-CLOCK_MENDING_HEAL)
+				R.updatehealth()
 	if(world.time < next_convert_at)
 		return
 	next_convert_at = world.time + CLOCK_MENDING_CONVERT_TIME
-	if(!clockwork_growth_allowed(A))
+	if(!clockwork_growth_permitted(A))
 		return
-	var/list/targets = list()
-	for(var/turf/T in A.contents)
-		if(istype(T, /turf/simulated/floor) && !istype(T, /turf/simulated/floor/mineral/clockwork))
-			targets += T
-		else if(istype(T, /turf/simulated/wall) && !istype(T, /turf/simulated/wall/mineral/clockwork) && !istype(T, /turf/simulated/wall/r_wall/mineral/clockwork))
-			targets += T
-		for(var/obj/O in T)
-			if(istype(O, /obj/machinery/door/airlock) && !istype(O, /obj/machinery/door/airlock/clockwork))
-				targets += O
-	if(!targets.len)
+	var/list/turfs = A.area_turfs
+	if(!turfs || !turfs.len)
 		return
-	var/atom/target = pick(targets)
+	var/atom/target = null
+	for(var/i in 1 to min(turfs.len, CLOCK_MENDING_TARGET_SAMPLES))
+		var/turf/T = turfs[rand(1, turfs.len)]
+		if(!T || get_area(T) != A || !clockwork_conversion_allowed(T))
+			continue
+		if(istype(T, /turf/simulated/floor) && !T.is_clockwork_brass())
+			target = T
+			break
+		if(istype(T, /turf/simulated/wall) && !T.is_clockwork_brass())
+			target = T
+			break
+		for(var/obj/machinery/door/airlock/O in T)
+			if(!O.is_clockwork_brass())
+				target = O
+				break
+		if(target)
+			break
+	if(!target)
+		return
 	if(isturf(target))
-		var/turf/T2 = target
-		T2.clockworkify()
+		var/turf/TC = target
+		TC.clockworkify()
 	else if(isobj(target))
-		var/obj/O2 = target
-		O2.clockworkify()
+		var/obj/OC = target
+		OC.clockworkify()

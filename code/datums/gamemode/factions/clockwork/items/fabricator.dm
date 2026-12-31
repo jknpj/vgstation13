@@ -13,6 +13,7 @@
 		/datum/rcd_schematic/clockwork/trap/lever,
 		/datum/rcd_schematic/clockwork/foundry)
 	var/metal = 0
+	var/metal_capacity = CLOCK_FAB_METAL_CAPACITY
 
 /obj/item/device/rcd/clockwork/attack_self(mob/user)
 	if(!user || !isclockworkservant(user))
@@ -29,7 +30,7 @@
 /obj/item/device/rcd/clockwork/attackby(obj/item/W, mob/user)
 	if(istype(W, /obj/item/stack/sheet/metal))
 		var/obj/item/stack/sheet/metal/M = W
-		var/space = CLOCK_FAB_METAL_CAPACITY - metal
+		var/space = metal_capacity - metal
 		if(space <= 0)
 			to_chat(user, "<span class='warning'>[src] cannot hold any more metal.</span>")
 			return TRUE
@@ -68,7 +69,8 @@
 		return 1
 	if(A.is_clockwork_dormant())
 		return "it is dormant and must be awakened first."
-	if(istype(A, /turf/simulated/floor/mineral/clockwork) || \
+	if(istype(A, /obj/structure/clockwork) || \
+		istype(A, /turf/simulated/floor/mineral/clockwork) || \
 		istype(A, /turf/simulated/wall/mineral/clockwork) || \
 		istype(A, /turf/simulated/wall/r_wall/mineral/clockwork) || \
 		istype(A, /obj/machinery/door/airlock/clockwork) || \
@@ -93,21 +95,31 @@
 		cost = CLOCK_FAB_COST_AIRLOCK
 	else if(istype(A, /obj/structure/window) || istype(A, /obj/machinery/door/window))
 		cost = CLOCK_FAB_COST_WINDOW
-	else if(!is_type_in_list(A, list(/obj/structure/table, /obj/structure/girder, /obj/structure/grille, /obj/structure/door_assembly, /obj/structure/windoor_assembly, /obj/item/weapon/table_parts)))
+	else if(!is_type_in_list(A, list(/obj/structure/table, /obj/structure/girder, /obj/structure/grille, /obj/structure/door_assembly, /obj/structure/windoor_assembly, /obj/item/weapon/table_parts, /obj/structure/clock)))
+		return "it cannot be converted."
+	if(!clockwork_conversion_allowed(A))
 		return "it cannot be converted."
 	if(master.get_energy(user) < cost)
 		return "it needs more metal."
 	var/turf/T = get_turf(A)
-	user.visible_message("<span class='notice'>[user] converts [A] with [master].</span>", "<span class='notice'>You convert [A] with [master].</span>")
+	var/target_name = A.name
+	var/old_type = A.type
+	var/converted = FALSE
 	if(isturf(A))
 		var/turf/TA = A
+		var/tx = TA.x
+		var/ty = TA.y
+		var/tz = TA.z
 		TA.clockworkify()
+		var/turf/after = locate(tx, ty, tz)
+		converted = after && after.type != old_type
 	else if(isobj(A))
 		var/obj/OA = A
 		OA.clockworkify()
-	else if(ismob(A))
-		var/mob/MA = A
-		MA.clockworkify()
+		converted = QDELETED(OA) || OA.type != old_type
+	if(!converted)
+		return "it cannot be converted."
+	user.visible_message("<span class='notice'>[user] converts [target_name] with [master].</span>", "<span class='notice'>You convert [target_name] with [master].</span>")
 	master.use_energy(cost, user)
 	playsound(T, 'sound/items/Deconstruct.ogg', 50, TRUE)
 	return 0
@@ -176,16 +188,16 @@
 /datum/rcd_schematic/clockwork/trap/attack(atom/A, mob/user)
 	if(!isturf(A))
 		return "it can only be placed on a floor."
-	var/turf/T = A
-	if(locate(/obj/structure/clockwork/trap) in T)
-		return "there is already a trap here."
+	var/reason = clockwork_structure_placement_reason(trap_type, A)
+	if(reason)
+		return reason
 	if(master.get_energy(user) < CLOCK_FAB_COST_TRAP)
 		return "it needs more metal."
-	var/obj/structure/clockwork/trap/placed = new trap_type(T)
-	if(QDELETED(placed) || !placed)
+	var/obj/structure/clockwork/trap/placed = new trap_type(A)
+	if(!placed)
 		return "it cannot be placed here."
 	master.use_energy(CLOCK_FAB_COST_TRAP, user)
-	playsound(T, 'sound/machines/click.ogg', 50, TRUE)
+	playsound(A, 'sound/machines/click.ogg', 50, TRUE)
 	return 0
 
 /datum/rcd_schematic/clockwork/trap/skewer
@@ -210,14 +222,14 @@
 /datum/rcd_schematic/clockwork/foundry/attack(atom/A, mob/user)
 	if(!isturf(A))
 		return "it can only be placed on a floor."
-	var/turf/T = A
-	if(locate(/obj/structure/clockwork/foundry) in T)
-		return "there is already a foundry here."
+	var/reason = clockwork_structure_placement_reason(/obj/machinery/mommi_spawner/clockwork, A)
+	if(reason)
+		return reason
 	if(master.get_energy(user) < CLOCK_FOUNDRY_COST)
 		return "it needs more metal."
-	var/obj/structure/clockwork/foundry/F = new(T)
-	if(QDELETED(F) || !F)
+	var/obj/machinery/mommi_spawner/clockwork/F = new(A)
+	if(!F)
 		return "it cannot be placed here."
 	master.use_energy(CLOCK_FOUNDRY_COST, user)
-	playsound(T, 'sound/machines/click.ogg', 50, TRUE)
+	playsound(A, 'sound/machines/click.ogg', 50, TRUE)
 	return 0

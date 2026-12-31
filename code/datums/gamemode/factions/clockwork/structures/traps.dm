@@ -7,12 +7,23 @@
 
 /obj/structure/clockwork/trap/New()
 	. = ..()
-	if(QDELETED(src))
-		return
-	if(!clockwork_trap_placement_valid())
-		qdel(src)
-		return
 	clockwork_traps += src
+	var/turf/T = get_turf(src)
+	if(!T)
+		return
+	var/obj/structure/clockwork/trap/partner = null
+	if(istype(src, /obj/structure/clockwork/trap/trigger/pressure_sensor))
+		for(var/obj/structure/clockwork/trap/Other in T)
+			if(Other != src && !istype(Other, /obj/structure/clockwork/trap/trigger))
+				partner = Other
+				break
+	else if(!istype(src, /obj/structure/clockwork/trap/trigger))
+		for(var/obj/structure/clockwork/trap/trigger/pressure_sensor/S in T)
+			partner = S
+			break
+	if(partner)
+		wired_to += partner
+		partner.wired_to += src
 
 /obj/structure/clockwork/trap/Destroy()
 	if(wired_to)
@@ -21,22 +32,22 @@
 				T.wired_to -= src
 		wired_to = null
 	clockwork_traps -= src
+	for(var/obj/item/clockwork_slab/S in clockwork_trap_links.Copy())
+		if(QDELETED(S) || clockwork_trap_links[S] == src)
+			clockwork_trap_links -= S
 	return ..()
 
-/obj/structure/clockwork/trap/proc/clockwork_trap_placement_valid()
-	if(!clockwork_cv_location_valid(src))
-		return FALSE
-	if(clockwork_traps.len >= length(clockwork_caches) * CLOCK_TRAPS_PER_CACHE)
-		return FALSE
-	return TRUE
-
-/obj/structure/clockwork/trap/proc/activate()
+/obj/structure/clockwork/trap/proc/activate(mob/triggerer = null)
 	return
 
 /obj/structure/clockwork/trap/attackby(obj/item/I, mob/living/user)
 	if(istype(I, /obj/item/clockwork_slab) && isclockworkservant(user))
+		for(var/obj/item/clockwork_slab/S in clockwork_trap_links.Copy())
+			if(QDELETED(S))
+				clockwork_trap_links -= S
 		var/obj/structure/clockwork/trap/first = clockwork_trap_links[I]
-		if(QDELETED(first))
+		if(first && QDELETED(first))
+			clockwork_trap_links -= I
 			first = null
 		if(!first)
 			clockwork_trap_links[I] = src
@@ -59,14 +70,14 @@
 	health = CLOCK_TRIGGER_HEALTH
 	maxHealth = CLOCK_TRIGGER_HEALTH
 
-/obj/structure/clockwork/trap/trigger/activate()
+/obj/structure/clockwork/trap/trigger/activate(mob/triggerer = null)
 	if(!wired_to)
 		return
 	for(var/obj/structure/clockwork/trap/T in wired_to)
 		if(istype(T, /obj/structure/clockwork/trap/trigger))
 			continue
 		if(!QDELETED(T))
-			T.activate()
+			T.activate(triggerer)
 
 /obj/structure/clockwork/trap/brass_skewer
 	name = "brass skewer"
@@ -76,29 +87,46 @@
 	health = CLOCK_SKEWER_HEALTH
 	maxHealth = CLOCK_SKEWER_HEALTH
 	var/triggered = FALSE
+	var/retract_timer = null
 
-/obj/structure/clockwork/trap/brass_skewer/activate()
+/obj/structure/clockwork/trap/brass_skewer/Destroy()
+	if(retract_timer)
+		deltimer(retract_timer)
+		retract_timer = null
+	return ..()
+
+/obj/structure/clockwork/trap/brass_skewer/proc/retract()
+	retract_timer = null
+	triggered = FALSE
+	icon_state = initial(icon_state)
+
+/obj/structure/clockwork/trap/brass_skewer/activate(mob/triggerer = null)
 	if(triggered)
 		return
 	triggered = TRUE
 	icon_state = "[initial(icon_state)]_extended"
+	retract_timer = addtimer(new /callback(src, nameof(src::retract())), CLOCK_SKEWER_HOLD_TICKS * SSmob.wait, TIMER_STOPPABLE)
 	playsound(src, 'sound/machines/clockcult/brass_skewer.ogg', 75, FALSE)
 	var/turf/T = get_turf(src)
 	var/mob/living/victim = null
 	if(T)
 		for(var/mob/living/L in T)
+			if(L.stat == DEAD || isclockworkservant(L))
+				continue
 			victim = L
 			break
-	if(!victim || isclockworkservant(victim) || victim.stat == DEAD)
+	if(!victim)
 		visible_message("<span class='warning'>A massive brass spike erupts from the ground!</span>")
 		return
+	var/trigger_text = triggerer ? ", triggered by [triggerer.name] ([triggerer.ckey])" : ""
 	victim.visible_message("<span class='boldwarning'>A massive brass spike erupts from the ground, impaling [victim]!</span>", "<span class='userdanger'>A massive brass spike rams through your chest!</span>")
 	victim.emote("scream")
-	victim.attack_log += text("\[[time_stamp()]\] <font color='orange'>Has been impaled by a [name].</font>")
-	log_attack("<font color='red'>[victim.name] ([victim.ckey]) was impaled by \a [src] at [get_coordinates_string(src)].</font>")
+	victim.attack_log += text("\[[time_stamp()]\] <font color='orange'>Has been impaled by a [name][trigger_text].</font>")
+	if(triggerer)
+		triggerer.attack_log += text("\[[time_stamp()]\] <font color='red'>Triggered a [name], impaling [victim.name] ([victim.ckey]).</font>")
+	log_attack("<font color='red'>[victim.name] ([victim.ckey]) was impaled by \a [src][trigger_text] at [get_coordinates_string(src)].</font>")
 	victim.apply_damage(CLOCK_SKEWER_DAMAGE, BRUTE)
 	victim.Stun(CLOCK_SKEWER_HOLD_TICKS)
-	addtimer(new /callback(victim, nameof(victim::SetStunned()), 0), CLOCK_SKEWER_HOLD_TICKS * SSmob.wait)
 
 /obj/structure/clockwork/trap/steam_vent
 	name = "steam vent"
@@ -108,8 +136,8 @@
 	health = CLOCK_STEAM_VENT_HEALTH
 	maxHealth = CLOCK_STEAM_VENT_HEALTH
 
-/obj/structure/clockwork/trap/steam_vent/activate()
-	opacity = !opacity
+/obj/structure/clockwork/trap/steam_vent/activate(mob/triggerer = null)
+	set_opacity(!opacity)
 	icon_state = "steam_vent_[opacity]"
 	if(opacity)
 		playsound(src, 'sound/machines/clockcult/steam_whoosh.ogg', 50, TRUE)
@@ -120,7 +148,7 @@
 	..()
 	if(isliving(AM) && opacity)
 		var/mob/living/L = AM
-		L.adjust_fire_stacks(-1)
+		L.adjust_fire_stacks(-CLOCK_STEAM_VENT_FIRESTACKS)
 
 /obj/structure/clockwork/trap/trigger/lever
 	name = "lever"
@@ -131,15 +159,15 @@
 	maxHealth = CLOCK_LEVER_HEALTH
 
 /obj/structure/clockwork/trap/trigger/lever/attack_hand(mob/living/user)
-	if(user && user.a_intent == I_HURT)
-		return ..()
 	if(!user)
 		return
+	if(user.a_intent == I_HURT)
+		return ..()
 	user.visible_message("<span class='notice'>[user] pulls [src].</span>", "<span class='notice'>You pull [src]. It clicks, then lifts back upwards.</span>")
 	if(wired_to && wired_to.len)
 		visible_message("<i>You hear gears clanking.</i>")
 	playsound(src, 'sound/items/Deconstruct.ogg', 50, TRUE)
-	activate()
+	activate(user)
 	return TRUE
 
 /obj/structure/clockwork/trap/trigger/pressure_sensor
@@ -150,18 +178,6 @@
 	health = CLOCK_PRESSURE_SENSOR_HEALTH
 	maxHealth = CLOCK_PRESSURE_SENSOR_HEALTH
 	alpha = 50
-
-/obj/structure/clockwork/trap/trigger/pressure_sensor/New()
-	. = ..()
-	if(QDELETED(src))
-		return
-	var/turf/T = get_turf(src)
-	if(!T)
-		return
-	for(var/obj/structure/clockwork/trap/Other in T)
-		if(Other != src && !istype(Other, /obj/structure/clockwork/trap/trigger))
-			wired_to += Other
-			Other.wired_to += src
 
 /obj/structure/clockwork/trap/trigger/pressure_sensor/Crossed(atom/movable/AM)
 	..()

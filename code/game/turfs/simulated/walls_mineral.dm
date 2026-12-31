@@ -285,15 +285,7 @@
 	mineral = "brass"
 //	dismantle_type = /turf/simulated/floor/engine/clockwork // SOON
 	girder_type = /obj/structure/girder/clockwork
-	var/dormant = TRUE // Mapped brass starts asleep; awakened by the fabricator.
-
-/turf/simulated/wall/mineral/clockwork/New()
-	. = ..()
-	if(ticker && ticker.current_state >= GAME_STATE_PLAYING)
-		dormant = FALSE
-	var/datum/faction/clockwork/faction = get_clockwork_faction()
-	if(faction)
-		faction.register_structure(src)
+	var/dormant = TRUE
 
 /turf/simulated/wall/mineral/clockwork/cultify()
 	return

@@ -787,20 +787,6 @@ var/list/one_way_windows
 	health = 80
 	var/dormant = TRUE
 
-/obj/structure/window/reinforced/clockwork/New(loc)
-	. = ..(loc)
-	if(ticker && ticker.current_state >= GAME_STATE_PLAYING)
-		dormant = FALSE
-	var/datum/faction/clockwork/faction = get_clockwork_faction()
-	if(faction)
-		faction.register_structure(src)
-
-/obj/structure/window/reinforced/clockwork/Destroy()
-	var/datum/faction/clockwork/faction = get_clockwork_faction()
-	if(faction)
-		faction.unregister_structure(src)
-	return ..()
-
 /obj/structure/window/reinforced/clockwork/relativewall()
 	// Ignores adjacent anchored window tiles for "merging", since there's only a single brass window sprite
 	// Remove this whenever someone sprites all the required icon states

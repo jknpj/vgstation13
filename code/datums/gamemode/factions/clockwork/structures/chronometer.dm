@@ -1,11 +1,13 @@
 /obj/structure/clockwork/proc/relay_broadcast(mob/living/user)
 	if(!user || !isclockworkservant(user))
 		return
-	var/datum/faction/clockwork/faction = get_clockwork_faction()
-	if(!faction)
-		return
 	var/message = stripped_input(user, "Send a message to all servants.", "Hierophant Broadcast")
 	if(!message)
+		return
+	if(QDELETED(user) || !isliving(user) || !isclockworkservant(user))
+		return
+	var/datum/faction/clockwork/faction = get_clockwork_faction()
+	if(!faction)
 		return
 	faction.hierophant_send(user, message)
 
@@ -26,20 +28,24 @@
 	clockwork_relays -= src
 	return ..()
 
-/obj/structure/clockwork/chronometer/proc/displayed_time()
-	return worldtime2text(get_round_time() + CLOCK_CHRONOMETER_TIME_OFFSET)
-
 /proc/clockwork_hour_active(area/A)
-	if(!A || !is_clockwork_claimed(A))
+	if(!A)
+		return FALSE
+#if UNIT_TESTS_ENABLED
+	var/claimed = !isnull(clockwork_w6_test_claimed) ? clockwork_w6_test_claimed : is_clockwork_claimed(A)
+#else
+	var/claimed = is_clockwork_claimed(A)
+#endif
+	if(!claimed)
 		return FALSE
 	for(var/obj/structure/clockwork/chronometer/C in clockwork_relays)
-		if(get_area(C) == A)
+		if(!QDELETED(C) && get_area(C) == A)
 			return TRUE
 	return FALSE
 
 /obj/structure/clockwork/chronometer/examine(mob/user)
 	..()
-	to_chat(user, "<span class='info'>The hands read [displayed_time()].</span>")
+	to_chat(user, "<span class='info'>The hands read [worldtime2text(get_round_time() + CLOCK_CHRONOMETER_TIME_OFFSET)].</span>")
 	if(clockwork_hour_active(get_area(src)))
 		to_chat(user, "<span class='info'>The hands tick backwards.</span>")
 		playsound(src, 'sound/machines/clockcult/hour_tick_reverse.ogg', 30, TRUE)

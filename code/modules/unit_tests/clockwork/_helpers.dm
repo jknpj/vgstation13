@@ -410,10 +410,10 @@ var/global/list/unit_test_clockwork_hour_areas = list()
 	var/datum/faction/clockwork/faction = make_faction()
 	var/mob/living/carbon/human/servant = make_servant(get_test_centre(), "Hour Reciter", faction)
 	var/datum/clockwork_scripture/w0_hour/scripture = allocate(/datum/clockwork_scripture/w0_hour)
-	var/area/A = get_area(servant)
 	TEST_ASSERT_EQUAL(scripture.get_channel_time(servant, list(servant)), scripture.channel_time, "Off-hour channel time should stay base.")
 #if UNIT_TESTS_ENABLED
 #ifndef CLOCKWORK_W6_BODIES
+	var/area/A = get_area(servant)
 	unit_test_clockwork_hour_areas += A
 	TEST_ASSERT_EQUAL(scripture.get_channel_time(servant, list(servant)), scripture.channel_time * CLOCK_HOUR_CHANNEL_MULT, "Ratvar's Hour should shorten the channel time.")
 	unit_test_clockwork_hour_areas -= A

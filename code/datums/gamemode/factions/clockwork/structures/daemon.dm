@@ -10,18 +10,8 @@
 	var/metal_fed = 0
 	var/next_production_at = 0
 
-/proc/clockwork_registered_count(typepath, fallback_len)
-	var/datum/faction/clockwork/faction = get_clockwork_faction()
-	var/registered = faction ? faction.count_structures(typepath) : 0
-	return max(fallback_len, registered)
-
 /obj/structure/clockwork/daemon/New()
 	..()
-	if(QDELETED(src))
-		return
-	if(clockwork_registered_count(/obj/structure/clockwork/daemon, length(clockwork_daemons)) >= clockwork_registered_count(/obj/structure/clockwork/cache, length(clockwork_caches)) * CLOCK_DAEMONS_PER_CACHE)
-		qdel(src)
-		return
 	clockwork_daemons += src
 	processing_objects += src
 
@@ -29,24 +19,36 @@
 	clockwork_daemons -= src
 	return ..()
 
-/obj/structure/clockwork/daemon/proc/can_operate()
-	if(!counts_for_cv())
-		return FALSE
-	if(!anchored || !has_apc_power())
-		return FALSE
-	if(metal_fed < CLOCK_DAEMON_METAL)
-		return FALSE
-	if(!clockwork_registered_count(/obj/structure/clockwork/cache, length(clockwork_caches)))
-		return FALSE
-	if(clockwork_registered_count(/obj/structure/clockwork/daemon, length(clockwork_daemons)) > clockwork_registered_count(/obj/structure/clockwork/cache, length(clockwork_caches)) * CLOCK_DAEMONS_PER_CACHE)
-		return FALSE
-	for(var/obj/structure/clockwork/cache/C in clockwork_caches)
-		if(C.stored < CLOCK_CACHE_STORAGE)
-			return TRUE
-	return FALSE
-
 /obj/structure/clockwork/daemon/process()
-	if(!can_operate())
+	var/area/A = get_area(src)
+	if(!anchored || !A || !A.powered(EQUIP))
+		next_production_at = 0
+		return
+	A.use_power(CLOCK_MACHINE_POWER, EQUIP)
+	var/datum/faction/clockwork/faction = get_clockwork_faction()
+	if(!faction || !counts_for_cv() || metal_fed < CLOCK_DAEMON_METAL)
+		next_production_at = 0
+		return
+	var/caches = clockwork_structure_count(/obj/structure/clockwork/cache)
+	var/daemons = clockwork_structure_count(/obj/structure/clockwork/daemon)
+	if(!caches)
+		next_production_at = 0
+		return
+	var/cap = caches * CLOCK_DAEMONS_PER_CACHE
+	if(daemons > cap)
+		var/index = 0
+		var/active = FALSE
+		for(var/obj/structure/clockwork/daemon/D in clockwork_daemons)
+			if(QDELETED(D) || !D.counts_for_cv())
+				continue
+			index++
+			if(D == src)
+				active = index <= cap
+				break
+		if(!active)
+			next_production_at = 0
+			return
+	if(faction.get_components(component_type) >= CLOCK_POOL_BASE_CAPACITY + caches * CLOCK_CACHE_STORAGE)
 		next_production_at = 0
 		return
 	if(!next_production_at)
@@ -54,24 +56,21 @@
 	if(world.time < next_production_at)
 		return
 	next_production_at = world.time + CLOCK_DAEMON_PRODUCTION_TIME
-	var/datum/faction/clockwork/faction = get_clockwork_faction()
-	if(!faction)
-		return
-	for(var/obj/structure/clockwork/cache/C in clockwork_caches)
-		if(C.stored >= CLOCK_CACHE_STORAGE)
-			continue
-		if(faction.add_components(component_type, 1) > 0)
-			C.stored++
-			metal_fed -= CLOCK_DAEMON_METAL
-			break
+	if(faction.add_components(component_type, 1) > 0)
+		metal_fed -= CLOCK_DAEMON_METAL
 
 /obj/structure/clockwork/daemon/attackby(obj/item/I, mob/living/user)
 	if(istype(I, /obj/item/stack/sheet/metal))
-		var/obj/item/stack/sheet/metal/M = I
-		var/amount = M.amount
-		if(amount <= 0)
+		if(!user || !isclockworkservant(user))
+			to_chat(user, "<span class='warning'>[src] refuses to take metal from you.</span>")
 			return TRUE
-		if(M.use(amount))
+		var/obj/item/stack/sheet/metal/M = I
+		var/space = CLOCK_DAEMON_METAL - metal_fed
+		if(space <= 0)
+			to_chat(user, "<span class='warning'>[src] is fully fed.</span>")
+			return TRUE
+		var/amount = min(space, M.amount)
+		if(amount > 0 && M.use(amount))
 			metal_fed += amount
 			user.visible_message("<span class='notice'>[user] feeds metal into [src].</span>", "<span class='notice'>You feed metal into [src].</span>")
 		return TRUE
