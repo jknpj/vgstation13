@@ -65,33 +65,6 @@
 	var/mob/camera/eminence/E = owner
 	return E.toggle_eminence_holomap()
 
-/obj/effect/eminence_command_marker
-	name = "command marker"
-	desc = "An area of importance marked by the Eminence."
-	icon = CLOCK_EMINENCE_ACTION_ICON
-	icon_state = CLOCK_EMINENCE_RALLY_ICON
-	mouse_opacity = 0
-	layer = FLY_LAYER
-	anchored = TRUE
-	density = FALSE
-	var/timer_id = null
-
-/obj/effect/eminence_command_marker/New(loc, marker_icon)
-	..()
-	if(marker_icon)
-		icon_state = marker_icon
-	timer_id = addtimer(new /callback(src, nameof(src::expire())), CLOCK_EMINENCE_COMMAND_MARKER_TIME, TIMER_STOPPABLE)
-
-/obj/effect/eminence_command_marker/proc/expire()
-	timer_id = null
-	qdel(src)
-
-/obj/effect/eminence_command_marker/Destroy()
-	if(timer_id)
-		deltimer(timer_id)
-		timer_id = null
-	return ..()
-
 /obj/effect/eminence_cradle_open
 	name = "opening cradle"
 	desc = "The brass cradle opens."
@@ -128,61 +101,51 @@
 	var/choice = input(src, "Choose a command to issue to your servants!", "Issue Command") as null|anything in commands
 	if(!choice || QDELETED(src) || clockwork_eminence != src)
 		return FALSE
+	return send_command(choice, A)
+
+/mob/camera/eminence/proc/send_command(choice, atom/A)
+	if(QDELETED(src) || clockwork_eminence != src || !choice)
+		return FALSE
+	if(world.time < next_command_at)
+		to_chat(src, "<span class='warning'>You must wait before issuing another command.</span>")
+		return FALSE
+	var/marker_icon
+	switch(choice)
+		if("Defend the Ark", "Build Defenses", "Defend Here", "Build Here")
+			marker_icon = CLOCK_EMINENCE_REINFORCE_ICON
+		if("Advance", "Rally Here")
+			marker_icon = CLOCK_EMINENCE_RALLY_ICON
+		if("Retreat", "Avoid This Area")
+			marker_icon = CLOCK_EMINENCE_AVOID_ICON
+		if("Repair Defenses", "Repair Here")
+			marker_icon = CLOCK_EMINENCE_REPAIR_ICON
+	if(!marker_icon)
+		return FALSE
 	var/atom/command_location = (A && A != src && !QDELETED(A)) ? A : src
 	var/turf/marker_turf = get_turf(command_location) || get_turf(src)
 	if(!marker_turf)
 		return FALSE
-	var/command_text
-	var/marker_icon
-	switch(choice)
-		if("Defend the Ark")
-			command_text = "The Eminence orders immediate defense of the Ark!"
-			marker_icon = CLOCK_EMINENCE_REINFORCE_ICON
-		if("Advance")
-			command_text = "The Eminence commands you push forward!"
-			marker_icon = CLOCK_EMINENCE_RALLY_ICON
-		if("Retreat")
-			command_text = "The Eminence has sounded the retreat! Fall back!"
-			marker_icon = CLOCK_EMINENCE_AVOID_ICON
-		if("Build Defenses")
-			command_text = "The Eminence orders defenses built up!"
-			marker_icon = CLOCK_EMINENCE_REINFORCE_ICON
-		if("Repair Defenses")
-			command_text = "The Eminence orders repairs made!"
-			marker_icon = CLOCK_EMINENCE_REPAIR_ICON
-		if("Rally Here")
-			command_text = "The Eminence orders an offensive rally here, to the GETDIR!"
-			marker_icon = CLOCK_EMINENCE_RALLY_ICON
-		if("Defend Here")
-			command_text = "The Eminence orders this area held, to the GETDIR!"
-			marker_icon = CLOCK_EMINENCE_REINFORCE_ICON
-		if("Avoid This Area")
-			command_text = "The Eminence marks the area to the GETDIR as dangerous and to be avoided!"
-			marker_icon = CLOCK_EMINENCE_AVOID_ICON
-		if("Build Here")
-			command_text = "The Eminence orders defenses built here, to the GETDIR!"
-			marker_icon = CLOCK_EMINENCE_REINFORCE_ICON
-		if("Repair Here")
-			command_text = "The Eminence orders repairs here, to the GETDIR!"
-			marker_icon = CLOCK_EMINENCE_REPAIR_ICON
-	if(!command_text)
-		return FALSE
-	new /obj/effect/eminence_command_marker(marker_turf, marker_icon)
+	var/list/recipients = list()
+	if(client)
+		recipients += src
 	var/datum/faction/clockwork/faction = clockwork_faction || get_clockwork_faction()
-	if(!faction)
-		return TRUE
-	var/location_command = (A && A != src)
-	for(var/datum/role/clockwork/servant/R in faction.members)
-		var/mob/M = R.antag ? R.antag.current : null
-		if(!M || !M.client || !(isliving(M) || istype(M, /mob/camera/eminence)))
-			continue
-		var/text = command_text
-		if(location_command)
-			var/direction = get_dir(M, command_location)
-			var/dir_text = direction ? dir2text(direction) : "your tile"
-			text = replacetext(text, "GETDIR", dir_text)
-		to_chat(M, "<span class='large_brass'>[text]</span>")
+	if(faction)
+		for(var/datum/role/clockwork/servant/R in faction.members)
+			var/mob/M = R.antag ? R.antag.current : null
+			if(!M || M == src || !M.client || !(isliving(M) || istype(M, /mob/camera/eminence)))
+				continue
+			recipients |= M
+	var/image/marker = image(CLOCK_EMINENCE_ACTION_ICON, marker_turf, marker_icon)
+	marker.layer = FLY_LAYER
+	var/list/recipient_clients = list()
+	for(var/mob/M in recipients)
+		if(M.client)
+			recipient_clients |= M.client
 		M.playsound_local(get_turf(M), 'sound/machines/clockcult/eminence_command.ogg', CLOCK_EMINENCE_SOUND_VOLUME, FALSE, 0, 0, FALSE)
+	if(recipient_clients.len)
+		flick_overlay(marker, recipient_clients, CLOCK_EMINENCE_COMMAND_MARKER_TIME)
+	next_command_at = world.time + CLOCK_EMINENCE_COMMAND_COOLDOWN
+	log_game("[key_name(src)] issued the command [choice] at [marker_turf.x],[marker_turf.y],[marker_turf.z].")
 	return TRUE
 
 /mob/camera/eminence/proc/toggle_superheated_wall(turf/simulated/wall/W)
@@ -196,6 +159,7 @@
 	if(W in clockwork_superheated_walls)
 		clockwork_superheated_walls -= W
 		W.set_light(0)
+		log_game("[key_name(src)] cooled [W] at [W.x],[W.y],[W.z].")
 		to_chat(src, "<span class='neovgre_small'>You cool [W].</span>")
 		return TRUE
 	if(clockwork_superheated_walls.len >= CLOCK_EMINENCE_SUPERHEAT_MAX)
@@ -203,6 +167,7 @@
 		return FALSE
 	clockwork_superheated_walls += W
 	W.set_light(CLOCK_EMINENCE_SUPERHEAT_LIGHT_RANGE, CLOCK_EMINENCE_SUPERHEAT_LIGHT_POWER, CLOCK_EMINENCE_SUPERHEAT_COLOR)
+	log_game("[key_name(src)] superheated [W] at [W.x],[W.y],[W.z].")
 	to_chat(src, "<span class='neovgre_small'>You superheat [W].</span>")
 	return TRUE
 
@@ -218,6 +183,14 @@
 	clockwork_superheated_walls -= src
 	return ..()
 
+/turf/simulated/wall/mineral/clockwork/ChangeTurf(var/turf/N, var/tell_universe = 1, var/force_lighting_update = 0, var/allow = 1, var/defer_edges = FALSE)
+	clockwork_superheated_walls -= src
+	return ..()
+
+/turf/simulated/wall/r_wall/mineral/clockwork/ChangeTurf(var/turf/N, var/tell_universe = 1, var/force_lighting_update = 0, var/allow = 1, var/defer_edges = FALSE)
+	clockwork_superheated_walls -= src
+	return ..()
+
 /mob/camera/eminence/proc/can_mass_recall()
 	if(QDELETED(src) || clockwork_eminence != src)
 		return FALSE
@@ -226,6 +199,7 @@
 	var/obj/structure/clockwork/ark/ark = get_clockwork_ark()
 	if(!ark)
 		return FALSE
+	var/ark_state = get_faction_ark_state()
 	if(ark_state == CLOCK_ARK_STATE_COMPLETE || ark_state == CLOCK_ARK_STATE_DESTROYED)
 		return FALSE
 	return TRUE
@@ -261,6 +235,7 @@
 	var/obj/structure/clockwork/ark/ark = get_clockwork_ark()
 	if(!ark)
 		return FALSE
+	var/ark_state = get_faction_ark_state()
 	if(ark_state == CLOCK_ARK_STATE_COMPLETE || ark_state == CLOCK_ARK_STATE_DESTROYED)
 		return FALSE
 	var/datum/faction/clockwork/faction = clockwork_faction || get_clockwork_faction()
@@ -276,26 +251,49 @@
 		var/mob/living/M = R.antag ? R.antag.current : null
 		if(!isliving(M) || M.stat == DEAD || !M.loc)
 			continue
-		if(M == body)
-			continue
-		var/turf/dest = ark_turf
 		if(isAI(M))
-			dest = get_step(get_step(ark_turf, NORTH), NORTH) || ark_turf
-		if(!dest)
 			continue
-		M.forceMove(dest)
-		M.overlay_fullscreen("flash", /obj/abstract/screen/fullscreen/flash)
-		M.clear_fullscreen("flash", CLOCK_EMINENCE_RECALL_FLASH_TIME)
-	playsound(ark_turf, 'sound/magic/clockwork/invoke_general.ogg', 50, FALSE)
+		if(istype(M.loc, /obj/mecha))
+			var/obj/mecha/mech = M.loc
+			if(mech.occupant == M)
+				mech.go_out()
+			if(istype(M.loc, /obj/mecha))
+				continue
+		if(M.locked_to)
+			M.unlock_from()
+		if(M.locked_atoms && M.locked_atoms.len)
+			M.unlock_atoms()
+		M.stop_pulling()
+		if(M.pulledby)
+			M.pulledby.stop_pulling()
+		if(!do_teleport(M, ark_turf, FALSE, TRUE))
+			continue
+		if(M.client)
+			M.overlay_fullscreen("flash", /obj/abstract/screen/fullscreen/flash)
+			M.clear_fullscreen("flash", CLOCK_EMINENCE_RECALL_FLASH_TIME)
+	playsound(ark_turf, 'sound/magic/clockwork/invoke_general.ogg', CLOCK_EMINENCE_RECALL_SOUND_VOLUME, FALSE)
 	faction.announce_to_servants(src, "The Eminence has called every servant to the Ark!", 'sound/machines/clockcult/eminence_selected.ogg')
 	log_game("[key_name(src)] initiated a mass recall to the Ark.")
 	message_admins("[key_name(src)] initiated a mass recall to the Ark.")
 	return TRUE
 
 /mob/camera/eminence/proc/on_clockwork_area_claimed(area/A, claimed)
-	if(holomap_active)
-		holomap_image_z = 0
-		update_eminence_holomap()
+	if(!holomap_active)
+		return
+#ifdef CLOCKWORK_W2_BODIES
+	clockwork_holomap_changed()
+#endif
+	holomap_image_z = 0
+	update_eminence_holomap()
+
+/mob/camera/eminence/proc/on_clockwork_brass_changed(area/A)
+	if(!holomap_active)
+		return
+#ifdef CLOCKWORK_W2_BODIES
+	clockwork_holomap_changed()
+#endif
+	holomap_image_z = 0
+	update_eminence_holomap()
 
 /mob/camera/eminence/proc/toggle_eminence_holomap()
 	if(holomap_active)
@@ -333,50 +331,29 @@
 		if(holomap_image)
 			client.images -= holomap_image
 		holomap_image_z = T.z
-		var/icon/claims = icon('icons/480x480.dmi', "blank")
-		var/max_coord = CLOCK_EMINENCE_HOLOMAP_MAX_COORD
-		for(var/area/A in areas)
-			if(is_clockwork_claimed(A))
-				for(var/turf/AT in A)
-					if(AT.z != T.z)
-						continue
-					if(map.holomap_offset_x.len >= T.z)
-						claims.DrawBox(CLOCK_EMINENCE_HOLOMAP_AREACOLOR_CLAIMED, min(AT.x + map.holomap_offset_x[T.z], max_coord), min(AT.y + map.holomap_offset_y[T.z], max_coord))
-					else
-						claims.DrawBox(CLOCK_EMINENCE_HOLOMAP_AREACOLOR_CLAIMED, AT.x, AT.y)
-				continue
-			var/brass = 0
-			for(var/turf/AT in A)
-				if(AT.z == T.z && AT.is_clockwork_brass())
-					brass++
-			if(brass >= CLOCK_HOLOMAP_TINT_THRESHOLD)
-				for(var/turf/AT in A)
-					if(AT.z != T.z || !AT.is_clockwork_brass())
-						continue
-					if(map.holomap_offset_x.len >= T.z)
-						claims.DrawBox(CLOCK_EMINENCE_HOLOMAP_AREACOLOR_BRASS, min(AT.x + map.holomap_offset_x[T.z], max_coord), min(AT.y + map.holomap_offset_y[T.z], max_coord))
-					else
-						claims.DrawBox(CLOCK_EMINENCE_HOLOMAP_AREACOLOR_BRASS, AT.x, AT.y)
 		var/image/new_image = image(extraMiniMaps[HOLOMAP_EXTRA_STATIONMAP+"_[T.z]"])
-		new_image.overlays += image(claims)
+#ifdef CLOCKWORK_W2_BODIES
+		var/icon/claims = get_clockwork_claim_overlay(T.z)
+		if(claims)
+			new_image.overlays += image(claims)
+#endif
 		for(var/marker_key in holomap_markers)
 			var/datum/holomap_marker/marker = holomap_markers[marker_key]
 			if(marker.z != T.z || !(marker.filter & CLOCK_HOLOMAP_FILTER))
 				continue
 			var/image/marker_image = image(marker.icon, marker.id)
 			marker_image.color = marker.color
+			marker_image.pixel_x = marker.x + marker.offset_x
+			marker_image.pixel_y = marker.y + marker.offset_y
 			if(map.holomap_offset_x.len >= T.z)
-				marker_image.pixel_x = marker.x - CLOCK_EMINENCE_HOLOMAP_OFFSET + map.holomap_offset_x[T.z]
-				marker_image.pixel_y = marker.y - CLOCK_EMINENCE_HOLOMAP_OFFSET + map.holomap_offset_y[T.z]
-			else
-				marker_image.pixel_x = marker.x - CLOCK_EMINENCE_HOLOMAP_OFFSET
-				marker_image.pixel_y = marker.y - CLOCK_EMINENCE_HOLOMAP_OFFSET
+				marker_image.pixel_x += map.holomap_offset_x[T.z]
+				marker_image.pixel_y += map.holomap_offset_y[T.z]
 			marker_image.appearance_flags = RESET_COLOR
 			new_image.overlays += marker_image
 		holomap_image = new_image
 		holomap_image.loc = hud_used.holomap_obj
 		holomap_image.alpha = 0
-		animate(holomap_image, alpha = 255, time = 5, easing = LINEAR_EASING)
+		animate(holomap_image, alpha = 255, time = CLOCK_EMINENCE_HOLOMAP_FADE_TIME, easing = LINEAR_EASING)
 		client.images |= holomap_image
 		holomap_cursor = null
 	if(!holomap_cursor)
@@ -384,9 +361,9 @@
 	var/image/cursor = holomap_cursor
 	holomap_image.overlays -= cursor
 	if(map.holomap_offset_x.len >= T.z)
-		cursor.pixel_x = T.x - CLOCK_EMINENCE_HOLOMAP_OFFSET + map.holomap_offset_x[T.z]
-		cursor.pixel_y = T.y - CLOCK_EMINENCE_HOLOMAP_OFFSET + map.holomap_offset_y[T.z]
+		cursor.pixel_x = (T.x - CLOCK_EMINENCE_HOLOMAP_OFFSET + map.holomap_offset_x[T.z]) * PIXEL_MULTIPLIER
+		cursor.pixel_y = (T.y - CLOCK_EMINENCE_HOLOMAP_OFFSET + map.holomap_offset_y[T.z]) * PIXEL_MULTIPLIER
 	else
-		cursor.pixel_x = T.x - CLOCK_EMINENCE_HOLOMAP_OFFSET
-		cursor.pixel_y = T.y - CLOCK_EMINENCE_HOLOMAP_OFFSET
+		cursor.pixel_x = (T.x - CLOCK_EMINENCE_HOLOMAP_OFFSET) * PIXEL_MULTIPLIER
+		cursor.pixel_y = (T.y - CLOCK_EMINENCE_HOLOMAP_OFFSET) * PIXEL_MULTIPLIER
 	holomap_image.overlays += cursor

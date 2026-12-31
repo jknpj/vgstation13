@@ -12,14 +12,9 @@ var/global/clockwork_eminence_elections_used = 0
 	logo_state = "clockwork-logo"
 	default_admin_voice = "Ratvar"
 	admin_voice_style = "radio"
-	var/mob/camera/eminence/eminence = null
-
-/datum/role/clockwork/eminence/Destroy()
-	eminence = null
-	return ..()
 
 /datum/faction/clockwork/proc/announce_to_servants(mob/speaker, message, sound_file = null)
-	if(message && speaker)
+	if(message)
 		hierophant_send(speaker, message)
 	if(sound_file)
 		for(var/datum/role/clockwork/servant/R in members)
@@ -34,8 +29,7 @@ var/global/clockwork_eminence_elections_used = 0
 	icon = 'icons/effects/clockwork_effects.dmi'
 	icon_state = "eminence"
 	mouse_opacity = 1
-	move_on_shuttle = TRUE
-	see_in_dark = 8
+	see_in_dark = CLOCK_EMINENCE_SEE_IN_DARK
 	invisibility = INVISIBILITY_OBSERVER
 	layer = FLY_LAYER
 	faction = "ratvar"
@@ -48,13 +42,15 @@ var/global/clockwork_eminence_elections_used = 0
 	var/ssd_timer = null
 	var/welcomed = FALSE
 	var/last_area_warning = 0
+#ifndef CLOCKWORK_API_BODIES
 	var/ark_state = null
-	var/ark_z = null
 	var/ratvar_awoken = FALSE
+#endif
 	var/recalls_used = 0
 	var/recall_pending = FALSE
 	var/recall_timer = null
 	var/recall_delay = CLOCK_EMINENCE_RECALL_DELAY
+	var/next_command_at = 0
 	var/holomap_active = FALSE
 	var/image/holomap_image = null
 	var/image/holomap_cursor = null
@@ -83,7 +79,7 @@ var/global/clockwork_eminence_elections_used = 0
 		ssd_timer = null
 	mind_initialize()
 	if(mind)
-		mind.active = 1
+		mind.active = TRUE
 	if(!welcomed)
 		welcomed = TRUE
 		to_chat(src, "<span class='bold large_brass'>You have been chosen as the Eminence!</span>")
@@ -96,6 +92,12 @@ var/global/clockwork_eminence_elections_used = 0
 		return
 	if(ssd_timer)
 		deltimer(ssd_timer)
+		ssd_timer = null
+	start_ssd_timer()
+
+/mob/camera/eminence/proc/start_ssd_timer()
+	if(QDELETED(src) || client || ssd_timer)
+		return
 	ssd_timer = addtimer(new /callback(src, nameof(src::ssd_timeout())), CLOCK_EMINENCE_SSD_TIME, TIMER_STOPPABLE)
 
 /mob/camera/eminence/proc/ssd_timeout()
@@ -150,15 +152,12 @@ var/global/clockwork_eminence_elections_used = 0
 
 /mob/camera/eminence/proc/setup_eminence()
 	if(clockwork_faction)
+		clockwork_faction.register_event(/event/clockwork_area_claimed, src, nameof(src::on_clockwork_area_claimed()))
+		clockwork_faction.register_event(/event/clockwork_brass_changed, src, nameof(src::on_clockwork_brass_changed()))
+#ifndef CLOCKWORK_API_BODIES
 		clockwork_faction.register_event(/event/clockwork_ark_state, src, nameof(src::on_ark_state()))
 		clockwork_faction.register_event(/event/clockwork_ratvar_awakens, src, nameof(src::on_ratvar_awakens()))
-		clockwork_faction.register_event(/event/clockwork_area_claimed, src, nameof(src::on_clockwork_area_claimed()))
-		if("ark_state" in clockwork_faction.vars)
-			ark_state = clockwork_faction.vars["ark_state"]
-		if("ark_z" in clockwork_faction.vars)
-			ark_z = clockwork_faction.vars["ark_z"]
-		if("ratvar_awoken" in clockwork_faction.vars)
-			ratvar_awoken = clockwork_faction.vars["ratvar_awoken"]
+#endif
 	var/datum/action/A = new /datum/action/eminence/descend
 	A.Grant(src)
 	eminence_actions += A
@@ -171,13 +170,51 @@ var/global/clockwork_eminence_elections_used = 0
 	A = new /datum/action/eminence/recall
 	A.Grant(src)
 	eminence_actions += A
+	start_ssd_timer()
 
-/mob/camera/eminence/proc/on_ark_state(state, new_z)
+#ifndef CLOCKWORK_API_BODIES
+/mob/camera/eminence/proc/on_ark_state(state)
 	ark_state = state
-	ark_z = new_z
 
 /mob/camera/eminence/proc/on_ratvar_awakens()
 	ratvar_awoken = TRUE
+#endif
+
+/mob/camera/eminence/proc/get_faction_ark_state()
+#ifdef CLOCKWORK_API_BODIES
+	var/datum/faction/clockwork/faction = clockwork_faction || get_clockwork_faction()
+	return faction ? faction.ark_state : null
+#else
+	return ark_state
+#endif
+
+/mob/camera/eminence/proc/register_body_hooks(mob/living/carbon/human/H)
+	if(!H)
+		return
+	H.register_event(/event/destroyed, src, nameof(src::on_body_destroyed()))
+	H.register_event(/event/moved, src, nameof(src::on_body_moved()))
+
+/mob/camera/eminence/proc/unregister_body_hooks(mob/living/carbon/human/H)
+	if(!H || QDELETED(H))
+		return
+	H.unregister_event(/event/destroyed, src, nameof(src::on_body_destroyed()))
+	H.unregister_event(/event/moved, src, nameof(src::on_body_moved()))
+
+/mob/camera/eminence/proc/on_body_destroyed(datum/thing)
+	if(spire && !QDELETED(spire))
+		spire.handle_body_destroyed()
+
+/mob/camera/eminence/proc/on_body_moved(atom/movable/mover)
+	if(QDELETED(src) || !body || QDELETED(body))
+		return
+	if(body.loc != null)
+		descend(TRUE)
+
+/mob/camera/eminence/proc/clear_superheated_walls()
+	for(var/turf/simulated/wall/W in clockwork_superheated_walls)
+		if(!QDELETED(W))
+			W.set_light(0)
+	clockwork_superheated_walls = list()
 
 /mob/camera/eminence/proc/end_ghost_eminence(reason)
 	if(QDELETED(src) || body)
@@ -192,6 +229,7 @@ var/global/clockwork_eminence_elections_used = 0
 		deltimer(recall_timer)
 		recall_timer = null
 	recall_pending = FALSE
+	clear_superheated_walls()
 	stop_eminence_holomap()
 	if(clockwork_eminence == src)
 		clockwork_eminence = null
@@ -219,11 +257,15 @@ var/global/clockwork_eminence_elections_used = 0
 		deltimer(recall_timer)
 		recall_timer = null
 	recall_pending = FALSE
+	clear_superheated_walls()
 	stop_eminence_holomap()
 	if(clockwork_faction)
+		clockwork_faction.unregister_event(/event/clockwork_area_claimed, src, nameof(src::on_clockwork_area_claimed()))
+		clockwork_faction.unregister_event(/event/clockwork_brass_changed, src, nameof(src::on_clockwork_brass_changed()))
+#ifndef CLOCKWORK_API_BODIES
 		clockwork_faction.unregister_event(/event/clockwork_ark_state, src, nameof(src::on_ark_state()))
 		clockwork_faction.unregister_event(/event/clockwork_ratvar_awakens, src, nameof(src::on_ratvar_awakens()))
-		clockwork_faction.unregister_event(/event/clockwork_area_claimed, src, nameof(src::on_clockwork_area_claimed()))
+#endif
 	if(eminence_actions)
 		for(var/datum/action/A in eminence_actions)
 			if(!QDELETED(A))
@@ -233,11 +275,11 @@ var/global/clockwork_eminence_elections_used = 0
 		clockwork_eminence = null
 	if(body && !QDELETED(body))
 		var/mob/living/carbon/human/H = body
+		unregister_body_hooks(H)
 		var/datum/mind/M = mind
 		if(spire && !QDELETED(spire) && spire.sealed_body == H)
 			spire.sealed_body = null
 			spire.sealed_body_turf = null
-			processing_objects -= spire
 			spire.icon_state = initial(spire.icon_state)
 		if(M && M.current == src && H.mind == M)
 			M.transfer_to(H)
