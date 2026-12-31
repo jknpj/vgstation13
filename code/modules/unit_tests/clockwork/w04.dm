@@ -225,7 +225,6 @@
 /datum/unit_test/clockwork_w04/gateway/start()
 	setup_faction()
 	var/mob/living/carbon/human/origin = make_servant(get_test_turf(1, 1))
-	var/obj/structure/clockwork/obelisk/obelisk = allocate(/obj/structure/clockwork/obelisk, get_test_turf(2, 1))
 	var/datum/clockwork_scripture/spatial_gateway/S = get_clockwork_scripture(CLOCK_SCRIPTURE_SPATIAL_GATEWAY)
 	var/list/gathered = S.gather_invokers(origin)
 	TEST_ASSERT_EQUAL(gathered[2], 1, "a lone servant should weigh one")
@@ -239,6 +238,7 @@
 	TEST_ASSERT_EQUAL(S.get_channel_time(origin, list(origin)), CLOCK_GATEWAY_TIMES[2], "gateway channel time ignored machine invoker weight")
 	qdel(weight_structure)
 
+	var/obj/structure/clockwork/obelisk/obelisk = allocate(/obj/structure/clockwork/obelisk, get_test_turf(2, 1))
 	var/list/pair = open_clockwork_gateway(origin, obelisk, 99)
 	TEST_ASSERT(pair && length(pair) == 2, "gateway pair not created")
 	var/obj/effect/clockwork_gateway/G1 = pair[1]
@@ -266,6 +266,7 @@
 	TEST_ASSERT(!S1.unsafe, "five invokers should be safe")
 	qdel(G1)
 	qdel(S1)
+	qdel(obelisk)
 
 	var/mob/living/carbon/human/other = make_servant(get_test_turf(4, 4))
 	var/obj/item/clockwork_slab/origin_slab = find_servant_slab(origin)
