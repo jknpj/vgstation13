@@ -21,6 +21,12 @@
 	invocation_mode = CLOCK_INVOKE_SPOKEN
 	object_path = /obj/structure/clockwork/warden
 
+/datum/clockwork_scripture/ocular_warden/can_recite(mob/living/invoker, obj/item/clockwork_slab/S)
+	var/reason = ..()
+	if(reason)
+		return reason
+	return clockwork_structure_placement_reason(object_path, invoker)
+
 /datum/clockwork_scripture/volt_void
 	id = CLOCK_SCRIPTURE_VOLT_VOID
 	name = "Volt Void"
@@ -269,14 +275,11 @@
 	if(!invoker)
 		return targets
 	var/datum/faction/clockwork/faction = get_clockwork_faction()
-	var/list/registered = null
-	if(faction && ("structures" in faction.vars))
-		registered = faction.vars["structures"]
-	if(islist(registered))
-		for(var/obj/structure/clockwork/obelisk/O in registered)
+	if(faction && islist(faction.structures))
+		for(var/obj/structure/clockwork/obelisk/O in faction.structures)
 			if(O && !O.gcDestroyed && O.anchored)
 				add_gateway_target(targets, O, invoker)
-		for(var/obj/structure/clockwork/chronometer/C in registered)
+		for(var/obj/structure/clockwork/chronometer/C in faction.structures)
 			if(C && !C.gcDestroyed && C.anchored)
 				add_gateway_target(targets, C, invoker)
 	for(var/mob/living/L in living_mob_list)
@@ -351,6 +354,12 @@
 	invocation_mode = CLOCK_INVOKE_WHISPER
 	object_path = /obj/structure/clockwork/eminence_spire
 
+/datum/clockwork_scripture/eminence_spire/can_recite(mob/living/invoker, obj/item/clockwork_slab/S)
+	var/reason = ..()
+	if(reason)
+		return reason
+	return clockwork_structure_placement_reason(object_path, invoker)
+
 /datum/clockwork_scripture/construct
 	needs_ghost = TRUE
 	var/mob_path = null
@@ -362,6 +371,10 @@
 	var/reason = ..()
 	if(reason)
 		return reason
+	if(mob_path)
+		reason = clockwork_structure_placement_reason(mob_path, invoker)
+		if(reason)
+			return reason
 	var/datum/faction/clockwork/faction = get_clockwork_faction()
 	if(!faction || faction.construct_slots_left() <= 0)
 		return "The Clockwork cannot sustain another construct."
