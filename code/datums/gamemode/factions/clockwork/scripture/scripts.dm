@@ -1,16 +1,5 @@
-/proc/create_clockwork_object(path, mob/living/invoker)
-	if(!path || !invoker)
-		return null
-	var/turf/T = get_turf(invoker)
-	if(!T)
-		return null
-	var/atom/movable/M = new path(T)
-	if(istype(M, /obj/item))
-		invoker.put_in_hands(M)
-	return M
-
 /datum/clockwork_scripture/judicial_visor
-	id = "judicial_visor"
+	id = CLOCK_SCRIPTURE_JUDICIAL_VISOR
 	name = "Judicial Visor"
 	plain_role = "delayed area smite"
 	tier = CLOCK_TIER_SCRIPT
@@ -18,17 +7,10 @@
 	consumed = CLOCK_COST_VISOR
 	invocation = "S'betr zr neovgre yraf!"
 	invocation_mode = CLOCK_INVOKE_WHISPER
-
-/datum/clockwork_scripture/judicial_visor/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
-	var/obj/item/I = create_clockwork_object(/obj/item/clothing/glasses/judicial_visor, invoker)
-	if(!I)
-		return FALSE
-	invoker.visible_message("<span class='warning'>A strange purple-lensed visor forms in [invoker]'s hands.</span>",
-		"<span class='brass'>You form a judicial visor, which is capable of smiting a small area.</span>")
-	return TRUE
+	object_path = /obj/item/clothing/glasses/judicial_visor
 
 /datum/clockwork_scripture/ocular_warden
-	id = "ocular_warden"
+	id = CLOCK_SCRIPTURE_OCULAR_WARDEN
 	name = "Ocular Warden"
 	plain_role = "turret"
 	tier = CLOCK_TIER_SCRIPT
@@ -37,17 +19,10 @@
 	channel_time = CLOCK_WARDEN_CHANNEL
 	invocation = "Thne'qvnaf bs gur Ratvar, qrs'raq!"
 	invocation_mode = CLOCK_INVOKE_SPOKEN
-
-/datum/clockwork_scripture/ocular_warden/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
-	var/obj/structure/clockwork/warden/W = create_clockwork_object(/obj/structure/clockwork/warden, invoker)
-	if(!W)
-		return FALSE
-	invoker.visible_message("<span class='warning'>A brass eye takes shape and slowly rises into the air, its red iris glaring!</span>",
-		"<span class='brass'>You form an ocular warden, which will focus its searing gaze upon nearby unenlightened.</span>")
-	return TRUE
+	object_path = /obj/structure/clockwork/warden
 
 /datum/clockwork_scripture/volt_void
-	id = "volt_void"
+	id = CLOCK_SCRIPTURE_VOLT_VOID
 	name = "Volt Void"
 	plain_role = "drain machines into yourself"
 	tier = CLOCK_TIER_SCRIPT
@@ -57,12 +32,29 @@
 	invocation = "Qenj punetr gb guv'f furyy!"
 	invocation_mode = CLOCK_INVOKE_CHANT
 	var/energy_absorbed = 0
+	var/last_tick_time = 0
+	var/ticks_done = 0
+
+/datum/clockwork_scripture/volt_void/on_channel_tick(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
+	if(!invoker || invoker.stat != CONSCIOUS)
+		return FALSE
+	var/elapsed = last_tick_time ? (world.time - last_tick_time) : ((CLOCK_VOLT_MAX_CHANNEL) / CLOCK_VOLT_CHANNEL_STEPS)
+	last_tick_time = world.time
+	ticks_done++
+	return volt_void_tick(invoker, elapsed)
 
 /datum/clockwork_scripture/volt_void/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
-	return volt_void_tick(invoker)
+	if(ticks_done == 0)
+		volt_void_tick(invoker)
+	return TRUE
 
-/datum/clockwork_scripture/volt_void/proc/volt_void_tick(mob/living/invoker)
+/datum/clockwork_scripture/volt_void/proc/volt_void_tick(mob/living/invoker, elapsed = null)
 	if(!invoker || invoker.stat != CONSCIOUS)
+		return FALSE
+	if(isnull(elapsed))
+		elapsed = CLOCK_VOLT_TICK
+	var/per_source = round(CLOCK_VOLT_DRAIN_RATE * elapsed / (CLOCK_VOLT_TICK))
+	if(per_source <= 0)
 		return FALSE
 	var/absorbed = 0
 	for(var/atom/A in range(CLOCK_VOLT_RANGE, invoker))
@@ -79,7 +71,7 @@
 			var/obj/mecha/M = A
 			if(M.occupant && isclockworkservant(M.occupant))
 				continue
-		var/drained = min(C.charge, CLOCK_VOLT_DRAIN_RATE)
+		var/drained = min(C.charge, per_source)
 		if(drained <= 0)
 			continue
 		if(!C.use(drained))
@@ -124,7 +116,7 @@
 	return TRUE
 
 /datum/clockwork_scripture/replica_fabricator
-	id = "replica_fabricator"
+	id = CLOCK_SCRIPTURE_REPLICA_FABRICATOR
 	name = "Replica Fabricator"
 	plain_role = "brass RCD"
 	tier = CLOCK_TIER_SCRIPT
@@ -132,27 +124,21 @@
 	consumed = CLOCK_COST_FABRICATOR
 	invocation = "Jvgu guv'f qrivpr, uvf cerfrapr funyy or znqr xabja."
 	invocation_mode = CLOCK_INVOKE_WHISPER
-
-/datum/clockwork_scripture/replica_fabricator/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
-	var/obj/item/I = create_clockwork_object(/obj/item/device/rcd/clockwork, invoker)
-	if(!I)
-		return FALSE
-	invoker.visible_message("<span class='warning'>A small brass device forms in [invoker]'s hands.</span>",
-		"<span class='brass'>You form a replica fabricator.</span>")
-	return TRUE
+	object_path = /obj/item/device/rcd/clockwork
 
 /datum/clockwork_scripture/fellowship_armory
-	id = "fellowship_armory"
+	id = CLOCK_SCRIPTURE_FELLOWSHIP_ARMORY
 	name = "Fellowship Armory"
 	plain_role = "armor for the group"
 	tier = CLOCK_TIER_SCRIPT
 	desc = "Equips the invoker and nearby servants with Ratvarian armor."
 	consumed = CLOCK_COST_ARMORY
 	channel_time = CLOCK_ARMORY_MAX_CHANNEL
+	invokers_max = CLOCK_CAP_MAX
 	invocation = "Tenag zr Ratvar sentzrag!"
 	invocation_mode = CLOCK_INVOKE_SPOKEN
 
-/datum/clockwork_scripture/fellowship_armory/proc/get_channel_time(list/invokers)
+/datum/clockwork_scripture/fellowship_armory/get_channel_time(mob/living/invoker, list/invokers)
 	var/count = invokers ? length(invokers) : 1
 	return max(CLOCK_ARMORY_MAX_CHANNEL - (count - 1) * CLOCK_ARMORY_SPEEDUP_PER_INVOKER, 0)
 
@@ -172,7 +158,7 @@
 	return TRUE
 
 /datum/clockwork_scripture/function_call
-	id = "function_call"
+	id = CLOCK_SCRIPTURE_FUNCTION_CALL
 	name = "Function Call"
 	plain_role = "summonable spear"
 	tier = CLOCK_TIER_SCRIPT
@@ -199,17 +185,18 @@
 	return TRUE
 
 /datum/clockwork_scripture/spatial_gateway
-	id = "spatial_gateway"
+	id = CLOCK_SCRIPTURE_SPATIAL_GATEWAY
 	name = "Spatial Gateway"
 	plain_role = "portal"
 	tier = CLOCK_TIER_SCRIPT
 	desc = "Opens a two-way gateway to an obelisk, chronometer, servant's slab, or Nzcrentr."
 	consumed = CLOCK_COST_GATEWAY
 	channel_time = CLOCK_GATEWAY_BASE_CHANNEL
+	invokers_max = CLOCK_GATEWAY_MAX_INVOKERS
 	invocation = "Trarengr jenvgu ghaary!"
 	invocation_mode = CLOCK_INVOKE_CHANT
 
-/datum/clockwork_scripture/spatial_gateway/proc/get_channel_time(list/invokers)
+/datum/clockwork_scripture/spatial_gateway/get_channel_time(mob/living/invoker, list/invokers)
 	var/count = invokers ? length(invokers) : 1
 	return CLOCK_GATEWAY_TIMES[max(1, min(count, length(CLOCK_GATEWAY_TIMES)))]
 
@@ -274,7 +261,7 @@
 	return !!open_clockwork_gateway(invoker, target, count)
 
 /datum/clockwork_scripture/soul_vessel
-	id = "soul_vessel"
+	id = CLOCK_SCRIPTURE_SOUL_VESSEL
 	name = "Soul Vessel"
 	plain_role = "mind trap"
 	tier = CLOCK_TIER_SCRIPT
@@ -282,106 +269,67 @@
 	consumed = CLOCK_COST_SOUL_VESSEL
 	invocation = "Ub'hfr gur fbhy bs gur ureqrq harayv'tugrarq!"
 	invocation_mode = CLOCK_INVOKE_WHISPER
-
-/datum/clockwork_scripture/soul_vessel/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
-	var/obj/item/I = create_clockwork_object(/obj/item/device/mmi/posibrain/soul_vessel, invoker)
-	if(!I)
-		return FALSE
-	invoker.visible_message("<span class='warning'>A heavy brass cube with a single cogwheel forms in [invoker]'s hands.</span>",
-		"<span class='brass'>You form a soul vessel.</span>")
-	return TRUE
+	object_path = /obj/item/device/mmi/posibrain/soul_vessel
 
 /datum/clockwork_scripture/eminence_spire
-	id = "eminence_spire"
+	id = CLOCK_SCRIPTURE_EMINENCE_SPIRE
 	name = "Eminence Spire"
 	plain_role = "commander election"
 	tier = CLOCK_TIER_SCRIPT
 	desc = "Raises a spire where servants may elect an Eminence."
 	consumed = CLOCK_COST_SPIRE
 	invocation_mode = CLOCK_INVOKE_WHISPER
-
-/datum/clockwork_scripture/eminence_spire/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
-	var/obj/structure/clockwork/eminence_spire/E = create_clockwork_object(/obj/structure/clockwork/eminence_spire, invoker)
-	if(!E)
-		return FALSE
-	invoker.visible_message("<span class='warning'>A tall brass spire rises from the floor!</span>",
-		"<span class='brass'>You raise an eminence spire.</span>")
-	return TRUE
+	object_path = /obj/structure/clockwork/eminence_spire
 
 /datum/clockwork_scripture/construct
 	needs_ghost = TRUE
 	var/mob_path = null
-	var/datum/recruiter/recruiter = null
-	var/mob/living/pending_invoker = null
-
-/datum/clockwork_scripture/construct/Destroy()
-	QDEL_NULL(recruiter)
-	pending_invoker = null
-	return ..()
 
 /datum/clockwork_scripture/construct/can_recite(mob/living/invoker, obj/item/clockwork_slab/S)
 	var/reason = ..()
 	if(reason)
 		return reason
-	if(recruiter && recruiter.searching)
-		return "A spirit is already answering the call."
 	var/datum/faction/clockwork/faction = get_clockwork_faction()
 	if(!faction || faction.construct_slots_left() <= 0)
 		return "The Clockwork cannot sustain another construct."
-	if(!find_held_soul_vessel(invoker) && !ticker)
-		return "No spirits can hear the call."
+	needs_ghost = !find_held_soul_vessel(invoker)
 	return null
 
 /datum/clockwork_scripture/construct/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
+	var/turf/T = get_turf(invoker)
+	if(!T)
+		return FALSE
 	var/obj/item/device/mmi/posibrain/soul_vessel/V = find_held_soul_vessel(invoker)
 	if(V)
-		var/turf/T = get_turf(invoker)
-		if(!T)
-			return FALSE
 		var/mob/M = new mob_path(T)
 		if(!M)
 			return FALSE
 		if(!V.transfer_mind_to(M))
 			qdel(M)
 			return FALSE
-		notice_construct(invoker, M)
+		after_construct(invoker, M)
 		return TRUE
-	start_ghost_recruit(invoker)
+	if(!ghost)
+		return FALSE
+	var/mob/M = new mob_path(T)
+	if(!M)
+		return FALSE
+	M.key = ghost.key
+	ghost = null
+	after_construct(invoker, M)
 	return TRUE
 
-/datum/clockwork_scripture/construct/proc/notice_construct(mob/living/invoker, mob/M)
+/datum/clockwork_scripture/construct/proc/after_construct(mob/living/invoker, mob/M)
+	var/datum/faction/clockwork/faction = get_clockwork_faction()
+	if(faction)
+		faction.register_construct(M)
 	if(invoker && M)
 		invoker.visible_message("<span class='warning'>[M] takes shape from the brass!</span>",
 			"<span class='brass'>The Clockwork shapes [M] into being.</span>")
 
-/datum/clockwork_scripture/construct/proc/start_ghost_recruit(mob/living/invoker)
-	pending_invoker = invoker
-	recruiter = new /datum/recruiter(invoker)
-	recruiter.display_name = name
-	recruiter.role = ROLE_POSIBRAIN
-	recruiter.jobban_roles = list(ROLE_POSIBRAIN)
-	recruiter.logging = TRUE
-	recruiter.recruited = new /callback(src, nameof(src::recruiter_recruited()))
-	recruiter.request_player()
-
-/datum/clockwork_scripture/construct/proc/recruiter_recruited(mob/dead/observer/player)
-	var/mob/living/invoker = pending_invoker
-	pending_invoker = null
-	QDEL_NULL(recruiter)
-	if(!player || !invoker || invoker.gcDestroyed)
-		return
-	var/turf/T = get_turf(invoker)
-	if(!T)
-		return
-	var/mob/M = new mob_path(T)
-	if(!M)
-		return
-	M.key = player.key
-	notice_construct(invoker, M)
-
 /datum/clockwork_scripture/clockwork_beholder
 	parent_type = /datum/clockwork_scripture/construct
-	id = "clockwork_beholder"
+	id = CLOCK_SCRIPTURE_CLOCKWORK_BEHOLDER
 	name = "Clockwork Beholder"
 	plain_role = "ghost-played flying turret"
 	tier = CLOCK_TIER_SCRIPT
@@ -394,7 +342,7 @@
 
 /datum/clockwork_scripture/scavenging_cogspider
 	parent_type = /datum/clockwork_scripture/construct
-	id = "scavenging_cogspider"
+	id = CLOCK_SCRIPTURE_SCAVENGING_COGSPIDER
 	name = "Scavenging Cogspider"
 	plain_role = "ghost-played builder"
 	tier = CLOCK_TIER_SCRIPT
@@ -504,6 +452,6 @@
 		return FALSE
 	var/mob/TM = ismob(A) ? A : null
 	if(TM && !isclockworkservant(TM) && isliving(TM))
-		var/mob/living/L = A
+		var/mob/living/L = TM
 		L.adjustBrainLoss(CLOCK_GATEWAY_TRAUMA)
 	return TRUE

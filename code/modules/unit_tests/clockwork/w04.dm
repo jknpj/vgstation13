@@ -164,9 +164,9 @@
 	setup_faction()
 	var/mob/living/carbon/human/origin = make_servant(get_test_turf(1, 1))
 	var/obj/structure/clockwork/obelisk/obelisk = allocate(/obj/structure/clockwork/obelisk, get_test_turf(2, 1))
-	var/datum/clockwork_scripture/spatial_gateway/S = get_clockwork_scripture("spatial_gateway")
-	TEST_ASSERT_EQUAL(S.get_channel_time(list(origin)), CLOCK_GATEWAY_TIMES[1], "wrong gateway channel time for one invoker")
-	TEST_ASSERT_EQUAL(S.get_channel_time(list(origin, origin)), CLOCK_GATEWAY_TIMES[2], "wrong gateway channel time for two invokers")
+	var/datum/clockwork_scripture/spatial_gateway/S = get_clockwork_scripture(CLOCK_SCRIPTURE_SPATIAL_GATEWAY)
+	TEST_ASSERT_EQUAL(S.get_channel_time(origin, list(origin)), CLOCK_GATEWAY_TIMES[1], "wrong gateway channel time for one invoker")
+	TEST_ASSERT_EQUAL(S.get_channel_time(origin, list(origin, origin)), CLOCK_GATEWAY_TIMES[2], "wrong gateway channel time for two invokers")
 
 	var/list/pair = open_clockwork_gateway(origin, obelisk, 99)
 	TEST_ASSERT(pair && length(pair) == 2, "gateway pair not created")
@@ -194,7 +194,7 @@
 	var/obj/item/weapon/cell/C = allocate(/obj/item/weapon/cell, get_test_turf(1, 1))
 	C.maxcharge = 4000
 	C.charge = 4000
-	var/datum/clockwork_scripture/volt_void/S = get_clockwork_scripture("volt_void")
+	var/datum/clockwork_scripture/volt_void/S = get_clockwork_scripture(CLOCK_SCRIPTURE_VOLT_VOID)
 	S.energy_absorbed = 0
 	TEST_ASSERT(S.volt_void_tick(caster), "Volt Void drained nothing")
 	TEST_ASSERT_EQUAL(C.charge, 4000 - CLOCK_VOLT_DRAIN_RATE, "Volt Void drained the wrong amount")
@@ -210,12 +210,12 @@
 	var/mob/living/carbon/human/servant = make_servant(get_test_turf(1, 1))
 	var/obj/item/clockwork_slab/slab = find_servant_slab(servant)
 	faction.construct_slots = 0
-	for(var/id in list("clockwork_beholder", "scavenging_cogspider"))
+	for(var/id in list(CLOCK_SCRIPTURE_CLOCKWORK_BEHOLDER, CLOCK_SCRIPTURE_SCAVENGING_COGSPIDER))
 		var/datum/clockwork_scripture/construct/S = get_clockwork_scripture(id)
 		TEST_ASSERT_NOTNULL(S, "missing scripture [id]")
 		TEST_ASSERT_NOTNULL(S.can_recite(servant, slab), "[id] ignored the construct cap")
 	faction.construct_slots = 1
-	for(var/id in list("clockwork_beholder", "scavenging_cogspider"))
+	for(var/id in list(CLOCK_SCRIPTURE_CLOCKWORK_BEHOLDER, CLOCK_SCRIPTURE_SCAVENGING_COGSPIDER))
 		var/datum/clockwork_scripture/construct/S = get_clockwork_scripture(id)
 		TEST_ASSERT_NULL(S.can_recite(servant, slab), "[id] refused a free construct slot")
 
@@ -225,7 +225,7 @@
 	var/obj/item/device/mmi/posibrain/soul_vessel/vessel = allocate(/obj/item/device/mmi/posibrain/soul_vessel, get_test_turf(3, 1))
 	TEST_ASSERT(vessel.extract(victim, servant), "vessel extraction failed")
 	servant.put_in_hands(vessel)
-	var/datum/clockwork_scripture/clockwork_beholder/B = get_clockwork_scripture("clockwork_beholder")
+	var/datum/clockwork_scripture/clockwork_beholder/B = get_clockwork_scripture(CLOCK_SCRIPTURE_CLOCKWORK_BEHOLDER)
 	TEST_ASSERT(B.invoke(servant, slab, list(servant)), "beholder scripture failed with a vessel")
 	var/mob/living/simple_animal/hostile/clockwork/beholder/created = null
 	for(var/mob/living/simple_animal/hostile/clockwork/beholder/M in range(1, servant))

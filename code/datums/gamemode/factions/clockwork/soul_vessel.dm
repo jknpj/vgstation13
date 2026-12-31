@@ -37,7 +37,7 @@
 		return FALSE
 	..()
 
-/obj/item/device/mmi/posibrain/soul_vessel/proc/is_held_by_ratvar()
+/obj/item/device/mmi/posibrain/soul_vessel/is_ratvar_held()
 	return TRUE
 
 /obj/item/device/mmi/posibrain/soul_vessel/attack(mob/living/target, mob/living/user, def_zone, originator)
