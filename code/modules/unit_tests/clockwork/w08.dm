@@ -60,7 +60,7 @@
 /mob/living/silicon/pai/w08_test_pai/pai_has_client()
 	return TRUE
 
-/obj/mecha/w08_test_mecha
+/obj/mecha/unit_test_w08
 	pilot_has_client(mob/M)
 		return TRUE
 
@@ -231,6 +231,13 @@
 	N.adjustBruteLoss(100)
 	TEST_ASSERT_EQUAL(round(old_health - N.health), round(100 * (100 - CLOCK_NEZBERE_OVERWATCH_ARMOR) / 100), "Overwatch should reduce incoming damage.")
 	var/mob/living/carbon/human/target = make_human(get_step(T, EAST), "Overwatch Target")
+	for(var/dx in -2 to 2)
+		for(var/dy in -2 to 2)
+			if(max(abs(dx), abs(dy)) != 2)
+				continue
+			var/turf/W = locate(T.x + dx, T.y + dy, T.z)
+			if(W)
+				W.ChangeTurf(/turf/simulated/wall)
 	var/before_burn = target.getFireLoss()
 	N.Life()
 	TEST_ASSERT(target.getFireLoss() > before_burn, "Overwatch should shoot a nearby non-servant.")
@@ -349,7 +356,7 @@
 /datum/unit_test/clockwork_w08/ordinary_mech_entry/start()
 	var/turf/T = get_test_centre()
 	var/mob/living/carbon/human/inserter = make_human(get_step(T, WEST), "Mech Inserter")
-	var/obj/mecha/w08_test_mecha/human_mech = allocate(/obj/mecha/w08_test_mecha, T)
+	var/obj/mecha/unit_test_w08/human_mech = allocate(/obj/mecha/unit_test_w08, T)
 	var/mob/living/carbon/human/pilot = make_human(get_step(T, EAST), "Mech Pilot")
 	TEST_ASSERT(human_mech.pilot_has_client(pilot), "The test mech should report a client for the pilot.")
 	TEST_ASSERT(pilot in range(1, human_mech), "The test pilot should stand next to the mech.")
@@ -360,7 +367,7 @@
 	human_mech.occupant = null
 	pilot.forceMove(get_step(T, EAST))
 
-	var/obj/mecha/w08_test_mecha/mmi_mech = allocate(/obj/mecha/w08_test_mecha, T)
+	var/obj/mecha/unit_test_w08/mmi_mech = allocate(/obj/mecha/unit_test_w08, T)
 	var/obj/item/device/mmi/mmi = allocate(/obj/item/device/mmi, inserter.loc)
 	mmi.brainmob = allocate(/mob/living/carbon/brain, mmi)
 	mmi.brainmob.forceMove(mmi)
@@ -374,7 +381,7 @@
 	mmi.brainmob.forceMove(mmi)
 	mmi.forceMove(inserter.loc)
 
-	var/obj/mecha/w08_test_mecha/posi_mech = allocate(/obj/mecha/w08_test_mecha, T)
+	var/obj/mecha/unit_test_w08/posi_mech = allocate(/obj/mecha/unit_test_w08, T)
 	var/obj/item/device/mmi/posibrain/posibrain = allocate(/obj/item/device/mmi/posibrain, inserter.loc)
 	inserter.put_in_hands(posibrain)
 	usr = inserter
@@ -389,7 +396,7 @@
 	setup_faction(0)
 	var/turf/T = get_test_centre()
 	var/mob/living/carbon/human/servant = make_human(get_step(T, EAST), "Brass Pilot", TRUE)
-	var/obj/mecha/w08_test_mecha/M = allocate(/obj/mecha/w08_test_mecha, T)
+	var/obj/mecha/unit_test_w08/M = allocate(/obj/mecha/unit_test_w08, T)
 	TEST_ASSERT(M.clockwork_convert(), "The brass mech should plate.")
 	M.occupant = servant
 	servant.forceMove(M)
@@ -624,3 +631,4 @@
 	faction.clockwork_neovgre_forged = CLOCK_NEOVGRE_MAX
 	TEST_ASSERT_NOTNULL(neovgre_scripture.can_recite(reciter, slab), "Neovgre should be refused after its per-round limit.")
 	TEST_ASSERT(!neovgre_scripture.invoke(reciter, slab, list(reciter)), "Invoking past the Neovgre limit should fail.")
+
