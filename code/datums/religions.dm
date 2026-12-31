@@ -1311,6 +1311,15 @@ var/list/all_bible_styles = list(
 	female_adept = "Servant of Ratvar"
 	keys = list("ratvar", "clockwork", "ratvarism")
 	bookstyle = "Slab"
+	bible_type = /obj/item/weapon/storage/bible/slab
+	var/next_deconsecrate = 0
+
+/datum/religion/clockworkcult/on_clockwork_doubt(mob/living/M, amount)
+	return amount * CLOCK_SCHISM_DOUBT_MULT
+
+/datum/religion/clockworkcult/convertCheck(mob/living/subject)
+	var/choice = tgui_alert(subject, "Do you wish to become a follower of [name]?", "Religious converting", list("Yes", "No"), CLOCK_SUBMISSION_CONSENT_TIME)
+	return choice == "Yes"
 
 /datum/religion/clockworkcult/equip_chaplain(var/mob/living/carbon/human/H)
 	H.equip_or_collect(new /obj/item/clothing/suit/clockwork_robes(H), slot_wear_suit)
