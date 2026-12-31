@@ -333,10 +333,6 @@
 	invocation = "Bcra gur jnl... gb gur Pvgl bs Pbtf!"
 	invocation_mode = CLOCK_INVOKE_CHANT
 
-/datum/clockwork_scripture/celestial_rift/proc/open_rift(mob/living/invoker)
-	// Overridden by tests to simulate a successful Reebe load without the dungeon.
-	return open_reebe(get_turf(invoker))
-
 /datum/clockwork_scripture/celestial_rift/can_recite(mob/living/invoker, obj/item/clockwork_slab/S)
 	var/reason = ..()
 	if(reason)
@@ -358,7 +354,7 @@
 		to_chat(invoker, "<span class='warning'>The City of Cogs already touches the station.</span>")
 		return FALSE
 	faction.clockwork_rifts_opened++
-	if(!open_rift(invoker))
+	if(!open_reebe(get_turf(invoker)))
 		faction.clockwork_rifts_opened--
 		to_chat(invoker, "<span class='warning'>The way to the City of Cogs will not open.</span>")
 		return FALSE

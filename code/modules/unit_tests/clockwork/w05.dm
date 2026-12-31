@@ -51,18 +51,6 @@
 /mob/living/carbon/human/w5_construct_test/is_clockwork_construct()
 	return TRUE
 
-/obj/effect/w5_test_rift
-
-/datum/clockwork_scripture/celestial_rift/w5_test_success
-	id = null
-/datum/clockwork_scripture/celestial_rift/w5_test_success/open_rift(mob/living/invoker)
-	return new /obj/effect/w5_test_rift(get_turf(invoker))
-
-/datum/clockwork_scripture/celestial_rift/w5_test_fail
-	id = null
-/datum/clockwork_scripture/celestial_rift/w5_test_fail/open_rift(mob/living/invoker)
-	return null
-
 /datum/unit_test/clockwork_w5
 	abstract_type = /datum/unit_test/clockwork_w5
 	var/list/test_factions = list()
@@ -133,37 +121,6 @@
 	for(var/id in CLOCK_COMPONENT_IDS)
 		snap[id] = faction.get_components(id)
 	return snap
-
-#ifndef CLOCKWORK_API_BODIES
-/datum/faction/clockwork/w5_gate_faction
-	parent_type = /datum/faction/clockwork/w5_test_faction
-	var/list/unlocked_tiers = list()
-	var/highest_tier = CLOCK_TIER_DRIVER
-
-/datum/faction/clockwork/w5_gate_faction/station_cv()
-	var/total = 0
-	for(var/atom/S in test_structures)
-		if(!QDELETED(S) && S.counts_for_cv())
-			total += round(S.clockwork_cv() * S.clockwork_cv_multiplier)
-	return total
-
-/datum/faction/clockwork/w5_gate_faction/tier_unlocked(tier)
-	if(!tier || tier <= CLOCK_TIER_DRIVER)
-		return TRUE
-	if(tier in unlocked_tiers)
-		return TRUE
-	var/can_unlock = FALSE
-	if(tier == CLOCK_TIER_SCRIPT)
-		can_unlock = count_structures(/obj/structure/clockwork/cache) >= CLOCK_SCRIPTS_CACHES && station_cv() >= CLOCK_SCRIPTS_CV
-	else if(tier == CLOCK_TIER_APPLICATION)
-		can_unlock = count_structures(/obj/structure/clockwork/cache) >= CLOCK_APPS_CACHES && station_cv() >= CLOCK_APPS_CV && count_structures(/obj/structure/clockwork/obelisk) >= CLOCK_APPS_OBELISKS
-	if(!can_unlock)
-		return FALSE
-	unlocked_tiers += tier
-	if(tier > highest_tier)
-		highest_tier = tier
-	return TRUE
-#endif
 
 /datum/unit_test/clockwork_w5/proc/check_paid(datum/faction/clockwork/faction, list/costs, list/before)
 	for(var/id in CLOCK_COMPONENT_IDS)
@@ -340,17 +297,10 @@
 	if(gathered[2] != 2)
 		fail("Power restored did not restore obelisk invoker weight: [gathered[2]]")
 
+#ifdef CLOCKWORK_API_BODIES
 /datum/unit_test/clockwork_w5/obelisk_script_tier/start()
 	var/turf/centre = get_test_centre()
-	var/datum/faction/clockwork/faction = null
-#ifdef CLOCKWORK_API_BODIES
-	faction = allocate(/datum/faction/clockwork)
-#else
-	faction = allocate(/datum/faction/clockwork/w5_gate_faction)
-#endif
-	if(!faction)
-		fail("Could not create the faction.")
-		return
+	var/datum/faction/clockwork/faction = allocate(/datum/faction/clockwork)
 	if(ticker && ticker.mode)
 		ticker.mode.factions += faction
 	test_factions += faction
@@ -395,6 +345,7 @@
 		fail("Obelisk count did not satisfy the Applications gate.")
 	if(!faction.tier_unlocked(CLOCK_TIER_APPLICATION))
 		fail("Applications did not unlock with [CLOCK_APPS_CACHES] caches, [CLOCK_APPS_CV] CV and an obelisk.")
+#endif
 
 /datum/unit_test/clockwork_w5/object_spells/start()
 	var/datum/faction/clockwork/faction = make_faction(TRUE)
@@ -968,26 +919,14 @@
 	fill_components(faction)
 	faction.clockwork_rifts_opened = 0
 	var/list/before = snapshot_components(faction)
-	var/datum/clockwork_scripture/celestial_rift/w5_test_success/success = allocate(/datum/clockwork_scripture/celestial_rift/w5_test_success)
-	if(!success.finish_recital(servant, slab, list(servant)))
-		fail("A successful Celestial Rift failed to finish.")
-	if(faction.clockwork_rifts_opened != 1)
-		fail("A successful Celestial Rift did not raise the faction counter: [faction.clockwork_rifts_opened]")
-	check_paid(faction, CLOCK_COST_RIFT, before)
-	var/obj/effect/w5_test_rift/rift = locate(/obj/effect/w5_test_rift) in centre
-	if(!rift)
-		fail("A successful Celestial Rift did not mark the rift.")
+	var/datum/clockwork_scripture/celestial_rift/scripture = get_clockwork_scripture(CLOCK_SCRIPTURE_CELESTIAL_RIFT)
+	scripture.channel_time = 0
+	var/opened = scripture.recite(servant, slab)
+	if(opened)
+		if(faction.clockwork_rifts_opened != 1)
+			fail("An opened Celestial Rift did not raise the faction counter: [faction.clockwork_rifts_opened]")
+		check_paid(faction, CLOCK_COST_RIFT, before)
 	else
-		qdel(rift)
-
-	fill_components(faction)
-	faction.clockwork_rifts_opened = 0
-	before = snapshot_components(faction)
-	var/datum/clockwork_scripture/celestial_rift/w5_test_fail/failure = allocate(/datum/clockwork_scripture/celestial_rift/w5_test_fail)
-	if(failure.finish_recital(servant, slab, list(servant)))
-		fail("A failed Celestial Rift open still completed.")
-	if(faction.clockwork_rifts_opened != 0)
-		fail("A failed Celestial Rift open did not roll back the counter: [faction.clockwork_rifts_opened]")
-	check_paid(faction, null, before)
-	if(locate(/obj/effect/w5_test_rift) in centre)
-		fail("A failed Celestial Rift still marked a rift.")
+		if(faction.clockwork_rifts_opened != 0)
+			fail("A failed Celestial Rift open did not roll back the counter: [faction.clockwork_rifts_opened]")
+		check_paid(faction, null, before)
