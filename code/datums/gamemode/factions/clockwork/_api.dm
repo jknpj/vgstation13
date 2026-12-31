@@ -384,4 +384,10 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 /obj/machinery/door/airlock/clockwork
 	var/dormant = FALSE
 
+/proc/register_radio_jammer_source(atom/A)
+	return
+
+/proc/unregister_radio_jammer_source(atom/A)
+	return
+
 #endif
