@@ -279,3 +279,19 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 /datum/religion/proc/on_clockwork_doubt(mob/living/M, amount)
 
 #endif
+
+/atom/proc/clockworkify()
+	return
+
+/atom/proc/clockwork_convert()
+	return clockworkify()
+
+#ifndef CLOCKWORK_W8_BODIES
+
+/mob/living
+	var/clockwork_servant_strikes = 0
+
+/mob/living/proc/clockwork_record_strike(mob/living/attacker)
+	return FALSE
+
+#endif
