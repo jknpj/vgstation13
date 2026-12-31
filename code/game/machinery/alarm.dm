@@ -879,7 +879,7 @@ var/global/list/air_alarms = list()
 	interact(user)
 
 /obj/machinery/alarm/attack_ai(mob/user)
-	if(stat & NOAICONTROL)
+	if((stat & NOAICONTROL) && !clockwork_lockout_exempt(user))
 		to_chat(user, "<span class='warning'>AI control of this device has been disabled.</span>")
 		return
 	..()

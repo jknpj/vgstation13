@@ -563,6 +563,8 @@ var/highest_player_entry = 0
 	if (!N || !allow)
 		return
 
+	var/old_clockwork_brass = clockwork_turf_is_brass(src)
+
 	// ChangeTurf rebuilds src in place and never fires /event/destroyed.
 	if(stuck_stickers)
 		for(var/obj/item/weapon/S in stuck_stickers.Copy())
@@ -738,7 +740,7 @@ var/highest_player_entry = 0
 			var/refresh_tod = refresh_vz?.current_timeOfDay || SSDayNight.current_timeOfDay
 			NewTurf.set_light(SSDayNight.next_light_range, refresh_power, refresh_tod)
 #endif
-
+	clockwork_turf_changed(original_area, old_clockwork_brass, .)
 
 
 /turf/proc/AddDecal(var/image/decal)

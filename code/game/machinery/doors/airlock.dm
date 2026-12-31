@@ -409,7 +409,7 @@ About the new airlock wires panel:
 	return wires.IsIndexCut(wireIndex)
 
 /obj/machinery/door/airlock/proc/canAIControl(var/mob/user)
-	return ((src.aiControlDisabled!=1) && (!src.isAllPowerCut()));
+	return (((src.aiControlDisabled!=1) || clockwork_lockout_exempt(user)) && (!src.isAllPowerCut()));
 
 /obj/machinery/door/airlock/proc/canAIHack()
 	return ((src.aiControlDisabled==1) && (!hackProof) && (!src.isAllPowerCut()))
@@ -1633,12 +1633,12 @@ About the new airlock wires panel:
 	GENERIC_CLOCKWORK_CONVERSION(src, /obj/machinery/door/airlock/clockwork, CLOCKWORK_DOOR_GLOW)
 
 
-/obj/machinery/door/airlock/disable_AI_control()
+/obj/machinery/door/airlock/disable_AI_control(var/disrupt = TRUE)
 	if(aiControlDisabled == 2)
 		return
 	else
 		aiControlDisabled = 1
-		if(malf_owner)
+		if(malf_owner && disrupt)
 			malf_disrupt(MALF_DISRUPT_TIME, TRUE)
 
 /obj/machinery/door/airlock/enable_AI_control(var/bypass = FALSE)
@@ -1662,4 +1662,11 @@ About the new airlock wires panel:
 /obj/machinery/door/airlock/allowed(mob/M)
 	if(emergency_access_override)
 		return 1
+	if(M && isclockworkservant(M) && is_clockwork_claimed(get_area(src)))
+		var/turf/door_turf = get_turf(src)
+		if(door_turf)
+			var/turf/front_turf = get_step(door_turf, dir)
+			var/turf/back_turf = get_step(door_turf, turn(dir, 180))
+			if(front_turf && back_turf && is_clockwork_claimed(get_area(front_turf)) && is_clockwork_claimed(get_area(back_turf)))
+				return 1
 	return ..(M)
