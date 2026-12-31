@@ -5,7 +5,6 @@
 /datum/artifact_effect/proc/on_slab_touch(mob/user, obj/item/clockwork_slab/S)
 	return FALSE
 
-#ifdef CLOCKWORK_W6_BODIES
 /atom/proc/clockwork_artifact_dormantize()
 	return FALSE
 
@@ -43,4 +42,3 @@
 	dormant = TRUE
 	refresh_clockwork_cv()
 	return TRUE
-#endif

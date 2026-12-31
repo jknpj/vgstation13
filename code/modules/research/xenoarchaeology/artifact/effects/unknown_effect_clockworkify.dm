@@ -53,9 +53,7 @@
 			for(var/atom/A in dormant_brass)
 				if(QDELETED(A))
 					continue
-				#ifdef CLOCKWORK_W6_BODIES
 				A.clockwork_awaken()
-				#endif
 				A.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT
 			dormant_brass.Cut()
 			playsound(holder, 'sound/misc/timesuit_activate.ogg', 50)
@@ -106,29 +104,21 @@
 					M.clockworkify()
 			if(claimed)
 				if(brass_turf.type != old_turf_type)
-					#ifdef CLOCKWORK_W6_BODIES
 					if(brass_turf.is_clockwork_dormant())
 						brass_turf.clockwork_awaken()
-					#endif
 					brass_turf.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT
 				for(var/obj/O in brass_turf)
-					#ifdef CLOCKWORK_W6_BODIES
 					if(O.is_clockwork_dormant())
 						O.clockwork_awaken()
-					#endif
 					if(brass_turf.type != old_turf_type || !(O in before_objs))
 						O.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT
 			else if(brass_turf.type != old_turf_type)
 				brass_turf.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT_UNCLAIMED
-				#ifdef CLOCKWORK_W6_BODIES
 				if(brass_turf.clockwork_artifact_dormantize())
 					dormant_brass |= brass_turf
-				#endif
 				for(var/obj/O in brass_turf)
-					#ifdef CLOCKWORK_W6_BODIES
 					if(O.clockwork_artifact_dormantize())
 						dormant_brass |= O
-					#endif
 					O.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT_UNCLAIMED
 		if(i < turfs.len)
 			sleep(1)

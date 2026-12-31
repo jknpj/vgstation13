@@ -20,13 +20,11 @@
 			continue
 		detected = TRUE
 		break
-#ifdef CLOCKWORK_W2_BODIES
 	if(!detected)
 		for(var/obj/item/clockwork_slab/slab in range(CLOCK_PAI_SCANNER_RANGE, centre))
 			if(slab.hierophant_active())
 				detected = TRUE
 				break
-#endif
 	if(detected && !clockwork_scanner_alerted)
 		playsound(centre, 'sound/machines/chime.ogg', 30, TRUE)
 		to_chat(src, "<span class='notice'>The resonance scanner chirps: clockwork resonance nearby.</span>")
