@@ -14,11 +14,6 @@
 var/global/list/clockwork_claimed_areas = list()
 var/global/list/clockwork_tracked_areas = list()
 
-#ifndef CLOCKWORK_W6_BODIES
-/obj/structure/clockwork/proc/counts_for_claim()
-	return FALSE
-#endif
-
 /mob/proc/bypasses_clockwork_lockout()
 	return FALSE
 

@@ -21,10 +21,8 @@ var/global/list/clockwork_growth_counts = list()
 					break
 		if(!lifted)
 			return FALSE
-#ifdef CLOCKWORK_W6_BODIES
 	if(clockwork_hour_active(A))
 		multiplier *= CLOCK_HOUR_GROWTH_MULT
-#endif
 	return multiplier
 
 /proc/clockwork_growth_record(area/A)
