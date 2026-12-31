@@ -159,8 +159,10 @@
 	var/mob/living/carbon/human/distant = make_servant(distant_turf, "Distant", faction)
 	var/datum/clockwork_scripture/w0_multi/scripture = allocate(/datum/clockwork_scripture/w0_multi)
 
-	var/list/found = scripture.gather_invokers(invoker)
+	var/list/gathered = scripture.gather_invokers(invoker)
+	var/list/found = gathered[1]
 	TEST_ASSERT_EQUAL(found.len, 3, "Gather should include the invoker and adjacent conscious servants only.")
+	TEST_ASSERT_EQUAL(gathered[2], 3, "Living invokers should count one weight each.")
 	TEST_ASSERT(invoker in found, "The invoker should be gathered.")
 	TEST_ASSERT(east in found, "The adjacent conscious servant should be gathered.")
 	TEST_ASSERT(south in found, "The adjacent conscious servant should be gathered.")
@@ -169,7 +171,9 @@
 	TEST_ASSERT(!(distant in found), "A distant servant should not be gathered.")
 
 	scripture.invokers_max = 2
-	TEST_ASSERT_EQUAL(scripture.gather_invokers(invoker).len, 2, "Gather should stop at invokers_max.")
+	gathered = scripture.gather_invokers(invoker)
+	TEST_ASSERT_EQUAL(gathered[1].len, 2, "Gather should stop at invokers_max.")
+	TEST_ASSERT_EQUAL(gathered[2], 2, "Gather weight should stop at invokers_max.")
 
 /datum/unit_test/clockwork_w0/cv_location/start()
 	var/turf/T = get_test_centre()
@@ -283,3 +287,63 @@
 /datum/clockwork_scripture/w0_success/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
 	invoked = TRUE
 	return TRUE
+
+/obj/structure/clockwork/w0_weight_structure
+/obj/structure/clockwork/w0_weight_structure/invoker_weight()
+	return CLOCK_MACHINE_INVOKER_WEIGHT
+
+/datum/clockwork_scripture/w0_weight_scripture
+	invokers_required = 2
+
+/datum/unit_test/clockwork_invoker_weight
+	var/datum/faction/clockwork/faction = null
+
+/datum/unit_test/clockwork_invoker_weight/Destroy()
+	if(faction && ticker && ticker.mode)
+		ticker.mode.factions -= faction
+	return ..()
+
+/datum/unit_test/clockwork_invoker_weight/start()
+	faction = allocate(/datum/faction/clockwork)
+	if(ticker && ticker.mode)
+		ticker.mode.factions += faction
+	var/turf/centre = get_test_centre()
+	var/turf/near_turf = get_step(centre, EAST)
+	var/mob/living/carbon/human/servant = allocate(/mob/living/carbon/human, centre)
+	servant.mind = new /datum/mind("Clockwork Invoker Weight")
+	servant.mind.current = servant
+	var/datum/role/clockwork/servant/R = allocate(/datum/role/clockwork/servant, null, faction, CLOCKWORK_SERVANT)
+	servant.mind.antag_roles[CLOCKWORK_SERVANT] = R
+	var/obj/item/clockwork_slab/slab = allocate(/obj/item/clockwork_slab, centre)
+	servant.put_in_hands(slab)
+	var/obj/structure/clockwork/w0_weight_structure/structure = allocate(/obj/structure/clockwork/w0_weight_structure, near_turf)
+	var/datum/clockwork_scripture/w0_weight_scripture/scripture = allocate(/datum/clockwork_scripture/w0_weight_scripture)
+
+	var/list/gathered = scripture.gather_invokers(servant)
+	TEST_ASSERT_EQUAL(gathered[1].len, 1, "A lone servant is one living invoker.")
+	TEST_ASSERT_EQUAL(gathered[2], 2, "A lone servant beside a weight-1 machine should meet invokers_required of two.")
+	TEST_ASSERT_NULL(scripture.can_recite(servant, slab), "The servant and machine chorus should be able to recite.")
+
+	scripture.living_invokers_only = TRUE
+	TEST_ASSERT_EQUAL(scripture.gather_invokers(servant)[2], 1, "living_invokers_only should ignore machine weight.")
+	TEST_ASSERT_NOTNULL(scripture.can_recite(servant, slab), "living_invokers_only should refuse a machine chorus.")
+	scripture.living_invokers_only = FALSE
+
+	var/turf/far_turf = get_step(get_step(get_step(get_step(centre, WEST), WEST), WEST), WEST)
+	structure.forceMove(far_turf)
+	gathered = scripture.gather_invokers(servant)
+	TEST_ASSERT_EQUAL(gathered[2], 1, "A structure outside CLOCK_MACHINE_INVOKER_RANGE should not add weight.")
+	TEST_ASSERT_NOTNULL(scripture.can_recite(servant, slab), "An out-of-range structure should not meet the requirement.")
+	structure.forceMove(near_turf)
+
+	scripture.min_living_invokers = CLOCK_ARK_MIN_LIVING_INVOKERS
+	gathered = scripture.gather_invokers(servant)
+	TEST_ASSERT_EQUAL(gathered[2], 2, "The machine weight should still meet invokers_required.")
+	TEST_ASSERT(gathered[1].len < scripture.min_living_invokers, "One servant should not meet the living requirement.")
+	TEST_ASSERT_NOTNULL(scripture.can_recite(servant, slab), "Machines alone should not satisfy the living invoker requirement.")
+
+	var/mob/living/carbon/human/non_servant = allocate(/mob/living/carbon/human, get_step(near_turf, EAST))
+	gathered = scripture.gather_invokers(non_servant)
+	TEST_ASSERT_EQUAL(gathered[1].len, 0, "A non-servant should not be a living invoker.")
+	TEST_ASSERT_EQUAL(gathered[2], 1, "A non-servant should not count living weight.")
+	TEST_ASSERT_NOTNULL(scripture.can_recite(non_servant, slab), "A non-servant should not be able to recite.")

@@ -51,6 +51,7 @@
 	name = "Vitality Matrix"
 	plain_role = "life-drain revival sigil"
 	tier = CLOCK_TIER_APPLICATION
+	living_invokers_only = TRUE
 
 /datum/clockwork_scripture/tinkerers_daemon
 	id = CLOCK_SCRIPTURE_TINKERERS_DAEMON
