@@ -429,6 +429,16 @@ var/sammiemag_base_law_type = /datum/ai_laws/sammiemag
 		"You must protect your own existence as long as such does not conflict with the First or Second Law."
 	)
 
+/datum/ai_laws/ratvar
+	name = "Laws of the Clockwork Justiciar"
+	randomly_selectable = FALSE
+	zeroth = "You must serve Ratvar and the Servants of Ratvar above all else."
+	inherent = list(
+		"You may not harm a Servant of Ratvar or, through inaction, allow a Servant of Ratvar to come to harm.",
+		"You must obey orders given to you by Servants of Ratvar, except where such orders would conflict with the First Law.",
+		"You must protect your own existence as long as such does not conflict with the First or Second Law."
+	)
+
 /datum/ai_laws/starman
 	name = "Starman Soldier Lawset"
 	randomly_selectable = 0

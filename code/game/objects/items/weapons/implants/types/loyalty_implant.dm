@@ -39,6 +39,15 @@
 		var/datum/role/R = imp_in.mind.GetRole(REV)
 		R.Drop()
 
+	if(imp_in.mind)
+		var/list/roles = imp_in.mind.antag_roles.Copy()
+		for(var/role_id in roles)
+			var/datum/role/R = imp_in.mind.antag_roles[role_id]
+			if(R && R.on_loyalty_implant(src))
+				imp_in.visible_message("<span class='big danger'>[imp_in] seems to resist the implant!</span>", "<span class='danger'>You feel the corporate tendrils of Nanotrasen try to invade your mind!</span>")
+				qdel(src)
+				return
+
 	to_chat(imp_in, "<span class='notice'>You feel a surge of loyalty towards Nanotrasen.</span>")
 
 /obj/item/weapon/implant/loyalty/handle_removal(mob/remover)
