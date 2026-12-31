@@ -58,7 +58,7 @@ var/global/obj/structure/clockwork/ratvar/clockwork_ratvar = null
 		return
 	T.clockworkify()
 	for(var/obj/O in T)
-		O.clockworkify()
+		O.clockwork_convert()
 	for(var/mob/M in T)
 		M.clockworkify()
 
