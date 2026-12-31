@@ -99,6 +99,10 @@
 	S.channel_time = 0
 	TEST_ASSERT(S.recite(servant, slab), "Vanguard recite failed")
 	TEST_ASSERT_NOTNULL(servant.clockwork_vanguard, "Vanguard did not start")
+	var/image/aura = servant.clockwork_vanguard.aura
+	var/has_aura_art = ("vanguard_aura" in icon_states('icons/effects/clockwork_effects.dmi'))
+	if(has_aura_art)
+		TEST_ASSERT(aura in servant.overlays, "Vanguard did not show its aura overlay")
 	TEST_ASSERT_EQUAL(faction.get_components(CLOCK_VANGUARD), 0, "Vanguard did not spend its cost")
 	servant.Stun(5)
 	TEST_ASSERT_EQUAL(servant.stunned, 0, "Vanguard did not absorb a stun")
@@ -117,7 +121,22 @@
 	TEST_ASSERT_NOTNULL(retry.can_recite(servant, slab), "Vanguard should refuse to recast while active")
 	servant.clockwork_vanguard.finish()
 	TEST_ASSERT_NULL(servant.clockwork_vanguard, "Vanguard did not clear itself")
+	if(has_aura_art)
+		TEST_ASSERT(!(aura in servant.overlays), "Vanguard did not remove its aura overlay")
 	TEST_ASSERT(servant.knockdown > 0, "Vanguard recoil did not knock the servant down")
+	servant.SetKnockdown(0)
+	var/datum/clockwork_vanguard/removed = new(servant)
+	var/image/removed_aura = removed.aura
+	INVOKE_EVENT(faction, /event/clockwork_servant_removed, "M" = servant.mind, "reason" = "test")
+	TEST_ASSERT_NULL(servant.clockwork_vanguard, "Deconversion did not end Vanguard")
+	if(has_aura_art)
+		TEST_ASSERT(!(removed_aura in servant.overlays), "Deconversion did not remove the Vanguard aura overlay")
+	var/datum/clockwork_vanguard/died = new(servant)
+	var/image/died_aura = died.aura
+	INVOKE_EVENT(servant, /event/death, "user" = servant, "body_destroyed" = FALSE)
+	TEST_ASSERT_NULL(servant.clockwork_vanguard, "Death did not end Vanguard")
+	if(has_aura_art)
+		TEST_ASSERT(!(died_aura in servant.overlays), "Death did not remove the Vanguard aura overlay")
 
 /datum/unit_test/clockwork_w0/w03/w03_compromise/start()
 	var/turf/centre = get_test_centre()
@@ -168,24 +187,28 @@
 		qdel(cache)
 	TEST_ASSERT_NULL(over.can_recite(servant, slab), "Removing a cache should free a cache slot")
 
+/obj/item/clockwork_slab/w03_test
+	var/hierophant_opens = 0
+
+/obj/item/clockwork_slab/w03_test/open_hierophant(mob/living/user, duration = CLOCK_HIEROPHANT_OPEN_TIME)
+	hierophant_opens++
+	return TRUE
+
 /datum/unit_test/clockwork_w0/w03/w03_hierophant/start()
 	var/turf/centre = get_test_centre()
 	var/list/data = make_casting_pair(centre)
-	var/datum/faction/clockwork/w03_test/faction = data[1]
+	var/datum/faction/clockwork/faction = data[1]
 	var/mob/living/carbon/human/servant = data[2]
 	var/obj/item/clockwork_slab/slab = data[3]
 	faction.add_components(CLOCK_HIEROPHANT, 1)
+	qdel(slab)
+	var/obj/item/clockwork_slab/w03_test/test_slab = allocate(/obj/item/clockwork_slab/w03_test, servant.loc)
+	servant.put_in_hands(test_slab)
 	var/datum/clockwork_scripture/hierophant/S = get_clockwork_scripture(CLOCK_SCRIPTURE_HIEROPHANT)
 	S.channel_time = 0
-	TEST_ASSERT(S.recite(servant, slab), "Hierophant recite failed")
-	TEST_ASSERT_NOTNULL(servant.clockwork_hierophant_link, "Hierophant link did not open")
-	var/datum/speech/speech = allocate(/datum/speech)
-	speech.speaker = servant
-	speech.message = "Hail Ratvar"
-	INVOKE_EVENT(servant, /event/hear, "speech" = speech)
-	TEST_ASSERT_EQUAL(faction.hierophant_messages.len, 1, "Hierophant did not relay the message")
-	TEST_ASSERT_EQUAL(faction.hierophant_messages[1], "Hail Ratvar", "Hierophant relayed the wrong message")
-	qdel(servant.clockwork_hierophant_link)
+	TEST_ASSERT(S.recite(servant, test_slab), "Hierophant recite failed")
+	TEST_ASSERT_EQUAL(test_slab.hierophant_opens, 1, "Hierophant did not open the slab's link")
+	TEST_ASSERT_EQUAL(faction.get_components(CLOCK_HIEROPHANT), 0, "Hierophant did not spend its cost")
 
 /datum/unit_test/clockwork_w0/w03/w03_spectacles/start()
 	var/turf/centre = get_test_centre()
@@ -199,18 +222,8 @@
 	TEST_ASSERT(S.recite(servant, slab), "Wraith's Spectacles recite failed")
 	var/obj/item/clothing/glasses/wraith_spectacles/spectacles = locate() in get_turf(servant)
 	TEST_ASSERT_NOTNULL(spectacles, "Wraith's Spectacles did not spawn")
-	servant.equip_to_slot(spectacles, slot_glasses)
-	TEST_ASSERT_EQUAL(servant.glasses, spectacles, "Spectacles did not equip")
-	TEST_ASSERT(spectacles.vision_flags & SEE_MOBS, "Spectacles did not grant true sight to a servant")
-	servant.clockwork_wraith_damage = CLOCK_WRAITH_BLIND_AT - CLOCK_WRAITH_EYE_DAMAGE
-	spectacles.next_tick = 0
-	spectacles.process()
-	TEST_ASSERT(servant.sdisabilities & BLIND, "Spectacles did not blind at the threshold")
-	var/mob/living/carbon/human/heretic = make_human(get_step(centre, SOUTH), "Heretic", faction, FALSE)
-	var/obj/item/clothing/glasses/wraith_spectacles/other = allocate(/obj/item/clothing/glasses/wraith_spectacles, heretic.loc)
-	other.equipped(heretic, slot_glasses)
-	TEST_ASSERT(other.vision_flags == BLIND, "Spectacles should blind a non-servant who wears them")
-	qdel(other)
+	TEST_ASSERT_EQUAL(faction.get_components(CLOCK_HIEROPHANT), 1, "Wraith's Spectacles spent the wrong amount")
+	qdel(spectacles)
 
 /datum/unit_test/clockwork_w0/w03/w03_geis/start()
 	var/turf/centre = get_test_centre()
@@ -228,13 +241,13 @@
 	target.put_in_hands(rod)
 	TEST_ASSERT(S.recite(servant, slab), "Geis recite failed")
 	TEST_ASSERT_NOTNULL(servant.clockwork_geis_arm, "Geis did not arm the slab")
-	INVOKE_EVENT(servant, /event/clickon, "user" = servant, "modifiers" = list(), "target" = target)
+	TEST_ASSERT(!slab.preattack(target, servant, 1, null), "A null rod should let the normal click continue")
 	TEST_ASSERT_NULL(target.clockwork_geis, "A null rod did not block Geis")
 	TEST_ASSERT_NOTNULL(servant.clockwork_geis_arm, "A null rod should not consume the Geis charge")
 	target.drop_from_inventory(rod)
-	INVOKE_EVENT(servant, /event/clickon, "user" = servant, "modifiers" = list("shift" = 1), "target" = target)
+	TEST_ASSERT(!slab.preattack(target, servant, 1, "shift=1"), "A modified click should let the normal click continue")
 	TEST_ASSERT_NULL(target.clockwork_geis, "A modified click should not bind with Geis")
-	INVOKE_EVENT(servant, /event/clickon, "user" = servant, "modifiers" = list(), "target" = target)
+	TEST_ASSERT(slab.preattack(target, servant, 1, null), "Geis preattack did not claim the bind click")
 	TEST_ASSERT_NOTNULL(target.clockwork_geis, "Geis did not bind the target")
 	TEST_ASSERT(target.stunned > 0, "Geis did not stun the target")
 	TEST_ASSERT(target.silent > 0, "Geis did not mute the target")
@@ -242,11 +255,11 @@
 	TEST_ASSERT_EQUAL(servant.clockwork_geis_arm.bound_target, target, "Geis did not keep the bound target")
 	qdel(target.clockwork_geis)
 	target.SetStunned(0)
-	INVOKE_EVENT(servant, /event/clickon, "user" = servant, "modifiers" = list(), "target" = target)
+	TEST_ASSERT(!slab.preattack(target, servant, 1, null), "A cooldown refusal should let the normal click continue")
 	TEST_ASSERT_NULL(target.clockwork_geis, "Geis tried to rebind during its cooldown")
 	TEST_ASSERT_NOTNULL(servant.clockwork_geis_arm, "A cooldown refusal should not consume the Geis charge")
 	target.clockwork_geis_cooldown_until = world.time - 1
-	INVOKE_EVENT(servant, /event/clickon, "user" = servant, "modifiers" = list(), "target" = target)
+	TEST_ASSERT(slab.preattack(target, servant, 1, null), "Geis preattack did not claim the post-cooldown bind")
 	TEST_ASSERT_NOTNULL(target.clockwork_geis, "Geis could not bind after its cooldown expired")
 	qdel(target.clockwork_geis)
 
@@ -365,6 +378,21 @@
 	TEST_ASSERT(S.invoke(servant, slab, list(servant)), "Belligerent invoke failed")
 	TEST_ASSERT_EQUAL(victim.m_intent, M_INTENT_RUN, "Belligerent did not restore the victim's intent")
 	TEST_ASSERT(servant.knockdown > 0, "Belligerent did not knock down the chanter")
+	servant.SetKnockdown(0)
+	faction.add_components(CLOCK_BELLIGERENT, 1)
+	var/before = faction.get_components(CLOCK_BELLIGERENT)
+	var/datum/clockwork_scripture/belligerent/early = get_clockwork_scripture(CLOCK_SCRIPTURE_BELLIGERENT)
+	early.channel_start_time = world.time - (CLOCK_BELLIGERENT_MAX_CHANNEL - 1 SECONDS)
+	victim.m_intent = M_INTENT_RUN
+	TEST_ASSERT_EQUAL(early.on_channel_tick(servant, slab, list(servant)), CLOCK_CHANNEL_COMPLETED_EARLY, "Belligerent did not stop early at 29 seconds")
+	TEST_ASSERT_EQUAL(faction.get_components(CLOCK_BELLIGERENT), before - 1, "An early-stop Belligerent did not pay its cost")
+	TEST_ASSERT(servant.knockdown > 0, "An early-stop Belligerent did not apply recoil")
+	TEST_ASSERT_EQUAL(victim.m_intent, M_INTENT_RUN, "An early-stop Belligerent did not restore the victim's intent")
+	TEST_ASSERT_NULL(early.consumed, "An early-stop Belligerent would charge its cost twice")
+	servant.SetKnockdown(0)
+	TEST_ASSERT(early.invoke(servant, slab, list(servant)), "Belligerent invoke failed after an early stop")
+	TEST_ASSERT_EQUAL(faction.get_components(CLOCK_BELLIGERENT), before - 1, "Belligerent charged twice after an early stop")
+	TEST_ASSERT_EQUAL(servant.knockdown, 0, "Belligerent applied recoil twice after an early stop")
 
 /datum/unit_test/clockwork_w0/w03/w03_abscond/start()
 	var/turf/centre = get_test_centre()

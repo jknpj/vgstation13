@@ -113,8 +113,8 @@
 		return FALSE
 	L.visible_message("<span class='warning'>[src] appears around [L] in a burst of light!</span>", "<span class='userdanger'>The glowing sigil around you holds you in place!</span>")
 	add_logs(creator, L, "stunned with a Sigil of Transgression")
-	L.Stun(CLOCK_TRANSGRESSION_STUN / CLOCK_LIFE_TICK)
+	L.Stun(CLOCK_TRANSGRESSION_STUN / SSmob.wait)
 	if(iscultist(L))
-		L.Knockdown(CLOCK_TRANSGRESSION_CULTIST_KNOCKDOWN / CLOCK_LIFE_TICK)
+		L.Knockdown(CLOCK_TRANSGRESSION_CULTIST_KNOCKDOWN / SSmob.wait)
 	qdel(src)
 	return TRUE

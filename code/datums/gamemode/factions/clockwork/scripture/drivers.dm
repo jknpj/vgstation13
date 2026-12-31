@@ -3,16 +3,15 @@
 	var/datum/clockwork_geis/clockwork_geis = null
 	var/datum/clockwork_geis_arm/clockwork_geis_arm = null
 	var/clockwork_geis_cooldown_until = 0
-	var/datum/clockwork_hierophant_link/clockwork_hierophant_link = null
-
-/mob/living/carbon/human
-	var/clockwork_wraith_damage = 0
 
 /datum/clockwork_vanguard
 	var/mob/living/owner
+	var/datum/faction/clockwork/linked_faction
+	var/image/aura
 	var/end_time = 0
 	var/stun_absorbed = 0
 	var/timer_id
+	var/finished = FALSE
 
 /datum/clockwork_vanguard/New(mob/living/owner)
 	if(!istype(owner))
@@ -21,13 +20,38 @@
 	src.owner = owner
 	owner.clockwork_vanguard = src
 	end_time = world.time + CLOCK_VANGUARD_DURATION
+	aura = image(icon = 'icons/effects/clockwork_effects.dmi', icon_state = "vanguard_aura", layer = MOB_LAYER + 0.1)
+	owner.add_overlay(aura)
+	owner.register_event(/event/death, src, nameof(src::on_death()))
+	linked_faction = get_clockwork_faction()
+	if(linked_faction)
+		linked_faction.register_event(/event/clockwork_servant_removed, src, nameof(src::on_servant_removed()))
 	owner.visible_message("<span class='warning'>[owner] begins to faintly glow!</span>", "<span class='brass'>A golden ward settles around you.</span>")
 	timer_id = addtimer(new /callback(src, nameof(src::finish())), CLOCK_VANGUARD_DURATION, TIMER_STOPPABLE)
 
 /datum/clockwork_vanguard/Destroy()
 	deltimer(timer_id)
 	timer_id = null
+	cleanup()
 	. = ..()
+
+/datum/clockwork_vanguard/proc/cleanup()
+	var/mob/living/L = owner
+	if(aura && L && !QDELETED(L))
+		L.cut_overlay(aura)
+	aura = null
+	if(L && !QDELETED(L))
+		L.unregister_event(/event/death, src, nameof(src::on_death()))
+	if(linked_faction)
+		linked_faction.unregister_event(/event/clockwork_servant_removed, src, nameof(src::on_servant_removed()))
+		linked_faction = null
+
+/datum/clockwork_vanguard/proc/on_death(mob/user, body_destroyed)
+	finish()
+
+/datum/clockwork_vanguard/proc/on_servant_removed(datum/mind/M, reason)
+	if(!owner || !owner.mind || owner.mind == M)
+		finish()
 
 /datum/clockwork_vanguard/proc/absorb(amount)
 	if(QDELETED(src) || !owner || world.time >= end_time || amount <= 0)
@@ -36,10 +60,12 @@
 	return TRUE
 
 /datum/clockwork_vanguard/proc/finish()
-	if(QDELETED(src))
+	if(QDELETED(src) || finished)
 		return
+	finished = TRUE
 	var/mob/living/L = owner
 	var/absorbed = stun_absorbed
+	cleanup()
 	owner = null
 	if(L && !QDELETED(L))
 		if(L.clockwork_vanguard == src)
@@ -114,8 +140,8 @@
 	end_time = world.time + CLOCK_GEIS_BIND_TIME
 	mute_end_time = world.time + CLOCK_GEIS_MUTE_TIME
 	target.clockwork_geis_cooldown_until = world.time + CLOCK_GEIS_COOLDOWN
-	applied_stun = round(CLOCK_GEIS_BIND_TIME / CLOCK_LIFE_TICK)
-	applied_silent = round(CLOCK_GEIS_MUTE_TIME / CLOCK_LIFE_TICK)
+	applied_stun = round(CLOCK_GEIS_BIND_TIME / SSmob.wait)
+	applied_silent = round(CLOCK_GEIS_MUTE_TIME / SSmob.wait)
 	target.Stun(applied_stun)
 	target.Silent(applied_silent)
 	target.register_event(/event/damaged, src, nameof(src::on_damaged()))
@@ -146,10 +172,10 @@
 			if(L.clockwork_geis == src)
 				L.clockwork_geis = null
 			if(broken)
-				var/remaining_stun = max(0, round((end_time - world.time) / CLOCK_LIFE_TICK))
+				var/remaining_stun = max(0, round((end_time - world.time) / SSmob.wait))
 				if(remaining_stun && !QDELETED(L))
 					L.AdjustStunned(-remaining_stun)
-				var/remaining_mute = max(0, round((mute_end_time - world.time) / CLOCK_LIFE_TICK))
+				var/remaining_mute = max(0, round((mute_end_time - world.time) / SSmob.wait))
 				if(remaining_mute && !QDELETED(L))
 					L.silent = max((L.silent || 0) - remaining_mute, 0)
 				L.visible_message("<span class='warning'>The ring of brass light around [L] shatters!</span>", "<span class='notice'>The ring of brass light around you shatters!</span>")
@@ -182,21 +208,28 @@
 	src.slab = slab
 	holder.clockwork_geis_arm = src
 	end_time = world.time + CLOCK_GEIS_CHARGE_TIME
-	holder.register_event(/event/clickon, src, nameof(src::on_clickon()))
 	timer_id = addtimer(new /callback(src, nameof(src::expire())), CLOCK_GEIS_CHARGE_TIME, TIMER_STOPPABLE)
 
 /datum/clockwork_geis_arm/proc/expire()
 	if(!QDELETED(src))
 		qdel(src)
 
+/obj/item/clockwork_slab/preattack(atom/target, mob/user, proximity_flag, click_parameters)
+	var/mob/living/L = user
+	var/datum/clockwork_geis_arm/arm = istype(L) ? L.clockwork_geis_arm : null
+	if(!arm)
+		return ..()
+	var/list/modifiers = click_parameters ? params2list(click_parameters) : list()
+	if(arm.on_clickon(user, modifiers, target))
+		return TRUE
+	return ..()
+
 /datum/clockwork_geis_arm/Destroy()
 	deltimer(timer_id)
 	timer_id = null
 	if(holder)
-		if(!QDELETED(holder))
-			holder.unregister_event(/event/clickon, src, nameof(src::on_clickon()))
-			if(holder.clockwork_geis_arm == src)
-				holder.clockwork_geis_arm = null
+		if(!QDELETED(holder) && holder.clockwork_geis_arm == src)
+			holder.clockwork_geis_arm = null
 		holder = null
 	slab = null
 	bound_target = null
@@ -237,7 +270,6 @@
 			to_chat(holder, "<span class='warning'>[C] has no wrists to bind.</span>")
 			return FALSE
 		shackling = TRUE
-		modifiers["xbutton1"] = TRUE
 		shackle_target(C)
 		return TRUE
 	if(world.time < L.clockwork_geis_cooldown_until)
@@ -249,7 +281,6 @@
 	bound_target = L
 	holder.visible_message("<span class='sevtug'>[holder] binds [L] in a ring of brass light!</span>", "<span class='sevtug'>You bind [L] in a ring of brass light!</span>")
 	add_logs(holder, L, "bound with Geis")
-	modifiers["xbutton1"] = TRUE
 	return TRUE
 
 /datum/clockwork_geis_arm/proc/shackle_target(mob/living/carbon/C)
@@ -293,125 +324,6 @@
 	to_chat(Lholder, "<span class='notice'>You snap the brass manacles shut around [C].</span>")
 	qdel(src)
 
-/datum/clockwork_hierophant_link
-	var/mob/living/holder
-	var/obj/item/clockwork_slab/slab
-	var/end_time = 0
-	var/timer_id
-
-/datum/clockwork_hierophant_link/New(mob/living/holder, obj/item/clockwork_slab/slab)
-	if(!istype(holder) || !slab || holder.clockwork_hierophant_link)
-		qdel(src)
-		return
-	src.holder = holder
-	src.slab = slab
-	holder.clockwork_hierophant_link = src
-	end_time = world.time + CLOCK_HIEROPHANT_OPEN_TIME
-	holder.register_event(/event/hear, src, nameof(src::on_hear()))
-	timer_id = addtimer(new /callback(src, nameof(src::expire())), CLOCK_HIEROPHANT_OPEN_TIME, TIMER_STOPPABLE)
-	to_chat(holder, "<span class='brass'>The Hierophant Network opens around your slab.</span>")
-
-/datum/clockwork_hierophant_link/proc/expire()
-	if(!QDELETED(src))
-		qdel(src)
-
-/datum/clockwork_hierophant_link/Destroy()
-	deltimer(timer_id)
-	timer_id = null
-	if(holder)
-		if(!QDELETED(holder))
-			holder.unregister_event(/event/hear, src, nameof(src::on_hear()))
-			if(holder.clockwork_hierophant_link == src)
-				holder.clockwork_hierophant_link = null
-		holder = null
-	slab = null
-	. = ..()
-
-/datum/clockwork_hierophant_link/proc/on_hear(datum/speech/speech)
-	if(QDELETED(src) || !holder || !speech)
-		return
-	if(world.time >= end_time || !holder.is_holding_item(slab))
-		qdel(src)
-		return
-	if(speech.speaker != holder && !(speech.mode == SPEECH_MODE_WHISPER && !speech.frequency))
-		return
-	if(!ismob(speech.speaker) || !speech.message)
-		return
-	var/datum/faction/clockwork/faction = get_clockwork_faction()
-	if(faction)
-		faction.hierophant_send(speech.speaker, speech.message)
-
-/obj/item/clothing/glasses/wraith_spectacles
-	name = "antique spectacles"
-	desc = "Unnerving glasses with opaque yellow lenses."
-	icon = 'icons/obj/clothing/glasses.dmi'
-	icon_state = "wraith_specs"
-	item_state = "glasses"
-	slot_flags = SLOT_EYES
-	body_parts_covered = EYES
-	w_class = W_CLASS_SMALL
-	var/next_tick = 0
-
-/obj/item/clothing/glasses/wraith_spectacles/Destroy()
-	processing_objects -= src
-	. = ..()
-
-/obj/item/clothing/glasses/wraith_spectacles/equipped(mob/M, slot)
-	if(slot != slot_glasses || !istype(M, /mob/living/carbon/human))
-		return ..()
-	var/mob/living/carbon/human/H = M
-	if(iscultist(H))
-		var/datum/organ/internal/eyes/E = H.internal_organs_by_name["eyes"]
-		if(E)
-			E.damage = max(E.damage, E.min_broken_damage)
-		H.eye_blind = max(H.eye_blind || 0, 11)
-		H.emote("scream")
-		to_chat(H, "<span class='userdanger'>Your eyes explode with horrific pain!</span>")
-		vision_flags = BLIND
-	else if(isclockworkservant(H))
-		vision_flags = SEE_MOBS | SEE_TURFS | SEE_OBJS
-		darkness_view = 3
-		see_in_dark = 8
-		see_invisible = SEE_INVISIBLE_LEVEL_TWO
-		to_chat(H, "<span class='heavy_brass'>As you put on the spectacles, all is revealed to you. Your eyes begin to itch - you cannot do this for long.</span>")
-		next_tick = world.time + CLOCK_WRAITH_TICK
-		if(!(src in processing_objects))
-			processing_objects += src
-	else
-		vision_flags = BLIND
-		to_chat(H, "<span class='heavy_brass'>You put on the spectacles, but you can't see through the glass.</span>")
-	return ..()
-
-/obj/item/clothing/glasses/wraith_spectacles/unequipped(mob/living/carbon/human/M, from_slot)
-	if(from_slot == slot_glasses)
-		vision_flags = initial(vision_flags)
-		darkness_view = initial(darkness_view)
-		see_in_dark = initial(see_in_dark)
-		see_invisible = initial(see_invisible)
-		processing_objects -= src
-	return ..()
-
-/obj/item/clothing/glasses/wraith_spectacles/process()
-	if(world.time < next_tick)
-		return
-	next_tick = world.time + CLOCK_WRAITH_TICK
-	if(!istype(loc, /mob/living/carbon/human))
-		processing_objects -= src
-		return
-	var/mob/living/carbon/human/H = loc
-	if(H.glasses != src || !isclockworkservant(H))
-		processing_objects -= src
-		return
-	H.clockwork_wraith_damage += CLOCK_WRAITH_EYE_DAMAGE
-	if(H.clockwork_wraith_damage >= CLOCK_WRAITH_BLUR_AT)
-		H.eye_blurry = max(H.eye_blurry || 0, 10)
-	if(H.clockwork_wraith_damage >= CLOCK_WRAITH_NEARSIGHT_AT)
-		H.disabilities |= NEARSIGHTED
-	if(H.clockwork_wraith_damage >= CLOCK_WRAITH_BLIND_AT && !(H.sdisabilities & BLIND))
-		to_chat(H, "<span class='nzcrentr_large'>A piercing white light floods your vision. Suddenly, all goes dark!</span>")
-		H.sdisabilities |= BLIND
-		H.blinded = 1
-
 /datum/clockwork_scripture/belligerent
 	id = CLOCK_SCRIPTURE_BELLIGERENT
 	name = "Belligerent"
@@ -424,9 +336,16 @@
 	invocation_mode = CLOCK_INVOKE_CHANT
 	var/list/mob/living/forced_walk = list()
 	var/restore_timer
+	var/channel_start_time = 0
+	var/cost_paid = FALSE
+	var/recoil_applied = FALSE
 
 /datum/clockwork_scripture/belligerent/Destroy()
 	restore_forced_walk()
+	return ..()
+
+/datum/clockwork_scripture/belligerent/get_channel_time(mob/living/invoker, list/invokers)
+	channel_start_time = world.time
 	return ..()
 
 /datum/clockwork_scripture/belligerent/on_channel_tick(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
@@ -449,6 +368,22 @@
 	if(restore_timer)
 		deltimer(restore_timer)
 	restore_timer = addtimer(new /callback(src, nameof(src::restore_forced_walk())), CLOCK_BELLIGERENT_WALK_LINGER, TIMER_STOPPABLE)
+	var/elapsed = channel_start_time ? world.time - channel_start_time : 0
+	if(elapsed >= CLOCK_BELLIGERENT_MAX_CHANNEL - 1 SECONDS)
+		if(!cost_paid)
+			if(consumed && length(consumed))
+				var/datum/faction/clockwork/faction = get_clockwork_faction()
+				if(!faction || !faction.spend_components(consumed, S))
+					return FALSE
+				consumed = null
+			cost_paid = TRUE
+		restore_forced_walk()
+		if(!recoil_applied && invoker && !QDELETED(invoker))
+			var/recoil = round(CLOCK_BELLIGERENT_RECOIL / SSmob.wait)
+			if(recoil > 0)
+				invoker.Knockdown(recoil)
+			recoil_applied = TRUE
+		return CLOCK_CHANNEL_COMPLETED_EARLY
 	return TRUE
 
 /datum/clockwork_scripture/belligerent/proc/restore_forced_walk()
@@ -467,10 +402,11 @@
 
 /datum/clockwork_scripture/belligerent/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
 	restore_forced_walk()
-	if(invoker && !QDELETED(invoker))
-		var/recoil = round(CLOCK_BELLIGERENT_RECOIL / CLOCK_LIFE_TICK)
+	if(!recoil_applied && invoker && !QDELETED(invoker))
+		var/recoil = round(CLOCK_BELLIGERENT_RECOIL / SSmob.wait)
 		if(recoil > 0)
 			invoker.Knockdown(recoil)
+		recoil_applied = TRUE
 	return TRUE
 
 /datum/clockwork_scripture/sigil_of_transgression
@@ -619,16 +555,10 @@
 	invocation = "Hear my voice!"
 	invocation_mode = CLOCK_INVOKE_WHISPER
 
-/datum/clockwork_scripture/hierophant/can_recite(mob/living/invoker, obj/item/clockwork_slab/S)
-	. = ..()
-	if(.)
-		return
-	if(invoker.clockwork_hierophant_link)
-		return "The Hierophant Network is already open on your slab."
-
 /datum/clockwork_scripture/hierophant/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
-	new /datum/clockwork_hierophant_link(invoker, S)
-	return TRUE
+	if(!invoker || !S)
+		return FALSE
+	return S.open_hierophant(invoker)
 
 /datum/clockwork_scripture/wraiths_spectacles
 	id = CLOCK_SCRIPTURE_WRAITHS_SPECTACLES
@@ -730,29 +660,20 @@
 	invocation = "As we bid farewell, and return to the stars, we shall find our way home."
 	invocation_mode = CLOCK_INVOKE_WHISPER
 
-/datum/clockwork_scripture/abscond/proc/get_landing_turf()
-	for(var/datum/map_element/dungeon/reebe/R in existing_dungeons)
-		if(R.location)
-			return R.location
-	return null
-
 /datum/clockwork_scripture/abscond/can_recite(mob/living/invoker, obj/item/clockwork_slab/S)
 	. = ..()
 	if(.)
 		return
-	var/turf/T = get_landing_turf()
-	if(!T)
+	if(!reebe_is_open() || !get_reebe_arrival_turf())
 		return "Reebe is not open."
-	var/turf/invoker_turf = get_turf(invoker)
-	if(invoker_turf && invoker_turf.z == T.z)
+	if(is_reebe(invoker))
 		return "You are already in Reebe."
 
 /datum/clockwork_scripture/abscond/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
-	var/turf/T = get_landing_turf()
-	if(!T)
+	if(!reebe_is_open() || is_reebe(invoker))
 		return FALSE
-	var/turf/invoker_turf = get_turf(invoker)
-	if(!invoker_turf || invoker_turf.z == T.z)
+	var/turf/T = get_reebe_arrival_turf()
+	if(!T)
 		return FALSE
 	invoker.visible_message("<span class='warning'>[invoker] flickers and phases out of existence!</span>", "<span class='bold sevtug_small'>You feel a dizzying sense of vertigo as you are yanked back to Reebe!</span>")
 	invoker.forceMove(T)
