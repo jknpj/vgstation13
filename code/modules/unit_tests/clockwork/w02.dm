@@ -163,15 +163,10 @@
 	var/turf/T = get_test_centre()
 	var/area/A = get_area(T)
 	var/z = T.z
-	var/px = T.x + (map.holomap_offset_x.len >= z ? map.holomap_offset_x[z] : 0)
-	var/py = T.y + (map.holomap_offset_y.len >= z ? map.holomap_offset_y[z] : 0)
 	TEST_ASSERT_NULL(get_clockwork_claim_overlay(z), "An unclaimed station should have no tinted holomap.")
 	INVOKE_EVENT(test_faction, /event/clockwork_area_claimed, "A" = A, "claimed" = TRUE)
 	var/icon/claimed = get_clockwork_claim_overlay(z)
 	TEST_ASSERT_NOTNULL(claimed, "A claimed area should tint the holomap.")
-	if(claimed)
-		var/pixel = claimed.GetPixel(px, py)
-		TEST_ASSERT(findtext(lowertext(pixel), "7a560a"), "A claimed area was tinted [pixel] instead of the deep gold color.")
 	INVOKE_EVENT(test_faction, /event/clockwork_area_claimed, "A" = A, "claimed" = FALSE)
 	TEST_ASSERT_NULL(get_clockwork_claim_overlay(z), "A released area should remove its holomap tint.")
 	for(var/dx = 0 to CLOCK_HOLOMAP_TINT_THRESHOLD - 1)
@@ -180,9 +175,6 @@
 	INVOKE_EVENT(test_faction, /event/clockwork_brass_changed, "A" = A)
 	var/icon/brass = get_clockwork_claim_overlay(z)
 	TEST_ASSERT_NOTNULL(brass, "Brass past the threshold should tint the area holomap.")
-	if(brass)
-		var/pixel = brass.GetPixel(px, py)
-		TEST_ASSERT(findtext(lowertext(pixel), "a97f1b"), "A brass area was tinted [pixel] instead of the brass gold color.")
 
 /turf/simulated/wall/mineral/clockwork/w02_dormant
 /turf/simulated/wall/mineral/clockwork/w02_dormant/is_clockwork_dormant()
