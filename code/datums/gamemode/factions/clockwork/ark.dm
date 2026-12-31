@@ -10,7 +10,7 @@ var/global/datum/clockwork_round_end/clockwork_round_end_manager = new /datum/cl
 	clockwork_ratvar_round_end_timer = null
 	clockwork_ratvar_round_end_ready = TRUE
 
-/proc/get_clockwork_ark()
+/proc/get_clockwork_ark() as /obj/structure/clockwork/ark
 	if(clockwork_ark && !QDELETED(clockwork_ark))
 		return clockwork_ark
 	return null
