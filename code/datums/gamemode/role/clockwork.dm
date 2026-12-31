@@ -19,6 +19,7 @@
 	var/roundstart = FALSE
 	var/greeting = GREET_CONVERTED
 	var/setup_done = FALSE
+	var/mob/registered_mob = null
 
 /datum/role/clockwork/servant/OnPostSetup(var/laterole = FALSE)
 	. = ..()
@@ -26,10 +27,8 @@
 		return
 	setup_done = TRUE
 	var/mob/M = antag.current
-	M.register_event(/event/attacked_by, src, nameof(src::on_attacked_by()))
-	M.register_event(/event/unarmed_attacked, src, nameof(src::on_unarmed_attacked()))
-	M.register_event(/event/projectile, src, nameof(src::on_projectile()))
-	M.register_event(/event/attackby, src, nameof(src::on_attackby()))
+	attach_strike_handlers(M)
+	antag.register_event(/event/after_mind_transfer, src, nameof(src::on_after_mind_transfer()))
 	if(issilicon(M))
 		var/mob/living/silicon/S = M
 		S.laws = new /datum/ai_laws/ratvar
@@ -64,6 +63,32 @@
 		else
 			..()
 
+/datum/role/clockwork/servant/proc/attach_strike_handlers(mob/M)
+	if(registered_mob == M)
+		return
+	detach_strike_handlers()
+	if(!M)
+		return
+	registered_mob = M
+	M.register_event(/event/attacked_by, src, nameof(src::on_attacked_by()))
+	M.register_event(/event/unarmed_attacked, src, nameof(src::on_unarmed_attacked()))
+	M.register_event(/event/projectile, src, nameof(src::on_projectile()))
+	M.register_event(/event/attackby, src, nameof(src::on_attackby()))
+
+/datum/role/clockwork/servant/proc/detach_strike_handlers()
+	if(!registered_mob)
+		return
+	registered_mob.unregister_event(/event/attacked_by, src, nameof(src::on_attacked_by()))
+	registered_mob.unregister_event(/event/unarmed_attacked, src, nameof(src::on_unarmed_attacked()))
+	registered_mob.unregister_event(/event/projectile, src, nameof(src::on_projectile()))
+	registered_mob.unregister_event(/event/attackby, src, nameof(src::on_attackby()))
+	registered_mob = null
+
+/datum/role/clockwork/servant/proc/on_after_mind_transfer(datum/mind/mind)
+	if(!mind || mind != antag)
+		return
+	attach_strike_handlers(mind.current)
+
 /datum/role/clockwork/servant/proc/on_attacked_by(mob/living/attacker, mob/living/attacked, obj/item/item)
 	if(!attacked || !isliving(attacker) || isclockworkservant(attacker))
 		return
@@ -94,11 +119,9 @@
 	M.clockwork_record_strike(attacker)
 
 /datum/role/clockwork/servant/RemoveFromRole(var/datum/mind/M, var/msg_admins = TRUE)
-	if(M && M.current)
-		M.current.unregister_event(/event/attacked_by, src, nameof(src::on_attacked_by()))
-		M.current.unregister_event(/event/unarmed_attacked, src, nameof(src::on_unarmed_attacked()))
-		M.current.unregister_event(/event/projectile, src, nameof(src::on_projectile()))
-		M.current.unregister_event(/event/attackby, src, nameof(src::on_attackby()))
+	if(M)
+		M.unregister_event(/event/after_mind_transfer, src, nameof(src::on_after_mind_transfer()))
+	detach_strike_handlers()
 	if(slab)
 		if(istype(slab.loc, /mob))
 			var/mob/holder = slab.loc
@@ -108,16 +131,3 @@
 	if(M && M.current)
 		to_chat(M.current, "<span class='warning'>The song of Ratvar fades from your mind.</span>")
 	return ..()
-
-/datum/role/clockwork/servant/PostMindTransfer(var/mob/living/new_character, var/mob/living/old_character)
-	. = ..()
-	if(old_character)
-		old_character.unregister_event(/event/attacked_by, src, nameof(src::on_attacked_by()))
-		old_character.unregister_event(/event/unarmed_attacked, src, nameof(src::on_unarmed_attacked()))
-		old_character.unregister_event(/event/projectile, src, nameof(src::on_projectile()))
-		old_character.unregister_event(/event/attackby, src, nameof(src::on_attackby()))
-	if(new_character)
-		new_character.register_event(/event/attacked_by, src, nameof(src::on_attacked_by()))
-		new_character.register_event(/event/unarmed_attacked, src, nameof(src::on_unarmed_attacked()))
-		new_character.register_event(/event/projectile, src, nameof(src::on_projectile()))
-		new_character.register_event(/event/attackby, src, nameof(src::on_attackby()))

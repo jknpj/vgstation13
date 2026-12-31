@@ -30,7 +30,9 @@
 		if(S.ascended)
 			continue
 		var/mob/living/M = S.antag ? S.antag.current : null
-		if(!ishuman(M))
+		if(!ishuman(M) || M.isDead())
+			continue
+		if(emergency_shuttle.location != map.zCentcomm)
 			continue
 		if(M.escaped_free())
 			count++
