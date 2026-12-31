@@ -466,13 +466,23 @@
 	cog.process()
 	TEST_ASSERT_EQUAL(faction.get_components(CLOCK_HIEROPHANT), hiero_before, "Cog produced off the station z-level")
 	map.zMainStation = old_station_z
-	var/obj/item/tool/solder/screw/tool = allocate(/obj/item/tool/solder/screw, servant)
-	servant.put_in_hands(tool)
-	TEST_ASSERT(tool.is_screwdriver(servant), "The test tool should count as a screwdriver")
-	TEST_ASSERT(INVOKE_EVENT(apc, /event/attackby, "attacker" = servant, "item" = tool), "The cog event handler did not handle a screwdriver-like tool")
-	TEST_ASSERT_NULL(cog.apc, "A screwdriver-like tool did not detach the cog")
+	var/obj/item/tool/screwdriver/screwdriver = allocate(/obj/item/tool/screwdriver, servant)
+	servant.put_in_hands(screwdriver)
+	apc.opened = TRUE
+	apc.attackby(screwdriver, servant)
+	TEST_ASSERT_NULL(cog.apc, "A screwdriver did not detach the cog")
 	TEST_ASSERT(!(apc.stat & NOAICONTROL), "Removing the cog did not restore AI APC control")
-	qdel(tool)
+	qdel(screwdriver)
+	servant.put_in_hands(cog)
+	TEST_ASSERT(cog.apc_insert(apc, servant), "Cog reinsertion was not handled")
+	var/obj/item/tool/solder/screw/screwlike = allocate(/obj/item/tool/solder/screw, servant)
+	servant.put_in_hands(screwlike)
+	TEST_ASSERT(screwlike.is_screwdriver(servant), "The test tool should count as a screwdriver")
+	apc.opened = TRUE
+	apc.attackby(screwlike, servant)
+	TEST_ASSERT_NULL(cog.apc, "A screwdriver-like tool did not detach the cog")
+	TEST_ASSERT(!(apc.stat & NOAICONTROL), "Removing the cog with a screwdriver-like tool did not restore AI APC control")
+	qdel(screwlike)
 	servant.put_in_hands(cog)
 	TEST_ASSERT(cog.apc_insert(apc, servant), "Cog reinsertion was not handled")
 	var/ai_wire = 0
@@ -484,3 +494,11 @@
 	cog.detach()
 	TEST_ASSERT(apc.stat & NOAICONTROL, "Removing the cog restored AI control while the AI wire was cut")
 	apc.wires.wires_status &= ~ai_wire
+	apc.opened = FALSE
+	apc.has_electronics = 2
+	apc.stat = 0
+	apc.wiresexposed = FALSE
+	var/obj/item/tool/screwdriver/panel_screwdriver = allocate(/obj/item/tool/screwdriver, servant)
+	apc.attackby(panel_screwdriver, servant)
+	TEST_ASSERT(apc.wiresexposed, "A screwdriver did not open the APC panel when no cog was installed")
+	TEST_ASSERT(!apc.opened, "Opening the APC panel should not open the cover")

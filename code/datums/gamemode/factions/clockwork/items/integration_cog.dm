@@ -61,7 +61,7 @@
 		to_chat(user, "<span class='warning'>A tiny brass cog is fitted among \the [apc]'s wiring.</span>")
 
 /obj/item/clockwork_integration_cog/proc/on_apc_attackby(mob/attacker, obj/item/item)
-	if(!apc || QDELETED(apc) || !attacker || !item)
+	if(!apc || QDELETED(apc) || QDELETED(src) || loc != apc || !attacker || !item)
 		return FALSE
 	if(!item.is_screwdriver(attacker) || !apc.opened)
 		return FALSE
@@ -70,7 +70,7 @@
 	detach()
 	if(!attacker.put_in_hands(src))
 		src.forceMove(get_turf(attacker))
-	return TRUE
+	return loc != old_apc
 
 /obj/item/clockwork_integration_cog/proc/on_apc_destroyed(datum/thing)
 	if(thing == apc)
