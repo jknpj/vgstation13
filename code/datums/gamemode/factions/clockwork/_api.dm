@@ -152,7 +152,7 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 /proc/get_reebe_arrival_turf()
 	return null
 
-/proc/get_clockwork_ark()
+/proc/get_clockwork_ark() as /obj/structure/clockwork/ark
 	return null
 
 #endif
@@ -285,3 +285,109 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 
 /atom/proc/clockwork_convert()
 	return clockworkify()
+
+#ifndef CLOCKWORK_W8_BODIES
+
+/mob/living
+	var/clockwork_servant_strikes = 0
+
+/mob/living/proc/clockwork_record_strike(mob/living/attacker)
+	return FALSE
+
+#endif
+
+#ifndef CLOCKWORK_API_BODIES
+
+/datum/faction/clockwork
+	var/ratvar_awoken = FALSE
+	var/ark_state = null
+	var/ark_z = null
+
+/datum/objective/target/clockwork_harvest
+	var/list/datum/mind/targets = list()
+
+#endif
+
+#ifndef CLOCKWORK_W10_BODIES
+
+/obj/structure/clockwork/ark
+	var/state = null
+
+#endif
+
+#ifndef CLOCKWORK_API_BODIES
+
+/obj/item/clockwork_component
+	var/id = null
+	var/plain_role = ""
+
+/obj/item/clockwork_slab
+	var/list/stored_components = list()
+
+/datum/faction/clockwork/proc/count_servants()
+	return 0
+
+#endif
+
+#ifndef CLOCKWORK_W2_BODIES
+
+/obj/item/clockwork_slab/proc/hierophant_active()
+	return FALSE
+
+/proc/get_clockwork_claim_overlay(var/z)
+	return null
+
+/proc/clockwork_holomap_changed()
+	return
+
+#endif
+
+#ifndef CLOCKWORK_W3_BODIES
+
+/mob/living
+	var/datum/clockwork_vanguard/clockwork_vanguard = null
+
+#endif
+
+#ifndef CLOCKWORK_W6_BODIES
+
+/atom/proc/is_clockwork_dormant()
+	return FALSE
+
+/atom/proc/clockwork_awaken()
+	return FALSE
+
+/atom/proc/refresh_clockwork_cv()
+	return
+
+/obj/structure/clockwork/proc/counts_for_claim()
+	return FALSE
+
+/turf/simulated/wall/mineral/clockwork
+	var/dormant = FALSE
+
+/turf/simulated/wall/r_wall/mineral/clockwork
+	var/dormant = FALSE
+
+/turf/simulated/floor/mineral/clockwork
+	var/dormant = FALSE
+
+/obj/structure/window/reinforced/clockwork
+	var/dormant = FALSE
+
+/obj/structure/window/full/reinforced/clockwork
+	var/dormant = FALSE
+
+/obj/structure/table/reinforced/clockwork
+	var/dormant = FALSE
+
+/obj/machinery/door/airlock/clockwork
+	var/dormant = FALSE
+
+/proc/register_radio_jammer_source(atom/A)
+	return
+
+/proc/unregister_radio_jammer_source(atom/A)
+	return
+
+#endif
