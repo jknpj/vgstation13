@@ -24,3 +24,6 @@
 
 /event/clockwork_eminence_changed
 // Arguments: mob/camera/eminence/E, ascended (E is null when the role ends)
+
+/event/clockwork_area_claimed
+// Arguments: area/A, claimed
