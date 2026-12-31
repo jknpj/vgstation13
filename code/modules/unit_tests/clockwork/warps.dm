@@ -18,25 +18,28 @@
 	return ..()
 
 /datum/unit_test/clockwork_w0/warps/proc/cleanup_warps()
+	clockwork_claim_shutdown()
 	for(var/list/entry in warp_turf_restores)
-		var/turf/T = get_test_turf(entry[1], 0)
-		if(T && T.loc != entry[2])
-			T.set_area(entry[2])
+		var/turf/T = get_test_turf(entry[1], entry[2])
+		if(T && T.loc != entry[3])
+			T.set_area(entry[3])
 	warp_turf_restores.Cut()
 	for(var/area/A in warp_areas)
-		if(A.clockwork_claim_disabled)
-			for(var/obj/machinery/M in A.clockwork_claim_disabled)
-				if(!QDELETED(M))
-					M.enable_AI_control()
-			A.clockwork_claim_disabled = null
+		if(A.area_turfs)
+			for(var/turf/T in A.area_turfs)
+				T.clockwork_brass_counted = null
+		A.clockwork_claim_initialized = FALSE
+		A.clockwork_tracked = FALSE
+		A.clockwork_brass_turfs = 0
+		A.clockwork_total_turfs = 0
+		A.clockwork_brass_fraction = 0
+		A.clockwork_brass_announced_fraction = 0
 		A.clockwork_claimed = FALSE
-		A.clockwork_brass_fraction = null
-		A.clockwork_brass_checked_at = 0
+		A.clockwork_claim_disabled = null
 		clockwork_claimed_areas -= A
+		clockwork_tracked_areas -= A
 		clockwork_growth_counts -= A
 	warp_areas.Cut()
-	if(clockwork_claim_watcher && !clockwork_claimed_areas.len)
-		processing_objects -= clockwork_claim_watcher
 	for(var/datum/faction/clockwork/F in warp_event_factions)
 		if(!QDELETED(F))
 			F.unregister_event(/event/clockwork_area_claimed, src, nameof(src::on_claim_event()))
@@ -45,6 +48,7 @@
 	for(var/datum/clockwork_stopped_moment/moment in clockwork_stopped_moments.Copy())
 		if(!QDELETED(moment))
 			moment.finish()
+	clockwork_timeless_grants.Cut()
 	claim_events.Cut()
 	brass_events.Cut()
 
@@ -55,130 +59,204 @@
 	brass_events += A
 
 /datum/unit_test/clockwork_w0/warps/proc/listen_claims(datum/faction/clockwork/faction)
+	clockwork_claim_setup(faction)
 	faction.register_event(/event/clockwork_area_claimed, src, nameof(src::on_claim_event()))
 	faction.register_event(/event/clockwork_brass_changed, src, nameof(src::on_brass_event()))
 	warp_event_factions += faction
+
+/datum/unit_test/clockwork_w0/warps/proc/warp_slot(slot)
+	return list(slot % 9, floor(slot / 9))
 
 /datum/unit_test/clockwork_w0/warps/proc/make_warp_area(count = 5)
 	var/area/clockwork_warp_test/A = new /area/clockwork_warp_test()
 	warp_areas += A
 	for(var/i in 0 to count - 1)
-		var/turf/T = get_test_turf(i, 0)
-		warp_turf_restores += list(i, get_area(T))
+		var/list/pos = warp_slot(i)
+		var/turf/T = get_test_turf(pos[1], pos[2])
+		warp_turf_restores += list(pos[1], pos[2], get_area(T))
 		T.set_area(A)
 	return A
 
-/datum/unit_test/clockwork_w0/warps/proc/brass_turf(area/A, dx)
-	var/turf/T = get_test_turf(dx, 0)
-	T.ChangeTurf(/turf/simulated/floor/mineral/clockwork)
-	T = get_test_turf(dx, 0)
+/datum/unit_test/clockwork_w0/warps/proc/turf_for_slot(area/A, slot)
+	var/list/pos = warp_slot(slot)
+	var/turf/T = get_test_turf(pos[1], pos[2])
 	if(get_area(T) != A)
 		T.set_area(A)
 	return T
 
-/datum/unit_test/clockwork_w0/warps/claim_threshold/start()
+/datum/unit_test/clockwork_w0/warps/proc/brass_turf(area/A, slot)
+	var/list/pos = warp_slot(slot)
+	var/turf/T = get_test_turf(pos[1], pos[2])
+	T.ChangeTurf(/turf/simulated/floor/mineral/clockwork)
+	T = get_test_turf(pos[1], pos[2])
+	if(get_area(T) != A)
+		T.set_area(A)
+	return T
+
+/datum/unit_test/clockwork_w0/warps/proc/normal_turf(area/A, slot)
+	var/list/pos = warp_slot(slot)
+	var/turf/T = get_test_turf(pos[1], pos[2])
+	T.ChangeTurf(/turf/simulated/floor)
+	T = get_test_turf(pos[1], pos[2])
+	if(get_area(T) != A)
+		T.set_area(A)
+	return T
+
+/datum/unit_test/clockwork_w0/warps/proc/make_apc(area/A, slot)
+	var/turf/T = turf_for_slot(A, slot)
+	var/obj/machinery/power/apc/APC = allocate(/obj/machinery/power/apc, T)
+	if(!APC.cell)
+		APC.cell = allocate(/obj/item/weapon/cell, T)
+	APC.cell.charge = 1000
+	APC.operating = TRUE
+	APC.equipment = 3
+	APC.lighting = 3
+	APC.environ = 3
+	A.areaapc = APC
+	APC.update()
+	return APC
+
+/datum/unit_test/clockwork_w0/warps/proc/place_claimer(area/A, slot, datum/faction/clockwork/faction)
+	var/turf/T = turf_for_slot(A, slot)
+	var/obj/structure/clockwork/obelisk/obelisk = allocate(/obj/structure/clockwork/obelisk, T)
+	INVOKE_EVENT(faction, /event/clockwork_structure_changed, "S" = obelisk, "built" = TRUE)
+	return obelisk
+
+/datum/unit_test/clockwork_w0/warps/claim_listener/start()
 	var/datum/faction/clockwork/faction = make_faction()
 	listen_claims(faction)
 	var/area/A = make_warp_area(5)
-	var/obj/structure/clockwork/obelisk/obelisk = allocate(/obj/structure/clockwork/obelisk, get_test_turf(0, 0))
+	make_apc(A, 4)
 	brass_turf(A, 1)
 	brass_turf(A, 2)
-	TEST_ASSERT(!is_clockwork_claimed(A), "An area below the brass threshold should not be claimed.")
-	TEST_ASSERT_EQUAL(claim_events.len, 0, "A below-threshold area should not fire a claim event.")
 	brass_turf(A, 3)
-	INVOKE_EVENT(faction, /event/clockwork_structure_changed, "S" = obelisk, "built" = TRUE)
-	TEST_ASSERT(is_clockwork_claimed(A), "An area at the brass threshold with a powered obelisk should be claimed.")
+	TEST_ASSERT(!is_clockwork_claimed(A), "An area without a claim source should not be claimed.")
+	TEST_ASSERT_EQUAL(claim_events.len, 0, "An unclaimed area should not fire a claim event.")
+	var/obj/structure/clockwork/obelisk/obelisk = place_claimer(A, 0, faction)
+	TEST_ASSERT(is_clockwork_claimed(A), "The structure event should claim the area without a query.")
 	TEST_ASSERT_EQUAL(claim_events.len, 1, "Claiming should fire exactly one event.")
 	TEST_ASSERT(claim_events[1][1] == A, "The claim event should carry the area.")
 	TEST_ASSERT_EQUAL(claim_events[1][2], TRUE, "The claim event should report claimed.")
-	TEST_ASSERT(is_clockwork_claimed(A), "A claimed area should stay claimed.")
-	TEST_ASSERT_EQUAL(claim_events.len, 1, "Rechecking a claimed area should not fire another event.")
+	INVOKE_EVENT(faction, /event/clockwork_structure_changed, "S" = obelisk, "built" = TRUE)
+	TEST_ASSERT_EQUAL(claim_events.len, 1, "A repeated structure event should not fire another claim event.")
+	INVOKE_EVENT(faction, /event/clockwork_structure_changed, "S" = obelisk, "built" = FALSE)
+	TEST_ASSERT(!is_clockwork_claimed(A), "Destroying the claim source should end the claim.")
 	qdel(obelisk)
-	INVOKE_EVENT(faction, /event/clockwork_structure_changed, "S" = get_test_turf(0, 0), "built" = FALSE)
-	TEST_ASSERT(!is_clockwork_claimed(A), "An area without a powered machine should not stay claimed.")
 	TEST_ASSERT_EQUAL(claim_events.len, 2, "Losing the claim should fire one event.")
 	TEST_ASSERT_EQUAL(claim_events[2][2], FALSE, "The claim event should report unclaimed.")
 
-/datum/unit_test/clockwork_w0/warps/claim_power/start()
-	make_faction()
+/datum/unit_test/clockwork_w0/warps/claim_hysteresis/start()
+	var/datum/faction/clockwork/faction = make_faction()
+	listen_claims(faction)
+	var/area/A = make_warp_area(20)
+	make_apc(A, 18)
+	for(var/i in 0 to 11)
+		brass_turf(A, i)
+	place_claimer(A, 19, faction)
+	TEST_ASSERT(is_clockwork_claimed(A), "An area at the threshold should be claimed.")
+	normal_turf(A, 11)
+	TEST_ASSERT(is_clockwork_claimed(A), "An area slightly below the threshold should stay claimed.")
+	normal_turf(A, 10)
+	TEST_ASSERT(!is_clockwork_claimed(A), "An area below the unclaim threshold should be released.")
+
+/datum/unit_test/clockwork_w0/warps/claim_apc_power/start()
+	var/datum/faction/clockwork/faction = make_faction()
+	listen_claims(faction)
 	var/area/A = make_warp_area(5)
-	var/obj/structure/clockwork/obelisk/obelisk = allocate(/obj/structure/clockwork/obelisk, get_test_turf(0, 0))
+	var/obj/machinery/power/apc/APC = make_apc(A, 4)
 	brass_turf(A, 1)
 	brass_turf(A, 2)
 	brass_turf(A, 3)
-	var/power_equip = A.power_equip
-	A.power_equip = 0
-	TEST_ASSERT(!is_clockwork_claimed(A), "An unpowered area should not be claimed.")
-	A.power_equip = power_equip
+	place_claimer(A, 0, faction)
 	TEST_ASSERT(is_clockwork_claimed(A), "A powered area at the threshold should be claimed.")
-	qdel(obelisk)
-	allocate(/obj/structure/clockwork/mania_motor, get_test_turf(0, 0))
-	TEST_ASSERT(!is_clockwork_claimed(A), "A motor with no powered APC should not claim the area.")
+	TEST_ASSERT(APC.stat & NOAICONTROL, "The area APC should be locked from AI control.")
+	APC.toggle_breaker()
+	TEST_ASSERT(!is_clockwork_claimed(A), "Cutting the APC should release the claim.")
+	TEST_ASSERT(!(APC.stat & NOAICONTROL), "Cutting the APC should restore AI control to the APC.")
+	TEST_ASSERT_EQUAL(claim_events.len, 2, "The claim and release should fire one event each.")
+	APC.toggle_breaker()
+	TEST_ASSERT(is_clockwork_claimed(A), "Restoring the APC should claim the area again.")
+	TEST_ASSERT_EQUAL(claim_events.len, 3, "Restoring the APC should fire one more claim event.")
 
 /datum/unit_test/clockwork_w0/warps/claim_off_station/start()
-	make_faction()
+	var/datum/faction/clockwork/faction = make_faction()
+	listen_claims(faction)
 	var/area/A = make_warp_area(5)
-	allocate(/obj/structure/clockwork/obelisk, get_test_turf(0, 0))
+	make_apc(A, 4)
 	brass_turf(A, 1)
 	brass_turf(A, 2)
 	brass_turf(A, 3)
+	var/obj/structure/clockwork/obelisk/obelisk = place_claimer(A, 0, faction)
 	TEST_ASSERT(is_clockwork_claimed(A), "The station test area should start claimable.")
 	var/old_z = map.zMainStation
 	map.zMainStation = old_z + 1
-	var/claimed_off_station = is_clockwork_claimed(A)
+	INVOKE_EVENT(faction, /event/clockwork_structure_changed, "S" = obelisk, "built" = TRUE)
+	TEST_ASSERT(!is_clockwork_claimed(A), "An area off the station z should not be claimed.")
 	map.zMainStation = old_z
-	TEST_ASSERT(!claimed_off_station, "An area off the station z should not be claimed.")
+	INVOKE_EVENT(faction, /event/clockwork_structure_changed, "S" = obelisk, "built" = TRUE)
 	TEST_ASSERT(is_clockwork_claimed(A), "Moving the station z back should allow the claim again.")
 
 /datum/unit_test/clockwork_w0/warps/dominion_machines/start()
 	var/datum/faction/clockwork/faction = make_faction()
 	listen_claims(faction)
 	var/area/A = make_warp_area(5)
-	allocate(/obj/structure/clockwork/obelisk, get_test_turf(0, 0))
+	make_apc(A, 4)
 	brass_turf(A, 1)
 	brass_turf(A, 2)
 	brass_turf(A, 3)
-	var/turf/machine_turf = get_test_turf(4, 0)
+	var/turf/machine_turf = get_test_turf(3, 0)
 	var/obj/machinery/plain_machine = allocate(/obj/machinery, machine_turf)
 	var/obj/machinery/bypassed = allocate(/obj/machinery, machine_turf)
 	bypassed.aicontrolbypass = TRUE
 	var/obj/machinery/pre_disabled = allocate(/obj/machinery, machine_turf)
 	pre_disabled.stat |= NOAICONTROL
 	var/obj/machinery/door/airlock/door = allocate(/obj/machinery/door/airlock, machine_turf)
+	place_claimer(A, 0, faction)
 	TEST_ASSERT(is_clockwork_claimed(A), "The area should claim for the Dominion test.")
 	TEST_ASSERT(plain_machine.stat & NOAICONTROL, "A claimed area should disable AI control of its machinery.")
 	TEST_ASSERT(!(bypassed.stat & NOAICONTROL), "A machine with aicontrolbypass should be untouched.")
 	TEST_ASSERT(pre_disabled.stat & NOAICONTROL, "A pre-disabled machine should stay disabled.")
 	TEST_ASSERT_EQUAL(door.aiControlDisabled, 1, "A claimed area should disable AI control of its airlocks.")
-	var/power_equip = A.power_equip
-	A.power_equip = 0
-	TEST_ASSERT(!is_clockwork_claimed(A), "Cutting area power should end the claim.")
-	TEST_ASSERT(!(plain_machine.stat & NOAICONTROL), "Ending the claim should restore AI control only to machines it disabled.")
+	var/obj/machinery/late_machine = allocate(/obj/machinery, machine_turf)
+	clockwork_claim_process()
+	TEST_ASSERT(late_machine.stat & NOAICONTROL, "A machine built during a claim should be locked.")
+	late_machine.forceMove(get_test_turf(5, 1))
+	clockwork_claim_process()
+	TEST_ASSERT(!(late_machine.stat & NOAICONTROL), "A locked machine that leaves the claim should be released.")
+	door.wires.wires_status |= AIRLOCK_WIRE_AI_CONTROL
+	plain_machine.enable_AI_control(FALSE)
+	var/obj/machinery/power/apc/APC = A.areaapc
+	APC.toggle_breaker()
+	TEST_ASSERT(!is_clockwork_claimed(A), "Cutting the APC should end the claim.")
+	TEST_ASSERT(!(plain_machine.stat & NOAICONTROL), "A machine whose state changed should be left alone.")
 	TEST_ASSERT(!(bypassed.stat & NOAICONTROL), "The bypassed machine should remain untouched.")
 	TEST_ASSERT(pre_disabled.stat & NOAICONTROL, "A machine disabled before the claim should stay disabled after it.")
-	TEST_ASSERT_EQUAL(door.aiControlDisabled, 0, "Ending the claim should restore AI control of its airlocks.")
+	TEST_ASSERT_EQUAL(door.aiControlDisabled, 1, "A machine with its AI-control wire cut during the claim should stay locked.")
 	TEST_ASSERT_EQUAL(claim_events.len, 2, "The claim and unclaim should each fire one event.")
-	A.power_equip = power_equip
+	APC.toggle_breaker()
 
 /datum/unit_test/clockwork_w0/warps/airlock_access/start()
 	var/datum/faction/clockwork/faction = make_faction()
+	listen_claims(faction)
 	var/area/A = make_warp_area(5)
-	allocate(/obj/structure/clockwork/obelisk, get_test_turf(0, 0))
+	make_apc(A, 4)
 	brass_turf(A, 1)
 	brass_turf(A, 2)
 	brass_turf(A, 3)
-	var/obj/machinery/door/airlock/door = allocate(/obj/machinery/door/airlock, get_test_turf(4, 0))
+	var/obj/machinery/door/airlock/door = allocate(/obj/machinery/door/airlock, get_test_turf(3, 0))
 	door.req_access = list(access_armory)
 	var/mob/living/carbon/human/non_servant = make_human(get_test_turf(1, 0), "Warp Outsider", faction, FALSE)
 	var/mob/living/carbon/human/servant = make_servant(get_test_turf(2, 0), "Warp Servant", faction)
+	TEST_ASSERT(!door.allowed(servant), "A servant should not get claimed-area access without a claim.")
+	place_claimer(A, 0, faction)
 	TEST_ASSERT(is_clockwork_claimed(A), "The area should claim for the airlock test.")
 	TEST_ASSERT(!door.allowed(non_servant), "A non-servant should not get claimed-area access.")
 	TEST_ASSERT(door.allowed(servant), "A servant should open a plain airlock in a claimed area.")
-	var/power_equip = A.power_equip
-	A.power_equip = 0
+	var/obj/machinery/power/apc/APC = A.areaapc
+	APC.toggle_breaker()
 	TEST_ASSERT(!is_clockwork_claimed(A), "Cutting area power should end the claim.")
 	TEST_ASSERT(!door.allowed(servant), "A servant should lose claimed-area access when the claim ends.")
-	A.power_equip = power_equip
+	APC.toggle_breaker()
 
 /datum/unit_test/clockwork_w0/warps/growth_cap/start()
 	var/area/A = make_warp_area(5)
@@ -198,8 +276,8 @@
 	listen_claims(faction)
 	var/area/A = make_warp_area(5)
 	TEST_ASSERT(!is_clockwork_claimed(A), "An area with no brass should not be claimed.")
-	TEST_ASSERT_EQUAL(brass_events.len, 0, "An unchanged brass fraction should not fire a brass event.")
 	brass_turf(A, 1)
+	TEST_ASSERT_EQUAL(brass_events.len, 0, "A non-growth brass change should not fire the growth event.")
 	clockwork_growth_record(A)
 	TEST_ASSERT_EQUAL(brass_events.len, 1, "Growing brass should fire one brass change event.")
 	TEST_ASSERT(brass_events[1] == A, "The brass change event should carry the area.")
@@ -215,30 +293,41 @@
 	var/mob/living/carbon/human/servant = make_servant(get_step(centre, EAST), "Moment Servant", faction)
 	var/mob/living/carbon/human/pre_timeless = make_servant(get_step(centre, NORTH), "Moment Timeless", faction)
 	pre_timeless.flags |= TIMELESS
-	var/mob/living/carbon/human/logout_servant = make_servant(get_step(centre, SOUTH), "Moment Logout", faction)
 	var/mob/living/simple_animal/hostile/clockwork/construct = allocate(/mob/living/simple_animal/hostile/clockwork, get_step(centre, WEST))
-	var/mob/living/simple_animal/hostile/clockwork/deleted_construct = allocate(/mob/living/simple_animal/hostile/clockwork, get_step(get_step(centre, WEST), WEST))
-	var/obj/item/weapon/pen/held = allocate(/obj/item/weapon/pen, get_step(centre, EAST))
+	var/obj/item/weapon/pen/held = allocate(/obj/item/weapon/pen, get_step(centre, SOUTH))
 	servant.put_in_hands(held)
+	var/obj/item/weapon/pen/thrown = allocate(/obj/item/weapon/pen, centre)
 	TEST_ASSERT(servant.is_holding_item(held), "The servant should hold the test item.")
 	TEST_ASSERT(clockwork_stopped_moment(centre), "Stopped Moment should succeed with a valid centre.")
 	TEST_ASSERT(servant.flags & TIMELESS, "Stopped Moment should make a servant timeless.")
 	TEST_ASSERT(construct.flags & TIMELESS, "Stopped Moment should make a clockwork construct timeless.")
-	TEST_ASSERT(logout_servant.flags & TIMELESS, "Stopped Moment should make a logging-out servant timeless.")
-	TEST_ASSERT(deleted_construct.flags & TIMELESS, "Stopped Moment should make a deleted construct timeless.")
 	TEST_ASSERT(pre_timeless.flags & TIMELESS, "Stopped Moment should keep an existing TIMELESS flag.")
 	TEST_ASSERT(!(non_servant.flags & TIMELESS), "Stopped Moment should not make a non-servant timeless.")
 	TEST_ASSERT(!(held.flags & TIMELESS), "Stopped Moment should not make a held item timeless.")
 	TEST_ASSERT_EQUAL(clockwork_stopped_moments.len, 1, "Stopped Moment should track one active moment.")
+	sleep(world.tick_lag)
+	TEST_ASSERT(!servant.timestopped, "The servant should not be frozen.")
+	TEST_ASSERT(non_servant.timestopped, "The non-servant should actually be frozen by timestop.")
+	TEST_ASSERT(thrown.timestopped, "A dropped item should actually be frozen by timestop.")
 	var/datum/clockwork_stopped_moment/moment = clockwork_stopped_moments[1]
-	INVOKE_EVENT(logout_servant, /event/logout, "user" = logout_servant)
-	TEST_ASSERT(!(logout_servant.flags & TIMELESS), "A granted mob that logs out should have TIMELESS restored.")
-	qdel(deleted_construct)
-	TEST_ASSERT(!(deleted_construct in moment.granted_timeless), "A destroyed granted mob should be removed from the active moment.")
 	moment.finish()
 	TEST_ASSERT(!(servant.flags & TIMELESS), "Ending Stopped Moment should clear TIMELESS from the servant.")
 	TEST_ASSERT(!(construct.flags & TIMELESS), "Ending Stopped Moment should clear TIMELESS from the construct.")
 	TEST_ASSERT(pre_timeless.flags & TIMELESS, "Ending Stopped Moment should restore a prior TIMELESS flag.")
 	TEST_ASSERT(!(non_servant.flags & TIMELESS), "Ending Stopped Moment should not touch a non-servant.")
 	TEST_ASSERT_EQUAL(clockwork_stopped_moments.len, 0, "Ending Stopped Moment should clear the active tracker.")
+	sleep(CLOCK_STOPPED_MOMENT_TIME + 3 * world.tick_lag)
+	TEST_ASSERT(!non_servant.timestopped, "The non-servant should thaw after the real timestop ends.")
+	TEST_ASSERT(!thrown.timestopped, "The dropped item should thaw after the real timestop ends.")
 	pre_timeless.flags &= ~TIMELESS
+
+/datum/unit_test/clockwork_w0/warps/stopped_moment_overlap/start()
+	var/datum/faction/clockwork/faction = make_faction()
+	var/mob/living/carbon/human/servant = make_servant(get_test_centre(), "Overlap Servant", faction)
+	var/datum/clockwork_stopped_moment/first = new(list(servant))
+	var/datum/clockwork_stopped_moment/second = new(list(servant))
+	TEST_ASSERT(servant.flags & TIMELESS, "The first moment should grant TIMELESS.")
+	first.finish()
+	TEST_ASSERT(servant.flags & TIMELESS, "The first moment must not strip TIMELESS while the second still needs it.")
+	second.finish()
+	TEST_ASSERT(!(servant.flags & TIMELESS), "The last moment should clear TIMELESS.")

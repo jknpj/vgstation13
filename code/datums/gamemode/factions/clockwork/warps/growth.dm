@@ -31,11 +31,11 @@ var/global/list/clockwork_growth_counts = list()
 	if(!A)
 		return
 	clockwork_growth_counts[A] = (clockwork_growth_counts[A] || 0) + 1
-	var/old_fraction = A.clockwork_brass_fraction
-	clockwork_brass_fraction(A)
+	if(!A.clockwork_claim_initialized)
+		clockwork_claim_init_area(A)
 	var/datum/faction/clockwork/faction = get_clockwork_faction()
 	if(faction)
-		if(A.clockwork_brass_fraction != old_fraction)
+		if(A.clockwork_brass_fraction != A.clockwork_brass_announced_fraction)
+			A.clockwork_brass_announced_fraction = A.clockwork_brass_fraction
 			INVOKE_EVENT(faction, /event/clockwork_brass_changed, "A" = A)
-		faction.ensure_clockwork_claim_listener()
-		update_clockwork_claim(A)
+		clockwork_claim_refresh(A)

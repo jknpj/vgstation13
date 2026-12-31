@@ -1632,12 +1632,12 @@ About the new airlock wires panel:
 	GENERIC_CLOCKWORK_CONVERSION(src, /obj/machinery/door/airlock/clockwork, CLOCKWORK_DOOR_GLOW)
 
 
-/obj/machinery/door/airlock/disable_AI_control()
+/obj/machinery/door/airlock/disable_AI_control(var/disrupt = TRUE)
 	if(aiControlDisabled == 2)
 		return
 	else
 		aiControlDisabled = 1
-		if(malf_owner)
+		if(malf_owner && disrupt)
 			malf_disrupt(MALF_DISRUPT_TIME, TRUE)
 
 /obj/machinery/door/airlock/enable_AI_control(var/bypass = FALSE)

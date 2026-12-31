@@ -385,6 +385,7 @@ var/area/space_area
 		M.power_change()				// reverify power status (to update icons etc.)
 	if (fire || eject || party || radalert)
 		updateicon()
+	clockwork_area_power_changed(src)
 
 /area/proc/usage(const/chan)
 	switch (chan)
