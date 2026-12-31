@@ -25,16 +25,13 @@ var/global/obj/structure/clockwork/ratvar/clockwork_ratvar = null
 	for(var/mob/living/simple_animal/hostile/clockwork/M in living_mob_list)
 		M.on_ratvar_awakens()
 	processing_objects.Add(src)
-	start_brass_spread(get_turf(src))
-
-/obj/structure/clockwork/ratvar/proc/start_brass_spread(turf/center)
-	if(!center)
-		return
-	spread_turfs = spiral_block(center, CLOCK_RATVAR_SPREAD_RANGE)
-	spread_cursor = 1
-	var/ticks = max(1, round(CLOCK_RATVAR_SPREAD_TIME / CLOCK_RATVAR_SPREAD_TICK))
-	spread_per_tick = max(1, ceil(length(spread_turfs) / ticks))
-	spread_timer = addtimer(new /callback(src, nameof(src::spread_step())), CLOCK_RATVAR_SPREAD_TICK, TIMER_STOPPABLE | TIMER_LOOP)
+	var/turf/center = get_turf(src)
+	if(center)
+		spread_turfs = spiral_block(center, CLOCK_RATVAR_SPREAD_RANGE)
+		spread_cursor = 1
+		var/ticks = max(1, round(CLOCK_RATVAR_SPREAD_TIME / CLOCK_RATVAR_SPREAD_TICK))
+		spread_per_tick = max(1, ceil(length(spread_turfs) / ticks))
+		spread_timer = addtimer(new /callback(src, nameof(src::spread_step())), CLOCK_RATVAR_SPREAD_TICK, TIMER_STOPPABLE | TIMER_LOOP)
 
 /obj/structure/clockwork/ratvar/proc/spread_step()
 	if(!spread_turfs || !length(spread_turfs))
@@ -65,47 +62,40 @@ var/global/obj/structure/clockwork/ratvar/clockwork_ratvar = null
 /obj/structure/clockwork/ratvar/process()
 	if(QDELETED(src))
 		return
-	handle_narsie()
-	if(clash_target && QDELETED(src))
+	var/obj/machinery/singularity/narsie/N = null
+	for(var/obj/machinery/singularity/narsie/candidate in narsie_list)
+		if(!QDELETED(candidate) && candidate.z == z)
+			N = candidate
+			break
+	clash_target = N
+	if(N && get_dist(src, N) <= CLOCK_RATVAR_CLASH_RANGE)
+		var/datum/faction/clockwork/clockwork = get_clockwork_faction()
+		var/datum/faction/bloodcult/blood = find_active_faction_by_type(/datum/faction/bloodcult)
+		var/clockwork_roll = rand(1, clockwork ? max(1, clockwork.members.len) : 1)
+		var/blood_roll = rand(1, blood ? max(1, blood.members.len) : 1)
+		if(clockwork_roll >= blood_roll)
+			visible_message("<span class='boldwarning'>Ratvar strikes down Nar-Sie!</span>")
+			qdel(N)
+		else
+			visible_message("<span class='boldwarning'>Nar-Sie overwhelms Ratvar!</span>")
+			qdel(src)
 		return
 	for(var/turf/T in range(CLOCK_RATVAR_CONVERT_RANGE, src))
 		clockworkify_turf(T)
-	move_ratvar()
-
-/obj/structure/clockwork/ratvar/proc/handle_narsie()
-	for(var/obj/machinery/singularity/narsie/N in narsie_list)
-		if(QDELETED(N) || N.z != z)
-			continue
-		clash_target = N
-		if(get_dist(src, N) <= CLOCK_RATVAR_CLASH_RANGE)
-			resolve_clash(N)
-		return
-	clash_target = null
-
-/obj/structure/clockwork/ratvar/proc/resolve_clash(obj/machinery/singularity/narsie/N)
-	if(!N || QDELETED(N) || QDELETED(src))
-		return
-	var/datum/faction/clockwork/clockwork = get_clockwork_faction()
-	var/datum/faction/bloodcult/blood = find_active_faction_by_type(/datum/faction/bloodcult)
-	var/clockwork_roll = rand(1, clockwork ? max(1, clockwork.members.len) : 1)
-	var/blood_roll = rand(1, blood ? max(1, blood.members.len) : 1)
-	if(clockwork_roll >= blood_roll)
-		visible_message("<span class='boldwarning'>Ratvar strikes down Nar-Sie!</span>")
-		qdel(N)
-	else
-		visible_message("<span class='boldwarning'>Nar-Sie overwhelms Ratvar!</span>")
-		qdel(src)
-
-/obj/structure/clockwork/ratvar/proc/move_ratvar()
 	var/turf/old_turf = get_turf(src)
 	if(!old_turf)
 		return
 	var/direction = 0
-	if(clash_target && clash_target.z == z)
-		direction = get_dir(src, clash_target)
+	if(N)
+		direction = get_dir(src, N)
 	else
 		if(!prey || QDELETED(prey) || prey.z != z || prey.stat == DEAD || isclockworkservant(prey))
-			prey = pick_prey()
+			prey = null
+			for(var/mob/living/L in living_mob_list)
+				if(L.z != z || L.stat == DEAD || !L.mind || isclockworkservant(L))
+					continue
+				prey = L
+				break
 		if(prey)
 			direction = get_dir(src, prey)
 	if(!direction)
@@ -122,15 +112,6 @@ var/global/obj/structure/clockwork/ratvar/clockwork_ratvar = null
 	var/turf/old_turf = get_turf(src)
 	step(src, direction)
 	return get_turf(src) != old_turf
-
-/obj/structure/clockwork/ratvar/proc/pick_prey()
-	for(var/mob/living/L in living_mob_list)
-		if(L.z != z || L.stat == DEAD || !L.mind)
-			continue
-		if(isclockworkservant(L))
-			continue
-		return L
-	return null
 
 /obj/structure/clockwork/ratvar/Destroy()
 	processing_objects.Remove(src)

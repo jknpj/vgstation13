@@ -63,19 +63,20 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 	if(faction && ("ark_z" in faction.vars))
 		faction.vars["ark_z"] = z
 	set_state(CLOCK_ARK_STATE_FORMING)
-	announce_formation()
 	play_clockwork_global_sound('sound/effects/clockcult_gateway_charging.ogg', 80)
 	playsound(src, 'sound/magic/clockwork/ark_activation_sequence.ogg', 75, FALSE)
-	start_charging()
-
-/obj/structure/clockwork/ark/proc/start_charging()
-	if(destroyed || state == CLOCK_ARK_STATE_COMPLETE)
-		return
+	var/turf/T = get_turf(src)
+	var/message
+	if(T && T.z == map.zMainStation)
+		message = "The Ark of the Clockwork Justiciar has formed in [get_area_name(T)]! All crew are directed to destroy it before it summons Ratvar."
+	else
+		message = "The Ark of the Clockwork Justiciar has formed outside the station, toward the [station_direction_text(T)]! All crew are directed to destroy it before it summons Ratvar."
+	command_alert(message, "Anomalous Activity", FALSE, null, TRUE)
 	set_state(CLOCK_ARK_STATE_CHARGING)
 	countdown_end_time = world.time + CLOCK_ARK_COUNTDOWN
 	countdown_timer = addtimer(new /callback(src, nameof(src::countdown_finished())), CLOCK_ARK_COUNTDOWN, TIMER_STOPPABLE)
 	ping_timer = addtimer(new /callback(src, nameof(src::broadcast_ping())), CLOCK_ARK_BROADCAST_INTERVAL, TIMER_STOPPABLE | TIMER_LOOP)
-	clockwork_stopped_moment(get_turf(src))
+	clockwork_stopped_moment(T)
 
 /obj/structure/clockwork/ark/proc/set_state(new_state)
 	if(state == new_state)
@@ -91,15 +92,6 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 	var/datum/faction/clockwork/faction = get_clockwork_faction()
 	if(faction)
 		INVOKE_EVENT(faction, /event/clockwork_ark_state, state)
-
-/obj/structure/clockwork/ark/proc/announce_formation()
-	var/turf/T = get_turf(src)
-	var/message
-	if(T && T.z == map.zMainStation)
-		message = "The Ark of the Clockwork Justiciar has formed in [get_area_name(T)]! All crew are directed to destroy it before it summons Ratvar."
-	else
-		message = "The Ark of the Clockwork Justiciar has formed outside the station, toward the [station_direction_text(T)]! All crew are directed to destroy it before it summons Ratvar."
-	command_alert(message, "Anomalous Activity", FALSE, null, TRUE)
 
 /obj/structure/clockwork/ark/proc/station_direction_text(turf/T)
 	if(!T)
@@ -163,19 +155,6 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 	round_end_timer = null
 	clockwork_ratvar_round_end_ready = TRUE
 
-/obj/structure/clockwork/ark/proc/destroy_ark()
-	if(destroyed || state == CLOCK_ARK_STATE_COMPLETE)
-		return
-	destroyed = TRUE
-	stop_timers()
-	set_state(CLOCK_ARK_STATE_DESTROYED)
-	playsound(src, 'sound/machines/clockcult/ark_deathrattle.ogg', 100, FALSE)
-	command_alert("The Ark of the Clockwork Justiciar has been destroyed! Its summoning has failed.", "Anomalous Activity", FALSE, null, TRUE)
-	var/datum/faction/clockwork/faction = get_clockwork_faction()
-	if(faction)
-		faction.stage(FACTION_DEFEATED)
-	qdel(src)
-
 /obj/structure/clockwork/ark/proc/stop_timers()
 	if(countdown_timer)
 		deltimer(countdown_timer)
@@ -205,7 +184,15 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 	if(health > 0)
 		return ..()
 	if(!destroyed)
-		destroy_ark()
+		destroyed = TRUE
+		stop_timers()
+		set_state(CLOCK_ARK_STATE_DESTROYED)
+		playsound(src, 'sound/machines/clockcult/ark_deathrattle.ogg', 100, FALSE)
+		command_alert("The Ark of the Clockwork Justiciar has been destroyed! Its summoning has failed.", "Anomalous Activity", FALSE, null, TRUE)
+		var/datum/faction/clockwork/faction = get_clockwork_faction()
+		if(faction)
+			faction.stage(FACTION_DEFEATED)
+	qdel(src)
 	return TRUE
 
 /obj/structure/clockwork/ark/ex_act(severity)

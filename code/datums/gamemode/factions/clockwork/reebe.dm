@@ -68,7 +68,10 @@ var/global/obj/effect/clockwork/celestial_rift/reebe_city_rift = null
 		return reebe_landing_turf
 	var/obj/effect/clockwork/celestial_rift/station_rift = new(anchor_turf)
 	var/obj/effect/clockwork/celestial_rift/city_rift = new(reebe_landing_turf)
-	station_rift.link_rift(city_rift)
+	station_rift.linked_rift = city_rift
+	city_rift.linked_rift = station_rift
+	station_rift.arrival_turf = station_rift.find_arrival_turf(anchor_turf)
+	city_rift.arrival_turf = city_rift.find_arrival_turf(reebe_landing_turf)
 	reebe_station_rift = station_rift
 	reebe_city_rift = city_rift
 	command_alert("A celestial rift has torn open at [get_area_name(anchor_turf)], leading to the City of Cogs!", "Anomalous Activity", FALSE, null, TRUE)
@@ -83,14 +86,6 @@ var/global/obj/effect/clockwork/celestial_rift/reebe_city_rift = null
 	density = FALSE
 	var/obj/effect/clockwork/celestial_rift/linked_rift = null
 	var/turf/arrival_turf = null
-
-/obj/effect/clockwork/celestial_rift/proc/link_rift(obj/effect/clockwork/celestial_rift/other)
-	if(!other)
-		return
-	linked_rift = other
-	other.linked_rift = src
-	arrival_turf = find_arrival_turf(get_turf(src))
-	other.arrival_turf = find_arrival_turf(get_turf(other))
 
 /obj/effect/clockwork/celestial_rift/proc/find_arrival_turf(turf/center)
 	if(!center)

@@ -15,14 +15,14 @@
 	var/reason = ..()
 	if(reason)
 		return reason
-	if(clockwork_ark_attempts >= CLOCK_ARK_ATTEMPTS)
+	if(clockwork_ark_attempts >= CLOCK_ARK_ATTEMPTS || get_clockwork_ark())
 		return "The Ark has already been called."
 	return clockwork_ark_location_refusal(get_turf(invoker))
 
 /datum/clockwork_scripture/ark_of_the_clockwork_justiciar/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
 	if(!invoker)
 		return FALSE
-	if(clockwork_ark_attempts >= CLOCK_ARK_ATTEMPTS)
+	if(clockwork_ark_attempts >= CLOCK_ARK_ATTEMPTS || get_clockwork_ark())
 		to_chat(invoker, "<span class='warning'>The Ark has already been called.</span>")
 		return FALSE
 	var/turf/T = get_turf(invoker)
