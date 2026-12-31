@@ -5,9 +5,10 @@ import { PipRow, ProgressBar } from './common';
 import { type Data, TIER_NAMES } from './types';
 
 const BAR_LABELS: Record<string, string> = {
-  servants: 'Servants',
   caches: 'Caches',
   cv: 'Construction',
+  obelisks: 'Obelisks',
+  machines: 'Powered machines',
 };
 
 const RECORD_PIP_MAX = 10;
@@ -26,10 +27,15 @@ const RecordPips = (props: { label: string; value: number }) => (
 
 export const RecordsTab = () => {
   const { data } = useBackend<Data>();
-  const { objectives, tier, tier_progress, records } = data;
+  const { objectives, ark, tier, tier_progress, records } = data;
   const nextTier = TIER_NAMES[tier + 1] || null;
   return (
     <>
+      {!!ark && (
+        <Section title="The Ark">
+          <Box color="average">{ark}</Box>
+        </Section>
+      )}
       <Section title="Objectives">
         {!objectives.length && (
           <Box italic color="label">
@@ -66,10 +72,8 @@ export const RecordsTab = () => {
         )}
       </Section>
       <Section title="Records">
-        <RecordPips label="Conversions" value={records.conversions || 0} />
         <RecordPips label="Caches" value={records.caches || 0} />
         <RecordPips label="Daemons" value={records.daemons || 0} />
-        <RecordPips label="Harvests" value={records.harvested || 0} />
         <Flex align="center">
           <Flex.Item width="120px">Construction</Flex.Item>
           <Flex.Item grow basis={0}>

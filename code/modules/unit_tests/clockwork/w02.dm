@@ -1,4 +1,7 @@
-/datum/unit_test/clockwork_slab_production/start()
+/datum/unit_test/clockwork_slab
+	abstract_type = /datum/unit_test/clockwork_slab
+
+/datum/unit_test/clockwork_slab/production/start()
 	var/mob/living/carbon/human/servant_body = allocate(/mob/living/carbon/human, get_test_centre())
 	servant_body.mind = new /datum/mind("clockwork_slab_production_unit_test") // minds must never be deleted
 	servant_body.mind.current = servant_body
@@ -28,7 +31,7 @@
 	TEST_ASSERT_EQUAL(slab.stored_components[CLOCK_VANGUARD], CLOCK_SLAB_CAPACITY, "The slab did not fill to its capacity.")
 	TEST_ASSERT_EQUAL(slab.produce(), FALSE, "The slab produced past its capacity.")
 
-/datum/unit_test/clockwork_slab_quickbind_cap/start()
+/datum/unit_test/clockwork_slab/quickbind_cap/start()
 	var/obj/item/clockwork_slab/slab = allocate(/obj/item/clockwork_slab)
 	initialize_clockwork_scriptures()
 	var/list/ids = list()
@@ -48,7 +51,7 @@
 	TEST_ASSERT_EQUAL(slab.quickbound.len, CLOCK_QUICKBIND_MAX - 1, "Unbind did not free a slot.")
 	TEST_ASSERT_EQUAL(slab.quickbind_scripture(ids[CLOCK_QUICKBIND_MAX + 1]), TRUE, "Quickbind refused a scripture after an unbind.")
 
-/datum/unit_test/clockwork_slab_read/start()
+/datum/unit_test/clockwork_slab/read/start()
 	var/mob/living/carbon/human/outsider = allocate(/mob/living/carbon/human, get_test_turf(0, 0))
 	var/obj/item/clockwork_slab/slab = allocate(/obj/item/clockwork_slab, get_test_turf(1, 0))
 	outsider.confused = 0

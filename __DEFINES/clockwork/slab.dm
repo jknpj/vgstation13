@@ -17,6 +17,7 @@
 #define CLOCK_HOLOMAP_MARKER_BRASS_TINT "holomap_brass_tint"
 #define CLOCK_HOLOMAP_MARKER_OFFSET 8
 #define CLOCK_HOLOMAP_AREACOLOR_BRASS "#A97F1B60"
+#define CLOCK_HOLOMAP_AREACOLOR_CLAIMED "#7A560ACC"
 
 #define CLOCK_SLAB_SPRITESHEET "clockworkslab"
 #define CLOCK_SLAB_TAB_ICON_PATH 'tgui/packages/tgui/assets/ClockworkSlab/recital.png'

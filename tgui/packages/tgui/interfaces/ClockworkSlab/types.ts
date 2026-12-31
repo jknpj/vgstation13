@@ -53,6 +53,7 @@ export type Data = {
   tier: number;
   tier_progress: TierBar[];
   objectives: Objective[];
+  ark: string | null;
   records: Record<string, number>;
   guide: GuideSection[];
 };

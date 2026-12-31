@@ -1,3 +1,6 @@
+var/global/list/clockwork_holomap_claim_overlays = list()
+var/global/clockwork_slab_ark_state = null
+
 var/global/list/clockwork_component_info = list(
 	CLOCK_BELLIGERENT = list("name" = "Belligerent eye", "role" = "offense", "icon" = "belligerent"),
 	CLOCK_VANGUARD = list("name" = "Vanguard cogwheel", "role" = "defense", "icon" = "vanguard"),
@@ -86,23 +89,15 @@ var/global/list/clockwork_guide = list(
 	data["slab_capacity"] = CLOCK_SLAB_CAPACITY
 	data["focus"] = get_focus()
 
-	var/servants = 0
 	var/caches = 0
-	var/conversions = 0
 	var/daemons = 0
-	var/harvested = 0
+	var/obelisk_count = 0
+	var/powered_machines = 0
 	if(faction)
-		for(var/datum/role/clockwork/servant/R in faction.members)
-			if(R.antag && R.antag.current)
-				servants++
-		if(hascall(faction, "get_cache_count"))
-			caches = call(faction, "get_cache_count")()
-		if(hascall(faction, "get_conversion_count"))
-			conversions = call(faction, "get_conversion_count")()
-		if(hascall(faction, "get_daemon_count"))
-			daemons = call(faction, "get_daemon_count")()
-		if(hascall(faction, "get_harvest_count"))
-			harvested = call(faction, "get_harvest_count")()
+		caches = faction.count_structures(/obj/structure/clockwork/cache)
+		daemons = faction.count_structures(/obj/structure/clockwork/daemon)
+		obelisk_count = faction.count_structures(/obj/structure/clockwork/obelisk)
+		powered_machines = faction.count_structures(/obj/structure/clockwork/mania_motor, TRUE) + faction.count_structures(/obj/structure/clockwork/mending_motor, TRUE) + faction.count_structures(/obj/structure/clockwork/interdiction_lens, TRUE) + faction.count_structures(/obj/structure/clockwork/daemon, TRUE)
 	data["pool_capacity"] = CLOCK_POOL_BASE_CAPACITY + caches * CLOCK_CACHE_STORAGE
 
 	var/production = 0
@@ -110,7 +105,7 @@ var/global/list/clockwork_guide = list(
 		production = clamp(1 - (next_production - world.time) / production_interval, 0, 1)
 	var/mob/living/holder = loc
 	data["production"] = production
-	data["production_active"] = istype(holder) && holder.is_holding_item(src) && isclockworkservant(holder)
+	data["production_active"] = (istype(holder) && holder.is_holding_item(src) && isclockworkservant(holder)) ? TRUE : FALSE
 
 	data["hierophant_active"] = hierophant_active()
 	if(hierophant_active())
@@ -159,14 +154,14 @@ var/global/list/clockwork_guide = list(
 		var/list/gate = list()
 		switch(next_tier)
 			if(CLOCK_TIER_SCRIPT)
-				gate = list("servants" = CLOCK_SCRIPTS_SERVANTS, "caches" = CLOCK_SCRIPTS_CACHES)
+				gate = list("caches" = CLOCK_SCRIPTS_CACHES, "cv" = CLOCK_SCRIPTS_CV)
 			if(CLOCK_TIER_APPLICATION)
-				gate = list("servants" = CLOCK_APPS_SERVANTS, "caches" = CLOCK_APPS_CACHES, "cv" = CLOCK_APPS_CV)
+				gate = list("caches" = CLOCK_APPS_CACHES, "cv" = CLOCK_APPS_CV, "obelisks" = CLOCK_APPS_OBELISKS)
 			if(CLOCK_TIER_REVENANT)
-				gate = list("servants" = CLOCK_REVENANT_SERVANTS, "cv" = CLOCK_REVENANT_CV)
+				gate = list("cv" = CLOCK_REVENANT_CV, "machines" = CLOCK_REVENANT_MACHINES)
 			if(CLOCK_TIER_JUDGEMENT)
 				gate = list("cv" = CLOCK_JUDGEMENT_CV)
-		var/list/amounts = list("servants" = servants, "caches" = caches, "cv" = cv)
+		var/list/amounts = list("caches" = caches, "cv" = cv, "obelisks" = obelisk_count, "machines" = powered_machines)
 		for(var/key in gate)
 			var/goal = gate[key]
 			tier_progress += list(list("key" = key, "progress" = goal ? clamp(amounts[key] / goal, 0, 1) : 1))
@@ -177,7 +172,21 @@ var/global/list/clockwork_guide = list(
 		for(var/datum/objective/O in faction.objective_holder.objectives)
 			objectives += list(list("text" = O.explanation_text ? O.explanation_text : O.name, "done" = O.IsFulfilled()))
 	data["objectives"] = objectives
-	data["records"] = list("cv" = cv, "cv_progress" = clamp(cv / CLOCK_JUDGEMENT_CV, 0, 1), "conversions" = conversions, "caches" = caches, "daemons" = daemons, "harvested" = harvested)
+
+	var/ark_text = null
+	switch(clockwork_slab_ark_state)
+		if(CLOCK_ARK_STATE_FORMING)
+			ark_text = "The Ark is taking shape."
+		if(CLOCK_ARK_STATE_CHARGING)
+			ark_text = "The Ark is charging."
+		if(CLOCK_ARK_STATE_WAITING)
+			ark_text = "The Ark awaits its offering."
+		if(CLOCK_ARK_STATE_COMPLETE)
+			ark_text = "Ratvar has awoken."
+		if(CLOCK_ARK_STATE_DESTROYED)
+			ark_text = "The Ark has been destroyed."
+	data["ark"] = ark_text
+	data["records"] = list("cv" = cv, "cv_progress" = clamp(cv / CLOCK_JUDGEMENT_CV, 0, 1), "caches" = caches, "daemons" = daemons)
 	data["guide"] = clockwork_guide
 	return data
 
@@ -276,8 +285,52 @@ var/global/list/clockwork_guide = list(
 		animate(holomap_image, alpha = 0, time = 5, easing = LINEAR_EASING)
 		holomap_image = null
 
+/proc/get_clockwork_claim_overlay(var/z)
+	if(!z)
+		return null
+	var/key = "[z]"
+	if(key in clockwork_holomap_claim_overlays)
+		return clockwork_holomap_claim_overlays[key]
+	var/icon/canvas = icon('icons/480x480.dmi', "blank")
+	var/max_coord = (2 * world.view + 1) * WORLD_ICON_SIZE
+	var/list/tinted = list()
+	for(var/area/A in areas)
+		if(is_clockwork_claimed(A))
+			for(var/turf/T in A)
+				if(T.z == z)
+					tinted += list(list(T, CLOCK_HOLOMAP_AREACOLOR_CLAIMED))
+			continue
+		var/brass = 0
+		for(var/turf/T in A)
+			if(T.z == z && T.is_clockwork_brass())
+				brass++
+		if(brass >= CLOCK_HOLOMAP_TINT_THRESHOLD)
+			for(var/turf/T in A)
+				if(T.z == z && T.is_clockwork_brass())
+					tinted += list(list(T, CLOCK_HOLOMAP_AREACOLOR_BRASS))
+	for(var/list/entry in tinted)
+		var/turf/T = entry[1]
+		if(map.holomap_offset_x.len >= z)
+			canvas.DrawBox(entry[2], min(T.x+map.holomap_offset_x[z], max_coord), min(T.y+map.holomap_offset_y[z], max_coord))
+		else
+			canvas.DrawBox(entry[2], T.x, T.y)
+	clockwork_holomap_claim_overlays[key] = canvas
+	return canvas
+
+/proc/refresh_clockwork_holomap_claims()
+	clockwork_holomap_claim_overlays = list()
+	for(var/obj/machinery/station_map/M in station_holomaps)
+		if(M.holomap_datum)
+			M.holomap_datum.update_clockwork_claims(M.original_zLevel)
+	for(var/mob/living/carbon/C in mob_list)
+		if(C.displayed_holomap)
+			C.displayed_holomap.update_holomap()
+
 /proc/prepare_clockwork_holomap(var/z)
 	var/image/I = image(extraMiniMaps[HOLOMAP_EXTRA_STATIONMAP+"_[z]"])
+	var/icon/claims = get_clockwork_claim_overlay(z)
+	if(claims)
+		I.overlays += image(claims)
 	for(var/marker_key in holomap_markers)
 		var/datum/holomap_marker/marker = holomap_markers[marker_key]
 		if(marker.z != z || !(marker.filter & CLOCK_HOLOMAP_FILTER))

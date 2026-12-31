@@ -17,6 +17,7 @@
 	var/production_interval = CLOCK_SLAB_PRODUCTION_TIME
 	var/hierophant_until = 0
 	var/hierophant_started = 0
+	var/datum/faction/clockwork/listened_faction = null
 	var/mob/living/holomap_watcher = null
 	var/image/holomap_image = null
 	var/image/holomap_cursor = null
@@ -28,11 +29,39 @@
 		stored_components[id] = 0
 	next_production = world.time + CLOCK_SLAB_PRODUCTION_TIME
 	processing_objects.Add(src)
+	ensure_faction_listener()
 
 /obj/item/clockwork_slab/Destroy()
 	processing_objects.Remove(src)
+	unregister_faction_listener()
 	stop_holomap()
 	return ..()
+
+/obj/item/clockwork_slab/proc/ensure_faction_listener()
+	var/datum/faction/clockwork/faction = get_clockwork_faction()
+	if(!faction || faction == listened_faction)
+		return
+	unregister_faction_listener()
+	listened_faction = faction
+	faction.register_event(/event/clockwork_area_claimed, src, nameof(src::on_clockwork_area_claimed()))
+	faction.register_event(/event/clockwork_ark_state, src, nameof(src::on_clockwork_ark_state()))
+
+/obj/item/clockwork_slab/proc/unregister_faction_listener()
+	if(!listened_faction)
+		return
+	listened_faction.unregister_event(/event/clockwork_area_claimed, src, nameof(src::on_clockwork_area_claimed()))
+	listened_faction.unregister_event(/event/clockwork_ark_state, src, nameof(src::on_clockwork_ark_state()))
+	listened_faction = null
+
+/obj/item/clockwork_slab/proc/on_clockwork_area_claimed(area/A, claimed)
+	refresh_clockwork_holomap_claims()
+	if(holomap_watcher)
+		holomap_image_z = 0
+		update_holomap()
+
+/obj/item/clockwork_slab/proc/on_clockwork_ark_state(state)
+	clockwork_slab_ark_state = state
+	SStgui.update_uis(src)
 
 /obj/item/clockwork_slab/proc/get_focus()
 	if(focus in CLOCK_COMPONENT_IDS)
@@ -73,6 +102,8 @@
 	return TRUE
 
 /obj/item/clockwork_slab/process()
+	if(!listened_faction)
+		ensure_faction_listener()
 	if(hierophant_until && world.time >= hierophant_until)
 		hierophant_until = 0
 		hierophant_started = 0
