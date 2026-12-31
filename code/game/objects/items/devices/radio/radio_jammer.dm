@@ -1,4 +1,5 @@
 var/global/list/obj/item/device/radio_jammer/radio_jammer_list = list()
+var/global/list/radio_jammer_extra_sources = list()
 
 #define JAMMING_SILENCE_SEVERITY 100
 
@@ -128,6 +129,14 @@ var/global/list/obj/item/device/radio_jammer/radio_jammer_list = list()
 
 	for (var/obj/item/device/radio_jammer/J in radio_jammer_list)
 		var/dist = get_dist(position, J)
+		if (dist < mindist)
+			mindist = dist
+
+	for (var/atom/A in radio_jammer_extra_sources)
+		if (QDELETED(A))
+			radio_jammer_extra_sources -= A
+			continue
+		var/dist = get_dist(position, A)
 		if (dist < mindist)
 			mindist = dist
 	return mindist
