@@ -139,7 +139,6 @@ var/list/impact_master = list()
 
 	QDEL_NULL(tracker_datum)
 
-	if(isliving(atarget)) INVOKE_EVENT(atarget, /event/projectile, "projectile" = src)
 	if(blocked >= 100)
 		return 0//Full block
 	if(!isliving(atarget))
@@ -327,6 +326,7 @@ var/list/impact_master = list()
 	var/turf/A_turf = get_turf(A) //Store the location of A for later use in case it is destroyed in bullet_act()
 
 	if (special_collision != PROJECTILE_COLLISION_MISS)
+		if(isliving(A)) INVOKE_EVENT(A, /event/projectile, "projectile" = src)
 		special_collision = A.bullet_act(src, def_zone) // searches for return value
 	if(special_collision != PROJECTILE_COLLISION_DEFAULT && special_collision != PROJECTILE_COLLISION_BLOCKED) // the bullet is still flying, either from missing its target, bouncing off it, or going through a portal
 		bumped = 0 // reset bumped variable!
@@ -379,6 +379,7 @@ var/list/impact_master = list()
 		for(var/obj/O in A)
 			O.bullet_act(src)
 		for(var/mob/M in A)
+			if(isliving(M)) INVOKE_EVENT(M, /event/projectile, "projectile" = src)
 			M.bullet_act(src, def_zone)
 
 	if(!A)

@@ -105,6 +105,14 @@ var/global/clockwork_unit_test_serial = 0
 	last_striker = attacker
 	return TRUE
 
+/datum/unit_test/clockwork/proc/prepare_projectile_hit(obj/item/projectile/P, mob/living/attacker, atom/target)
+	P.firer = attacker
+	P.is_crit = TRUE
+	P.nodamage = TRUE
+	P.def_zone = LIMB_CHEST
+	P.starting = get_turf(target)
+	return P
+
 /datum/clockwork_event_probe
 	var/list/sources = list()
 
@@ -540,20 +548,63 @@ var/global/clockwork_unit_test_serial = 0
 	give_mind(attacker)
 	TEST_ASSERT(F.add_servant(H, "unit test"), "Could not convert the gun-test servant")
 	var/obj/item/projectile/bullet/P = allocate(/obj/item/projectile/bullet)
-	P.firer = attacker
-	H.bullet_act(P)
-	TEST_ASSERT_EQUAL(H.strike_calls, 1, "A gun hit did not record exactly one strike on the human servant")
-	TEST_ASSERT_EQUAL(H.last_striker, attacker, "The gun hit recorded the wrong attacker")
+	prepare_projectile_hit(P, attacker, H)
+	P.to_bump(H)
+	TEST_ASSERT_EQUAL(H.strike_calls, 1, "A normal bullet did not record exactly one strike on the human servant")
+	TEST_ASSERT_EQUAL(H.last_striker, attacker, "The normal bullet recorded the wrong attacker")
 
 	var/mob/living/silicon/robot/clockwork_strike_test/R = allocate(/mob/living/silicon/robot/clockwork_strike_test)
 	give_mind(R, "Cyborg")
 	TEST_ASSERT(F.add_servant(R, "unit test"), "Could not convert the silicon-test servant")
 	var/obj/item/projectile/bullet/P2 = allocate(/obj/item/projectile/bullet)
-	P2.firer = attacker
-	P2.nodamage = TRUE
-	R.bullet_act(P2)
+	prepare_projectile_hit(P2, attacker, R)
+	P2.to_bump(R)
 	TEST_ASSERT_EQUAL(R.strike_calls, 1, "A fully blocked gun hit on a silicon servant did not record exactly one strike")
 	TEST_ASSERT_EQUAL(R.last_striker, attacker, "The blocked gun hit recorded the wrong attacker")
+
+/datum/unit_test/clockwork/servant_strike_projectile_override/start()
+	var/datum/faction/clockwork/F = make_faction()
+	var/mob/living/carbon/human/clockwork_strike_test/H = allocate(/mob/living/carbon/human/clockwork_strike_test)
+	give_mind(H)
+	var/mob/living/carbon/human/clockwork_strike_test/attacker = allocate(/mob/living/carbon/human/clockwork_strike_test)
+	give_mind(attacker)
+	TEST_ASSERT(F.add_servant(H, "unit test"), "Could not convert the temperature-test servant")
+	var/obj/item/projectile/temp/P = allocate(/obj/item/projectile/temp)
+	prepare_projectile_hit(P, attacker, H)
+	P.to_bump(H)
+	TEST_ASSERT_EQUAL(H.strike_calls, 1, "A temperature projectile hit did not record exactly one strike")
+	TEST_ASSERT_EQUAL(H.last_striker, attacker, "The temperature projectile recorded the wrong attacker")
+
+/datum/unit_test/clockwork/servant_strike_projectile_ricochet/start()
+	var/datum/faction/clockwork/F = make_faction()
+	var/mob/living/carbon/human/clockwork_strike_test/H = allocate(/mob/living/carbon/human/clockwork_strike_test)
+	give_mind(H)
+	var/mob/living/carbon/human/clockwork_strike_test/attacker = allocate(/mob/living/carbon/human/clockwork_strike_test)
+	give_mind(attacker)
+	TEST_ASSERT(F.add_servant(H, "unit test"), "Could not convert the ricochet-test servant")
+	var/obj/item/projectile/ricochet/P = allocate(/obj/item/projectile/ricochet)
+	prepare_projectile_hit(P, attacker, H)
+	P.to_bump(H)
+	TEST_ASSERT_EQUAL(H.strike_calls, 1, "A ricochet hit did not record exactly one strike")
+	TEST_ASSERT_EQUAL(H.last_striker, attacker, "The ricochet hit recorded the wrong attacker")
+
+/datum/unit_test/clockwork/servant_strike_vehicle/start()
+	var/datum/faction/clockwork/F = make_faction()
+	var/mob/living/carbon/human/clockwork_strike_test/H = allocate(/mob/living/carbon/human/clockwork_strike_test)
+	give_mind(H)
+	var/mob/living/carbon/human/clockwork_strike_test/attacker = allocate(/mob/living/carbon/human/clockwork_strike_test)
+	give_mind(attacker)
+	TEST_ASSERT(F.add_servant(H, "unit test"), "Could not convert the vehicle-test servant")
+	var/obj/structure/bed/chair/vehicle/V = allocate(/obj/structure/bed/chair/vehicle)
+	V.occupant = H
+	var/obj/item/projectile/bullet/P = allocate(/obj/item/projectile/bullet)
+	prepare_projectile_hit(P, attacker, V)
+	var/attempts = 0
+	while(!H.strike_calls && attempts < 100)
+		attempts++
+		V.bullet_act(P)
+	TEST_ASSERT_EQUAL(H.strike_calls, 1, "A bullet hitting a servant inside a vehicle did not record exactly one strike")
+	TEST_ASSERT_EQUAL(H.last_striker, attacker, "The vehicle hit recorded the wrong attacker")
 
 /datum/unit_test/clockwork/servant_strike_attackby/start()
 	var/datum/faction/clockwork/F = make_faction()
@@ -612,6 +663,36 @@ var/global/clockwork_unit_test_serial = 0
 #ifdef CLOCKWORK_W8_BODIES
 	TEST_ASSERT_EQUAL(H.clockwork_servant_strikes, 1, "A removed servant still recorded a strike")
 #endif
+
+/datum/unit_test/clockwork/dynamic_pending_delayed/start()
+	var/datum/gamemode/dynamic/D = new /datum/gamemode/dynamic
+	var/datum/gamemode/old_mode = ticker.mode
+	ticker.mode = D
+	D.no_stacking = TRUE
+	var/datum/dynamic_ruleset/roundstart/delayed/DC = new
+	DC.exclusion_group = CLOCK_CULT_EXCLUSION_GROUP
+	D.pending_delayed_rules += DC
+	var/datum/dynamic_ruleset/roundstart/bloodcult/BC = new
+	TEST_ASSERT_NOTNULL(D.excluded_by(BC, D.executed_rules), "A pending delayed clockwork rule did not exclude its group")
+	TEST_ASSERT_EQUAL(D.executed_rules.len, 0, "A pending delayed rule was put into executed_rules")
+	var/datum/dynamic_ruleset/roundstart/clockwork/HL = new
+	var/datum/dynamic_ruleset/roundstart/delayed/revs/DR = new
+	D.pending_delayed_rules += DR
+	TEST_ASSERT_NULL(D.picking_roundstart_rule(list(HL), list()), "A pending delayed highlander did not block another highlander")
+	D.pending_delayed_rules -= DR
+	DR.delay = 0
+	D.pick_delay(DR)
+	TEST_ASSERT(DR in D.pending_delayed_rules, "pick_delay did not queue the delayed revs")
+	TEST_ASSERT(!(DR in D.executed_rules), "pick_delay put the delayed revs into executed_rules before execution")
+	TEST_ASSERT_EQUAL(D.executed_rules.len, 0, "executed_rules changed before the delayed revs executed")
+	sleep(2)
+	TEST_ASSERT(DR in D.executed_rules, "The delayed revs did not enter executed_rules on a successful execute")
+	TEST_ASSERT(!(DR in D.pending_delayed_rules), "The completed delayed revs stayed pending")
+	TEST_ASSERT_EQUAL(D.executed_rules.len, 1, "The delayed revs added extra executed rules")
+	var/datum/faction/revolution/RF = find_active_faction_by_type(/datum/faction/revolution)
+	if(RF)
+		RF.Dismantle()
+	ticker.mode = old_mode
 
 /datum/unit_test/clockwork/escape_objective/start()
 	var/datum/faction/clockwork/F = make_faction()

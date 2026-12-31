@@ -101,6 +101,7 @@
 	if (!istype(victim))
 		return PROJECTILE_COLLISION_DEFAULT
 	if(prob(75))
+		if(isliving(victim)) INVOKE_EVENT(victim, /event/projectile, "projectile" = Proj)
 		var/act = victim.bullet_act(Proj)
 		if(act == PROJECTILE_COLLISION_DEFAULT)
 			visible_message("<span class='warning'>\The [victim] is hit by \the [Proj]!")

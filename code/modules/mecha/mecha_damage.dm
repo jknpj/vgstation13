@@ -195,6 +195,7 @@
 	log_attacked_by(Proj.firer, "shot", Proj)
 	if(!enclosed && occupant && !silicon_pilot)
 		if(prob(75))
+			if(isliving(occupant)) INVOKE_EVENT(occupant, /event/projectile, "projectile" = Proj)
 			occupant.bullet_act(Proj)
 			visible_message("<span class='warning'>[occupant] is hit by \the [Proj]!")
 			Proj.on_hit(src,2)

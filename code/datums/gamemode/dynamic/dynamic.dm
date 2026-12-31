@@ -38,6 +38,7 @@ var/stacking_limit = 90
 	var/list/candidates = list()
 	var/list/current_rules = list()
 	var/list/executed_rules = list()
+	var/list/pending_delayed_rules = list()
 	var/list/previously_executed_rules = list()
 	var/list/rules_text = list()
 
@@ -354,6 +355,9 @@ var/stacking_limit = 90
 	for(var/datum/dynamic_ruleset/DR in against)
 		if(DR && DR.exclusion_group == rule.exclusion_group)
 			return DR
+	for(var/datum/dynamic_ruleset/DR in pending_delayed_rules)
+		if(DR && DR.exclusion_group == rule.exclusion_group)
+			return DR
 	return null
 
 /datum/gamemode/dynamic/proc/roundstart()
@@ -447,7 +451,7 @@ var/stacking_limit = 90
 		log_admin("DYNAMIC MODE: Drafted rules: [json_encode(drafted_rules)]")
 		my_rule = pickweight(drafted_rules)
 		if (threat < stacking_limit && no_stacking)
-			for (var/datum/dynamic_ruleset/roundstart/DR in candidate_rules + executed_rules)
+			for (var/datum/dynamic_ruleset/roundstart/DR in candidate_rules + executed_rules + pending_delayed_rules)
 				if ((DR.flags & HIGHLANDER_RULESET) && (my_rule.flags & HIGHLANDER_RULESET))
 					message_admins("DYNAMIC MODE: Ruleset [my_rule.name] refused as we already have a round-ending ruleset.")
 					log_admin("DYNAMIC MODE: Ruleset [my_rule.name] refused as we already have a round-ending ruleset.")
@@ -497,18 +501,20 @@ var/stacking_limit = 90
 		return 0
 
 /datum/gamemode/dynamic/proc/pick_delay(var/datum/dynamic_ruleset/roundstart/delayed/rule)
-	if(!(rule in executed_rules))
-		executed_rules += rule
+	if(!(rule in pending_delayed_rules))
+		pending_delayed_rules += rule
 	spawn()
 		sleep(rule.delay)
 		rule.candidates = player_list.Copy()
 		rule.trim_candidates()
 		if (rule.execute())//this should never fail since ready() returned 1
 			rule.stillborn = IsRoundAboutToEnd()
+			executed_rules += rule
+			pending_delayed_rules -= rule
 			if (rule.persistent)
 				current_rules += rule
 		else
-			executed_rules -= rule
+			pending_delayed_rules -= rule
 			message_admins("DYNAMIC MODE: ....except not because whomever coded that ruleset forgot some cases in ready() apparently! execute() returned 0.")
 			log_admin("DYNAMIC MODE: ....except not because whomever coded that ruleset forgot some cases in ready() apparently! execute() returned 0.")
 	return 1
