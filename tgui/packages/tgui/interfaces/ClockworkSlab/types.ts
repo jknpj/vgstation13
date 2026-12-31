@@ -50,6 +50,7 @@ export type Data = {
   slab_capacity: number;
   pool_capacity: number;
   focus: string | null;
+  focus_change_ready: number;
   production: number;
   production_active: number;
   hierophant_active: number;

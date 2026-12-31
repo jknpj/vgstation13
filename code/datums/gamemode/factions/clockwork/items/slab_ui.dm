@@ -74,6 +74,8 @@ var/global/list/clockwork_guide = list(
 		register_event(/event/clockwork_area_claimed, src, nameof(src::clockwork_slab_area_claimed()))
 	if(!has_event(/event/clockwork_structure_changed, src, nameof(src::clockwork_slab_structure_changed())))
 		register_event(/event/clockwork_structure_changed, src, nameof(src::clockwork_slab_structure_changed()))
+	if(!has_event(/event/clockwork_brass_changed, src, nameof(src::clockwork_slab_brass_changed())))
+		register_event(/event/clockwork_brass_changed, src, nameof(src::clockwork_slab_brass_changed()))
 	if(!has_event(/event/clockwork_servant_added, src, nameof(src::clockwork_slab_servant_added())))
 		register_event(/event/clockwork_servant_added, src, nameof(src::clockwork_slab_servant_added()))
 	if(!has_event(/event/clockwork_harvested, src, nameof(src::clockwork_slab_harvested())))
@@ -89,8 +91,12 @@ var/global/list/clockwork_guide = list(
 /datum/faction/clockwork/proc/clockwork_slab_structure_changed(atom/S, built)
 	clockwork_holomap_changed()
 
+/datum/faction/clockwork/proc/clockwork_slab_brass_changed(area/A)
+	clockwork_holomap_changed()
+
 /datum/faction/clockwork/proc/clockwork_slab_servant_added(datum/mind/M, source)
-	clockwork_slab_records["conversions"]++
+	if(source != CLOCK_SERVANT_SOURCE_ROUNDSTART)
+		clockwork_slab_records["conversions"]++
 
 /datum/faction/clockwork/proc/clockwork_slab_harvested(datum/mind/M)
 	clockwork_slab_records["harvests"]++
@@ -149,6 +155,8 @@ var/global/list/clockwork_guide = list(
 	data["pool"] = pool_count
 	data["slab_capacity"] = CLOCK_SLAB_CAPACITY
 	data["focus"] = get_focus()
+	var/datum/role/clockwork/servant/focus_role = get_servant_role(user)
+	data["focus_change_ready"] = (!focus_role || !get_focus() || focus_role.focus_change_ready_at <= world.time) ? TRUE : FALSE
 
 	var/caches = 0
 	var/daemons = 0

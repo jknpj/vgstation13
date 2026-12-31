@@ -9,6 +9,7 @@ export const RepositoryTab = () => {
   const {
     components,
     focus,
+    focus_change_ready,
     slab,
     pool,
     slab_capacity,
@@ -20,10 +21,16 @@ export const RepositoryTab = () => {
         <Box mb={1} italic color="label">
           Choose the component your slab makes.
         </Box>
+        {!focus_change_ready && (
+          <Box mb={1} italic color="average">
+            The cogs are still settling.
+          </Box>
+        )}
         <Flex wrap>
           {components.map((component) => (
             <Flex.Item key={component.id} m={1}>
               <Button
+                disabled={!focus_change_ready}
                 selected={focus === component.id}
                 onClick={() =>
                   act('set_focus', { component: component.id })

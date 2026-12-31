@@ -1,7 +1,7 @@
 var/global/clockwork_last_relayed_speech = null
 
 /obj/item/clockwork_slab/proc/hierophant_active()
-	return hierophant_until > world.time
+	return (hierophant_until > world.time || clockwork_nzcrentr_manifested()) ? TRUE : FALSE
 
 /obj/item/clockwork_slab/proc/open_hierophant(mob/living/user, duration = CLOCK_HIEROPHANT_OPEN_TIME)
 	if(duration <= 0)

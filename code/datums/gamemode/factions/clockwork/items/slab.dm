@@ -1,3 +1,11 @@
+/datum/role/clockwork/servant
+	var/focus_change_ready_at = 0
+
+#ifndef CLOCKWORK_API_BODIES
+/obj/item/clockwork_slab
+	var/list/stored_components = list()
+#endif
+
 /obj/item/clockwork_slab
 	name = "clockwork slab"
 	desc = "A strange metal tablet. A clock in the center turns around and around."
@@ -11,7 +19,6 @@
 	actions_types = list(/datum/action/item_action/clockwork_holomap)
 
 	var/focus = null
-	var/list/stored_components = list()
 	var/list/quickbound = list()
 	var/next_production = 0
 	var/production_interval = CLOCK_SLAB_PRODUCTION_TIME
@@ -52,25 +59,36 @@
 	if(user && !isclockworkservant(user))
 		user.HideUI(CLOCK_SERVANT_HUD_ID)
 
+/obj/item/clockwork_slab/proc/get_servant_role(mob/living/holder)
+	if(!istype(holder) || !holder.mind)
+		return null
+	var/datum/role/clockwork/servant/role = holder.mind.GetRole(CLOCKWORK_SERVANT)
+	return istype(role) ? role : null
+
 /obj/item/clockwork_slab/proc/get_focus()
 	if(focus in CLOCK_COMPONENT_IDS)
 		return focus
 	var/mob/living/holder = loc
-	if(istype(holder) && holder.mind)
-		var/datum/role/clockwork/servant/role = holder.mind.GetRole(CLOCKWORK_SERVANT)
-		if(istype(role) && (role.focus in CLOCK_COMPONENT_IDS))
-			return role.focus
+	var/datum/role/clockwork/servant/role = get_servant_role(holder)
+	if(role && (role.focus in CLOCK_COMPONENT_IDS))
+		return role.focus
 	return null
 
 /obj/item/clockwork_slab/proc/set_focus(new_focus)
 	if(!(new_focus in CLOCK_COMPONENT_IDS))
 		return FALSE
-	focus = new_focus
+	if(get_focus() == new_focus)
+		return TRUE
 	var/mob/living/holder = loc
-	if(istype(holder) && holder.mind)
-		var/datum/role/clockwork/servant/role = holder.mind.GetRole(CLOCKWORK_SERVANT)
-		if(istype(role))
-			role.focus = new_focus
+	var/datum/role/clockwork/servant/role = get_servant_role(holder)
+	if(role && role.focus_change_ready_at > world.time)
+		if(istype(holder))
+			to_chat(holder, "<span class='warning'>The cogs are still settling. You cannot change your focus yet.</span>")
+		return FALSE
+	focus = new_focus
+	if(role)
+		role.focus = new_focus
+		role.focus_change_ready_at = world.time + CLOCK_FOCUS_CHANGE_COOLDOWN
 	update_icon()
 	return TRUE
 

@@ -99,13 +99,38 @@
 	var/list/records = data["records"]
 	TEST_ASSERT_EQUAL(records["conversions"], 0, "A fresh cult should have no conversions.")
 	TEST_ASSERT_EQUAL(records["harvests"], 0, "A fresh cult should have no harvests.")
-	INVOKE_EVENT(test_faction, /event/clockwork_servant_added, "M" = servant.mind, "source" = "unit_test")
+	INVOKE_EVENT(test_faction, /event/clockwork_servant_added, "M" = servant.mind, "source" = CLOCK_SERVANT_SOURCE_ROUNDSTART)
 	INVOKE_EVENT(test_faction, /event/clockwork_harvested, "M" = servant.mind)
+	data = slab.ui_data(servant)
+	TEST_ASSERT_EQUAL(data["records"]["conversions"], 0, "A roundstart servant should not count as a conversion.")
+	INVOKE_EVENT(test_faction, /event/clockwork_servant_added, "M" = servant.mind, "source" = "unit_test")
 	data = slab.ui_data(servant)
 	TEST_ASSERT_EQUAL(data["records"]["conversions"], 1, "An added servant should count as a conversion.")
 	TEST_ASSERT_EQUAL(data["records"]["harvests"], 1, "A harvest should count.")
 	for(var/key in data["records"])
 		TEST_ASSERT(!findtext(key, "servant"), "Records showed an active servant count.")
+
+/datum/unit_test/clockwork_slab/focus_cooldown/start()
+	test_faction = allocate(/datum/faction/clockwork)
+	if(ticker && ticker.mode)
+		ticker.mode.factions += test_faction
+	var/mob/living/carbon/human/servant = allocate(/mob/living/carbon/human, get_test_centre())
+	servant.mind = new /datum/mind("clockwork_slab_focus_unit_test")
+	servant.mind.current = servant
+	var/datum/role/clockwork/servant/role = allocate(/datum/role/clockwork/servant, null, test_faction, CLOCKWORK_SERVANT)
+	servant.mind.antag_roles[CLOCKWORK_SERVANT] = role
+	var/obj/item/clockwork_slab/slab = allocate(/obj/item/clockwork_slab, servant.loc)
+	servant.put_in_hands(slab)
+	TEST_ASSERT_EQUAL(slab.ui_data(servant)["focus_change_ready"], TRUE, "The first focus pick should be allowed.")
+	TEST_ASSERT_EQUAL(slab.set_focus(CLOCK_VANGUARD), TRUE, "The first focus pick was refused.")
+	TEST_ASSERT_EQUAL(slab.set_focus(CLOCK_REPLICANT), FALSE, "A focus change during the cooldown succeeded.")
+	TEST_ASSERT_EQUAL(slab.get_focus(), CLOCK_VANGUARD, "A refused focus change altered the focus.")
+	TEST_ASSERT_EQUAL(role.focus, CLOCK_VANGUARD, "A refused focus change altered the role focus.")
+	TEST_ASSERT_EQUAL(slab.ui_data(servant)["focus_change_ready"], FALSE, "The window did not show the focus cooldown.")
+	role.focus_change_ready_at = world.time - 1
+	TEST_ASSERT_EQUAL(slab.ui_data(servant)["focus_change_ready"], TRUE, "The window kept the focus control locked after the cooldown.")
+	TEST_ASSERT_EQUAL(slab.set_focus(CLOCK_REPLICANT), TRUE, "A focus change after the cooldown was refused.")
+	TEST_ASSERT_EQUAL(slab.get_focus(), CLOCK_REPLICANT, "The focus did not change after the cooldown.")
 
 /datum/unit_test/clockwork_slab/holomap_claim/start()
 	test_faction = allocate(/datum/faction/clockwork)
@@ -128,7 +153,7 @@
 	for(var/dx = 0 to CLOCK_HOLOMAP_TINT_THRESHOLD - 1)
 		var/turf/B = get_test_turf(dx, 0)
 		B.ChangeTurf(/turf/simulated/floor/mineral/clockwork)
-	INVOKE_EVENT(test_faction, /event/clockwork_structure_changed, "S" = T, "built" = TRUE)
+	INVOKE_EVENT(test_faction, /event/clockwork_brass_changed, "A" = A)
 	var/icon/brass = get_clockwork_claim_overlay(z)
 	TEST_ASSERT_NOTNULL(brass, "Brass past the threshold should tint the area holomap.")
 	if(brass)
