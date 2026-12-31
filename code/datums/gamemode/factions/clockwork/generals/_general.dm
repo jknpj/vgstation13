@@ -5,11 +5,6 @@
 /mob/living
 	var/clockwork_servant_strikes = 0
 
-#ifndef CLOCKWORK_W3_BODIES
-/mob/living
-	var/datum/clockwork_vanguard/clockwork_vanguard = null
-#endif
-
 /proc/clockwork_manifested_general_count()
 	var/count = 0
 	for(var/mob/living/simple_animal/hostile/clockwork/general/G in living_mob_list)
