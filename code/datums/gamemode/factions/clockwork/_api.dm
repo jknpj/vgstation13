@@ -119,6 +119,9 @@
 /datum/faction/clockwork/proc/unregister_construct(mob/M)
 	return
 
+/datum/faction/clockwork/proc/count_structures(path, powered_only = FALSE)
+	return 0
+
 /datum/faction/clockwork/proc/station_cv()
 	return 0
 

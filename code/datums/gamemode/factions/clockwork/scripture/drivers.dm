@@ -572,6 +572,7 @@
 	invocation = "Divinity, enlighten those who trespass here!"
 	invocation_mode = CLOCK_INVOKE_WHISPER
 	object_path = /obj/effect/clockwork_sigil/submission
+	living_invokers_only = TRUE
 
 /datum/clockwork_scripture/integration_cog
 	id = CLOCK_SCRIPTURE_INTEGRATION_COG

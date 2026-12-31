@@ -15,6 +15,9 @@
 	var/metal_cost = 0
 	var/object_path = null
 	var/quickbind_allowed = TRUE
+	var/living_invokers_only = FALSE
+	var/min_living_invokers = CLOCK_MIN_LIVING_INVOKERS
+	var/total_invoker_weight = 0
 	var/mob/dead/observer/ghost = null
 	var/datum/recruiter/recruiter = null
 
@@ -32,6 +35,12 @@
 		return "The Clockwork is silent."
 	if(!faction.tier_unlocked(tier))
 		return "This scripture is not yet unlocked."
+	var/list/gathered = gather_invokers(invoker)
+	var/list/invokers = gathered[1]
+	if(gathered[2] < invokers_required)
+		return "More servants or machines must join the recital."
+	if(invokers.len < min_living_invokers)
+		return "Not enough living servants stand in the recital."
 	if(held && length(held) && !faction.has_components(held, S))
 		return "Not enough components remain."
 	if(consumed && length(consumed) && !faction.has_components(consumed, S))
@@ -68,10 +77,11 @@
 		invoker.mind.clockwork_reciting = FALSE
 		to_chat(invoker, "<span class='warning'>[reason]</span>")
 		return FALSE
-	var/list/invokers = gather_invokers(invoker)
-	if(invokers.len < invokers_required)
+	var/list/gathered = gather_invokers(invoker)
+	var/list/invokers = gathered[1]
+	if(gathered[2] < invokers_required || invokers.len < min_living_invokers)
 		invoker.mind.clockwork_reciting = FALSE
-		to_chat(invoker, "<span class='warning'>More servants must join the recital.</span>")
+		to_chat(invoker, "<span class='warning'>The chorus is not yet complete.</span>")
 		return FALSE
 	if(invocation)
 		if(invocation_mode == CLOCK_INVOKE_WHISPER)
@@ -91,11 +101,13 @@
 		invoker.mind.clockwork_reciting = FALSE
 		to_chat(invoker, "<span class='warning'>The recital falters.</span>")
 		return FALSE
-	invokers = gather_invokers(invoker)
-	if(invokers.len < invokers_required)
+	gathered = gather_invokers(invoker)
+	invokers = gathered[1]
+	if(gathered[2] < invokers_required || invokers.len < min_living_invokers)
 		invoker.mind.clockwork_reciting = FALSE
-		to_chat(invoker, "<span class='warning'>More servants must join the recital.</span>")
+		to_chat(invoker, "<span class='warning'>The chorus is not yet complete.</span>")
 		return FALSE
+	total_invoker_weight = gathered[2]
 	if(needs_ghost)
 		recruiter = new /datum/recruiter(invoker)
 		recruiter.display_name = name
@@ -155,6 +167,13 @@
 		invoker.mind.clockwork_reciting = FALSE
 		to_chat(invoker, "<span class='warning'>[reason]</span>")
 		return FALSE
+	var/list/gathered = gather_invokers(invoker)
+	invokers = gathered[1]
+	if(gathered[2] < invokers_required || invokers.len < min_living_invokers)
+		invoker.mind.clockwork_reciting = FALSE
+		to_chat(invoker, "<span class='warning'>The chorus is not yet complete.</span>")
+		return FALSE
+	total_invoker_weight = gathered[2]
 	ghost = player
 	. = finish_recital(invoker, S, invokers)
 	invoker.mind.clockwork_reciting = FALSE
@@ -162,21 +181,30 @@
 
 /datum/clockwork_scripture/proc/gather_invokers(mob/living/invoker)
 	var/list/invokers = list()
-	if(!invoker || invoker.stat != CONSCIOUS)
-		return invokers
-	invokers += invoker
+	if(!invoker)
+		return list(invokers, 0)
+	if(invoker.stat == CONSCIOUS && isclockworkservant(invoker))
+		invokers += invoker
 	var/max_invokers = invokers_max > 0 ? invokers_max : invokers_required
-	if(max_invokers <= 1)
-		return invokers
-	for(var/mob/living/M in range(1, invoker))
-		if(M == invoker || M.stat != CONSCIOUS)
-			continue
-		if(!isclockworkservant(M))
-			continue
-		invokers += M
-		if(invokers.len >= max_invokers)
-			break
-	return invokers
+	var/max_living = max_invokers > 0 ? max_invokers : 1
+	if(invoker.stat == CONSCIOUS)
+		for(var/mob/living/M in range(1, invoker))
+			if(invokers.len >= max_living)
+				break
+			if(M == invoker || M.stat != CONSCIOUS)
+				continue
+			if(!isclockworkservant(M))
+				continue
+			invokers += M
+	var/weight = invokers.len
+	if(!living_invokers_only && invoker.stat == CONSCIOUS)
+		for(var/obj/structure/clockwork/S in range(CLOCK_MACHINE_INVOKER_RANGE, invoker))
+			weight += S.invoker_weight()
+		for(var/mob/living/simple_animal/hostile/clockwork/C in range(CLOCK_MACHINE_INVOKER_RANGE, invoker))
+			weight += C.invoker_weight()
+	if(max_invokers > 0 && weight > max_invokers)
+		weight = max_invokers
+	return list(invokers, weight)
 
 /datum/clockwork_scripture/proc/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
 	return !isnull(object_path)
