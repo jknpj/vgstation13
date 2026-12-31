@@ -249,6 +249,7 @@ var/list/station_holomaps = list()
 			if (!forced_zLevel)
 				holomap_datum.station_map.overlays |= holomap_datum.cursor
 			holomap_datum.station_map.overlays |= holomap_datum.legend
+			holomap_datum.update_clockwork_claims(original_zLevel)
 
 	switch(dir)
 		if(NORTH)
@@ -382,6 +383,7 @@ var/list/station_holomaps = list()
 			holomap_datum.cursor.pixel_y = (T.y-6)*PIXEL_MULTIPLIER
 		holomap_datum.station_map.overlays += holomap_datum.cursor
 		holomap_datum.station_map.overlays += holomap_datum.legend
+		holomap_datum.update_clockwork_claims(T.z)
 	watching_mob.client.images += holomap_datum.station_map
 	holomap_datum.station_map.loc = watching_mob.hud_used.holomap_obj
 
@@ -414,7 +416,24 @@ var/list/station_holomaps = list()
 	var/image/cursor
 	var/image/legend
 	var/image/workplaceMarker
+	var/image/clockwork_claims
 	var/z
+
+/datum/station_holomap/proc/update_clockwork_claims(var/map_z)
+	if(clockwork_claims && station_map)
+		station_map.overlays -= clockwork_claims
+	clockwork_claims = null
+	if(!map_z || !station_map)
+		return
+	var/datum/faction/clockwork/faction = get_clockwork_faction()
+	if(!faction)
+		return
+	faction.ensure_clockwork_slab_listener()
+	var/icon/claims = get_clockwork_claim_overlay(map_z)
+	if(!claims)
+		return
+	clockwork_claims = image(claims)
+	station_map.overlays |= clockwork_claims
 
 /datum/station_holomap/proc/initialize_holomap(var/turf/T, var/isAI=null, var/mob/user=null)
 	station_map = image(extraMiniMaps[HOLOMAP_EXTRA_STATIONMAP+"_[T.z]"])
@@ -436,6 +455,7 @@ var/list/station_holomaps = list()
 	legend.pixel_y = 3*WORLD_ICON_SIZE
 	station_map.overlays |= cursor
 	station_map.overlays |= legend
+	update_clockwork_claims(T.z)
 
 /datum/station_holomap/proc/initialize_holomap_bogus()
 	station_map = image('icons/480x480.dmi', "stationmap")
@@ -536,3 +556,4 @@ var/list/station_holomaps = list()
 	legend.pixel_x = 3*WORLD_ICON_SIZE
 	legend.pixel_y = 3*WORLD_ICON_SIZE
 	station_map.overlays |= legend
+	update_clockwork_claims(map.zMainStation)
