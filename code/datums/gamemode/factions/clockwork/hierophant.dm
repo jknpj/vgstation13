@@ -1,3 +1,5 @@
+var/global/clockwork_last_relayed_speech = null
+
 /obj/item/clockwork_slab/proc/hierophant_active()
 	return hierophant_until > world.time
 
@@ -13,18 +15,35 @@
 	return TRUE
 
 /obj/item/clockwork_slab/Hear(var/datum/speech/speech, var/rendered_speech = "")
-	if(!speech || !hierophant_active())
+	if(!speech || !hierophant_active() || !speech.message)
 		return
 	var/mob/living/holder = loc
-	if(!istype(holder) || !holder.is_holding_item(src) || !isclockworkservant(holder))
+	if(!istype(holder) || holder.stat != CONSCIOUS || !holder.is_holding_item(src) || !isclockworkservant(holder))
+		return
+	if(speech.frequency || !ismob(speech.speaker))
+		return
+	var/mob/speaker = speech.speaker
+	if(speaker.mind && speaker.mind.clockwork_reciting)
 		return
 	var/relay = FALSE
-	if(speech.speaker == holder)
+	if(speaker == holder)
 		relay = TRUE
-	else if(speech.mode == SPEECH_MODE_WHISPER && !speech.frequency)
+	else if(speech.mode == SPEECH_MODE_WHISPER)
+		if(findtext(speech.message, "*"))
+			return
 		relay = TRUE
-	if(!relay || !ismob(speech.speaker) || !speech.message)
+	if(!relay || !holder.say_understands(speaker, speech.language))
 		return
+	var/speech_key = "\ref[speech]"
+	if(clockwork_last_relayed_speech == speech_key)
+		return
+	var/message = speech.message
+	if(speech.language)
+		var/datum/speech/prepared = speech.clone()
+		speech.language.filter_speech(prepared)
+		message = prepared.message
+		qdel(prepared)
+	clockwork_last_relayed_speech = speech_key
 	var/datum/faction/clockwork/faction = get_clockwork_faction()
 	if(faction)
-		faction.hierophant_send(speech.speaker, speech.message)
+		faction.hierophant_send(holder, message)

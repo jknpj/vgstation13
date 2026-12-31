@@ -2,7 +2,6 @@ export type ComponentInfo = {
   id: string;
   name: string;
   role: string;
-  icon: string;
 };
 
 export type Scripture = {
@@ -36,6 +35,14 @@ export type GuideSection = {
   body: string;
 };
 
+export type Records = {
+  conversions: number;
+  harvests: number;
+  caches: number;
+  daemons: number;
+  cv_progress: number;
+};
+
 export type Data = {
   components: ComponentInfo[];
   slab: Record<string, number>;
@@ -47,14 +54,13 @@ export type Data = {
   production_active: number;
   hierophant_active: number;
   hierophant_progress: number;
-  quickbound: string[];
   quickbind_full: number;
   scripture: Scripture[];
   tier: number;
   tier_progress: TierBar[];
   objectives: Objective[];
   ark: string | null;
-  records: Record<string, number>;
+  records: Records;
   guide: GuideSection[];
 };
 

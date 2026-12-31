@@ -292,6 +292,9 @@
 /turf/simulated/wall/mineral/clockwork/clockworkify()
 	return
 
+/turf/simulated/wall/mineral/clockwork/is_clockwork_brass()
+	return TRUE
+
 /turf/simulated/wall/mineral/gingerbread
 	name = "gingerbread wall"
 	desc = "Extremely stale and generally unappetizing."

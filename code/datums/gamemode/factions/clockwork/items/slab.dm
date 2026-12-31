@@ -1,7 +1,7 @@
 /obj/item/clockwork_slab
 	name = "clockwork slab"
 	desc = "A strange metal tablet. A clock in the center turns around and around."
-	icon = 'icons/obj/clockwork/items.dmi'
+	icon = CLOCK_SLAB_ICON
 	icon_state = "slab"
 	throw_speed = 1
 	throw_range = 5
@@ -15,9 +15,10 @@
 	var/list/quickbound = list()
 	var/next_production = 0
 	var/production_interval = CLOCK_SLAB_PRODUCTION_TIME
+	var/next_hierophant_message = 0
 	var/hierophant_until = 0
 	var/hierophant_started = 0
-	var/datum/faction/clockwork/listened_faction = null
+	var/current_overlay = null
 	var/mob/living/holomap_watcher = null
 	var/image/holomap_image = null
 	var/image/holomap_cursor = null
@@ -29,39 +30,27 @@
 		stored_components[id] = 0
 	next_production = world.time + CLOCK_SLAB_PRODUCTION_TIME
 	processing_objects.Add(src)
-	ensure_faction_listener()
+	var/datum/faction/clockwork/faction = get_clockwork_faction()
+	if(faction)
+		faction.ensure_clockwork_slab_listener()
 
 /obj/item/clockwork_slab/Destroy()
 	processing_objects.Remove(src)
-	unregister_faction_listener()
 	stop_holomap()
 	return ..()
 
-/obj/item/clockwork_slab/proc/ensure_faction_listener()
-	var/datum/faction/clockwork/faction = get_clockwork_faction()
-	if(!faction || faction == listened_faction)
-		return
-	unregister_faction_listener()
-	listened_faction = faction
-	faction.register_event(/event/clockwork_area_claimed, src, nameof(src::on_clockwork_area_claimed()))
-	faction.register_event(/event/clockwork_ark_state, src, nameof(src::on_clockwork_ark_state()))
+/obj/item/clockwork_slab/item_action_slot_check(slot, mob/user)
+	return (user && isclockworkservant(user)) ? TRUE : FALSE
 
-/obj/item/clockwork_slab/proc/unregister_faction_listener()
-	if(!listened_faction)
-		return
-	listened_faction.unregister_event(/event/clockwork_area_claimed, src, nameof(src::on_clockwork_area_claimed()))
-	listened_faction.unregister_event(/event/clockwork_ark_state, src, nameof(src::on_clockwork_ark_state()))
-	listened_faction = null
+/obj/item/clockwork_slab/equipped(var/mob/user, var/slot, var/hand_index = 0)
+	..()
+	if(user && isclockworkservant(user))
+		user.DisplayUI(CLOCK_SERVANT_HUD_ID)
 
-/obj/item/clockwork_slab/proc/on_clockwork_area_claimed(area/A, claimed)
-	refresh_clockwork_holomap_claims()
-	if(holomap_watcher)
-		holomap_image_z = 0
-		update_holomap()
-
-/obj/item/clockwork_slab/proc/on_clockwork_ark_state(state)
-	clockwork_slab_ark_state = state
-	SStgui.update_uis(src)
+/obj/item/clockwork_slab/unequipped(var/mob/user, var/from_slot = null)
+	..()
+	if(user && !isclockworkservant(user))
+		user.HideUI(CLOCK_SERVANT_HUD_ID)
 
 /obj/item/clockwork_slab/proc/get_focus()
 	if(focus in CLOCK_COMPONENT_IDS)
@@ -98,16 +87,13 @@
 		return FALSE
 	stored_components[focus_id]++
 	var/list/info = clockwork_component_info[focus_id]
-	to_chat(holder, "<span class='notice'>Your slab ticks as it produces \a [info["name"]].</span>")
+	to_chat(holder, "<span class='notice'>Your slab ticks as it produces a [info["name"]].</span>")
 	return TRUE
 
 /obj/item/clockwork_slab/process()
-	if(!listened_faction)
-		ensure_faction_listener()
 	if(hierophant_until && world.time >= hierophant_until)
 		hierophant_until = 0
 		hierophant_started = 0
-		update_icon()
 	if(holomap_watcher)
 		update_holomap()
 	if(world.time < next_production)
@@ -129,21 +115,24 @@
 	update_icon()
 
 /obj/item/clockwork_slab/update_icon()
-	overlays = list()
+	var/overlay_state = null
 	if(hierophant_active())
 		var/hierophant_left = hierophant_until - world.time
 		var/hierophant_total = max(hierophant_until - hierophant_started, 1)
 		var/hierophant_stage = clamp(ceil(hierophant_left / hierophant_total * CLOCK_SLAB_OVERLAY_FRAMES), 1, CLOCK_SLAB_OVERLAY_FRAMES)
-		overlays += "clock-[hierophant_stage]"
+		overlay_state = "clock-[hierophant_stage]"
+	else if(production_interval && world.time < next_production)
+		var/mob/living/holder = loc
+		if(istype(holder) && holder.is_holding_item(src) && isclockworkservant(holder))
+			var/progress = clamp(1 - (next_production - world.time) / production_interval, 0, 1)
+			var/stage = round(progress * CLOCK_SLAB_OVERLAY_FRAMES)
+			overlay_state = stage ? "clock-[stage]" : CLOCK_SLAB_OVERLAY_IDLE
+	if(overlay_state == current_overlay)
 		return
-	if(!production_interval || world.time >= next_production)
-		return
-	var/mob/living/holder = loc
-	if(!istype(holder) || !holder.is_holding_item(src) || !isclockworkservant(holder))
-		return
-	var/progress = clamp(1 - (next_production - world.time) / production_interval, 0, 1)
-	var/stage = round(progress * CLOCK_SLAB_OVERLAY_FRAMES)
-	overlays += stage ? "clock-[stage]" : CLOCK_SLAB_OVERLAY_IDLE
+	current_overlay = overlay_state
+	overlays = list()
+	if(overlay_state)
+		overlays += overlay_state
 
 /obj/item/clockwork_slab/attack_self(mob/living/user)
 	if(!istype(user))
@@ -205,6 +194,8 @@
 	var/mob/living/holder = loc
 	if(!istype(holder))
 		holder = null
+	else if(isclockworkservant(holder))
+		holder.DisplayUI(CLOCK_SERVANT_HUD_ID)
 	for(var/id in quickbound)
 		var/datum/clockwork_scripture/S = get_clockwork_scripture(id)
 		if(!S)
@@ -214,6 +205,8 @@
 		Q.name = S.name
 		Q.desc = S.desc ? S.desc : S.plain_role
 		Q.button_icon_state = S.id
-		Q.UpdateButtonIcon()
+		Q.button.name = Q.name
+		Q.button.desc = Q.desc
 		if(holder)
 			Q.Grant(holder)
+		Q.UpdateButtonIcon()

@@ -721,6 +721,9 @@
 /turf/simulated/wall/r_wall/mineral/clockwork/cultify()
 	return
 
+/turf/simulated/wall/r_wall/mineral/clockwork/is_clockwork_brass()
+	return TRUE
+
 /turf/simulated/wall/r_wall/mineral/clockwork/clockworkify()
 	return
 

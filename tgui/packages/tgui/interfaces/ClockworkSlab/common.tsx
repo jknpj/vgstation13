@@ -46,25 +46,3 @@ export const PipRow = (props: { value: number; capacity: number }) => {
     </Box>
   );
 };
-
-export const ProgressBar = (props: { value: number }) => {
-  const fraction = Math.max(0, Math.min(1, props.value || 0));
-  return (
-    <div
-      style={{
-        width: '100%',
-        height: '8px',
-        backgroundColor: '#2a2418',
-        border: '1px solid #5a4a1a',
-      }}
-    >
-      <div
-        style={{
-          width: `${Math.round(fraction * 100)}%`,
-          height: '100%',
-          backgroundColor: '#A97F1B',
-        }}
-      />
-    </div>
-  );
-};

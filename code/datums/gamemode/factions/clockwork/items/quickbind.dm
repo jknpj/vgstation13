@@ -2,8 +2,8 @@
 	name = "Quickbind"
 	desc = "Recite this scripture from your slab."
 	background_icon_state = CLOCK_QUICKBIND_BG_IDLE
-	button_icon = 'icons/mob/actions_clockwork.dmi'
-	icon_icon = 'icons/mob/actions_clockwork.dmi'
+	button_icon = CLOCK_QUICKBIND_ACTION_ICON
+	icon_icon = CLOCK_QUICKBIND_ACTION_ICON
 	button_icon_state = null
 	var/scripture_id = null
 
@@ -40,9 +40,8 @@
 	name = "Brass Holomap"
 	desc = "Shows a map of the station marked with the works of Ratvar."
 	background_icon_state = CLOCK_QUICKBIND_BG_IDLE
-	button_icon = 'icons/mob/actions_clockwork.dmi'
-	icon_icon = 'icons/mob/actions_clockwork.dmi'
-	button_icon_state = "clockwork_obelisk"
+	button_icon = CLOCK_QUICKBIND_ACTION_ICON
+	icon_icon = CLOCK_QUICKBIND_ACTION_ICON
 
 /datum/action/item_action/clockwork_holomap/IsAvailable()
 	if(!..())

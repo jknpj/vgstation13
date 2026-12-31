@@ -6,14 +6,15 @@ import {
   Icon,
   Input,
   NoticeBox,
+  ProgressBar,
   Section,
 } from 'tgui-core/components';
 
 import { useBackend } from '../../backend';
-import { CostIcons, ProgressBar } from './common';
+import { CostIcons } from './common';
 import { type Data, type Scripture, TIER_NAMES, TIER_ORDER } from './types';
 
-const MAX_MESSAGE_LENGTH = 512;
+const MAX_MESSAGE_LEN = 1024;
 
 const InvokerIcons = (props: { count: number }) => (
   <>
@@ -23,9 +24,9 @@ const InvokerIcons = (props: { count: number }) => (
   </>
 );
 
-const ScriptureRow = (props: { entry: Scripture }) => {
+const ScriptureRow = (props: { entry: Scripture; quickbindFull: boolean }) => {
   const { act } = useBackend<Data>();
-  const { entry } = props;
+  const { entry, quickbindFull } = props;
   const hasHeld = Object.values(entry.held || {}).some((count) => count > 0);
   const hasConsumed = Object.values(entry.consumed || {}).some(
     (count) => count > 0,
@@ -91,6 +92,8 @@ const ScriptureRow = (props: { entry: Scripture }) => {
             ) : (
               <Button
                 icon="thumbtack"
+                disabled={quickbindFull}
+                tooltip={quickbindFull ? 'All quickbind slots are full' : ''}
                 onClick={() => act('quickbind', { scripture: entry.id })}
               >
                 Quickbind
@@ -110,6 +113,7 @@ export const RecitalTab = () => {
     hierophant_progress,
     production,
     production_active,
+    quickbind_full,
     scripture,
   } = data;
   const [message, setMessage] = useState('');
@@ -127,7 +131,7 @@ export const RecitalTab = () => {
           <Flex.Item grow basis={0}>
             <Input
               fluid
-              maxLength={MAX_MESSAGE_LENGTH}
+              maxLength={MAX_MESSAGE_LEN}
               placeholder="Speak to every servant..."
               value={message}
               onChange={setMessage}
@@ -149,7 +153,7 @@ export const RecitalTab = () => {
             <Box mb={1} italic>
               The Hierophant link is open.
             </Box>
-            <ProgressBar value={hierophant_progress} />
+            <ProgressBar value={hierophant_progress || 0} empty />
           </Box>
         )}
       </Section>
@@ -157,7 +161,7 @@ export const RecitalTab = () => {
         <Flex align="center">
           <Flex.Item width="120px">Production</Flex.Item>
           <Flex.Item grow basis={0}>
-            <ProgressBar value={production} />
+            <ProgressBar value={production || 0} empty />
           </Flex.Item>
         </Flex>
         {!production_active && (
@@ -180,7 +184,11 @@ export const RecitalTab = () => {
               <NoticeBox>This tier is not yet unlocked.</NoticeBox>
             )}
             {list.map((entry) => (
-              <ScriptureRow key={entry.id} entry={entry} />
+              <ScriptureRow
+                key={entry.id}
+                entry={entry}
+                quickbindFull={!!quickbind_full}
+              />
             ))}
           </Section>
         );

@@ -425,6 +425,10 @@ var/list/station_holomaps = list()
 	clockwork_claims = null
 	if(!map_z || !station_map)
 		return
+	var/datum/faction/clockwork/faction = get_clockwork_faction()
+	if(!faction)
+		return
+	faction.ensure_clockwork_slab_listener()
 	var/icon/claims = get_clockwork_claim_overlay(map_z)
 	if(!claims)
 		return

@@ -1,5 +1,16 @@
 /datum/unit_test/clockwork_slab
 	abstract_type = /datum/unit_test/clockwork_slab
+	var/datum/faction/clockwork/test_faction = null
+
+/datum/unit_test/clockwork_slab/Destroy()
+	if(test_faction && ticker && ticker.mode)
+		ticker.mode.factions -= test_faction
+	test_faction = null
+	clockwork_holomap_claim_overlays = list()
+	clockwork_holomap_claimed_areas = list()
+	clockwork_slab_records = list("conversions" = 0, "harvests" = 0)
+	clockwork_slab_faction = null
+	return ..()
 
 /datum/unit_test/clockwork_slab/production/start()
 	var/mob/living/carbon/human/servant_body = allocate(/mob/living/carbon/human, get_test_centre())
@@ -68,3 +79,58 @@
 	slab.attack_self(blood_cultist)
 	TEST_ASSERT(blood_cultist.confused > 0, "A blood cultist reading the slab was not confused.")
 	TEST_ASSERT(blood_cultist.getFireLoss() > 0, "A blood cultist reading the slab was not burned.")
+
+/datum/unit_test/clockwork_slab/records_next_tier/start()
+	test_faction = allocate(/datum/faction/clockwork)
+	if(ticker && ticker.mode)
+		ticker.mode.factions += test_faction
+	var/mob/living/carbon/human/servant = allocate(/mob/living/carbon/human, get_test_centre())
+	servant.mind = new /datum/mind("clockwork_slab_records_unit_test")
+	servant.mind.current = servant
+	var/datum/role/clockwork/servant/role = allocate(/datum/role/clockwork/servant, null, test_faction, CLOCKWORK_SERVANT)
+	servant.mind.antag_roles[CLOCKWORK_SERVANT] = role
+	var/obj/item/clockwork_slab/slab = allocate(/obj/item/clockwork_slab, servant.loc)
+	servant.put_in_hands(slab)
+	var/list/data = slab.ui_data(servant)
+	var/list/progress = data["tier_progress"]
+	TEST_ASSERT(progress && progress.len, "The next tier should list its progress bars.")
+	for(var/list/bar in progress)
+		TEST_ASSERT(bar["key"] in list("caches", "cv", "obelisks", "machines"), "The next tier listed [bar["key"]], which is not a machinery or CV goal.")
+	var/list/records = data["records"]
+	TEST_ASSERT_EQUAL(records["conversions"], 0, "A fresh cult should have no conversions.")
+	TEST_ASSERT_EQUAL(records["harvests"], 0, "A fresh cult should have no harvests.")
+	INVOKE_EVENT(test_faction, /event/clockwork_servant_added, "M" = servant.mind, "source" = "unit_test")
+	INVOKE_EVENT(test_faction, /event/clockwork_harvested, "M" = servant.mind)
+	data = slab.ui_data(servant)
+	TEST_ASSERT_EQUAL(data["records"]["conversions"], 1, "An added servant should count as a conversion.")
+	TEST_ASSERT_EQUAL(data["records"]["harvests"], 1, "A harvest should count.")
+	for(var/key in data["records"])
+		TEST_ASSERT(!findtext(key, "servant"), "Records showed an active servant count.")
+
+/datum/unit_test/clockwork_slab/holomap_claim/start()
+	test_faction = allocate(/datum/faction/clockwork)
+	if(ticker && ticker.mode)
+		ticker.mode.factions += test_faction
+	var/turf/T = get_test_centre()
+	var/area/A = get_area(T)
+	var/z = T.z
+	var/px = T.x + (map.holomap_offset_x.len >= z ? map.holomap_offset_x[z] : 0)
+	var/py = T.y + (map.holomap_offset_y.len >= z ? map.holomap_offset_y[z] : 0)
+	TEST_ASSERT_NULL(get_clockwork_claim_overlay(z), "An unclaimed station should have no tinted holomap.")
+	INVOKE_EVENT(test_faction, /event/clockwork_area_claimed, "A" = A, "claimed" = TRUE)
+	var/icon/claimed = get_clockwork_claim_overlay(z)
+	TEST_ASSERT_NOTNULL(claimed, "A claimed area should tint the holomap.")
+	if(claimed)
+		var/pixel = claimed.GetPixel(px, py)
+		TEST_ASSERT(findtext(lowertext(pixel), "7a560a"), "A claimed area was tinted [pixel] instead of the deep gold color.")
+	INVOKE_EVENT(test_faction, /event/clockwork_area_claimed, "A" = A, "claimed" = FALSE)
+	TEST_ASSERT_NULL(get_clockwork_claim_overlay(z), "A released area should remove its holomap tint.")
+	for(var/dx = 0 to CLOCK_HOLOMAP_TINT_THRESHOLD - 1)
+		var/turf/B = get_test_turf(dx, 0)
+		B.ChangeTurf(/turf/simulated/floor/mineral/clockwork)
+	INVOKE_EVENT(test_faction, /event/clockwork_structure_changed, "S" = T, "built" = TRUE)
+	var/icon/brass = get_clockwork_claim_overlay(z)
+	TEST_ASSERT_NOTNULL(brass, "Brass past the threshold should tint the area holomap.")
+	if(brass)
+		var/pixel = brass.GetPixel(px, py)
+		TEST_ASSERT(findtext(lowertext(pixel), "a97f1b"), "A brass area was tinted [pixel] instead of the brass gold color.")

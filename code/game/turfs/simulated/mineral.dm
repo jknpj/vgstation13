@@ -120,6 +120,9 @@
 /turf/simulated/floor/mineral/clockwork/clockworkify()
 	return
 
+/turf/simulated/floor/mineral/clockwork/is_clockwork_brass()
+	return TRUE
+
 //GINGERBREAD
 /turf/simulated/floor/mineral/gingerbread_floor
 	name = "gingerbread floor"

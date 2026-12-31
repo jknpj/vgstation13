@@ -1,0 +1,27 @@
+{
+	"version": 1,
+	"id": "clockwork_servant_hud",
+	"description": "The servant HUD: the clockwork icon that opens the servant's slab.",
+	"anchor_x": "EAST",
+	"anchor_y": "NORTH",
+	"layer_group": "A",
+	"elements": [
+		{
+			"id": "open_slab",
+			"kind": "button",
+			"name": "Clockwork Slab",
+			"icon": "icons/mob/hud.dmi",
+			"icon_state": "hudclockcult",
+			"x": -32,
+			"y": -32,
+			"tooltip_title": "Clockwork Slab",
+			"tooltip": "Open your slab.",
+			"show_if": "has_slab",
+			"action": "open_slab"
+		}
+	],
+	"preview_data": {
+		"has_slab": 1,
+		"hierophant": 0
+	}
+}
