@@ -27,3 +27,6 @@
 
 /event/clockwork_area_claimed
 // Arguments: area/A, claimed
+
+/event/clockwork_brass_changed
+// Arguments: area/A
