@@ -1,6 +1,16 @@
 var/global/list/obj/item/device/radio_jammer/radio_jammer_list = list()
 var/global/list/radio_jammer_extra_sources = list()
 
+/proc/register_radio_jammer_source(atom/A)
+	if(!A)
+		return
+	if(!(A in radio_jammer_extra_sources))
+		radio_jammer_extra_sources += A
+
+/proc/unregister_radio_jammer_source(atom/A)
+	if(A)
+		radio_jammer_extra_sources -= A
+
 #define JAMMING_SILENCE_SEVERITY 100
 
 /obj/item/device/radio_jammer
@@ -133,7 +143,7 @@ var/global/list/radio_jammer_extra_sources = list()
 		if (dist < mindist)
 			mindist = dist
 
-	for (var/atom/A in radio_jammer_extra_sources)
+	for (var/atom/A in radio_jammer_extra_sources.Copy())
 		if (QDELETED(A))
 			radio_jammer_extra_sources -= A
 			continue

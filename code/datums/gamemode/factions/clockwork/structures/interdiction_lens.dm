@@ -20,7 +20,7 @@
 /obj/structure/clockwork/interdiction_lens/Destroy()
 	restore_gravity()
 	restore_cameras()
-	radio_jammer_extra_sources -= src
+	unregister_radio_jammer_source(src)
 	return ..()
 
 /obj/structure/clockwork/interdiction_lens/attack_hand(mob/living/user)
@@ -69,17 +69,16 @@
 /obj/structure/clockwork/interdiction_lens/proc/update_jammer()
 	var/area/A = get_area(src)
 	if(mode == CLOCK_LENS_MODE_RADIO && anchored && A && A.powered(EQUIP))
-		if(!(src in radio_jammer_extra_sources))
-			radio_jammer_extra_sources += src
+		register_radio_jammer_source(src)
 	else
-		radio_jammer_extra_sources -= src
+		unregister_radio_jammer_source(src)
 
 /obj/structure/clockwork/interdiction_lens/process()
 	var/area/A = get_area(src)
 	if(!anchored || !A || !A.powered(EQUIP))
 		restore_gravity()
 		restore_cameras()
-		radio_jammer_extra_sources -= src
+		unregister_radio_jammer_source(src)
 		return
 	A.use_power(CLOCK_MACHINE_POWER, EQUIP)
 	update_jammer()

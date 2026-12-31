@@ -703,6 +703,8 @@
 	qdel(chr)
 	ticker.mode.factions -= faction
 	TEST_ASSERT_EQUAL(F.adjust_slowdown(other, 1), 1, "brass floor slowed with no active faction")
+	F.Crossed(other)
+	TEST_ASSERT(!(F in processing_objects), "brass floor was queued for processing with no faction")
 	ticker.mode.factions |= faction
 	F.dormant = TRUE
 	TEST_ASSERT_EQUAL(F.adjust_slowdown(other, 1), 1, "dormant brass floor slowed")
