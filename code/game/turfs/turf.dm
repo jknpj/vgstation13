@@ -563,7 +563,7 @@ var/highest_player_entry = 0
 	if (!N || !allow)
 		return
 
-	var/old_clockwork_brass = clockwork_turf_is_brass(src)
+	var/old_clockwork_brass = get_clockwork_faction() ? clockwork_turf_is_brass(src) : FALSE
 
 	// ChangeTurf rebuilds src in place and never fires /event/destroyed.
 	if(stuck_stickers)

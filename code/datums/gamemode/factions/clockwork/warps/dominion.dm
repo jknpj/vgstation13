@@ -237,7 +237,7 @@ var/global/list/clockwork_tracked_areas = list()
 	if(!M.clockwork_ai_control_locked())
 		return FALSE
 	A.clockwork_claim_disabled[M] = prior
-	M.register_event(/event/destroyed, A, "clockwork_machine_destroyed")
+	M.register_event(/event/destroyed, A, nameof(A::clockwork_machine_destroyed()))
 	return TRUE
 
 /proc/clockwork_claim_release_machine(area/A, obj/machinery/M)
@@ -249,7 +249,7 @@ var/global/list/clockwork_tracked_areas = list()
 	A.clockwork_claim_disabled -= M
 	if(QDELETED(M))
 		return FALSE
-	M.unregister_event(/event/destroyed, A, "clockwork_machine_destroyed")
+	M.unregister_event(/event/destroyed, A, nameof(A::clockwork_machine_destroyed()))
 	if(M.aicontrolbypass || M.clockwork_ai_control_wire_cut() || !M.clockwork_ai_control_locked())
 		return FALSE
 	M.clockwork_restore_ai_control(prior)
@@ -307,12 +307,12 @@ var/global/list/clockwork_tracked_areas = list()
 	if(!faction)
 		return
 	clockwork_claim_shutdown()
-	if(!faction.has_event(/event/clockwork_structure_changed, faction, "clockwork_claim_structure_changed"))
-		faction.register_event(/event/clockwork_structure_changed, faction, "clockwork_claim_structure_changed")
+	if(!faction.has_event(/event/clockwork_structure_changed, faction, nameof(faction::clockwork_claim_structure_changed())))
+		faction.register_event(/event/clockwork_structure_changed, faction, nameof(faction::clockwork_claim_structure_changed()))
 
 /proc/clockwork_claim_shutdown(datum/faction/clockwork/faction = null)
 	if(faction)
-		faction.unregister_event(/event/clockwork_structure_changed, faction, "clockwork_claim_structure_changed")
+		faction.unregister_event(/event/clockwork_structure_changed, faction, nameof(faction::clockwork_claim_structure_changed()))
 	for(var/area/A in clockwork_claimed_areas.Copy())
 		clockwork_claim_deactivate(A, null, FALSE)
 	for(var/area/A in clockwork_tracked_areas.Copy())
