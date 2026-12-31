@@ -742,6 +742,21 @@
 	icon_state = "clock_table"
 	parts = /obj/item/weapon/table_parts/clockwork
 	can_optable = FALSE
+	var/dormant = TRUE
+
+/obj/structure/table/reinforced/clockwork/New()
+	. = ..()
+	if(ticker && ticker.current_state >= GAME_STATE_PLAYING)
+		dormant = FALSE
+	var/datum/faction/clockwork/faction = get_clockwork_faction()
+	if(faction)
+		faction.register_structure(src)
+
+/obj/structure/table/reinforced/clockwork/Destroy()
+	var/datum/faction/clockwork/faction = get_clockwork_faction()
+	if(faction)
+		faction.unregister_structure(src)
+	return ..()
 
 /obj/structure/table/reinforced/clockwork/cultify()
 	return
