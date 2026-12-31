@@ -61,6 +61,9 @@
 #define CLOCK_INVOKE_WHISPER 1
 #define CLOCK_INVOKE_SPOKEN 2
 #define CLOCK_INVOKE_CHANT 3
+#define CLOCK_CHANNEL_COMPLETED_EARLY 2 // on_channel_tick return: stop the channel and still finish the recital.
+
+#define CLOCK_RECITE_LOCK_TIMEOUT 5 MINUTES // Recital lock expires if a callback runs away.
 
 #define CLOCK_START_SERVANTS list(2,2,3,3,3,4,4,4,4,4)
 #define CLOCK_START_COMPONENTS 2
