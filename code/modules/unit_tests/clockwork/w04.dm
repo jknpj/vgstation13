@@ -169,7 +169,15 @@
 	TEST_ASSERT_EQUAL(cultist.getBruteLoss(), brute_before, "quick-equip hurt the blood cultist")
 	TEST_ASSERT_EQUAL(cultist.getBrainLoss(), brain_before, "quick-equip hurt the blood cultist")
 	TEST_ASSERT_NULL(cultist.head, "quick-equip equipped armor on a blood cultist")
+	// Keep the rejection damage from rolling into an internal organ or severing the head.
+	var/datum/organ/external/head/head = cultist.get_organ(LIMB_HEAD)
+	var/list/head_internal_organs = head.internal_organs
+	var/old_limbs_can_break = config.limbs_can_break
+	head.internal_organs = null
+	config.limbs_can_break = FALSE
 	helmet.equipped(cultist, slot_head)
+	config.limbs_can_break = old_limbs_can_break
+	head.internal_organs = head_internal_organs
 	TEST_ASSERT(cultist.getBruteLoss() >= brute_before + CLOCK_ARMOR_CULTIST_HELMET_BRUTE, "helmet did not hurt the blood cultist when equipped")
 
 	var/mob/living/carbon/human/servant = make_servant(get_test_turf(3, 1))
