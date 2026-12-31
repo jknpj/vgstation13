@@ -17,9 +17,11 @@
 	var/list/vote_actions = list()
 	var/election_open = FALSE
 	var/election_timer = null
+	var/datum/faction/clockwork/election_faction = null
 	var/election_opener = null
 	var/datum/recruiter/eminence/recruiter = null
 	var/awaiting_ascension = FALSE
+	var/ascend_timeout_timer = null
 	var/datum/mind/winner_mind = null
 	var/winner_name = ""
 	var/ascend_retries_left = 0
@@ -28,10 +30,6 @@
 	var/channeling = FALSE
 	var/ascend_damage = 0
 	var/next_election_at = 0
-
-/obj/structure/clockwork/eminence_spire/process()
-	if(sealed_body && QDELETED(sealed_body))
-		handle_body_destroyed()
 
 /obj/structure/clockwork/eminence_spire/examine(mob/user)
 	..()
@@ -52,6 +50,8 @@
 	var/mob/living/L = user
 	if(L.stat != CONSCIOUS)
 		return TRUE
+	if(awaiting_ascension)
+		check_awaiting_ascension()
 	if(awaiting_ascension)
 		if(L.mind != winner_mind)
 			to_chat(L, "<span class='warning'>The spire is waiting for [winner_name] to ascend.</span>")
@@ -96,21 +96,51 @@
 	var/mob/camera/eminence/E = clockwork_eminence
 	if(!E || QDELETED(E) || E.body)
 		return FALSE
+	var/user_key = key_name(user)
 	user.visible_message("<span class='notice'>[user] begins reciting a banishing rite over [src], holding the null rod aloft.</span>", "<span class='notice'>You begin reciting the banishing rite.</span>")
-	if(!do_after(user, src, banish_channel_time, 10, TRUE))
+	log_game("[user_key] began a banishing rite over the Eminence spire.")
+	if(!do_after(user, src, banish_channel_time, CLOCK_EMINENCE_CHANNEL_TICKS, TRUE))
+		log_game("[user_key]'s banishing rite was interrupted.")
 		return FALSE
 	if(QDELETED(src) || QDELETED(user) || !user.mind || user.mind.assigned_role != "Chaplain")
+		log_game("[user_key]'s banishing rite was interrupted.")
 		return FALSE
 	if(!user.is_holding_item(rod) || !user.Adjacent(src))
+		log_game("[user_key]'s banishing rite was interrupted.")
 		return FALSE
 	if(clockwork_eminence != E || QDELETED(E) || E.body)
+		log_game("[user_key]'s banishing rite was interrupted.")
 		return FALSE
-	if(E.end_ghost_eminence("banished by [key_name(user)]"))
+	if(E.end_ghost_eminence("banished by [user_key]"))
 		user.visible_message("<span class='notice'>The Eminence is cast out by the ringing of the null rod!</span>", "<span class='notice'>The Eminence is cast out!</span>")
-		log_game("[key_name(user)] banished the Eminence with a null rod.")
-		message_admins("[key_name(user)] banished the Eminence with a null rod.")
+		log_game("[user_key] banished the Eminence with a null rod.")
+		message_admins("[user_key] banished the Eminence with a null rod.")
 		return TRUE
 	return FALSE
+
+/obj/structure/clockwork/eminence_spire/ex_act(severity)
+	var/mob/living/carbon/human/H = sealed_body
+	var/mob/camera/eminence/E = clockwork_eminence
+	var/turf/T = get_turf(src)
+	var/moved_body = FALSE
+	if(H && !QDELETED(H) && E && !QDELETED(E) && E.body == H && T)
+		E.unregister_body_hooks(H)
+		H.forceMove(T)
+		moved_body = TRUE
+	if(H && !QDELETED(H))
+		var/datum/mind/body_mind = H.mind
+		// Keep gibbing from handing the servant mind to a dropped head item.
+		H.mind = null
+		H.ex_act(severity)
+		if(sealed_body == H && (QDELETED(H) || H.stat == DEAD))
+			handle_body_destroyed()
+		else if(!QDELETED(H) && body_mind && E && !QDELETED(E) && E.body == H)
+			H.mind = body_mind
+	. = ..(severity)
+	if(moved_body && sealed_body == H && !QDELETED(H) && !QDELETED(src))
+		if(E && !QDELETED(E) && E.body == H)
+			H.forceMove(null)
+			E.register_body_hooks(H)
 
 /obj/structure/clockwork/eminence_spire/proc/release_body(forced = FALSE)
 	if(!sealed_body)
@@ -122,10 +152,11 @@
 	if(E && !QDELETED(E) && E.body == sealed_body && E.spire == src)
 		return E.descend(forced)
 	var/mob/living/carbon/human/H = sealed_body
+	if(E && !QDELETED(E))
+		E.unregister_body_hooks(H)
 	var/turf/T = get_turf(src) || sealed_body_turf
 	sealed_body = null
 	sealed_body_turf = null
-	processing_objects -= src
 	icon_state = initial(icon_state)
 	if(T)
 		H.forceMove(T)
@@ -134,15 +165,16 @@
 /obj/structure/clockwork/eminence_spire/proc/handle_body_destroyed()
 	if(!sealed_body)
 		return FALSE
+	var/mob/living/carbon/human/body_ref = sealed_body
 	var/mob/camera/eminence/E = clockwork_eminence
 	sealed_body = null
 	sealed_body_turf = null
-	processing_objects -= src
 	icon_state = initial(icon_state)
 	if(!E || QDELETED(E) || !E.body)
 		return FALSE
 	var/datum/faction/clockwork/faction = E.clockwork_faction || get_clockwork_faction()
-	var/datum/mind/M = E.mind
+	var/datum/mind/M = E.mind || body_ref.mind
+	var/body_key = key_name(E)
 	E.body = null
 	E.spire = null
 	if(clockwork_eminence == E)
@@ -151,29 +183,25 @@
 	if(M)
 		var/mob/dead/observer/O = new /mob/dead/observer(T)
 		M.transfer_to(O)
+		if(body_ref.mind == M)
+			body_ref.mind = null
 		if(faction)
 			faction.remove_servant(M, "body destroyed")
+		else
+			var/datum/role/clockwork/servant/R = M.GetRole(CLOCKWORK_SERVANT)
+			if(R)
+				R.Drop()
 	E.key = null
 	if(faction)
 		INVOKE_EVENT(faction, /event/clockwork_eminence_changed, null, FALSE)
-	log_game("[M ? M.name : "Unknown"] lost their body in the Eminence spire.")
-	message_admins("An ascended servant's body was destroyed with the Eminence spire; the servant became a ghost.")
+	log_game("[body_key] lost their body in the Eminence spire.")
+	message_admins("[body_key]'s body was destroyed with the Eminence spire; they became a ghost and lost their servant role.")
 	qdel(E)
 	return TRUE
 
 /obj/structure/clockwork/eminence_spire/Destroy()
-	if(election_timer)
-		deltimer(election_timer)
-		election_timer = null
-	QDEL_NULL(recruiter)
-	remove_vote_actions()
-	candidates = list()
-	votes = list()
-	election_opener = null
-	election_open = FALSE
-	awaiting_ascension = FALSE
-	winner_mind = null
-	winner_name = ""
+	cleanup_election()
+	clear_awaiting_ascension(FALSE)
 	channeling = FALSE
 	var/mob/camera/eminence/E = clockwork_eminence
 	if(sealed_body)
@@ -189,6 +217,8 @@
 					message_admins("The Eminence spire was destroyed; its occupant was ejected and forced to descend.")
 			if(!released && sealed_body)
 				var/mob/living/carbon/human/H = sealed_body
+				if(E && !QDELETED(E))
+					E.unregister_body_hooks(H)
 				var/turf/T = get_turf(src) || sealed_body_turf
 				sealed_body = null
 				sealed_body_turf = null
@@ -199,5 +229,4 @@
 		E.spire = null
 	sealed_body = null
 	sealed_body_turf = null
-	processing_objects -= src
 	return ..()
