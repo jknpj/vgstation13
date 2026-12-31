@@ -2,27 +2,12 @@
 	var/clockwork_scanner_timer = null
 	var/clockwork_scanner_alerted = FALSE
 
-/mob/living/silicon/pai/proc/start_clockwork_scanner()
-	if(clockwork_scanner_timer)
-		return
-	clockwork_scanner_timer = addtimer(new /callback(src, nameof(src::clockwork_scanner_tick())), SSmob.wait, TIMER_LOOP | TIMER_STOPPABLE)
-
-/mob/living/silicon/pai/proc/stop_clockwork_scanner()
-	if(clockwork_scanner_timer)
-		deltimer(clockwork_scanner_timer)
-		clockwork_scanner_timer = null
-	clockwork_scanner_alerted = FALSE
-
-/mob/living/silicon/pai/proc/clockwork_scanner_tick()
-	if(QDELETED(src) || !(SOFT_CLOCKWORK_SCANNER in software))
+/mob/living/silicon/pai/proc/clockwork_scanner_scan()
+	if(QDELETED(src) || isDead() || !(SOFT_CLOCKWORK_SCANNER in software))
 		if(clockwork_scanner_timer)
 			deltimer(clockwork_scanner_timer)
 			clockwork_scanner_timer = null
-		return FALSE
-	return clockwork_scanner_scan()
-
-/mob/living/silicon/pai/proc/clockwork_scanner_scan()
-	if(!(SOFT_CLOCKWORK_SCANNER in software))
+		clockwork_scanner_alerted = FALSE
 		return FALSE
 	var/turf/centre = get_turf(src)
 	if(!centre)

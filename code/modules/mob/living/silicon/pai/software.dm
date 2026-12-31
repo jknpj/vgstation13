@@ -158,8 +158,8 @@
 					if(ram >= cost)
 						ram -= cost
 						software.Add(target)
-						if(target == SOFT_CLOCKWORK_SCANNER)
-							start_clockwork_scanner()
+						if(target == SOFT_CLOCKWORK_SCANNER && !clockwork_scanner_timer)
+							clockwork_scanner_timer = addtimer(new /callback(src, nameof(src::clockwork_scanner_scan())), SSmob.wait, TIMER_LOOP | TIMER_STOPPABLE)
 					else
 						temp = "Insufficient RAM available. Consider uninstalling unnecessary software."
 				else
@@ -445,7 +445,10 @@
 								remove_hud_by_type(/datum/visioneffect/meson)
 								mesons = initial(mesons)
 							if(target==SOFT_CLOCKWORK_SCANNER)
-								stop_clockwork_scanner()
+								if(clockwork_scanner_timer)
+									deltimer(clockwork_scanner_timer)
+									clockwork_scanner_timer = null
+								clockwork_scanner_alerted = FALSE
 							software.Remove(target)
 					uninstallprogress = -1
 				else
