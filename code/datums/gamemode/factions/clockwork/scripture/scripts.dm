@@ -135,6 +135,7 @@
 	consumed = CLOCK_COST_ARMORY
 	channel_time = CLOCK_ARMORY_MAX_CHANNEL
 	invokers_max = CLOCK_CAP_MAX
+	living_invokers_only = TRUE
 	invocation = "Tenag zr Ratvar sentzrag!"
 	invocation_mode = CLOCK_INVOKE_SPOKEN
 
@@ -197,8 +198,14 @@
 	invocation_mode = CLOCK_INVOKE_CHANT
 
 /datum/clockwork_scripture/spatial_gateway/get_channel_time(mob/living/invoker, list/invokers)
-	var/count = invokers ? length(invokers) : 1
-	return CLOCK_GATEWAY_TIMES[max(1, min(count, length(CLOCK_GATEWAY_TIMES)))]
+	var/weight = total_invoker_weight
+	if(weight <= 0 && invoker)
+		var/list/gathered = gather_invokers(invoker)
+		weight = gathered[2]
+		total_invoker_weight = weight
+	if(weight <= 0)
+		weight = invokers ? length(invokers) : 1
+	return CLOCK_GATEWAY_TIMES[max(1, min(weight, length(CLOCK_GATEWAY_TIMES)))]
 
 /datum/clockwork_scripture/spatial_gateway/can_recite(mob/living/invoker, obj/item/clockwork_slab/S)
 	var/reason = ..()
@@ -257,8 +264,10 @@
 	var/atom/movable/target = targets[target_key]
 	if(!target || target.gcDestroyed)
 		return FALSE
-	var/count = invokers ? length(invokers) : 1
-	return !!open_clockwork_gateway(invoker, target, count)
+	var/weight = total_invoker_weight
+	if(weight <= 0)
+		weight = invokers ? length(invokers) : 1
+	return !!open_clockwork_gateway(invoker, target, weight)
 
 /datum/clockwork_scripture/soul_vessel
 	id = CLOCK_SCRIPTURE_SOUL_VESSEL
@@ -365,7 +374,14 @@
 	var/unsafe = count >= CLOCK_GATEWAY_UNSAFE_INVOKERS
 	var/obj/effect/clockwork_gateway/G1 = new(T1)
 	var/obj/effect/clockwork_gateway/G2 = new(T2)
-	G1.link_gateways(G2, lifetime, unsafe)
+	G1.linked_gateway = G2
+	G2.linked_gateway = G1
+	G1.lifetime = lifetime
+	G2.lifetime = lifetime
+	G1.unsafe = unsafe
+	G2.unsafe = unsafe
+	G1.timerid = addtimer(new /callback(G1, nameof(G1::expire_gateway())), lifetime, TIMER_STOPPABLE)
+	G2.timerid = addtimer(new /callback(G2, nameof(G2::expire_gateway())), lifetime, TIMER_STOPPABLE)
 	return list(G1, G2)
 
 /obj/effect/clockwork_gateway

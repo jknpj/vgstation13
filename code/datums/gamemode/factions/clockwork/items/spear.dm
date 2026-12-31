@@ -57,19 +57,14 @@
 		L.Stun(CLOCK_SPEAR_THROW_STUN)
 		L.visible_message("<span class='warning'>[L] is struck by [src] and reels!</span>",
 			"<span class='userdanger'>Something strikes you and pins your limbs in place!</span>")
-		break_spear()
+		var/turf/T = get_turf(src)
+		if(T)
+			T.visible_message("<span class='warning'>[src] [pick("cracks in two and fades away", "snaps in two and dematerializes")]!</span>")
+		if(action)
+			action.start_cooldown()
+		qdel(src)
 		return
 	..()
-
-/obj/item/weapon/melee/clockwork_spear/proc/break_spear()
-	if(gcDestroyed)
-		return
-	var/turf/T = get_turf(src)
-	if(T)
-		T.visible_message("<span class='warning'>[src] [pick("cracks in two and fades away", "snaps in two and dematerializes")]!</span>")
-	if(action)
-		action.start_cooldown()
-	qdel(src)
 
 /obj/item/weapon/melee/clockwork_spear/proc/expire_spear()
 	if(gcDestroyed)
@@ -84,7 +79,7 @@
 	desc = "Call a Ratvarian spear into your hands."
 	button_icon = 'icons/mob/actions_clockwork.dmi'
 	icon_icon = 'icons/mob/actions_clockwork.dmi'
-	button_icon_state = "ratvarian_spear"
+	button_icon_state = "scripture_function_call"
 	background_icon_state = "clock_spell_base"
 	check_flags = AB_CHECK_RESTRAINED|AB_CHECK_STUNNED|AB_CHECK_CONSCIOUS
 	var/obj/item/weapon/melee/clockwork_spear/summoned_spear = null

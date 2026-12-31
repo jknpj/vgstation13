@@ -147,7 +147,7 @@
 	desc = "Call down judgement on a marked area."
 	button_icon = 'icons/mob/actions_clockwork.dmi'
 	icon_icon = 'icons/mob/actions_clockwork.dmi'
-	button_icon_state = "judicial_visor"
+	button_icon_state = "scripture_judicial_visor"
 	background_icon_state = "clock_spell_base"
 
 /datum/action/item_action/judicial_visor/IsAvailable()
