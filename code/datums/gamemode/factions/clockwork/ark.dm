@@ -1,6 +1,14 @@
 var/global/obj/structure/clockwork/ark/clockwork_ark = null
 var/global/clockwork_ark_attempts = 0
 var/global/clockwork_ratvar_round_end_ready = FALSE
+var/global/clockwork_ratvar_round_end_timer = null
+var/global/clockwork_ark_stopped_moment_calls = 0
+var/global/datum/clockwork_round_end/clockwork_round_end_manager = new /datum/clockwork_round_end
+
+/datum/clockwork_round_end
+/datum/clockwork_round_end/proc/finish()
+	clockwork_ratvar_round_end_timer = null
+	clockwork_ratvar_round_end_ready = TRUE
 
 /proc/get_clockwork_ark()
 	if(clockwork_ark && !QDELETED(clockwork_ark))
@@ -15,11 +23,11 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 /proc/clockwork_ark_location_refusal(turf/T)
 	if(!T)
 		return "The Ark cannot form here."
-	if(is_reebe(T.z))
+	if(is_reebe(T))
 		return "The Ark cannot form in the City of Cogs."
-	if(T.z == map.zCentcomm && T.z != map.zMainStation)
+	if(map.is_centcomm(T.get_virtual_z()))
 		return "The Ark cannot form on Central Command."
-	if(istype(get_area(T), /area/shuttle))
+	if(is_on_shuttle(T))
 		return "The Ark cannot form aboard a shuttle."
 	var/brass_turfs = 0
 	for(var/turf/around in range(CLOCK_ARK_BRASS_RANGE, T))
@@ -29,18 +37,17 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 		return "Too little brass surrounds this place for the Ark to take shape."
 	return null
 
-/datum/faction/clockwork/check_win()
-	if(stage >= FACTION_VICTORY && clockwork_ratvar_round_end_ready)
-		return 1
-	return 0
-
 /obj/structure/clockwork/ark
 	name = "ark of the clockwork justiciar"
 	desc = "A massive, hulking amalgamation of brass and cogs, churning around a rift in reality."
 	icon = 'icons/obj/clockwork/96x96.dmi'
 	icon_state = "ark_charging"
-	pixel_x = -32
-	pixel_y = -32
+	pixel_x = -WORLD_ICON_SIZE
+	pixel_y = -WORLD_ICON_SIZE
+	bound_x = -WORLD_ICON_SIZE
+	bound_y = -WORLD_ICON_SIZE
+	bound_width = 3 * WORLD_ICON_SIZE
+	bound_height = 3 * WORLD_ICON_SIZE
 	density = TRUE
 	anchored = TRUE
 	breakable_flags = BREAKABLE_HIT
@@ -52,16 +59,19 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 	var/ping_count = 0
 	var/countdown_end_time = 0
 	var/next_scream = 0
+	var/last_cause = "unknown causes"
 	var/countdown_timer = null
 	var/ping_timer = null
-	var/round_end_timer = null
 
 /obj/structure/clockwork/ark/New()
 	..()
+	if(clockwork_ark && !QDELETED(clockwork_ark))
+		destroyed = TRUE
+		message_admins("Clockwork Cult: refused a duplicate Ark spawn at [x],[y],[z].")
+		log_game("Clockwork Cult: refused a duplicate Ark spawn at [x],[y],[z].")
+		qdel(src)
+		return
 	clockwork_ark = src
-	var/datum/faction/clockwork/faction = get_clockwork_faction()
-	if(faction && ("ark_z" in faction.vars))
-		faction.vars["ark_z"] = z
 	set_state(CLOCK_ARK_STATE_FORMING)
 	play_clockwork_global_sound('sound/effects/clockcult_gateway_charging.ogg', 80)
 	playsound(src, 'sound/magic/clockwork/ark_activation_sequence.ogg', 75, FALSE)
@@ -76,6 +86,7 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 	countdown_end_time = world.time + CLOCK_ARK_COUNTDOWN
 	countdown_timer = addtimer(new /callback(src, nameof(src::countdown_finished())), CLOCK_ARK_COUNTDOWN, TIMER_STOPPABLE)
 	ping_timer = addtimer(new /callback(src, nameof(src::broadcast_ping())), CLOCK_ARK_BROADCAST_INTERVAL, TIMER_STOPPABLE | TIMER_LOOP)
+	clockwork_ark_stopped_moment_calls++
 	clockwork_stopped_moment(T)
 
 /obj/structure/clockwork/ark/proc/set_state(new_state)
@@ -91,17 +102,18 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 			icon_state = "ark_closing"
 	var/datum/faction/clockwork/faction = get_clockwork_faction()
 	if(faction)
-		INVOKE_EVENT(faction, /event/clockwork_ark_state, state)
+		INVOKE_EVENT(faction, /event/clockwork_ark_state, state, z)
 
 /obj/structure/clockwork/ark/proc/station_direction_text(turf/T)
 	if(!T)
 		return "unknown direction"
-	var/turf/center = locate(round(world.maxx / 2), round(world.maxy / 2), map.zMainStation)
+	// Off-station vlevels keep their own coordinates, so measure from the station center on the target's z-level.
+	var/turf/center = locate(map.center_x, map.center_y, T.z)
 	if(!center)
 		return "unknown direction"
-	var/direction = get_dir(center, locate(T.x, T.y, center.z))
+	var/direction = get_dir(center, T)
 	if(!direction)
-		return "near the station's center"
+		return "station's center"
 	return dir2text(direction)
 
 /obj/structure/clockwork/ark/proc/broadcast_ping()
@@ -144,16 +156,15 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 	if(faction)
 		faction.stage(FACTION_VICTORY)
 		INVOKE_EVENT(faction, /event/clockwork_ratvar_awakens)
-	play_clockwork_global_sound('sound/effects/ratvar_rises.ogg', 100)
 	command_alert("Ratvar has awoken! The Clockwork Justiciar walks the world once more.", "Ratvar has awoken", FALSE, null, TRUE)
 	var/turf/T = get_turf(src)
 	if(T)
 		new /obj/structure/clockwork/ratvar(T)
-	round_end_timer = addtimer(new /callback(src, nameof(src::finish_round())), CLOCK_RATVAR_ROUNDEND_DELAY, TIMER_STOPPABLE)
-
-/obj/structure/clockwork/ark/proc/finish_round()
-	round_end_timer = null
-	clockwork_ratvar_round_end_ready = TRUE
+	message_admins("Clockwork Cult: Ratvar has awakened at [T ? "[T.x],[T.y],[T.z]" : "unknown"] ([T ? get_area_name(T) : "unknown"]).")
+	log_game("Clockwork Cult: Ratvar has awakened at [T ? "[T.x],[T.y],[T.z]" : "unknown"] ([T ? get_area_name(T) : "unknown"]).")
+	if(clockwork_ratvar_round_end_timer)
+		deltimer(clockwork_ratvar_round_end_timer)
+	clockwork_ratvar_round_end_timer = addtimer(new /callback(clockwork_round_end_manager, TYPE_PROC_REF(/datum/clockwork_round_end, finish)), CLOCK_RATVAR_ROUNDEND_DELAY, TIMER_STOPPABLE)
 
 /obj/structure/clockwork/ark/proc/stop_timers()
 	if(countdown_timer)
@@ -162,43 +173,51 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 	if(ping_timer)
 		deltimer(ping_timer)
 		ping_timer = null
-	if(round_end_timer)
-		deltimer(round_end_timer)
-		round_end_timer = null
 
 /obj/structure/clockwork/ark/take_damage(incoming_damage, damage_type = "melee", skip_break = FALSE, mute = TRUE)
 	if(destroyed || state == CLOCK_ARK_STATE_COMPLETE)
 		return 0
+	if(last_cause == "unknown causes")
+		last_cause = "damage ([damage_type])"
 	var/before_health = health
 	. = ..()
 	if(destroyed || QDELETED(src))
 		return .
-	if(health < before_health)
+	if(health < before_health && world.time >= next_scream)
+		next_scream = world.time + CLOCK_ARK_SCREAM_COOLDOWN
 		playsound(src, 'sound/machines/clockcult/ark_damage.ogg', 75, FALSE)
-		if(world.time >= next_scream)
-			next_scream = world.time + CLOCK_ARK_SCREAM_COOLDOWN
-			visible_message("<span class='boldwarning'>[src] groans as its frame buckles!</span>")
+		playsound(src, 'sound/machines/clockcult/ark_scream.ogg', 100, FALSE)
+		visible_message("<span class='boldwarning'>[src] groans as its frame buckles!</span>")
 	return .
 
 /obj/structure/clockwork/ark/try_break(datum/throwparams/propelparams, atom/hit_atom)
 	if(health > 0)
 		return ..()
 	if(!destroyed)
-		destroyed = TRUE
-		stop_timers()
-		set_state(CLOCK_ARK_STATE_DESTROYED)
-		playsound(src, 'sound/machines/clockcult/ark_deathrattle.ogg', 100, FALSE)
-		command_alert("The Ark of the Clockwork Justiciar has been destroyed! Its summoning has failed.", "Anomalous Activity", FALSE, null, TRUE)
-		var/datum/faction/clockwork/faction = get_clockwork_faction()
-		if(faction)
-			faction.stage(FACTION_DEFEATED)
-	qdel(src)
+		if(hit_atom && last_cause == "unknown causes")
+			last_cause = "collision with [hit_atom]"
+		qdel(src)
 	return TRUE
 
 /obj/structure/clockwork/ark/ex_act(severity)
 	if(destroyed || state == CLOCK_ARK_STATE_COMPLETE)
 		return
+	last_cause = "an explosion"
 	take_damage(CLOCK_ARK_EXPLOSION_DAMAGE / max(1, severity), "bomb", FALSE, FALSE)
+
+/obj/structure/clockwork/ark/attackby(obj/item/weapon/W, mob/user)
+	if(W && user)
+		last_cause = "an attack by [key_name(user, FALSE)] with [W.name]"
+	return ..()
+
+/obj/structure/clockwork/ark/attack_animal(mob/living/L)
+	if(L)
+		last_cause = "an attack by [L]"
+	return ..()
+
+/obj/structure/clockwork/ark/cultify()
+	last_cause = "Nar-Sie"
+	return ..()
 
 /obj/structure/clockwork/ark/attack_hand(mob/user as mob, params, var/proximity)
 	if(!isliving(user) || !isclockworkservant(user))
@@ -224,6 +243,8 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 	playsound(src, 'sound/effects/clockcult_gateway_active.ogg', 75, FALSE)
 	visible_message("<span class='warning'>[src] drinks in the offering, and its parts begin to turn faster!</span>")
 	to_chat(user, "<span class='notice'>The Ark accepts your offering.</span>")
+	message_admins("Clockwork Cult: [key_name(user)] fed the Ark at [x],[y],[z] ([get_area_name(src)]).")
+	log_game("Clockwork Cult: [key_name(user, FALSE)] fed the Ark at [x],[y],[z] ([get_area_name(src)]).")
 	if(state == CLOCK_ARK_STATE_WAITING)
 		complete_ark()
 
@@ -231,4 +252,15 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 	stop_timers()
 	if(clockwork_ark == src)
 		clockwork_ark = null
+	if(!destroyed && state && state != CLOCK_ARK_STATE_COMPLETE && state != CLOCK_ARK_STATE_DESTROYED)
+		destroyed = TRUE
+		set_state(CLOCK_ARK_STATE_DESTROYED)
+		playsound(src, 'sound/machines/clockcult/ark_deathrattle.ogg', 100, FALSE)
+		command_alert("The Ark of the Clockwork Justiciar has been destroyed! Its summoning has failed.", "Anomalous Activity", FALSE, null, TRUE)
+		message_admins("Clockwork Cult: Ark destroyed before completion at [x],[y],[z] ([get_area_name(src)]), by [last_cause].")
+		log_game("Clockwork Cult: Ark destroyed before completion at [x],[y],[z] ([get_area_name(src)]), by [last_cause].")
+		var/datum/faction/clockwork/faction = get_clockwork_faction()
+		if(faction)
+			spawn(-1)
+				faction.stage(FACTION_DEFEATED)
 	..()

@@ -30,6 +30,10 @@
 	if(reason)
 		to_chat(invoker, "<span class='warning'>[reason]</span>")
 		return FALSE
-	new /obj/structure/clockwork/ark(T)
+	var/obj/structure/clockwork/ark/A = new /obj/structure/clockwork/ark(T)
+	if(QDELETED(A))
+		return FALSE
 	clockwork_ark_attempts++
+	message_admins("Clockwork Cult: Ark summoned by [key_name(invoker)] at [T.x],[T.y],[T.z] ([get_area_name(T)]).")
+	log_game("Clockwork Cult: Ark summoned by [key_name(invoker, FALSE)] at [T.x],[T.y],[T.z] ([get_area_name(T)]).")
 	return TRUE

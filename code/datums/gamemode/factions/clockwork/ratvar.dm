@@ -20,8 +20,14 @@ var/global/obj/structure/clockwork/ratvar/clockwork_ratvar = null
 	..()
 	clockwork_ratvar = src
 	play_clockwork_global_sound('sound/effects/ratvar_reveal.ogg', 100)
-	for(var/obj/structure/clockwork/S in world)
-		S.on_ratvar_awakens()
+	var/datum/faction/clockwork/faction = get_clockwork_faction()
+	var/list/registered = null
+	if(faction && ("structures" in faction.vars))
+		registered = faction.vars["structures"]
+	if(islist(registered))
+		for(var/obj/structure/clockwork/S in registered)
+			if(!QDELETED(S))
+				S.on_ratvar_awakens()
 	for(var/mob/living/simple_animal/hostile/clockwork/M in living_mob_list)
 		M.on_ratvar_awakens()
 	processing_objects.Add(src)
@@ -69,16 +75,7 @@ var/global/obj/structure/clockwork/ratvar/clockwork_ratvar = null
 			break
 	clash_target = N
 	if(N && get_dist(src, N) <= CLOCK_RATVAR_CLASH_RANGE)
-		var/datum/faction/clockwork/clockwork = get_clockwork_faction()
-		var/datum/faction/bloodcult/blood = find_active_faction_by_type(/datum/faction/bloodcult)
-		var/clockwork_roll = rand(1, clockwork ? max(1, clockwork.members.len) : 1)
-		var/blood_roll = rand(1, blood ? max(1, blood.members.len) : 1)
-		if(clockwork_roll >= blood_roll)
-			visible_message("<span class='boldwarning'>Ratvar strikes down Nar-Sie!</span>")
-			qdel(N)
-		else
-			visible_message("<span class='boldwarning'>Nar-Sie overwhelms Ratvar!</span>")
-			qdel(src)
+		resolve_clash(N)
 		return
 	for(var/turf/T in range(CLOCK_RATVAR_CONVERT_RANGE, src))
 		clockworkify_turf(T)
@@ -112,6 +109,44 @@ var/global/obj/structure/clockwork/ratvar/clockwork_ratvar = null
 	var/turf/old_turf = get_turf(src)
 	step(src, direction)
 	return get_turf(src) != old_turf
+
+/obj/structure/clockwork/ratvar/proc/resolve_clash(obj/machinery/singularity/narsie/N)
+	if(!N || QDELETED(N) || QDELETED(src))
+		return
+	var/datum/faction/clockwork/clockwork = get_clockwork_faction()
+	var/datum/faction/bloodcult/blood = find_active_faction_by_type(/datum/faction/bloodcult)
+	var/clockwork_living = 0
+	if(clockwork)
+		for(var/datum/role/R in clockwork.members)
+			if(R.antag && R.antag.current && R.antag.current.stat != DEAD)
+				clockwork_living++
+	var/blood_living = 0
+	if(blood)
+		for(var/datum/role/R in blood.members)
+			if(R.antag && R.antag.current && R.antag.current.stat != DEAD)
+				blood_living++
+	var/clockwork_roll = rand(1, max(1, clockwork_living))
+	var/blood_roll = rand(1, max(1, blood_living))
+	var/turf/T = get_turf(src)
+	var/where = T ? "[T.x],[T.y],[T.z]" : "unknown"
+	if(clockwork_roll >= blood_roll)
+		message_admins("Ratvar won the clash with Nar-Sie at [where] (living servants [clockwork_living], living blood cultists [blood_living]).")
+		log_game("Ratvar won the clash with Nar-Sie at [where] (living servants [clockwork_living], living blood cultists [blood_living]).")
+		visible_message("<span class='boldwarning'>Ratvar strikes down Nar-Sie!</span>")
+		qdel(N)
+	else
+		message_admins("Nar-Sie won the clash with Ratvar at [where] (living servants [clockwork_living], living blood cultists [blood_living]).")
+		log_game("Nar-Sie won the clash with Ratvar at [where] (living servants [clockwork_living], living blood cultists [blood_living]).")
+		visible_message("<span class='boldwarning'>Nar-Sie overwhelms Ratvar!</span>")
+		qdel(src)
+
+/obj/structure/clockwork/ratvar/cultify()
+	for(var/obj/machinery/singularity/narsie/N in narsie_list)
+		if(!QDELETED(N) && N.z == z)
+			clash_target = N
+			resolve_clash(N)
+			return
+	return ..()
 
 /obj/structure/clockwork/ratvar/Destroy()
 	processing_objects.Remove(src)
