@@ -21,11 +21,8 @@ var/global/obj/structure/clockwork/ratvar/clockwork_ratvar = null
 	clockwork_ratvar = src
 	play_clockwork_global_sound('sound/effects/ratvar_reveal.ogg', 100)
 	var/datum/faction/clockwork/faction = get_clockwork_faction()
-	var/list/registered = null
-	if(faction && ("structures" in faction.vars))
-		registered = faction.vars["structures"]
-	if(islist(registered))
-		for(var/obj/structure/clockwork/S in registered)
+	if(faction)
+		for(var/obj/structure/clockwork/S in faction.structures)
 			if(!QDELETED(S))
 				S.on_ratvar_awakens()
 	for(var/mob/living/simple_animal/hostile/clockwork/M in living_mob_list)
