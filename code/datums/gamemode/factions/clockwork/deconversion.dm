@@ -9,6 +9,18 @@
 			F.remove_servant(antag, "holy water")
 	return added
 
+/datum/role/clockwork/servant/on_loyalty_implant(obj/item/weapon/implant/I)
+	if(!antag || roundstart)
+		return FALSE
+	var/mob/M = antag.current
+	if(!M || M.isDead())
+		return FALSE
+	to_chat(M, "<span class='danger'>The implant burns the brass song out of your mind.</span>")
+	var/datum/faction/clockwork/F = faction
+	if(F)
+		F.remove_servant(antag, "loyalty implant")
+	return TRUE
+
 /datum/role/clockwork/servant/handle_splashed_reagent(reagent_id, method, volume)
 	if(reagent_id != HOLYWATER)
 		return

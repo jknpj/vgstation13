@@ -15,6 +15,7 @@
 
 	var/list/pool = list()
 	var/list/structures = list()
+	var/list/constructs = list()
 	var/list/tracked_silicons = list()
 	var/list/components_spent = list()
 	var/cached_cv = 0
@@ -28,6 +29,7 @@
 	var/ratvar_awoken = FALSE
 	var/ark_state = null
 	var/ark_z = null
+	var/list/claimed_areas = list()
 
 /datum/faction/clockwork/proc/on_clockwork_ratvar_awakens()
 	ratvar_awoken = TRUE
@@ -35,10 +37,19 @@
 /datum/faction/clockwork/proc/on_clockwork_ark_state(state)
 	ark_state = state
 
+/datum/faction/clockwork/proc/on_clockwork_area_claimed(var/area/A, var/claimed)
+	if(!A)
+		return
+	if(claimed)
+		claimed_areas |= A
+	else
+		claimed_areas -= A
+
 /datum/faction/clockwork/New()
 	..()
 	register_event(/event/clockwork_ratvar_awakens, src, nameof(src::on_clockwork_ratvar_awakens()))
 	register_event(/event/clockwork_ark_state, src, nameof(src::on_clockwork_ark_state()))
+	register_event(/event/clockwork_area_claimed, src, nameof(src::on_clockwork_area_claimed()))
 
 /datum/faction/clockwork/OnPostSetup()
 	..()

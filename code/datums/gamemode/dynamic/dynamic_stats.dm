@@ -194,6 +194,8 @@
 	var/silicons_converted = 0
 	var/harvested = 0
 	var/harvest_targets = 0
+	var/machines_built = 0
+	var/claimed_areas = 0
 	var/ark_z = null
 
 /datum/stat/faction/clockwork/generate_statistics(var/datum/faction/clockwork/F)
@@ -202,6 +204,8 @@
 	peak_cv = F.peak_cv
 	tier_reached = F.highest_tier
 	ark_z = F.ark_z
+	machines_built = F.count_structures(/obj/structure/clockwork)
+	claimed_areas = F.claimed_areas.len
 	for(var/datum/objective/O in F.objective_holder.GetObjectives())
 		if(istype(O, /datum/objective/clockwork_silicons))
 			var/datum/objective/clockwork_silicons/SO = O

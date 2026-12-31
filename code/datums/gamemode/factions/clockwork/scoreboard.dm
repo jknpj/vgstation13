@@ -60,6 +60,8 @@
 	dat += "<br>Peak servants: [peak_servants]"
 	dat += "<br>Silicons converted: [silicons_converted] of [silicons_tracked] tracked"
 	dat += "<br>Harvested targets: [harvested] of [harvest_targets]"
+	dat += "<br>Machines built: [count_structures(/obj/structure/clockwork)]"
+	dat += "<br>Claimed areas: [claimed_areas.len]"
 	dat += "<br>Peak construction value: [peak_cv]"
 	dat += "<br>Tier reached: [highest_tier]"
 	var/ark_location = ark_z
@@ -91,6 +93,8 @@
 	var/silicons_converted = 0
 	var/harvested = 0
 	var/harvest_targets = 0
+	var/machines_built = 0
+	var/claimed_areas = 0
 	var/ark_z = null
 	var/list/components_spent = list()
 
@@ -103,6 +107,8 @@
 	peak_cv = F.peak_cv
 	tier_reached = F.highest_tier
 	ark_z = F.ark_z
+	machines_built = F.count_structures(/obj/structure/clockwork)
+	claimed_areas = F.claimed_areas.len
 	components_spent = F.components_spent.Copy()
 	for(var/datum/objective/O in F.objective_holder.GetObjectives())
 		if(istype(O, /datum/objective/clockwork_silicons))
