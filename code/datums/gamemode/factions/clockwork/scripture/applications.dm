@@ -9,6 +9,7 @@
 	name = "Sigils of Transmission"
 	plain_role = "shock carpet"
 	tier = CLOCK_TIER_APPLICATION
+	invokers_max = INFINITY
 
 /datum/clockwork_scripture/memory_allocation
 	id = CLOCK_SCRIPTURE_MEMORY_ALLOCATION
@@ -52,6 +53,8 @@
 	plain_role = "life-drain revival sigil"
 	tier = CLOCK_TIER_APPLICATION
 	living_invokers_only = TRUE
+	invokers_required = CLOCK_VITALITY_MIN_INVOKERS
+	invokers_max = CLOCK_VITALITY_MAX_INVOKERS
 
 /datum/clockwork_scripture/tinkerers_daemon
 	id = CLOCK_SCRIPTURE_TINKERERS_DAEMON
