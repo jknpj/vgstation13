@@ -290,9 +290,9 @@ var/global/list/clockwork_guide = list(
 	var/ark_state = null
 	var/obj/structure/clockwork/ark/ark = get_clockwork_ark()
 	if(ark)
-		ark_state = ark.vars["state"]
-	else if(faction && ("ark_state" in faction.vars))
-		ark_state = faction.vars["ark_state"]
+		ark_state = ark.state
+	else if(faction)
+		ark_state = faction.ark_state
 	var/ark_text = null
 	switch(ark_state)
 		if(CLOCK_ARK_STATE_FORMING)
