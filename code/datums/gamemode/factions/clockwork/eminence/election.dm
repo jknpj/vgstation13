@@ -241,22 +241,7 @@
 		else
 			candidates -= M
 	var/datum/faction/clockwork/faction = get_clockwork_faction() || election_faction
-	var/total = 0
-	if(faction)
-#ifdef CLOCKWORK_API_BODIES
-		total = faction.count_servants()
-#else
-		for(var/datum/role/R in faction.members)
-			if(!istype(R, /datum/role/clockwork/servant))
-				continue
-			var/datum/role/clockwork/servant/SR = R
-			if(SR.ascended)
-				total++
-				continue
-			var/mob/SM = SR.antag ? SR.antag.current : null
-			if(isliving(SM) && !SM.isDead())
-				total++
-#endif
+	var/total = faction ? faction.count_servants() : 0
 	var/mob/winner = null
 	if(faction && total > 0 && candidates.len)
 		var/needed = ceil(total * CLOCK_EMINENCE_VOTE_PCT / 100)

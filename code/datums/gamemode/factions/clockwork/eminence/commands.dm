@@ -279,18 +279,14 @@
 /mob/camera/eminence/proc/on_clockwork_area_claimed(area/A, claimed)
 	if(!holomap_active)
 		return
-#ifdef CLOCKWORK_W2_BODIES
 	clockwork_holomap_changed()
-#endif
 	holomap_image_z = 0
 	update_eminence_holomap()
 
 /mob/camera/eminence/proc/on_clockwork_brass_changed(area/A)
 	if(!holomap_active)
 		return
-#ifdef CLOCKWORK_W2_BODIES
 	clockwork_holomap_changed()
-#endif
 	holomap_image_z = 0
 	update_eminence_holomap()
 
@@ -331,11 +327,9 @@
 			client.images -= holomap_image
 		holomap_image_z = T.z
 		var/image/new_image = image(extraMiniMaps[HOLOMAP_EXTRA_STATIONMAP+"_[T.z]"])
-#ifdef CLOCKWORK_W2_BODIES
 		var/icon/claims = get_clockwork_claim_overlay(T.z)
 		if(claims)
 			new_image.overlays += image(claims)
-#endif
 		for(var/marker_key in holomap_markers)
 			var/datum/holomap_marker/marker = holomap_markers[marker_key]
 			if(marker.z != T.z || !(marker.filter & CLOCK_HOLOMAP_FILTER))

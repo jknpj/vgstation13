@@ -4,11 +4,6 @@
 /datum/shuttle/escape/clockwork_w09_test/has_area(var/area/A)
 	return A == target
 
-/obj/item/clockwork_slab/w09_test
-#ifndef CLOCKWORK_W2_BODIES
-	var/list/stored_components = list()
-#endif
-
 #ifdef CLOCKWORK_W2_BODIES
 /obj/item/clockwork_slab/w09_test/produce()
 	return ..()
@@ -76,7 +71,7 @@
 		w09_messages += message
 	return ..()
 #else
-/datum/faction/clockwork/w09_test/proc/count_servants()
+/datum/faction/clockwork/w09_test/count_servants()
 	var/total = 0
 	for(var/datum/role/R in members)
 		if(!istype(R, /datum/role/clockwork/servant))
