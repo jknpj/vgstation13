@@ -1,19 +1,16 @@
-var/global/list/clockwork_pulse_jammers = list()
-
 /obj/item/device/radio_jammer/clockwork_pulse
 	name = "interdiction pulse"
 	on = 1
+	jam_radius = CLOCK_NZCRENTR_PULSE_RANGE
 	invisibility = INVISIBILITY_MAXIMUM
 	mouse_opacity = 0
 
 /obj/item/device/radio_jammer/clockwork_pulse/New()
 	..()
 	radio_jammer_list += src
-	clockwork_pulse_jammers += src
 
 /obj/item/device/radio_jammer/clockwork_pulse/Destroy()
 	radio_jammer_list -= src
-	clockwork_pulse_jammers -= src
 	on = 0
 	return ..()
 
@@ -40,6 +37,7 @@ var/global/list/clockwork_pulse_jammers = list()
 	var/obj/machinery/power/apc/cable_apc = null
 	var/obj/item/device/radio_jammer/clockwork_pulse/pulse_jammer = null
 	var/pulse_timer = null
+	var/next_volt_void = 0
 
 /mob/living/simple_animal/hostile/clockwork/general/nzcrentr/Destroy()
 	end_pulse()
@@ -65,7 +63,7 @@ var/global/list/clockwork_pulse_jammers = list()
 	else
 		see_invisible = SEE_INVISIBLE_LIVING
 	if(cable_diving && cable_net)
-		heal_wounds(CLOCK_NZCRENTR_CABLE_REGEN)
+		heal_overall_damage(CLOCK_NZCRENTR_CABLE_REGEN, 0)
 	return .
 
 /mob/living/simple_animal/hostile/clockwork/general/nzcrentr/say(message, bubble_type)
@@ -75,12 +73,13 @@ var/global/list/clockwork_pulse_jammers = list()
 	message = capitalize(message)
 	if(!message)
 		return
+	var/turf/T = get_turf(src)
+	log_say("[key_name(src)] [T ? "(@[T.x],[T.y],[T.z])" : ""]: [message]")
 	var/datum/faction/clockwork/faction = get_clockwork_faction()
 	if(faction)
 		faction.hierophant_send(src, message)
-	var/turf/T = get_turf(src)
 	if(T)
-		T.visible_message("<span class='warning'>[pick("KRRRZSK", "BZZZT-CRACK", "THUNK-KRRR", "ZZZT-CHK")]!</span>", blind_message = "<span class='warning'>You hear a crackling peal of thunder.</span>")
+		T.visible_message("<span class='warning'>[pick("KRRRZSK", "BZZZT-CRACK", "THUNK-KRRR", "ZZZT-CHK")]!</span>", blind_message="<span class='warning'>You hear a crackling peal of thunder.</span>")
 
 /mob/living/simple_animal/hostile/clockwork/general/nzcrentr/grant_abilities()
 	add_general_action(new /datum/action/clockwork_general/nzcrentr_gateway(src))
@@ -88,8 +87,6 @@ var/global/list/clockwork_pulse_jammers = list()
 	add_general_action(new /datum/action/clockwork_general/nzcrentr_volt_void(src))
 	add_general_action(new /datum/action/clockwork_general/nzcrentr_pulse(src))
 	add_general_action(new /datum/action/clockwork_general/nzcrentr_cable_diver(src))
-	for(var/obj/item/clockwork_slab/S in world)
-		S.open_hierophant(null, CLOCK_GENERAL_DURATION)
 
 /mob/living/simple_animal/hostile/clockwork/general/nzcrentr/proc/spend_health(cost)
 	if(stat == DEAD || cost <= 0)
@@ -103,7 +100,7 @@ var/global/list/clockwork_pulse_jammers = list()
 /mob/living/simple_animal/hostile/clockwork/general/nzcrentr/proc/direct_transmission(mob/living/target)
 	if(!manifested || stat == DEAD || !target || QDELETED(target) || target == src || target.stat == DEAD || isclockworkservant(target))
 		return FALSE
-	if(get_dist(src, target) > CLOCK_NZCRENTR_ABILITY_RANGE)
+	if(get_dist(src, target) > CLOCK_GENERAL_ABILITY_RANGE)
 		return FALSE
 	if(!spend_health(CLOCK_NZCRENTR_SHOCK_COST))
 		return FALSE
@@ -115,6 +112,9 @@ var/global/list/clockwork_pulse_jammers = list()
 /mob/living/simple_animal/hostile/clockwork/general/nzcrentr/proc/volt_void()
 	if(!manifested || stat == DEAD)
 		return FALSE
+	if(world.time < next_volt_void)
+		return FALSE
+	next_volt_void = world.time + CLOCK_NZCRENTR_VOLT_VOID_COOLDOWN
 	var/drained_total = 0
 	for(var/atom/A in range(CLOCK_VOLT_RANGE, src))
 		if(A == src)
@@ -136,7 +136,8 @@ var/global/list/clockwork_pulse_jammers = list()
 		drained_total += drained
 	if(drained_total <= 0)
 		return FALSE
-	heal_wounds(round(drained_total / CLOCK_NZCRENTR_VOLT_HEAL_DIVISOR))
+	var/heal_amount = round(drained_total / CLOCK_NZCRENTR_VOLT_HEAL_DIVISOR)
+	heal_overall_damage(heal_amount, 0)
 	visible_message("<span class='warning'>[src] drinks deeply from the power around it!</span>")
 	return TRUE
 
@@ -188,6 +189,19 @@ var/global/list/clockwork_pulse_jammers = list()
 		deltimer(pulse_timer)
 		pulse_timer = null
 	QDEL_NULL(pulse_jammer)
+
+/mob/living/simple_animal/hostile/clockwork/general/nzcrentr/update_canmove()
+	. = ..()
+	if(cable_diving)
+		canmove = FALSE
+		lying = FALSE
+		. = FALSE
+	return .
+
+/mob/living/simple_animal/hostile/clockwork/general/nzcrentr/Move(NewLoc, Dir = 0, step_x = 0, step_y = 0, glide_size_override = 0)
+	if(cable_diving)
+		return FALSE
+	return ..()
 
 /mob/living/simple_animal/hostile/clockwork/general/nzcrentr/proc/clear_cable_state()
 	cable_diving = FALSE
@@ -251,12 +265,15 @@ var/global/list/clockwork_pulse_jammers = list()
 			for(var/obj/machinery/power/terminal/term in cable_net.nodes)
 				if(istype(term.master, /obj/machinery/power/apc) && term.master != cable_apc)
 					candidates += term.master
+		if(!candidates.len)
+			return FALSE
 		var/atom/destination = null
-		if(candidates.len)
-			if(client)
-				destination = input(src, "Choose an APC to exit from.", "Cable Diver") as null|anything in candidates
-			else
-				destination = candidates[1]
+		if(client)
+			destination = input(src, "Choose an APC to exit from.", "Cable Diver") as null|anything in candidates
+			if(!destination)
+				return FALSE
+		else
+			destination = candidates[1]
 		return exit_cable(destination)
 	var/obj/machinery/power/apc/APC = null
 	for(var/obj/machinery/power/apc/candidate in range(1, src))
@@ -288,19 +305,23 @@ var/global/list/clockwork_pulse_jammers = list()
 	var/mob/living/simple_animal/hostile/clockwork/general/nzcrentr/N = get_general()
 	if(!N)
 		return FALSE
-	var/mob/living/target = N.select_target(CLOCK_NZCRENTR_ABILITY_RANGE, FALSE, FALSE)
+	var/mob/living/target = N.select_target(CLOCK_GENERAL_ABILITY_RANGE, FALSE, FALSE)
 	return N.direct_transmission(target)
 
 /datum/action/clockwork_general/nzcrentr_volt_void
 	name = "Volt Void"
 	desc = "Drain nearby power cells and machines to restore your health."
 	button_icon_state = "nzcrentr_volt_void"
+	cooldown = CLOCK_NZCRENTR_VOLT_VOID_COOLDOWN
 
 /datum/action/clockwork_general/nzcrentr_volt_void/activate_action()
 	var/mob/living/simple_animal/hostile/clockwork/general/nzcrentr/N = get_general()
 	if(!N)
 		return FALSE
-	return N.volt_void()
+	if(!N.volt_void())
+		return FALSE
+	start_cooldown()
+	return TRUE
 
 /datum/action/clockwork_general/nzcrentr_pulse
 	name = "Interdiction Pulse"

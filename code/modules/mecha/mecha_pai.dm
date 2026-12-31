@@ -52,7 +52,7 @@
 	if(integratedpai != P || !P.pai)
 		return
 	P.pai.reset_view(src)
-	if(!occupant && pai_take_control(P.pai))
+	if(!occupant && occupant_allowed(P.pai) && pai_take_control(P.pai))
 		return
 	to_chat(P.pai, "<span class='notice'>You are connected to \the [src] as a co-pilot.</span>")
 	log_message("[P.pai] slotted as co-pilot.")
@@ -168,6 +168,8 @@
 /obj/mecha/proc/pai_can_take_control(mob/living/silicon/pai/P)
 	if(pai_role(P) != MECH_PAI_COPILOT)
 		return FALSE
+	if(!occupant_allowed(P))
+		return FALSE
 	if(P.stat == DEAD || P.incapacitated())
 		return FALSE
 	if(dna || state || lock_controls)
@@ -177,7 +179,7 @@
 	return TRUE
 
 /obj/mecha/proc/pai_take_control(mob/living/silicon/pai/P)
-	if(!pai_can_take_control(P))
+	if(!occupant_allowed(P) || !pai_can_take_control(P))
 		return FALSE
 	if(occupant)
 		go_out()
