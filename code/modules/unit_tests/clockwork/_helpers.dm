@@ -30,7 +30,6 @@
 	var/list/stub_types = list(
 		/datum/role/clockwork/servant,
 		/datum/role/clockwork/eminence,
-		/datum/ai_laws/ratvar,
 		/datum/clockwork_scripture,
 		/datum/objective/clockwork_escape,
 		/datum/objective/clockwork_silicons,
@@ -250,6 +249,17 @@
 	TEST_ASSERT_EQUAL(faction.get_components(CLOCK_BELLIGERENT), 1, "A successful invoke should spend components.")
 	TEST_ASSERT(!servant.mind.clockwork_reciting, "The reciting flag should clear after success.")
 
+	var/datum/clockwork_scripture/w0_draining/draining = allocate(/datum/clockwork_scripture/w0_draining)
+	draining.consumed = list(CLOCK_BELLIGERENT = 1)
+	TEST_ASSERT(!draining.recite(servant, slab), "A recite whose invoke drains the components should fail the re-check.")
+	TEST_ASSERT(draining.invoked, "The draining scripture should have invoked before the re-check.")
+	TEST_ASSERT_EQUAL(faction.get_components(CLOCK_BELLIGERENT), 0, "The component pool must stay empty after the failed re-check.")
+	TEST_ASSERT(!servant.mind.clockwork_reciting, "The reciting flag should clear after the failed re-check.")
+
+	var/datum/clockwork_scripture/w0_early_tick/early = allocate(/datum/clockwork_scripture/w0_early_tick)
+	TEST_ASSERT(!early.channel_check(servant, slab, list(servant), servant, TRUE, get_turf(servant), slab, slab.loc, TRUE, slab, null), "The early-completion tick should stop the channel.")
+	TEST_ASSERT(early.channel_completed_early, "The early-completion tick should mark the channel as completed early.")
+
 /datum/unit_test/clockwork_w0/faction_destroy/start()
 	var/datum/faction/clockwork/faction = new
 	TEST_ASSERT(faction in factions_with_hud_icons, "A faction with HUD icons should register itself.")
@@ -262,7 +272,7 @@
 	var/mob/living/simple_animal/hostile/clockwork/general/general = allocate(/mob/living/simple_animal/hostile/clockwork/general)
 	TEST_ASSERT(!general.is_clockwork_construct(), "A general should not count as a construct.")
 	var/mob/living/silicon/robot/mommi/cogspider/spider = allocate(/mob/living/silicon/robot/mommi/cogspider)
-	TEST_ASSERT(spider.is_clockwork_construct(), "A cogspider should be a construct.")
+	TEST_ASSERT(!spider.is_clockwork_construct(), "An ordinary cogspider should not count as a clockwork construct.")
 
 /datum/clockwork_scripture/w0_tier_two
 	tier = CLOCK_TIER_SCRIPT
@@ -324,6 +334,10 @@
 	TEST_ASSERT_EQUAL(gathered[2], 2, "A lone servant beside a weight-1 machine should meet invokers_required of two.")
 	TEST_ASSERT_NULL(scripture.can_recite(servant, slab), "The servant and machine chorus should be able to recite.")
 
+	var/datum/clockwork_scripture/w0_channel_weight/weighted = allocate(/datum/clockwork_scripture/w0_channel_weight)
+	TEST_ASSERT(weighted.recite(servant, slab), "The weighted scripture should complete.")
+	TEST_ASSERT_EQUAL(weighted.seen_channel_weight, 2, "get_channel_time should see the pre-channel invoker weight.")
+
 	scripture.living_invokers_only = TRUE
 	TEST_ASSERT_EQUAL(scripture.gather_invokers(servant)[2], 1, "living_invokers_only should ignore machine weight.")
 	TEST_ASSERT_NOTNULL(scripture.can_recite(servant, slab), "living_invokers_only should refuse a machine chorus.")
@@ -347,3 +361,140 @@
 	TEST_ASSERT_EQUAL(gathered[1].len, 0, "A non-servant should not be a living invoker.")
 	TEST_ASSERT_EQUAL(gathered[2], 1, "A non-servant should not count living weight.")
 	TEST_ASSERT_NOTNULL(scripture.can_recite(non_servant, slab), "A non-servant should not be able to recite.")
+
+	scripture.min_living_invokers = CLOCK_MIN_LIVING_INVOKERS
+	structure.health = 0
+	TEST_ASSERT_EQUAL(scripture.gather_invokers(servant)[2], 1, "A broken structure should add no weight.")
+	structure.health = null
+	var/area/old_area = get_area(near_turf)
+	var/area/powered_area = new /area/asteroid
+	powered_area.requires_power = TRUE
+	powered_area.power_equip = FALSE
+	near_turf.set_area(powered_area)
+	structure.needs_apc_power = TRUE
+	TEST_ASSERT_EQUAL(scripture.gather_invokers(servant)[2], 1, "An unpowered structure should add no weight.")
+	powered_area.power_equip = TRUE
+	TEST_ASSERT_EQUAL(scripture.gather_invokers(servant)[2], 2, "A powered structure should add weight.")
+	near_turf.set_area(old_area)
+	structure.needs_apc_power = FALSE
+
+	scripture.invokers_max = 3
+	var/mob/living/simple_animal/hostile/clockwork/w0_weight_construct/construct = allocate(/mob/living/simple_animal/hostile/clockwork/w0_weight_construct)
+	construct.forceMove(get_turf(servant))
+	TEST_ASSERT_EQUAL(scripture.gather_invokers(servant)[2], 3, "A conscious weight construct should add weight.")
+	construct.stat = UNCONSCIOUS
+	TEST_ASSERT_EQUAL(scripture.gather_invokers(servant)[2], 2, "An unconscious construct should add no weight.")
+	construct.stat = DEAD
+	TEST_ASSERT_EQUAL(scripture.gather_invokers(servant)[2], 2, "A dead construct should add no weight.")
+
+/mob/living/simple_animal/hostile/clockwork/w0_weight_construct
+/mob/living/simple_animal/hostile/clockwork/w0_weight_construct/invoker_weight()
+	return CLOCK_MACHINE_INVOKER_WEIGHT
+
+/datum/clockwork_scripture/w0_ghost
+	needs_ghost = TRUE
+
+/datum/clockwork_scripture/w0_hour
+	channel_time = 100
+
+#if UNIT_TESTS_ENABLED
+#ifndef CLOCKWORK_W6_BODIES
+var/global/list/unit_test_clockwork_hour_areas = list()
+
+/proc/clockwork_hour_active(area/A)
+	return (A in unit_test_clockwork_hour_areas)
+#endif
+#endif
+
+/datum/unit_test/clockwork_w0/hour_channel_time/start()
+	var/datum/faction/clockwork/faction = make_faction()
+	var/mob/living/carbon/human/servant = make_servant(get_test_centre(), "Hour Reciter", faction)
+	var/datum/clockwork_scripture/w0_hour/scripture = allocate(/datum/clockwork_scripture/w0_hour)
+	var/area/A = get_area(servant)
+	TEST_ASSERT_EQUAL(scripture.get_channel_time(servant, list(servant)), scripture.channel_time, "Off-hour channel time should stay base.")
+#if UNIT_TESTS_ENABLED
+#ifndef CLOCKWORK_W6_BODIES
+	unit_test_clockwork_hour_areas += A
+	TEST_ASSERT_EQUAL(scripture.get_channel_time(servant, list(servant)), scripture.channel_time * CLOCK_HOUR_CHANNEL_MULT, "Ratvar's Hour should shorten the channel time.")
+	unit_test_clockwork_hour_areas -= A
+#endif
+#endif
+
+/datum/clockwork_scripture/w0_draining
+	var/invoked = FALSE
+
+/datum/clockwork_scripture/w0_draining/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
+	invoked = TRUE
+	var/datum/faction/clockwork/faction = get_clockwork_faction()
+	if(faction)
+		faction.spend_components(list(CLOCK_BELLIGERENT = 1), S)
+	return TRUE
+
+/datum/clockwork_scripture/w0_early_tick
+/datum/clockwork_scripture/w0_early_tick/on_channel_tick(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
+	return CLOCK_CHANNEL_COMPLETED_EARLY
+
+/datum/clockwork_scripture/w0_channel_weight
+	invokers_required = 2
+	var/seen_channel_weight = -1
+
+/datum/clockwork_scripture/w0_channel_weight/get_channel_time(mob/living/invoker, list/invokers)
+	seen_channel_weight = total_invoker_weight
+	return 0
+
+/datum/clockwork_scripture/w0_channel_weight/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
+	return TRUE
+
+/datum/unit_test/clockwork_w0/recite_lock_self_heal/start()
+	var/datum/faction/clockwork/faction = make_faction()
+	var/mob/living/carbon/human/servant = make_servant(get_test_centre(), "Locked Reciter", faction)
+	var/obj/item/clockwork_slab/slab = give_slab(servant)
+	var/datum/clockwork_scripture/w0_success/success = allocate(/datum/clockwork_scripture/w0_success)
+	servant.mind.clockwork_reciting = TRUE
+	servant.mind.clockwork_recite_expires = world.time - 1
+	TEST_ASSERT(success.recite(servant, slab), "An expired recital lock should not block a new recital.")
+	TEST_ASSERT(!servant.mind.clockwork_reciting, "The expired lock should be cleared after the recital.")
+	TEST_ASSERT_EQUAL(servant.mind.clockwork_recite_expires, 0, "The lock deadline should clear with the lock.")
+
+	var/datum/clockwork_scripture/w0_ghost/ghost_scripture = allocate(/datum/clockwork_scripture/w0_ghost)
+	var/datum/mind/original_mind = servant.mind
+	ghost_scripture.reciting_mind = original_mind
+	original_mind.clockwork_reciting = TRUE
+	original_mind.clockwork_recite_expires = world.time + CLOCK_RECITE_LOCK_TIMEOUT
+	servant.mind = null
+	TEST_ASSERT(!ghost_scripture.ghost_recruited(null, null, list(), null), "No ghost should fail the recruiter callback.")
+	TEST_ASSERT(!original_mind.clockwork_reciting, "The recruiter callback should clear the held mind's lock even when the mob is mindless.")
+	TEST_ASSERT_EQUAL(original_mind.clockwork_recite_expires, 0, "The held mind's lock deadline should clear.")
+
+/datum/unit_test/clockwork_w0/dynamic_stub
+	uses_test_area = FALSE
+
+/datum/unit_test/clockwork_w0/dynamic_stub/start()
+	var/datum/gamemode/previous_mode = ticker.mode
+	var/datum/gamemode/dynamic/dynamic = new
+	ticker.mode = dynamic
+	dynamic.high_pop_limit = 45
+	dynamic.roundstart_pop_ready = 50
+	var/datum/dynamic_ruleset/roundstart/clockwork/round_rule = allocate(/datum/dynamic_ruleset/roundstart/clockwork)
+	var/datum/dynamic_ruleset/midround/clockwork/mid_rule = allocate(/datum/dynamic_ruleset/midround/clockwork)
+	for(var/i = 0 to 10)
+		dynamic.threat_level = i * 10
+		dynamic.threat = dynamic.threat_level
+		dynamic.midround_threat_level = dynamic.threat_level
+		dynamic.midround_threat = dynamic.threat_level
+		dynamic.high_pop_limit = 0
+		TEST_ASSERT(!round_rule.acceptable(), "The roundstart clockwork stub was acceptable at threat [dynamic.threat_level] (high pop).")
+		TEST_ASSERT(!mid_rule.acceptable(), "The midround clockwork stub was acceptable at threat [dynamic.midround_threat_level] (high pop).")
+		dynamic.high_pop_limit = 1000
+		TEST_ASSERT(!round_rule.acceptable(), "The roundstart clockwork stub was acceptable at threat [dynamic.threat_level] (low pop).")
+		TEST_ASSERT(!mid_rule.acceptable(), "The midround clockwork stub was acceptable at threat [dynamic.midround_threat_level] (low pop).")
+	dynamic.high_pop_limit = 45
+	dynamic.threat_level = 100
+	dynamic.threat = 100
+	dynamic.roundstart_rules = list(round_rule)
+	dynamic.executed_rules = list()
+	dynamic.candidates = list()
+	TEST_ASSERT(!dynamic.roundstart(), "Dynamic roundstart should not draft the clockwork stub.")
+	TEST_ASSERT(!length(dynamic.executed_rules), "Dynamic roundstart executed a ruleset with only the clockwork stub drafted.")
+	ticker.mode = previous_mode
+	qdel(dynamic)

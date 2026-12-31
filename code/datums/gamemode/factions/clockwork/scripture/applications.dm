@@ -164,7 +164,7 @@ var/global/datum/gamemode/clockwork_rift_mode = null
 		var/entered = input(invoker, "Speak the name of the one Ratvar shall judge.", name) as text
 		if(entered)
 			target_name = trim(entered)
-	return channel_time
+	return ..()
 
 /datum/clockwork_scripture/ratvars_gavel/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
 	if(!invoker)
