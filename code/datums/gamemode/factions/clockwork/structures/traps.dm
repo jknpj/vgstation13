@@ -94,9 +94,11 @@
 		return
 	victim.visible_message("<span class='boldwarning'>A massive brass spike erupts from the ground, impaling [victim]!</span>", "<span class='userdanger'>A massive brass spike rams through your chest!</span>")
 	victim.emote("scream")
+	victim.attack_log += text("\[[time_stamp()]\] <font color='orange'>Has been impaled by a [name].</font>")
+	log_attack("<font color='red'>[victim.name] ([victim.ckey]) was impaled by \a [src] at [get_coordinates_string(src)].</font>")
 	victim.apply_damage(CLOCK_SKEWER_DAMAGE, BRUTE)
-	victim.Stun(CLOCK_SKEWER_HOLD)
-	addtimer(new /callback(victim, nameof(victim::SetStunned()), 0), CLOCK_SKEWER_HOLD)
+	victim.Stun(CLOCK_SKEWER_HOLD_TICKS)
+	addtimer(new /callback(victim, nameof(victim::SetStunned()), 0), CLOCK_SKEWER_HOLD_TICKS * SSmob.wait)
 
 /obj/structure/clockwork/trap/steam_vent
 	name = "steam vent"

@@ -4,17 +4,6 @@ var/global/list/clockwork_daemons = list()
 var/global/list/clockwork_traps = list()
 var/global/list/clockwork_relays = list()
 var/global/list/clockwork_trap_links = list()
-var/global/list/clockwork_growth_counts = list()
-
-/proc/clockwork_growth_allowed(area/A)
-	if(!A)
-		return FALSE
-	return (clockwork_growth_counts[A] || 0) < CLOCK_GROWTH_MAX_PER_AREA
-
-/proc/clockwork_growth_record(area/A)
-	if(!A)
-		return
-	clockwork_growth_counts[A] = (clockwork_growth_counts[A] || 0) + 1
 
 /atom/proc/is_clockwork_dormant()
 	return FALSE
@@ -232,11 +221,7 @@ var/global/list/clockwork_growth_counts = list()
 		if(ST && clockwork_cv_location_valid(src) && clockwork_growth_allowed(A))
 			for(var/turf/T in range(1, src))
 				if(istype(T, /turf/simulated/wall) && !istype(T, /turf/simulated/wall/mineral/clockwork) && !istype(T, /turf/simulated/wall/r_wall/mineral/clockwork))
-					var/direction = get_dir(ST, T)
 					T.clockworkify()
-					var/turf/NewT = get_step(ST, direction)
-					if(NewT && istype(NewT, /turf/simulated/wall/mineral/clockwork))
-						clockwork_growth_record(A)
 					break
 	if(!can_produce())
 		next_production_at = 0
@@ -273,12 +258,7 @@ var/global/list/clockwork_growth_counts = list()
 		return TRUE
 	return ..()
 
-// Brass floors: servants recover from stuns, others are slowed.
-/turf/simulated/floor/mineral/clockwork/adjust_slowdown(mob/living/L, current_slowdown)
-	if(isliving(L) && !isclockworkservant(L))
-		return ..() * CLOCK_BRASS_FLOOR_SLOW
-	return ..()
-
+// Brass floors: servants recover from stuns.
 /turf/simulated/floor/mineral/clockwork/Crossed(atom/movable/AM)
 	. = ..()
 	if(isliving(AM))

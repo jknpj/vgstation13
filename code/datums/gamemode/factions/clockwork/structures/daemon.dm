@@ -5,15 +5,21 @@
 	cv_value = CLOCK_CV_DAEMON
 	health = CLOCK_DAEMON_HEALTH
 	maxHealth = CLOCK_DAEMON_HEALTH
+	needs_apc_power = TRUE
 	var/component_type = CLOCK_BELLIGERENT
 	var/metal_fed = 0
 	var/next_production_at = 0
+
+/proc/clockwork_registered_count(typepath, fallback_len)
+	var/datum/faction/clockwork/faction = get_clockwork_faction()
+	var/registered = faction ? faction.count_structures(typepath) : 0
+	return max(fallback_len, registered)
 
 /obj/structure/clockwork/daemon/New()
 	..()
 	if(QDELETED(src))
 		return
-	if(length(clockwork_daemons) >= length(clockwork_caches) * CLOCK_DAEMONS_PER_CACHE)
+	if(clockwork_registered_count(/obj/structure/clockwork/daemon, length(clockwork_daemons)) >= clockwork_registered_count(/obj/structure/clockwork/cache, length(clockwork_caches)) * CLOCK_DAEMONS_PER_CACHE)
 		qdel(src)
 		return
 	clockwork_daemons += src
@@ -26,11 +32,13 @@
 /obj/structure/clockwork/daemon/proc/can_operate()
 	if(!counts_for_cv())
 		return FALSE
+	if(!anchored || !has_apc_power())
+		return FALSE
 	if(metal_fed < CLOCK_DAEMON_METAL)
 		return FALSE
-	if(!length(clockwork_caches))
+	if(!clockwork_registered_count(/obj/structure/clockwork/cache, length(clockwork_caches)))
 		return FALSE
-	if(length(clockwork_daemons) > length(clockwork_caches) * CLOCK_DAEMONS_PER_CACHE)
+	if(clockwork_registered_count(/obj/structure/clockwork/daemon, length(clockwork_daemons)) > clockwork_registered_count(/obj/structure/clockwork/cache, length(clockwork_caches)) * CLOCK_DAEMONS_PER_CACHE)
 		return FALSE
 	for(var/obj/structure/clockwork/cache/C in clockwork_caches)
 		if(C.stored < CLOCK_CACHE_STORAGE)

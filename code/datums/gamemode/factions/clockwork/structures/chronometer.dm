@@ -29,12 +29,26 @@
 /obj/structure/clockwork/chronometer/proc/displayed_time()
 	return worldtime2text(get_round_time() + CLOCK_CHRONOMETER_TIME_OFFSET)
 
+/proc/clockwork_hour_active(area/A)
+	if(!A || !is_clockwork_claimed(A))
+		return FALSE
+	for(var/obj/structure/clockwork/chronometer/C in clockwork_relays)
+		if(get_area(C) == A)
+			return TRUE
+	return FALSE
+
 /obj/structure/clockwork/chronometer/examine(mob/user)
 	..()
 	to_chat(user, "<span class='info'>The hands read [displayed_time()].</span>")
+	if(clockwork_hour_active(get_area(src)))
+		to_chat(user, "<span class='info'>The hands tick backwards.</span>")
+		playsound(src, 'sound/machines/clockcult/hour_tick_reverse.ogg', 30, TRUE)
 
 /obj/structure/clockwork/chronometer/attack_hand(mob/living/user)
 	if(user && isliving(user) && isclockworkservant(user) && user.a_intent != I_HURT)
 		relay_broadcast(user)
 		return TRUE
 	return ..()
+
+/obj/structure/clockwork/chronometer/invoker_weight()
+	return CLOCK_MACHINE_INVOKER_WEIGHT

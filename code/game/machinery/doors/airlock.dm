@@ -360,6 +360,11 @@
 		faction.unregister_structure(src)
 	return ..()
 
+/obj/machinery/door/airlock/clockwork/allowed(mob/M)
+	if(!M)
+		return FALSE
+	return isclockworkservant(M) ? TRUE : FALSE
+
 /obj/machinery/door/airlock/clockwork/cultify()
 	return
 

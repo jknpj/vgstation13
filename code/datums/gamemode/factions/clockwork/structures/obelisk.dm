@@ -5,6 +5,7 @@
 	cv_value = CLOCK_CV_OBELISK
 	health = CLOCK_OBELISK_HEALTH
 	maxHealth = CLOCK_OBELISK_HEALTH
+	needs_apc_power = TRUE
 
 /obj/structure/clockwork/obelisk/New()
 	. = ..()
@@ -22,3 +23,8 @@
 		relay_broadcast(user)
 		return TRUE
 	return ..()
+
+/obj/structure/clockwork/obelisk/invoker_weight()
+	if(!anchored || !has_apc_power())
+		return 0
+	return CLOCK_MACHINE_INVOKER_WEIGHT

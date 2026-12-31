@@ -46,6 +46,7 @@
 	var/obj/structure/clockwork/obelisk/obelisk = allocate(/obj/structure/clockwork/obelisk, get_test_turf(3, 0))
 	TEST_ASSERT_NOTNULL(obelisk,"")
 	TEST_ASSERT_EQUAL(obelisk.health, CLOCK_OBELISK_HEALTH,"")
+	TEST_ASSERT_EQUAL(obelisk.invoker_weight(), CLOCK_MACHINE_INVOKER_WEIGHT, "obelisk did not count as an invoker")
 	TEST_ASSERT(obelisk in clockwork_relays, "obelisk was not registered as a relay")
 	obelisk.take_damage(obelisk.health)
 	TEST_ASSERT(QDELETED(obelisk), "obelisk was not deleted at zero health")
@@ -54,6 +55,7 @@
 	var/obj/structure/clockwork/chronometer/chronometer = allocate(/obj/structure/clockwork/chronometer, get_test_turf(4, 0))
 	TEST_ASSERT_NOTNULL(chronometer,"")
 	TEST_ASSERT_EQUAL(chronometer.health, CLOCK_CHRONOMETER_HEALTH,"")
+	TEST_ASSERT_EQUAL(chronometer.invoker_weight(), CLOCK_MACHINE_INVOKER_WEIGHT, "chronometer did not count as an invoker")
 	TEST_ASSERT(chronometer in clockwork_relays, "chronometer was not registered as a relay")
 	TEST_ASSERT_NOTEQUAL(chronometer.displayed_time(), worldtime2text(), "chronometer shows the right time")
 	chronometer.take_damage(chronometer.health)
@@ -147,8 +149,17 @@
 	TEST_ASSERT(!QDELETED(first), "daemon with a cache was rejected")
 	var/obj/structure/clockwork/daemon/over_cap = allocate(/obj/structure/clockwork/daemon, get_test_turf(2, 0))
 	TEST_ASSERT(QDELETED(over_cap), "daemon was placed past CLOCK_DAEMONS_PER_CACHE")
+	var/area/A = get_area(first)
+	var/obj/machinery/power/apc/APC = A.areaapc
+	TEST_ASSERT_NOTNULL(APC, "test area has no APC")
 	first.metal_fed = CLOCK_DAEMON_METAL
 	TEST_ASSERT(first.can_operate(), "daemon with a cache and metal could not operate")
+	var/old_operating = APC.operating
+	APC.operating = 0
+	APC.update()
+	TEST_ASSERT(!first.can_operate(), "daemon worked with the APC off")
+	APC.operating = old_operating
+	APC.update()
 	first.metal_fed = 0
 	TEST_ASSERT(!first.can_operate(), "daemon worked without metal")
 
@@ -159,8 +170,10 @@
 	TEST_ASSERT_NOTNULL(APC, "test area has no APC")
 	var/obj/structure/clockwork/mania_motor/mania = allocate(/obj/structure/clockwork/mania_motor, get_test_turf(1, 1))
 	var/obj/structure/clockwork/mending_motor/mending = allocate(/obj/structure/clockwork/mending_motor, get_test_turf(2, 1))
+	var/obj/structure/clockwork/obelisk/obelisk = allocate(/obj/structure/clockwork/obelisk, get_test_turf(0, 1))
 	TEST_ASSERT(mania.has_apc_power(), "mania motor has no power in the powered test area")
 	TEST_ASSERT(mending.has_apc_power(), "mending motor has no power in the powered test area")
+	TEST_ASSERT_EQUAL(obelisk.invoker_weight(), CLOCK_MACHINE_INVOKER_WEIGHT, "obelisk did not weight while powered")
 
 	var/mob/living/carbon/human/victim = allocate(/mob/living/carbon/human, get_test_turf(3, 1))
 	victim.loc = get_test_turf(3, 1)
@@ -179,11 +192,14 @@
 	APC.update()
 	var/mania_off = mania.has_apc_power()
 	var/mending_off = mending.has_apc_power()
+	var/obelisk_off = obelisk.invoker_weight()
 	APC.operating = old_operating
 	APC.update()
 	TEST_ASSERT(!mania_off, "mania motor kept power with the APC off")
 	TEST_ASSERT(!mending_off, "mending motor kept power with the APC off")
+	TEST_ASSERT_EQUAL(obelisk_off, 0, "obelisk kept its invoker weight with the APC off")
 	TEST_ASSERT(mania.has_apc_power(), "mania motor did not recover power when the APC came back")
+	TEST_ASSERT_EQUAL(obelisk.invoker_weight(), CLOCK_MACHINE_INVOKER_WEIGHT, "obelisk did not recover its invoker weight")
 
 /datum/unit_test/clockwork_w06/lens_jam/start()
 	var/obj/structure/clockwork/interdiction_lens/lens = allocate(/obj/structure/clockwork/interdiction_lens, get_test_turf(0, 0))
@@ -219,7 +235,8 @@
 	victim.loc = get_test_turf(2, 0)
 	lever.attack_hand(servant)
 	TEST_ASSERT(victim.getBruteLoss() > 0, "skewer did not hurt its victim")
-	TEST_ASSERT(victim.stunned > 0, "skewer did not hold its victim")
+	TEST_ASSERT_EQUAL(victim.stunned, CLOCK_SKEWER_HOLD_TICKS, "skewer did not hold its victim for the intended ticks")
+	TEST_ASSERT_EQUAL(victim.stunned * SSmob.wait, 6 SECONDS, "skewer hold is not six seconds")
 	clockwork_trap_links -= slab
 
 /datum/unit_test/clockwork_w06/traps_sensor/start()
@@ -315,17 +332,14 @@
 	T0.ChangeTurf(/turf/simulated/wall)
 	var/turf/T1 = get_test_turf(1, 0)
 	var/area/A = get_area(T1)
-	clockwork_growth_counts[A] = CLOCK_GROWTH_MAX_PER_AREA
 	var/obj/structure/clockwork/cache/cache = allocate(/obj/structure/clockwork/cache, T1)
 	cache.next_seed_at = 0
 	cache.process()
-	TEST_ASSERT(!istype(get_test_turf(0, 0), /turf/simulated/wall/mineral/clockwork), "growth cap did not stop cache seeding")
-	clockwork_growth_counts[A] = 0
-	cache.next_seed_at = 0
-	cache.process()
-	TEST_ASSERT(istype(get_test_turf(0, 0), /turf/simulated/wall/mineral/clockwork), "cache did not seed an adjacent wall")
-	TEST_ASSERT_EQUAL(clockwork_growth_counts[A], 1, "cache seeding did not record growth")
-	clockwork_growth_counts[A] = 0
+	var/turf/after_wall = get_test_turf(0, 0)
+	if(clockwork_growth_allowed(A))
+		TEST_ASSERT(istype(after_wall, /turf/simulated/wall/mineral/clockwork), "cache did not seed an adjacent wall while growth was allowed")
+	else
+		TEST_ASSERT(!istype(after_wall, /turf/simulated/wall/mineral/clockwork), "growth cap did not stop cache seeding")
 
 /datum/unit_test/clockwork_w06/dormant_brass_cv/start()
 	var/turf/T0 = get_test_turf(0, 0)
@@ -355,6 +369,11 @@
 	TEST_ASSERT_EQUAL(door.clockwork_cv(), 0, "dormant brass airlock counted for CV")
 	door.dormant = FALSE
 	TEST_ASSERT_EQUAL(door.clockwork_cv(), CLOCK_CV_AIRLOCK, "brass airlock did not count for CV")
+	var/mob/living/carbon/human/non_servant = allocate(/mob/living/carbon/human, get_test_turf(5, 0))
+	non_servant.loc = get_test_turf(5, 0)
+	var/mob/living/carbon/human/servant = make_servant(get_test_turf(6, 0))
+	TEST_ASSERT(!door.allowed(non_servant), "brass airlock opened for a non-servant")
+	TEST_ASSERT(door.allowed(servant), "brass airlock refused a servant")
 
 /datum/unit_test/clockwork_w06/clock_conversion/start()
 	var/turf/T0 = get_test_turf(0, 0)

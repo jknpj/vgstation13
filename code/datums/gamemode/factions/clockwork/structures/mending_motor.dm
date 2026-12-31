@@ -50,8 +50,6 @@
 	if(isturf(target))
 		var/turf/T2 = target
 		T2.clockworkify()
-		clockwork_growth_record(A)
 	else if(isobj(target))
 		var/obj/O2 = target
 		O2.clockworkify()
-		clockwork_growth_record(A)
