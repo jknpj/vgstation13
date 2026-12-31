@@ -306,6 +306,7 @@ var/global/list/clockwork_guide = list(
 		if(CLOCK_ARK_STATE_DESTROYED)
 			ark_text = "The Ark has been destroyed."
 	data["ark"] = ark_text
+	data["schism"] = get_clockwork_schism_line()
 	data["records"] = list(
 		"conversions" = faction ? clockwork_slab_records["conversions"] : 0,
 		"harvests" = faction ? clockwork_slab_records["harvests"] : 0,

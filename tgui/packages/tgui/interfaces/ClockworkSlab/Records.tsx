@@ -36,13 +36,18 @@ const RecordPips = (props: {
 
 export const RecordsTab = () => {
   const { data } = useBackend<Data>();
-  const { objectives, ark, tier, tier_progress, records } = data;
+  const { objectives, ark, schism, tier, tier_progress, records } = data;
   const nextTier = TIER_NAMES[tier + 1] || null;
   return (
     <>
       {!!ark && (
         <Section title="The Ark">
           <Box color="average">{ark}</Box>
+        </Section>
+      )}
+      {!!schism && (
+        <Section title="Schism">
+          <Box color="average">{schism}</Box>
         </Section>
       )}
       <Section title="Objectives">

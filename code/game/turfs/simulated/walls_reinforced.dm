@@ -722,7 +722,7 @@
 	return
 
 /turf/simulated/wall/r_wall/mineral/clockwork/is_clockwork_brass()
-	return TRUE
+	return is_clockwork_dormant() ? FALSE : TRUE
 
 /turf/simulated/wall/r_wall/mineral/clockwork/clockworkify()
 	return

@@ -61,6 +61,7 @@ export type Data = {
   tier_progress: TierBar[];
   objectives: Objective[];
   ark: string | null;
+  schism: string | null;
   records: Records;
   guide: GuideSection[];
 };
