@@ -11,6 +11,7 @@
 	var/list/warp_turf_restores = list()
 	var/list/warp_event_factions = list()
 	var/list/claim_events = list()
+	var/list/brass_events = list()
 
 /datum/unit_test/clockwork_w0/warps/Destroy()
 	cleanup_warps()
@@ -39,17 +40,23 @@
 	for(var/datum/faction/clockwork/F in warp_event_factions)
 		if(!QDELETED(F))
 			F.unregister_event(/event/clockwork_area_claimed, src, nameof(src::on_claim_event()))
+			F.unregister_event(/event/clockwork_brass_changed, src, nameof(src::on_brass_event()))
 	warp_event_factions.Cut()
 	for(var/datum/clockwork_stopped_moment/moment in clockwork_stopped_moments.Copy())
 		if(!QDELETED(moment))
 			moment.finish()
 	claim_events.Cut()
+	brass_events.Cut()
 
 /datum/unit_test/clockwork_w0/warps/proc/on_claim_event(area/A, claimed)
 	claim_events += list(list(A, claimed))
 
+/datum/unit_test/clockwork_w0/warps/proc/on_brass_event(area/A)
+	brass_events += A
+
 /datum/unit_test/clockwork_w0/warps/proc/listen_claims(datum/faction/clockwork/faction)
 	faction.register_event(/event/clockwork_area_claimed, src, nameof(src::on_claim_event()))
+	faction.register_event(/event/clockwork_brass_changed, src, nameof(src::on_brass_event()))
 	warp_event_factions += faction
 
 /datum/unit_test/clockwork_w0/warps/proc/make_warp_area(count = 5)
@@ -185,6 +192,21 @@
 	TEST_ASSERT(clockwork_growth_allowed(A), "A mob that lifts the cap should allow growth at the cap.")
 	qdel(lifter)
 	TEST_ASSERT(!clockwork_growth_allowed(A), "The growth cap should apply again when nothing lifts it.")
+
+/datum/unit_test/clockwork_w0/warps/growth_brass_changed/start()
+	var/datum/faction/clockwork/faction = make_faction()
+	listen_claims(faction)
+	var/area/A = make_warp_area(5)
+	TEST_ASSERT(!is_clockwork_claimed(A), "An area with no brass should not be claimed.")
+	TEST_ASSERT_EQUAL(brass_events.len, 0, "An unchanged brass fraction should not fire a brass event.")
+	brass_turf(A, 1)
+	clockwork_growth_record(A)
+	TEST_ASSERT_EQUAL(brass_events.len, 1, "Growing brass should fire one brass change event.")
+	TEST_ASSERT(brass_events[1] == A, "The brass change event should carry the area.")
+	TEST_ASSERT_EQUAL(clockwork_growth_counts[A], 1, "Growth should be recorded once.")
+	clockwork_growth_record(A)
+	TEST_ASSERT_EQUAL(brass_events.len, 1, "Recording growth without a brass fraction change should not fire the event.")
+	TEST_ASSERT_EQUAL(clockwork_growth_counts[A], 2, "Growth should be recorded again.")
 
 /datum/unit_test/clockwork_w0/warps/stopped_moment/start()
 	var/datum/faction/clockwork/faction = make_faction()
