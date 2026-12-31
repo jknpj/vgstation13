@@ -18,7 +18,8 @@
 															SOFT_MECH = 50,
 															SOFT_PS = 10,
 															SOFT_XS = 10,
-															SOFT_HM = 25
+															SOFT_HM = 25,
+															SOFT_CLOCKWORK_SCANNER = CLOCK_PAI_SCANNER_RAM
 
 															)
 
@@ -79,6 +80,8 @@
 				left_part = softwareMesons()
 			if(SOFT_MECH)
 				left_part = mechControl()
+			if(SOFT_CLOCKWORK_SCANNER)
+				left_part = softwareClockworkScanner()
 
 	//usr << browse_rsc('windowbak.png')		// This has been moved to the mob's Login() proc
 
@@ -155,6 +158,8 @@
 					if(ram >= cost)
 						ram -= cost
 						software.Add(target)
+						if(target == SOFT_CLOCKWORK_SCANNER)
+							start_clockwork_scanner()
 					else
 						temp = "Insufficient RAM available. Consider uninstalling unnecessary software."
 				else
@@ -439,6 +444,8 @@
 							if(target==SOFT_ME)
 								remove_hud_by_type(/datum/visioneffect/meson)
 								mesons = initial(mesons)
+							if(target==SOFT_CLOCKWORK_SCANNER)
+								stop_clockwork_scanner()
 							software.Remove(target)
 					uninstallprogress = -1
 				else
@@ -512,6 +519,8 @@
 			dat += "<a href='byond://?src=\ref[src];software=[SOFT_ME];sub=0'>Mesons Augmentation</a> <br>"
 		if(s == SOFT_MECH)
 			dat += "<a href='byond://?src=\ref[src];software=[SOFT_MECH];sub=0'>Exosuit Control</a> <br>"
+		if(s == SOFT_CLOCKWORK_SCANNER)
+			dat += "<a href='byond://?src=\ref[src];software=[SOFT_CLOCKWORK_SCANNER];sub=0'>Resonance Scanner</a> <br>"
 	dat += {"<br>
 		<br>
 		<a href='byond://?src=\ref[src];software=[SOFT_BY];sub=0'>Download additional software</a>"}
