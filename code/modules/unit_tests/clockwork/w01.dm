@@ -81,6 +81,12 @@ var/global/clockwork_unit_test_serial = 0
 /mob/living/carbon/human/clockwork_strike_test/get_unarmed_damage(atom/victim)
 	return 10
 
+/mob/living/carbon/human/clockwork_strike_test/zero_damage/apply_damage(var/damage = 0,var/damagetype = BRUTE, var/def_zone = null, var/blocked = 0, var/sharp = 0, var/edge = 0, var/obj/used_weapon = null, ignore_events = 0)
+	return 0
+
+/mob/living/carbon/human/clockwork_strike_test/armoured/run_armor_check(var/def_zone = null, var/attack_flag = "melee", var/absorb_text = null, var/soften_text = null, modifier = 1, var/quiet = 0, var/armor_penetration = 0)
+	return 100
+
 /mob/living/silicon/robot/clockwork_strike_test
 	var/strike_calls = 0
 	var/mob/living/last_striker = null
@@ -513,6 +519,18 @@ var/global/clockwork_unit_test_serial = 0
 	attacker.unarmed_attack_mob(servant)
 	TEST_ASSERT_EQUAL(servant.strike_calls, 1, "A punch did not record exactly one strike on the servant")
 	TEST_ASSERT_EQUAL(servant.last_striker, attacker, "The punch recorded the wrong attacker")
+	var/mob/living/carbon/human/clockwork_strike_test/zero_damage/zero = allocate(/mob/living/carbon/human/clockwork_strike_test/zero_damage)
+	give_mind(zero)
+	TEST_ASSERT(F.add_servant(zero, "unit test"), "Could not convert the zero-damage-test servant")
+	attacker.unarmed_attack_mob(zero)
+	TEST_ASSERT_EQUAL(zero.strike_calls, 1, "A 0-damage punch did not record exactly one strike")
+	TEST_ASSERT_EQUAL(zero.last_striker, attacker, "The 0-damage punch recorded the wrong attacker")
+	var/mob/living/carbon/human/clockwork_strike_test/armoured/armoured = allocate(/mob/living/carbon/human/clockwork_strike_test/armoured)
+	give_mind(armoured)
+	TEST_ASSERT(F.add_servant(armoured, "unit test"), "Could not convert the armoured-test servant")
+	attacker.unarmed_attack_mob(armoured)
+	TEST_ASSERT_EQUAL(armoured.strike_calls, 1, "A fully armour-blocked punch did not record exactly one strike")
+	TEST_ASSERT_EQUAL(armoured.last_striker, attacker, "The armour-blocked punch recorded the wrong attacker")
 
 /datum/unit_test/clockwork/servant_strike_projectile/start()
 	var/datum/faction/clockwork/F = make_faction()

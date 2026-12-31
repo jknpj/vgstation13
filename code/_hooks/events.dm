@@ -192,6 +192,12 @@
 // mob/attacked: the victim of the attack
 /event/unarmed_attack
 
+// Called by unarmed_attack_mob on the victim
+// Arguments:
+// mob/attacker: the mob doing the attack
+// mob/attacked: the victim of the attack
+/event/unarmed_attacked
+
 // Called by beam_connect
 // Arguments:
 // obj/effect/beam/beam: the beam connecting with the atom
