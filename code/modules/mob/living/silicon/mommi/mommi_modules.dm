@@ -96,6 +96,23 @@
 		)
 	law_type = "Gravekeeper"
 
+/obj/item/weapon/robot_module/mommi/ratvar
+	name = "Ratvarian scavenger module"
+	speed_modifier = COGSPIDER_SPEED_MODIFIER
+	sprites = list(
+		"Ratvar" = "cogspider"
+		)
+	law_type = "Ratvar"
+	var/obj/item/device/rcd/clockwork/fabricator = null
+
+/obj/item/weapon/robot_module/mommi/ratvar/New(var/mob/living/silicon/robot/R)
+	..()
+	fabricator = new /obj/item/device/rcd/clockwork(src)
+	if("metal_capacity" in fabricator.vars)
+		fabricator.vars["metal_capacity"] = CLOCK_COGSPIDER_METAL_CAP
+	modules += fabricator
+	fix_modules()
+
 /obj/item/weapon/robot_module/sammi
 	name = "stationary assembly mmi robot module"
 	quirk_flags = MODULE_CAN_BE_PUSHED | MODULE_HAS_MAGPULSE | MODULE_CAN_HANDLE_CHEMS | MODULE_CAN_BUY | MODULE_IS_DEFINITIVE | MODULE_CAN_HANDLE_FOOD

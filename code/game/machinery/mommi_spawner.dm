@@ -29,18 +29,46 @@
 	M.keeper = FALSE
 
 /obj/machinery/mommi_spawner/clockwork
-	name = "clockwork fabricator"
-	mommi_type = /mob/living/silicon/robot/mommi/cogspider
+	name = "cogspider foundry"
+	desc = "A brass cradle threaded with clockwork armatures."
+	icon = 'icons/obj/clockwork/structures.dmi'
+	icon_state = "cogspider_foundry"
+	mommi_type = /mob/living/silicon/robot/mommi/cogspider/ratvar
 	locked_to_vlevel = FALSE
 
+/obj/machinery/mommi_spawner/clockwork/update_icon()
+	icon_state = building ? "cogspider_foundry-active" : "cogspider_foundry"
+
+/obj/machinery/mommi_spawner/clockwork/is_valid_user(var/mob/user)
+	if(!..())
+		return FALSE
+	var/datum/faction/clockwork/faction = get_clockwork_faction()
+	if(faction && faction.construct_slots_left() <= 0)
+		to_chat(user, "<span class='warning'>\The [src] cannot shape another of Ratvar's constructs right now.</span>")
+		return FALSE
+	return TRUE
+
 /obj/machinery/mommi_spawner/clockwork/PostMoMMIMaking(var/mob/living/silicon/robot/mommi/M)
+	if(!M || !M.mind)
+		return
 	..()
-	var/datum/role/clockwork/gravekeeper/GK = new
-	GK.AssignToRole(M.mind,1)
-	var/datum/faction/clockwork/clockwork = find_active_faction_by_type(/datum/faction/clockwork)
-	if(!clockwork)
+	var/datum/faction/clockwork/clockwork = get_clockwork_faction()
+	if(!clockwork && ticker && ticker.mode)
 		clockwork = ticker.mode.CreateFaction(/datum/faction/clockwork)
-	clockwork.HandleRecruitedRole(GK)
+	if(istype(M, /mob/living/silicon/robot/mommi/cogspider/ratvar))
+		var/mob/living/silicon/robot/mommi/cogspider/ratvar/C = M
+		C.ensure_servant()
+		if(clockwork)
+			clockwork.register_construct(C)
+		return
+	var/datum/role/clockwork/gravekeeper/GK = new
+	if(!GK.AssignToRole(M.mind, 1))
+		GK.Drop()
+		return
+	if(clockwork)
+		clockwork.HandleRecruitedRole(GK)
+	else
+		GK.Drop()
 
 /obj/machinery/mommi_spawner/power_change()
 	if(powered())

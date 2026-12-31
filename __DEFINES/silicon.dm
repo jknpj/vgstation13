@@ -16,6 +16,7 @@
 #define NANOTRASEN_MOMMI "Nanotrasen"
 #define SOVIET_MOMMI "Soviet"
 #define GRAVEKEEPER_MOMMI "Gravekeeper"
+#define RATVAR_MOMMI "Ratvar"
 
 var/global/list/default_nanotrasen_robot_modules = list(
 	STANDARD_MODULE			= /obj/item/weapon/robot_module/standard,
@@ -44,7 +45,8 @@ var/global/list/special_robot_modules = list(
 var/global/list/mommi_modules = list(
 	NANOTRASEN_MOMMI   		= /obj/item/weapon/robot_module/mommi/nt,
 	SOVIET_MOMMI 	    	= /obj/item/weapon/robot_module/mommi/soviet,
-	GRAVEKEEPER_MOMMI		= /obj/item/weapon/robot_module/mommi/cogspider
+	GRAVEKEEPER_MOMMI		= /obj/item/weapon/robot_module/mommi/cogspider,
+	RATVAR_MOMMI			= /obj/item/weapon/robot_module/mommi/ratvar
 	)
 
 //Global list of all Cyborg/MoMMI modules. If you add a new list and forget to add it to this one i'll fucking break your neck.
