@@ -19,11 +19,17 @@
 	claimed_overlay = null
 	if(istype(holder, /obj/machinery/artifact))
 		holder.unregister_event(/event/attackby, src, nameof(src::on_artifact_attackby()))
-	claimed = FALSE
-	claiming = FALSE
+	for(var/atom/A in dormant_brass)
+		if(!QDELETED(A))
+			A.unregister_event(/event/destroyed, src, nameof(src::on_brass_destroyed()))
 	dormant_brass.Cut()
 	dormant_brass = null
+	claimed = FALSE
+	claiming = FALSE
 	return ..()
+
+/datum/artifact_effect/clockwork/proc/on_brass_destroyed(datum/thing)
+	dormant_brass -= thing
 
 /datum/artifact_effect/clockwork/OnToggleActivate()
 	if(claimed && holder && claimed_overlay)
@@ -53,6 +59,7 @@
 			for(var/atom/A in dormant_brass)
 				if(QDELETED(A))
 					continue
+				A.unregister_event(/event/destroyed, src, nameof(src::on_brass_destroyed()))
 				A.clockwork_awaken()
 				A.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT
 			dormant_brass.Cut()
@@ -103,22 +110,25 @@
 				else
 					M.clockworkify()
 			if(claimed)
-				if(brass_turf.type != old_turf_type)
-					if(brass_turf.is_clockwork_dormant())
-						brass_turf.clockwork_awaken()
-					brass_turf.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT
-				for(var/obj/O in brass_turf)
-					if(O.is_clockwork_dormant())
-						O.clockwork_awaken()
-					if(brass_turf.type != old_turf_type || !(O in before_objs))
-						O.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT
-			else if(brass_turf.type != old_turf_type)
+				if(get_clockwork_faction())
+					if(brass_turf.type != old_turf_type)
+						if(brass_turf.is_clockwork_dormant())
+							brass_turf.clockwork_awaken()
+						brass_turf.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT
+					for(var/obj/O in brass_turf)
+						if(O.is_clockwork_dormant())
+							O.clockwork_awaken()
+						if(brass_turf.type != old_turf_type || !(O in before_objs))
+							O.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT
+			else if(brass_turf.type != old_turf_type && get_clockwork_faction())
 				brass_turf.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT_UNCLAIMED
 				if(brass_turf.clockwork_artifact_dormantize())
 					dormant_brass |= brass_turf
+					brass_turf.register_event(/event/destroyed, src, nameof(src::on_brass_destroyed()))
 				for(var/obj/O in brass_turf)
 					if(O.clockwork_artifact_dormantize())
 						dormant_brass |= O
+						O.register_event(/event/destroyed, src, nameof(src::on_brass_destroyed()))
 					O.clockwork_cv_multiplier = CLOCK_ARTIFACT_CV_MULT_UNCLAIMED
 		if(i < turfs.len)
 			sleep(1)

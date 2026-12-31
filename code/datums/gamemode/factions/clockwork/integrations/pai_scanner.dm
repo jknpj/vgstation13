@@ -3,7 +3,7 @@
 	var/clockwork_scanner_alerted = FALSE
 
 /mob/living/silicon/pai/proc/clockwork_scanner_scan()
-	if(QDELETED(src) || isDead() || !(SOFT_CLOCKWORK_SCANNER in software))
+	if(QDELETED(src) || isDead() || !(SOFT_CLOCKWORK_SCANNER in software) || !get_clockwork_faction())
 		if(clockwork_scanner_timer)
 			deltimer(clockwork_scanner_timer)
 			clockwork_scanner_timer = null
