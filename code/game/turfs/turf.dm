@@ -914,6 +914,19 @@ var/highest_player_entry = 0
 /turf/proc/clockworkify()
 	return
 
+// Whether this turf counts as brass for the holomap spread tint.
+/turf/proc/is_clockwork_brass()
+	return FALSE
+
+/turf/simulated/wall/mineral/clockwork/is_clockwork_brass()
+	return TRUE
+
+/turf/simulated/wall/r_wall/mineral/clockwork/is_clockwork_brass()
+	return TRUE
+
+/turf/simulated/floor/mineral/clockwork/is_clockwork_brass()
+	return TRUE
+
 /turf/projectile_check()
 	return PROJREACT_WALLS
 

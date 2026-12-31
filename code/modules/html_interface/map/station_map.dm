@@ -315,6 +315,7 @@
 
 /proc/generateStationMinimap(var/StationZLevel)
 	var/icon/canvas = icon('icons/480x480.dmi', "blank")
+	var/list/brass_turfs_by_area = list()
 
 	if(!map.disable_holominimap_generation)
 		for(var/i = 1 to ((2 * world.view + 1)*WORLD_ICON_SIZE))
@@ -322,6 +323,8 @@
 				var/turf/tile = locate(i, r, StationZLevel)
 				if(tile && tile.loc)
 					var/area/areaToPaint = tile.loc
+					if(tile.is_clockwork_brass())
+						brass_turfs_by_area[areaToPaint] = brass_turfs_by_area[areaToPaint] + 1
 					if(areaToPaint.holomap_color)
 						if(map.holomap_offset_x.len >= StationZLevel)
 							canvas.DrawBox(areaToPaint.holomap_color, min(i+map.holomap_offset_x[StationZLevel],((2 * world.view + 1)*WORLD_ICON_SIZE)), min(r+map.holomap_offset_y[StationZLevel],((2 * world.view + 1)*WORLD_ICON_SIZE)))
@@ -332,6 +335,16 @@
 							canvas.DrawBox(HOLOMAP_AREACOLOR_HALLWAYS, min(i+map.holomap_offset_x[StationZLevel],((2 * world.view + 1)*WORLD_ICON_SIZE)), min(r+map.holomap_offset_y[StationZLevel],((2 * world.view + 1)*WORLD_ICON_SIZE)))
 						else
 							canvas.DrawBox(HOLOMAP_AREACOLOR_HALLWAYS, i, r)
+		for(var/area/brass_area in brass_turfs_by_area)
+			if(brass_turfs_by_area[brass_area] < CLOCK_HOLOMAP_TINT_THRESHOLD)
+				continue
+			for(var/turf/T in brass_area)
+				if(T.z != StationZLevel)
+					continue
+				if(map.holomap_offset_x.len >= StationZLevel)
+					canvas.DrawBox(CLOCK_HOLOMAP_AREACOLOR_BRASS, min(T.x+map.holomap_offset_x[StationZLevel],((2 * world.view + 1)*WORLD_ICON_SIZE)), min(T.y+map.holomap_offset_y[StationZLevel],((2 * world.view + 1)*WORLD_ICON_SIZE)))
+				else
+					canvas.DrawBox(CLOCK_HOLOMAP_AREACOLOR_BRASS, T.x, T.y)
 
 	var/icon/big_map = icon('icons/480x480.dmi', "stationmap")
 	var/icon/small_map = icon('icons/480x480.dmi', "blank")
