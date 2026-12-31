@@ -1,16 +1,6 @@
 /datum/role/clockwork/servant
 	var/focus_change_ready_at = 0
 
-#ifndef CLOCKWORK_W6_BODIES
-/atom/proc/is_clockwork_dormant()
-	return FALSE
-#endif
-
-#ifndef CLOCKWORK_API_BODIES
-/obj/item/clockwork_slab
-	var/list/stored_components = list()
-#endif
-
 /obj/item/clockwork_slab
 	name = "clockwork slab"
 	desc = "A strange metal tablet. A clock in the center turns around and around."
