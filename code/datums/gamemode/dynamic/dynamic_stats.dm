@@ -185,3 +185,30 @@
 	threat_generated = C.threat_generated
 	threat_level_inflated = C.threat_level_inflated
 	areas_defiled = C.areas_defiled
+
+/datum/stat/faction/clockwork
+	var/peak_servants = 0
+	var/peak_cv = 0
+	var/tier_reached = CLOCK_TIER_DRIVER
+	var/silicons_tracked = 0
+	var/silicons_converted = 0
+	var/harvested = 0
+	var/harvest_targets = 0
+	var/ark_z = null
+
+/datum/stat/faction/clockwork/generate_statistics(var/datum/faction/clockwork/F)
+	..(F)
+	peak_servants = F.peak_servants
+	peak_cv = F.peak_cv
+	tier_reached = F.highest_tier
+	ark_z = F.ark_z
+	for(var/datum/objective/O in F.objective_holder.GetObjectives())
+		if(istype(O, /datum/objective/clockwork_silicons))
+			var/datum/objective/clockwork_silicons/SO = O
+			var/list/results = SO.count_silicons()
+			silicons_converted = results[1]
+			silicons_tracked = results[2]
+		else if(istype(O, /datum/objective/target/clockwork_harvest))
+			var/datum/objective/target/clockwork_harvest/HO = O
+			harvested = HO.count_harvested()
+			harvest_targets = HO.targets.len
