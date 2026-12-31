@@ -160,7 +160,7 @@
 		return .
 	var/list/candidates = list()
 	for(var/mob/living/L in view(CLOCK_WARDEN_RANGE, src))
-		if(L == src || L.stat == DEAD || isclockworkservant(L))
+		if(L == src || L.stat == DEAD || isclockworkservant(L) || L.is_clockwork_construct())
 			continue
 		if(L.sdisabilities & BLIND || L.blinded)
 			continue

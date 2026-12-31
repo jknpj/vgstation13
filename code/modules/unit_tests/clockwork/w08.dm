@@ -224,16 +224,13 @@
 	N.adjustBruteLoss(100)
 	TEST_ASSERT_EQUAL(round(old_health - N.health), round(100 * (100 - CLOCK_NEZBERE_OVERWATCH_ARMOR) / 100), "Overwatch should reduce incoming damage.")
 	var/mob/living/carbon/human/target = make_human(get_step(T, EAST), "Overwatch Target")
-	for(var/dx in -2 to 2)
-		for(var/dy in -2 to 2)
-			if(max(abs(dx), abs(dy)) != 2)
-				continue
-			var/turf/W = locate(T.x + dx, T.y + dy, T.z)
-			if(W)
-				W.ChangeTurf(/turf/simulated/wall)
+	var/mob/living/simple_animal/hostile/clockwork/anima_fragment/fragment = locate(/mob/living/simple_animal/hostile/clockwork/anima_fragment) in T
+	TEST_ASSERT_NOTNULL(fragment, "The forged anima fragment should be beside Nezbere.")
+	var/fragment_health = fragment.health
 	var/before_burn = target.getFireLoss()
 	N.Life()
 	TEST_ASSERT(target.getFireLoss() > before_burn, "Overwatch should shoot a nearby non-servant.")
+	TEST_ASSERT_EQUAL(fragment.health, fragment_health, "Overwatch should not shoot allied clockwork constructs.")
 	TEST_ASSERT(N.toggle_overwatch(), "Overwatch should toggle off.")
 	TEST_ASSERT_EQUAL(round(N.base_movement_tally()), CLOCK_GENERAL_SPEED_PATHETIC, "Turning Overwatch off should restore speed.")
 
