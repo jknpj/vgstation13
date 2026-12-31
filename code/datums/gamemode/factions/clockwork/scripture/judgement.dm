@@ -6,6 +6,7 @@
 	tier = CLOCK_TIER_JUDGEMENT
 	consumed = CLOCK_ARK_SUMMON_COST
 	invokers_required = CLOCK_ARK_INVOKERS
+	invokers_max = INFINITY
 	min_living_invokers = CLOCK_ARK_MIN_LIVING_INVOKERS
 	channel_time = CLOCK_ARK_CHANNEL
 	invocation = "Arise, Ark of the Clockwork Justiciar!"
