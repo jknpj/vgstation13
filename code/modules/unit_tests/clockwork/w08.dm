@@ -273,8 +273,7 @@
 	I.resonator_target = null
 
 	var/mob/living/carbon/human/attacker = make_human(get_step(T, NORTH), "Inath Attacker")
-	get_clockwork_strike_tracker()
-	INVOKE_EVENT(servant, /event/attacked_by, "attacked" = servant, "attacker" = attacker, "item" = null)
+	TEST_ASSERT(servant.clockwork_record_strike(attacker), "A strike on a servant should be counted.")
 	TEST_ASSERT_EQUAL(attacker.clockwork_servant_strikes, 1, "A strike on a servant should be counted.")
 	attacker.clockwork_servant_strikes = CLOCK_INATH_RAY_STRIKE_CAP + 5
 	target.adjustFireLoss(0)
@@ -309,13 +308,15 @@
 	I.depart()
 	TEST_ASSERT(QDELETED(I), "Inath-Neq should depart.")
 
-/datum/unit_test/clockwork_w08/strike_tracker_preexisting/start()
+/datum/unit_test/clockwork_w08/strike_counter_preexisting/start()
 	setup_faction(10)
 	var/turf/T = get_test_centre()
 	var/mob/living/carbon/human/servant = make_human(T, "Tracker Servant", TRUE)
 	var/mob/living/carbon/human/attacker = make_human(get_step(T, EAST), "Tracker Attacker")
-	get_clockwork_strike_tracker()
-	INVOKE_EVENT(servant, /event/attacked_by, "attacked" = servant, "attacker" = attacker, "item" = null)
+	var/mob/living/carbon/human/outsider = make_human(get_step(T, WEST), "Tracker Outsider")
+	TEST_ASSERT(!outsider.clockwork_record_strike(attacker), "A strike on a non-servant should not be counted.")
+	TEST_ASSERT_EQUAL(attacker.clockwork_servant_strikes, 0, "A strike on a non-servant should not be counted.")
+	TEST_ASSERT(servant.clockwork_record_strike(attacker), "A strike on a servant should be counted before a general manifests.")
 	TEST_ASSERT_EQUAL(attacker.clockwork_servant_strikes, 1, "Strikes should be tracked before a general manifests.")
 	var/mob/living/simple_animal/hostile/clockwork/general/inath_neq/I = allocate(/mob/living/simple_animal/hostile/clockwork/general/inath_neq, T)
 	TEST_ASSERT(I.manifest(CLOCK_GENERAL_DURATION), "Inath-Neq should manifest.")
@@ -329,13 +330,13 @@
 	M.clockworkify()
 	TEST_ASSERT(!M.clockwork_plated, "An unclaimed artifact should not plate a mech without a cult.")
 	TEST_ASSERT(M.overlays.len == 0, "A no-op clockworkify should not add a plating overlay.")
-	TEST_ASSERT(!M.clockwork_plate(), "Clockwork plating should need an active cult.")
+	TEST_ASSERT(!M.clockwork_convert(), "Clockwork conversion should need an active cult.")
 
 /datum/unit_test/clockwork_w08/pai_refused/start()
 	setup_faction(0)
 	var/turf/T = get_test_centre()
 	var/obj/mecha/brass_mech = allocate(/obj/mecha, get_step(T, EAST))
-	TEST_ASSERT(brass_mech.clockwork_plate(), "The brass mech should plate.")
+	TEST_ASSERT(brass_mech.clockwork_convert(), "The brass mech should plate.")
 	var/obj/item/device/paicard/pai_card = allocate(/obj/item/device/paicard, get_test_turf(0, 0))
 	var/mob/living/silicon/pai/w08_test_pai/pai = allocate(/mob/living/silicon/pai/w08_test_pai, pai_card)
 	pai_card.setPersonality(pai)
@@ -389,7 +390,7 @@
 	var/turf/T = get_test_centre()
 	var/mob/living/carbon/human/servant = make_human(get_step(T, EAST), "Brass Pilot", TRUE)
 	var/obj/mecha/w08_test_mecha/M = allocate(/obj/mecha/w08_test_mecha, T)
-	TEST_ASSERT(M.clockwork_plate(), "The brass mech should plate.")
+	TEST_ASSERT(M.clockwork_convert(), "The brass mech should plate.")
 	M.occupant = servant
 	servant.forceMove(M)
 	TEST_ASSERT(M.occupant_allowed(servant), "A servant should pilot a brass mech.")
@@ -583,7 +584,7 @@
 
 	var/obj/mecha/brass_mech = allocate(/obj/mecha, get_step(T, SOUTH))
 	TEST_ASSERT(brass_mech.occupant_allowed(non_servant), "An ordinary mech should allow anyone.")
-	TEST_ASSERT(brass_mech.clockwork_plate(), "Clockwork plating should plate the mech.")
+	TEST_ASSERT(brass_mech.clockwork_convert(), "Clockwork conversion should plate the mech.")
 	TEST_ASSERT(brass_mech.clockwork_plated, "Clockwork plating should mark the mech.")
 	TEST_ASSERT(!brass_mech.occupant_allowed(non_servant), "A brass mech should refuse a non-servant.")
 	TEST_ASSERT(brass_mech.occupant_allowed(servant), "A brass mech should allow a servant.")

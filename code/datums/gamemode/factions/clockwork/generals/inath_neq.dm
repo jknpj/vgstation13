@@ -1,62 +1,8 @@
-var/global/datum/clockwork_strike_tracker/clockwork_strike_tracker = new
-
-/datum/clockwork_strike_tracker
-	var/datum/faction/clockwork/tracked_faction = null
-	var/list/datum/weakref/tracked_servants = list()
-
-/datum/clockwork_strike_tracker/New()
-	spawn(1)
-		addtimer(new /callback(src, nameof(src::sync())), CLOCK_STRIKE_TRACKER_SYNC, TIMER_LOOP)
-
-/proc/get_clockwork_strike_tracker()
-	clockwork_strike_tracker.sync()
-	return clockwork_strike_tracker
-
-/datum/clockwork_strike_tracker/proc/sync()
-	var/datum/faction/clockwork/faction = get_clockwork_faction()
-	if(faction == tracked_faction)
-		return
-	if(tracked_faction && !QDELETED(tracked_faction))
-		tracked_faction.unregister_event(/event/clockwork_servant_added, src, nameof(src::on_servant_added()))
-		tracked_faction.unregister_event(/event/clockwork_servant_removed, src, nameof(src::on_servant_removed()))
-	for(var/datum/weakref/W in tracked_servants)
-		var/mob/M = W.get()
-		if(M)
-			M.unregister_event(/event/attacked_by, src, nameof(src::on_attacked_by()))
-	tracked_servants.Cut()
-	tracked_faction = faction
-	if(!tracked_faction)
-		return
-	tracked_faction.register_event(/event/clockwork_servant_added, src, nameof(src::on_servant_added()))
-	tracked_faction.register_event(/event/clockwork_servant_removed, src, nameof(src::on_servant_removed()))
-	for(var/mob/living/M in living_mob_list)
-		if(isclockworkservant(M))
-			track_mob(M)
-
-/datum/clockwork_strike_tracker/proc/track_mob(mob/living/M)
-	if(!M || QDELETED(M))
-		return
-	for(var/datum/weakref/W in tracked_servants)
-		if(W.get() == M)
-			return
-	tracked_servants += makeweakref(M)
-	M.register_event(/event/attacked_by, src, nameof(src::on_attacked_by()))
-
-/datum/clockwork_strike_tracker/proc/on_servant_added(datum/mind/M, source)
-	if(M && M.current && isliving(M.current))
-		track_mob(M.current)
-
-/datum/clockwork_strike_tracker/proc/on_servant_removed(datum/mind/M, reason)
-	if(M && M.current)
-		M.current.unregister_event(/event/attacked_by, src, nameof(src::on_attacked_by()))
-
-/datum/clockwork_strike_tracker/proc/on_attacked_by(mob/attacked, mob/living/attacker, obj/item/item)
-	if(!isliving(attacker))
-		return
-	if(isclockworkservant(attacker))
-		return
-	if(isclockworkservant(attacked))
-		attacker.clockwork_servant_strikes++
+/mob/living/proc/clockwork_record_strike(mob/living/attacker)
+	if(!isliving(attacker) || isclockworkservant(attacker) || !isclockworkservant(src))
+		return FALSE
+	attacker.clockwork_servant_strikes++
+	return TRUE
 
 /datum/clockwork_judgement_ray
 	var/mob/living/simple_animal/hostile/clockwork/general/inath_neq/caster
@@ -128,7 +74,6 @@ var/global/datum/clockwork_strike_tracker/clockwork_strike_tracker = new
 	return ..()
 
 /mob/living/simple_animal/hostile/clockwork/general/inath_neq/grant_abilities()
-	get_clockwork_strike_tracker()
 	add_general_action(new /datum/action/clockwork_general/inath_vanguard(src))
 	add_general_action(new /datum/action/clockwork_general/inath_resonator(src))
 	add_general_action(new /datum/action/clockwork_general/inath_ray(src))
@@ -189,7 +134,6 @@ var/global/datum/clockwork_strike_tracker/clockwork_strike_tracker = new
 		return FALSE
 	if(world.time < next_ray)
 		return FALSE
-	get_clockwork_strike_tracker()
 	next_ray = world.time + CLOCK_INATH_RAY_COOLDOWN
 	var/strikes = target.clockwork_servant_strikes
 	var/datum/clockwork_judgement_ray/existing = null
