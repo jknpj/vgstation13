@@ -4,5 +4,8 @@
 /mob/living/simple_animal/hostile/clockwork/proc/on_ratvar_awakens()
 	return
 
-/mob/living/simple_animal/hostile/clockwork/is_held_by_ratvar()
+/mob/living/simple_animal/hostile/clockwork/is_ratvar_held()
 	return TRUE
+
+/mob/living/simple_animal/hostile/clockwork/is_clockwork_construct()
+	return counts_as_construct
