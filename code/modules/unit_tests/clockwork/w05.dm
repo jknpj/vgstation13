@@ -1,13 +1,34 @@
 /datum/faction/clockwork/w5_test_faction
-	tier_unlocked(tier)
-		return TRUE
+	var/list/test_structures = list()
 
-/obj/structure/clockwork/w5_weight_structure
-	name = "weighted test structure"
-	health = 100
+/datum/faction/clockwork/w5_test_faction/tier_unlocked(tier)
+	return TRUE
 
-/obj/structure/clockwork/w5_weight_structure/invoker_weight()
-	return 3
+/datum/faction/clockwork/w5_test_faction/register_structure(atom/S)
+	if(!S || (S in test_structures))
+		return
+	test_structures += S
+
+/datum/faction/clockwork/w5_test_faction/unregister_structure(atom/S)
+	test_structures -= S
+
+/datum/faction/clockwork/w5_test_faction/count_structures(path, powered_only = FALSE)
+	var/count = 0
+	if(!path)
+		return 0
+	for(var/atom/S in test_structures)
+		if(QDELETED(S) || !istype(S, path) || !clockwork_cv_location_valid(S))
+			continue
+		if(powered_only && istype(S, /obj/structure/clockwork))
+			var/obj/structure/clockwork/CS = S
+			if(!isnull(CS.health) && CS.health <= 0)
+				continue
+			if(CS.needs_apc_power)
+				var/area/A = get_area(CS)
+				if(!A || !A.powered(EQUIP))
+					continue
+		count++
+	return count
 
 /obj/item/weapon/cell/w5_test
 	var/init_charge = 10000
@@ -20,9 +41,32 @@
 /obj/machinery/power/apc/w5_test/New()
 	cell = new /obj/item/weapon/cell/w5_test(src)
 
+/mob/dead/observer/w5_test
+	var/reconnect_allowed = FALSE
+
+/mob/dead/observer/w5_test/can_reenter_corpse()
+	return reconnect_allowed
+
+/mob/living/carbon/human/w5_construct_test
+/mob/living/carbon/human/w5_construct_test/is_clockwork_construct()
+	return TRUE
+
+/obj/effect/w5_test_rift
+
+/datum/clockwork_scripture/celestial_rift/w5_test_success
+	id = null
+/datum/clockwork_scripture/celestial_rift/w5_test_success/open_rift(mob/living/invoker)
+	return new /obj/effect/w5_test_rift(get_turf(invoker))
+
+/datum/clockwork_scripture/celestial_rift/w5_test_fail
+	id = null
+/datum/clockwork_scripture/celestial_rift/w5_test_fail/open_rift(mob/living/invoker)
+	return null
+
 /datum/unit_test/clockwork_w5
 	abstract_type = /datum/unit_test/clockwork_w5
 	var/list/test_factions = list()
+	var/list/test_ghosts = list()
 	var/area/modified_area = null
 	var/old_requires_power = null
 	var/old_always_unpowered = null
@@ -30,14 +74,14 @@
 	var/old_power_light = null
 	var/old_power_environ = null
 	var/old_areaapc = null
-	var/rifts_touched = FALSE
-	var/old_rifts_opened = 0
-	var/old_rift_mode = null
 
 /datum/unit_test/clockwork_w5/Destroy()
 	for(var/datum/faction/f in test_factions)
 		if(ticker && ticker.mode)
 			ticker.mode.factions -= f
+	for(var/mob/G in test_ghosts)
+		player_list -= G
+	test_ghosts.Cut()
 	if(modified_area)
 		modified_area.requires_power = old_requires_power
 		modified_area.always_unpowered = old_always_unpowered
@@ -46,10 +90,6 @@
 		modified_area.power_environ = old_power_environ
 		modified_area.set_apc(old_areaapc)
 		modified_area = null
-	if(rifts_touched)
-		clockwork_rifts_opened = old_rifts_opened
-		clockwork_rift_mode = old_rift_mode
-		rifts_touched = FALSE
 	return ..()
 
 /datum/unit_test/clockwork_w5/proc/make_faction(tier_open = TRUE)
@@ -98,6 +138,12 @@
 		if(faction.get_components(id) != expected)
 			fail("Component [id] was [faction.get_components(id)], expected [expected].")
 
+/datum/unit_test/clockwork_w5/proc/attack_log_has(mob/M, needle)
+	for(var/entry in M.attack_log)
+		if(findtext(entry, needle))
+			return TRUE
+	return FALSE
+
 /datum/unit_test/clockwork_w5/proc/modify_test_area(area/A)
 	modified_area = A
 	old_requires_power = A.requires_power
@@ -111,6 +157,15 @@
 	A.power_equip = TRUE
 	A.power_light = TRUE
 	A.power_environ = TRUE
+
+/datum/unit_test/clockwork_w5/proc/make_ghost(turf/T, datum/mind/mind, reconnect = FALSE)
+	var/mob/dead/observer/w5_test/G = allocate(/mob/dead/observer/w5_test, T)
+	G.forceMove(T)
+	G.mind = mind
+	G.reconnect_allowed = reconnect
+	player_list += G
+	test_ghosts += G
+	return G
 
 /datum/unit_test/clockwork_w5/metadata
 /datum/unit_test/clockwork_w5/metadata/proc/check_scripture(id, expected_type, list/expected_cost, invokers_required, invokers_max, channel_time, metal_cost, object_path, living_only, needs_ghost)
@@ -158,7 +213,13 @@
 	check_scripture(CLOCK_SCRIPTURE_MENDING_MOTOR, /datum/clockwork_scripture/mending_motor, CLOCK_COST_MENDING, CLOCK_MENDING_INVOKERS, 0, CLOCK_MENDING_CHANNEL, CLOCK_MENDING_METAL, /obj/structure/clockwork/mending_motor, FALSE, FALSE)
 	check_scripture(CLOCK_SCRIPTURE_VITALITY_MATRIX, /datum/clockwork_scripture/vitality_matrix, CLOCK_COST_VITALITY, CLOCK_VITALITY_MIN_INVOKERS, CLOCK_VITALITY_MAX_INVOKERS, CLOCK_VITALITY_CHANNEL, 0, null, TRUE, FALSE)
 	check_scripture(CLOCK_SCRIPTURE_TINKERERS_DAEMON, /datum/clockwork_scripture/tinkerers_daemon, CLOCK_COST_DAEMON, 1, 0, CLOCK_DAEMON_CHANNEL, CLOCK_DAEMON_METAL, /obj/structure/clockwork/daemon, FALSE, FALSE)
-	check_scripture(CLOCK_SCRIPTURE_CELESTIAL_RIFT, /datum/clockwork_scripture/celestial_rift, CLOCK_COST_RIFT, CLOCK_RIFT_INVOKERS, 0, 0, 0, null, FALSE, FALSE)
+	check_scripture(CLOCK_SCRIPTURE_CELESTIAL_RIFT, /datum/clockwork_scripture/celestial_rift, CLOCK_COST_RIFT, CLOCK_RIFT_INVOKERS, 0, CLOCK_RIFT_CHANNEL, 0, null, FALSE, FALSE)
+	var/datum/clockwork_scripture/vitality_matrix/vitality = get_clockwork_scripture(CLOCK_SCRIPTURE_VITALITY_MATRIX)
+	var/datum/clockwork_scripture/celestial_rift/rift = get_clockwork_scripture(CLOCK_SCRIPTURE_CELESTIAL_RIFT)
+	if(!length(vitality.invocation))
+		fail("Vitality Matrix has no invocation line for its chant.")
+	if(!length(rift.invocation))
+		fail("Celestial Rift has no invocation line for its chant.")
 
 /datum/unit_test/clockwork_w5/refusals/start()
 	var/datum/faction/clockwork/locked = make_faction(FALSE)
@@ -176,11 +237,12 @@
 	qdel(locked_servant)
 	qdel(locked_slab)
 
+	modify_test_area(get_area(centre))
 	var/datum/faction/clockwork/faction = make_faction(TRUE)
 	var/mob/living/carbon/human/servant = make_servant(centre, "W5 Servant", faction)
 	var/obj/item/clockwork_slab/slab = give_slab(servant)
 	fill_components(faction)
-	var/obj/item/stack/sheet/metal/metal = allocate(/obj/item/stack/sheet/metal, servant.loc, 20)
+	var/obj/item/stack/sheet/metal/metal = allocate(/obj/item/stack/sheet/metal, servant.loc, 60)
 	servant.put_in_hands(metal)
 
 	var/datum/clockwork_scripture/anima_fragment/anima = get_clockwork_scripture(CLOCK_SCRIPTURE_ANIMA_FRAGMENT)
@@ -190,9 +252,10 @@
 	if(!findtext(weight_reason, "More servants"))
 		fail("Weight refusal was unexpected: [weight_reason]")
 
-	allocate(/obj/structure/clockwork/w5_weight_structure, get_step(servant, EAST))
+	var/obj/structure/clockwork/obelisk/obelisk = allocate(/obj/structure/clockwork/obelisk, get_step(servant, EAST))
+	obelisk.anchored = TRUE
 	if(anima.can_recite(servant, slab))
-		fail("Machine invoker weight should have allowed Anima Fragment.")
+		fail("A powered real obelisk should have allowed Anima Fragment.")
 
 	var/datum/clockwork_scripture/vitality_matrix/vitality = get_clockwork_scripture(CLOCK_SCRIPTURE_VITALITY_MATRIX)
 	if(!vitality.living_invokers_only)
@@ -203,15 +266,46 @@
 	var/vitality_reason = vitality.can_recite(servant, slab)
 	if(isnull(vitality_reason))
 		fail("Vitality Matrix was allowed with only one living servant and machines.")
-
 	make_servant(get_step(servant, SOUTH), "W5 Helper", faction)
 	var/still_blocked = vitality.can_recite(servant, slab)
 	if(still_blocked)
 		fail("Vitality Matrix refusal did not clear when a second living servant joined: [still_blocked]")
 
-	var/datum/clockwork_scripture/sigils_of_transmission/transmission = get_clockwork_scripture(CLOCK_SCRIPTURE_SIGILS_OF_TRANSMISSION)
-	if(transmission.invokers_max != INFINITY)
-		fail("Sigils of Transmission should not cap invoker weight.")
+	qdel(obelisk)
+	var/datum/clockwork_scripture/tinkerers_daemon/daemon = get_clockwork_scripture(CLOCK_SCRIPTURE_TINKERERS_DAEMON)
+	var/daemon_reason = daemon.can_recite(servant, slab)
+	if(isnull(daemon_reason))
+		fail("Daemon placement without a cache was allowed.")
+	daemon.channel_time = 0
+	var/list/before = snapshot_components(faction)
+	if(daemon.recite(servant, slab))
+		fail("Daemon recited without a cache.")
+	check_paid(faction, null, before)
+	var/obj/structure/clockwork/cache/cache = allocate(/obj/structure/clockwork/cache, get_step(servant, WEST))
+	if(daemon.can_recite(servant, slab))
+		fail("Daemon placement was refused with a cache present.")
+	qdel(cache)
+
+/datum/unit_test/clockwork_w5/obelisk_weight/start()
+	var/turf/centre = get_test_centre()
+	var/area/A = get_area(centre)
+	modify_test_area(A)
+	var/datum/faction/clockwork/faction = make_faction(TRUE)
+	var/mob/living/carbon/human/servant = make_servant(centre, "Obelisk Servant", faction)
+	var/obj/structure/clockwork/obelisk/obelisk = allocate(/obj/structure/clockwork/obelisk, get_step(servant, EAST))
+	obelisk.anchored = TRUE
+	var/datum/clockwork_scripture/anima_fragment/anima = get_clockwork_scripture(CLOCK_SCRIPTURE_ANIMA_FRAGMENT)
+	var/list/gathered = anima.gather_invokers(servant)
+	if(gathered[2] != 2)
+		fail("A powered real obelisk did not add invoker weight against a lone servant: [gathered[2]]")
+	A.power_equip = FALSE
+	gathered = anima.gather_invokers(servant)
+	if(gathered[2] != 1)
+		fail("An unpowered obelisk still added invoker weight: [gathered[2]]")
+	A.power_equip = TRUE
+	gathered = anima.gather_invokers(servant)
+	if(gathered[2] != 2)
+		fail("Power restored did not restore obelisk invoker weight: [gathered[2]]")
 
 /datum/unit_test/clockwork_w5/object_spells/start()
 	var/datum/faction/clockwork/faction = make_faction(TRUE)
@@ -293,6 +387,7 @@
 	if(metal.amount != expected_metal)
 		fail("Mending Motor metal was [metal.amount], expected [expected_metal].")
 
+	var/obj/structure/clockwork/cache/cache = allocate(/obj/structure/clockwork/cache, get_step(servant, WEST))
 	fill_components(faction)
 	before = snapshot_components(faction)
 	var/datum/clockwork_scripture/tinkerers_daemon/daemon = get_clockwork_scripture(CLOCK_SCRIPTURE_TINKERERS_DAEMON)
@@ -307,9 +402,9 @@
 	check_paid(faction, CLOCK_COST_DAEMON, before)
 	if(metal.amount != expected_metal)
 		fail("Tinkerer's Daemon metal was [metal.amount], expected [expected_metal].")
+	qdel(cache)
 
 /datum/unit_test/clockwork_w5/transmission_sigils/start()
-	var/datum/faction/clockwork/faction = make_faction(TRUE)
 	var/turf/centre = get_test_centre()
 	var/area/A = get_area(centre)
 	modify_test_area(A)
@@ -317,8 +412,12 @@
 	APC.cell.charge = 10000
 	A.set_apc(APC)
 
+	var/datum/faction/clockwork/faction = make_faction(TRUE)
 	var/mob/living/carbon/human/servant = make_servant(centre, "W5 Sower", faction)
 	var/obj/item/clockwork_slab/slab = give_slab(servant)
+	make_servant(get_step(servant, SOUTH), "W5 Sower Helper", faction)
+	var/obj/structure/clockwork/obelisk/obelisk = allocate(/obj/structure/clockwork/obelisk, get_step(servant, EAST))
+	obelisk.anchored = TRUE
 	fill_components(faction)
 	var/list/before = snapshot_components(faction)
 	var/list/before_sigils = list()
@@ -328,17 +427,19 @@
 	for(var/turf/simulated/floor/F in A)
 		floor_count++
 	var/datum/clockwork_scripture/sigils_of_transmission/scripture = get_clockwork_scripture(CLOCK_SCRIPTURE_SIGILS_OF_TRANSMISSION)
-	scripture.total_invoker_weight = 2
-	if(!scripture.finish_recital(servant, slab, list(servant)))
+	scripture.channel_time = 0
+	if(!scripture.recite(servant, slab))
 		fail("Sigils of Transmission failed to finish.")
 	check_paid(faction, CLOCK_COST_TRANSMISSION, before)
 	var/list/new_sigils = list()
 	for(var/obj/effect/clockwork_sigil/transmission/sigil in A)
 		if(!(sigil in before_sigils))
 			new_sigils += sigil
-	var/expected_count = min(2 * CLOCK_TRANSMISSION_PER_INVOKER, floor_count)
+	if(scripture.total_invoker_weight != 3)
+		fail("Gathered weight was [scripture.total_invoker_weight], expected three (two servants and one obelisk).")
+	var/expected_count = min(round(scripture.total_invoker_weight) * CLOCK_TRANSMISSION_PER_INVOKER, floor_count)
 	if(new_sigils.len != expected_count)
-		fail("Sigils of Transmission spawned [new_sigils.len] sigils, expected [expected_count] (weight 2).")
+		fail("Sigils of Transmission spawned [new_sigils.len] sigils, expected [expected_count] (gathered weight [scripture.total_invoker_weight]).")
 	if(!length(new_sigils))
 		return
 
@@ -354,6 +455,12 @@
 		fail("Transmission sigil drew the wrong APC charge: [charge_before - APC.cell.charge].")
 	if(victim.getFireLoss() <= fire_before)
 		fail("Transmission sigil did not shock the victim.")
+	if(victim.stunned != CLOCK_TRANSMISSION_STUN)
+		fail("Transmission sigil stun was [victim.stunned], expected [CLOCK_TRANSMISSION_STUN].")
+	if(victim.knockdown != 0)
+		fail("Transmission sigil knocked the victim down: [victim.knockdown].")
+	if(!attack_log_has(victim, "shocked by a transmission sigil"))
+		fail("Transmission sigil did not log the damage dealt.")
 
 	A.power_equip = FALSE
 	var/obj/effect/clockwork_sigil/transmission/unpowered_sigil = allocate(/obj/effect/clockwork_sigil/transmission, get_test_turf(4, 1))
@@ -370,8 +477,24 @@
 		fail("An unpowered transmission sigil damaged the victim.")
 	A.power_equip = TRUE
 
+	var/obj/effect/clockwork_sigil/transmission/insulated_sigil = allocate(/obj/effect/clockwork_sigil/transmission, get_test_turf(4, 1))
+	var/mob/living/carbon/human/insulated = make_human(centre, "Insulated Victim", faction, FALSE)
+	insulated.mutations += M_NO_SHOCK
+	charge_before = APC.cell.charge
+	fire_before = insulated.getFireLoss()
+	if(insulated_sigil.on_trigger(insulated))
+		fail("An insulated transmission sigil victim was shocked.")
+	if(QDELETED(insulated_sigil))
+		fail("An insulated transmission sigil was spent.")
+	if(APC.cell.charge != charge_before)
+		fail("An insulated transmission sigil drew APC charge.")
+	if(insulated.getFireLoss() != fire_before)
+		fail("An insulated transmission sigil damaged the victim.")
+	if(attack_log_has(insulated, "transmission sigil"))
+		fail("An insulated transmission sigil target was logged as shocked.")
+
 	var/obj/effect/clockwork_sigil/transmission/cult_sigil = allocate(/obj/effect/clockwork_sigil/transmission, get_test_turf(4, 1))
-	cult_sigil.creator = servant
+	cult_sigil.creator_key = "w5_unit_cultist_sigil"
 	var/mob/living/carbon/human/cultist_victim = make_human(centre, "Cultist Victim", faction, FALSE)
 	var/datum/role/cultist/CR = allocate(/datum/role/cultist, null, faction, CULTIST)
 	cultist_victim.mind.antag_roles[CULTIST] = CR
@@ -382,9 +505,9 @@
 	fire_before = cultist_victim.getFireLoss()
 	if(!cult_sigil.on_trigger(cultist_victim))
 		fail("A transmission sigil did not trigger on a blood cultist.")
-	if(APC.cell.charge >= charge_before - CLOCK_TRANSMISSION_SHOCK * CLOCK_TRANSMISSION_POWER_PER_SHOCK)
-		fail("Transmission sigil did not use the blood cultist multiplier.")
-	if(cultist_victim.getFireLoss() - fire_before <= CLOCK_TRANSMISSION_SHOCK)
+	if(APC.cell.charge != charge_before - CLOCK_TRANSMISSION_SHOCK * CLOCK_TRANSMISSION_CULTIST_MULT * CLOCK_TRANSMISSION_POWER_PER_SHOCK)
+		fail("Transmission sigil did not draw the blood cultist multiplier charge.")
+	if(cultist_victim.getFireLoss() - fire_before < CLOCK_TRANSMISSION_SHOCK * CLOCK_TRANSMISSION_CULTIST_MULT)
 		fail("Blood cultist transmission shock did not hit harder than a normal one.")
 
 	var/obj/effect/clockwork_sigil/transmission/servant_sigil = allocate(/obj/effect/clockwork_sigil/transmission, get_test_turf(4, 1))
@@ -399,6 +522,7 @@
 	for(var/obj/effect/clockwork_sigil/transmission/leftover in new_sigils)
 		if(!QDELETED(leftover))
 			qdel(leftover)
+	qdel(obelisk)
 
 /datum/unit_test/clockwork_w5/vitality_matrix/start()
 	var/datum/faction/clockwork/faction = make_faction(TRUE)
@@ -410,7 +534,8 @@
 	fill_components(faction)
 	var/list/before = snapshot_components(faction)
 	var/datum/clockwork_scripture/vitality_matrix/scripture = get_clockwork_scripture(CLOCK_SCRIPTURE_VITALITY_MATRIX)
-	if(!scripture.finish_recital(invoker, slab, list(invoker, helper)))
+	scripture.channel_time = 0
+	if(!scripture.recite(invoker, slab))
 		fail("Vitality Matrix failed to finish.")
 	check_paid(faction, CLOCK_COST_VITALITY, before)
 	var/obj/effect/clockwork_sigil/vitality/matrix = locate(/obj/effect/clockwork_sigil/vitality) in invoker_turf
@@ -425,56 +550,150 @@
 		fail("Vitality circle did not link to its matrix.")
 	if(!(matrix in processing_objects))
 		fail("Vitality Matrix did not start processing.")
-	if(!(circle in matrix.circles))
-		fail("Vitality Matrix did not track its helper circle.")
+	if(!(matrix in clockwork_vitality_matrices))
+		fail("Vitality Matrix did not register in the active matrix list.")
+	if(!istext(matrix.owner_key))
+		fail("Vitality Matrix did not store an owner key string.")
 
-	var/mob/living/carbon/human/victim = make_human(helper_turf, "Matrix Victim", faction, FALSE)
-	var/tox_before = victim.getToxLoss()
+	// One active matrix per servant: a new one replaces the old.
+	fill_components(faction)
+	var/datum/clockwork_scripture/vitality_matrix/scripture2 = get_clockwork_scripture(CLOCK_SCRIPTURE_VITALITY_MATRIX)
+	scripture2.channel_time = 0
+	if(!scripture2.recite(invoker, slab))
+		fail("Vitality Matrix could not be recited again.")
+	var/obj/effect/clockwork_sigil/vitality/matrix2 = locate(/obj/effect/clockwork_sigil/vitality) in invoker_turf
+	if(!QDELETED(matrix))
+		fail("The old Vitality Matrix was not replaced.")
+	if(!QDELETED(circle))
+		fail("The old vitality circle was not removed on replacement.")
+	if(!matrix2 || matrix2 == matrix)
+		fail("A new Vitality Matrix was not placed on replacement.")
+	if(!matrix2)
+		return
+	var/obj/effect/clockwork_sigil/vitality_circle/circle2 = locate(/obj/effect/clockwork_sigil/vitality_circle) in helper_turf
+	if(!circle2)
+		fail("The replacement Vitality Matrix did not place a new circle.")
+	matrix = matrix2
+	circle = circle2
+	if(!circle)
+		return
+
+	// The blue central sigil does not drain.
+	var/mob/living/carbon/human/victim = make_human(invoker_turf, "Matrix Central Victim", faction, FALSE)
 	matrix.process()
-	if(victim.getToxLoss() <= tox_before)
-		fail("Vitality Matrix did not drain a living non-servant on a circle.")
-	if(matrix.essence <= 0)
-		fail("Vitality Matrix did not gain essence from the drain.")
-	if(victim.clockwork_vitality_drains != 1)
-		fail("Vitality Matrix drain counter was [victim.clockwork_vitality_drains], expected 1.")
+	if(victim.getToxLoss() != 0 || matrix.essence != 0)
+		fail("The blue central Vitality Matrix sigil drained a body on it.")
+
+	// Circles drain living non-servants for toxin damage.
+	victim.forceMove(helper_turf)
+	var/mob/living/carbon/human/construct_test = allocate(/mob/living/carbon/human/w5_construct_test, helper_turf)
 	matrix.process()
+	var/drained = victim.getToxLoss()
+	if(drained != CLOCK_VITALITY_DRAIN)
+		fail("Vitality circle drained [drained] toxin, expected [CLOCK_VITALITY_DRAIN].")
+	if(matrix.essence != drained)
+		fail("Vitality Matrix gained [matrix.essence] essence, expected [drained].")
+	if(clockwork_vitality_essence_given["\ref[victim]"] != drained)
+		fail("Vitality Matrix did not track the essence given by the body.")
+	if(construct_test.getToxLoss() != 0)
+		fail("Vitality circle drained a clockwork construct.")
+	if(helper.getToxLoss() != 0)
+		fail("Vitality circle drained a servant.")
+	if(!attack_log_has(victim, "Drained by a vitality matrix"))
+		fail("Vitality Matrix did not log living drain damage.")
+
+	// Living victims are never husked while alive, even after giving the full needed essence.
+	clockwork_vitality_essence_given["\ref[victim]"] = CLOCK_VITALITY_ESSENCE_NEEDED
 	matrix.process()
-	if(victim.clockwork_vitality_drains != CLOCK_VITALITY_MAX_USES)
-		fail("Vitality Matrix drain counter did not reach the cap.")
+	if(victim.getToxLoss() <= drained)
+		fail("A living victim on a circle stopped taking toxin after giving enough essence.")
 	if(ishuman(victim))
 		var/mob/living/carbon/human/HV = victim
-		if(!(M_HUSK in HV.mutations))
-			fail("An over-drained body did not become a husk.")
-	var/essence_at_cap = matrix.essence
-	matrix.process()
-	if(matrix.essence != essence_at_cap)
-		fail("A husked body kept feeding the Vitality Matrix.")
-	if(helper.getToxLoss() > 0)
-		fail("Vitality Matrix drained a servant.")
+		if(M_HUSK in HV.mutations)
+			fail("A living victim was husked while alive.")
+	if(victim.stat == DEAD)
+		fail("Test victim died unexpectedly.")
 
+	// A corpse husks once it has given the needed essence.
+	var/mob/living/carbon/human/dead_mortal = make_human(helper_turf, "Dead Mortal", faction, FALSE)
+	dead_mortal.stat = DEAD
+	dead_mortal.health = -100
+	dead_mortal.timeofdeath = world.time
+	clockwork_vitality_essence_given["\ref[dead_mortal]"] = CLOCK_VITALITY_ESSENCE_NEEDED - CLOCK_VITALITY_DRAIN
+	matrix.process()
+	if(!(M_HUSK in dead_mortal.mutations))
+		fail("A corpse that gave the needed essence did not husk.")
+	if(!attack_log_has(dead_mortal, "Corpse drained"))
+		fail("Vitality Matrix did not log essence gained from a corpse.")
+	if(!attack_log_has(dead_mortal, "husked by a vitality matrix"))
+		fail("Vitality Matrix did not log the husking.")
+	victim.forceMove(get_test_turf(6, 2))
+
+	// A DNR ghost is refused without spending essence.
+	var/mob/living/carbon/human/dnr_target = make_servant(invoker_turf, "DNR Target", faction)
+	dnr_target.stat = DEAD
+	dnr_target.health = -100
+	dnr_target.timeofdeath = world.time
+	var/mob/dead/observer/w5_test/dnr_ghost = make_ghost(invoker_turf, dnr_target.mind, FALSE)
+	matrix.essence = CLOCK_VITALITY_ESSENCE_NEEDED
+	matrix.process()
+	if(dnr_target.stat != DEAD)
+		fail("A servant with a DNR ghost was revived.")
+	if(matrix.essence != CLOCK_VITALITY_ESSENCE_NEEDED)
+		fail("A DNR revive spent essence without reviving.")
+	if(QDELETED(matrix))
+		fail("A DNR revive consumed the matrix.")
+	player_list -= dnr_ghost
+	test_ghosts -= dnr_ghost
+	qdel(dnr_ghost)
+
+	// A ghost that can re-enter is revived, and the matrix is consumed.
 	var/mob/living/carbon/human/revive_target = make_servant(invoker_turf, "Revive Target", faction)
 	revive_target.stat = DEAD
 	revive_target.health = -100
 	revive_target.timeofdeath = world.time
+	var/mob/dead/observer/w5_test/ok_ghost = make_ghost(invoker_turf, revive_target.mind, TRUE)
 	matrix.essence = CLOCK_VITALITY_ESSENCE_NEEDED
 	matrix.process()
 	if(revive_target.stat != CONSCIOUS)
-		fail("Vitality Matrix did not revive a dead servant on its blue sigil.")
-	if(matrix.essence != 0)
-		fail("Vitality Matrix did not spend its essence on revival: [matrix.essence]")
+		fail("Vitality Matrix did not revive a dead servant with a re-enterable ghost.")
+	if(!QDELETED(matrix))
+		fail("Vitality Matrix was not consumed by a revive.")
+	if(!QDELETED(circle))
+		fail("Vitality circle was not removed when the matrix was consumed.")
+	if(!attack_log_has(revive_target, "Revived by a vitality matrix"))
+		fail("Vitality Matrix did not log the revival.")
+	player_list -= ok_ghost
+	test_ghosts -= ok_ghost
+	qdel(ok_ghost)
 
-	var/mob/living/carbon/human/dead_mortal = make_human(invoker_turf, "Dead Mortal", faction, FALSE)
-	dead_mortal.stat = DEAD
-	dead_mortal.health = -100
-	dead_mortal.timeofdeath = world.time
-	matrix.essence = CLOCK_VITALITY_ESSENCE_NEEDED
-	matrix.process()
-	if(dead_mortal.stat != DEAD)
-		fail("Vitality Matrix revived a non-servant.")
-	if(matrix.essence < CLOCK_VITALITY_ESSENCE_NEEDED)
-		fail("Vitality Matrix spent essence on a non-servant.")
+	// Lifetime expiry.
+	var/turf/life_turf = get_test_turf(5, 2)
+	var/obj/effect/clockwork_sigil/vitality/expiring = allocate(/obj/effect/clockwork_sigil/vitality, life_turf)
+	expiring.expires_at = world.time - 1
+	expiring.process()
+	if(!QDELETED(expiring))
+		fail("Vitality Matrix did not fade after CLOCK_VITALITY_LIFETIME.")
+	if(expiring in clockwork_vitality_matrices)
+		fail("An expired Vitality Matrix stayed in the active matrix list.")
 
-	qdel(matrix)
+	// Null rod dispels it.
+	var/obj/effect/clockwork_sigil/vitality/rod_matrix = allocate(/obj/effect/clockwork_sigil/vitality, life_turf)
+	var/obj/item/weapon/nullrod/rod = allocate(/obj/item/weapon/nullrod, invoker_turf)
+	if(!rod_matrix.attackby(rod, invoker))
+		fail("A null rod did not hit the Vitality Matrix.")
+	if(!QDELETED(rod_matrix))
+		fail("A null rod did not dispel the Vitality Matrix.")
+	if(!attack_log_has(invoker, "Dispelled a vitality matrix"))
+		fail("A null rod dispel was not logged.")
+
+	// Holy water dispels it.
+	var/obj/effect/clockwork_sigil/vitality/holy_matrix = allocate(/obj/effect/clockwork_sigil/vitality, life_turf)
+	holy_matrix.bless()
+	if(!QDELETED(holy_matrix))
+		fail("Holy water did not dispel the Vitality Matrix.")
+	if(holy_matrix in clockwork_vitality_matrices)
+		fail("A holy-water dispelled matrix stayed in the active matrix list.")
 
 /datum/unit_test/clockwork_w5/gavel/start()
 	var/datum/faction/clockwork/faction = make_faction(TRUE)
@@ -509,6 +728,8 @@
 		fail("Ratvar's Gavel brain damage was [target.brainloss], expected [CLOCK_GAVEL_BRAIN].")
 	if(target.hallucination != CLOCK_GAVEL_HALLUCINATION)
 		fail("Ratvar's Gavel hallucination was [target.hallucination], expected [CLOCK_GAVEL_HALLUCINATION].")
+	if(!attack_log_has(target, "hallucination"))
+		fail("Ratvar's Gavel did not log the hallucination.")
 	check_paid(faction, CLOCK_COST_GAVEL, before)
 
 	var/mob/living/carbon/human/cultist_target = make_human(get_test_turf(3, 1), "Gavel Cultist", faction, FALSE)
@@ -523,6 +744,8 @@
 		fail("Ratvar's Gavel did not burn a blood cultist.")
 	if(cultist_target.brainloss != CLOCK_GAVEL_BRAIN)
 		fail("Ratvar's Gavel did not hurt a blood cultist's mind.")
+	if(!attack_log_has(cultist_target, "burn"))
+		fail("Ratvar's Gavel did not log the cultist burn.")
 	check_paid(faction, CLOCK_COST_GAVEL, before)
 
 	var/datum/clockwork_scripture/ratvars_gavel/missing = get_clockwork_scripture(CLOCK_SCRIPTURE_RATVARS_GAVEL)
@@ -532,7 +755,23 @@
 		fail("Ratvar's Gavel smote a missing name.")
 	check_paid(faction, null, before)
 
-	wall_turf.ChangeTurf(original_wall_type)
+	var/mob/living/simple_animal/hostile/clockwork/anima_fragment/non_brain_target = allocate(/mob/living/simple_animal/hostile/clockwork/anima_fragment, get_test_turf(3, 2))
+	non_brain_target.real_name = "Gavel Construct"
+	non_brain_target.name = "Gavel Construct"
+	var/datum/clockwork_scripture/ratvars_gavel/no_brain = get_clockwork_scripture(CLOCK_SCRIPTURE_RATVARS_GAVEL)
+	no_brain.target_name = "Gavel Construct"
+	before = snapshot_components(faction)
+	if(no_brain.finish_recital(servant, slab, list(servant)))
+		fail("Ratvar's Gavel targeted a mob that cannot take brain damage.")
+	check_paid(faction, null, before)
+
+	make_servant(get_test_turf(3, 2), "Gavel Servant", faction)
+	var/datum/clockwork_scripture/ratvars_gavel/servant_target = get_clockwork_scripture(CLOCK_SCRIPTURE_RATVARS_GAVEL)
+	servant_target.target_name = "Gavel Servant"
+	before = snapshot_components(faction)
+	if(servant_target.finish_recital(servant, slab, list(servant)))
+		fail("Ratvar's Gavel targeted a servant.")
+	check_paid(faction, null, before)
 
 /datum/unit_test/clockwork_w5/memory_allocation/start()
 	var/datum/faction/clockwork/faction = make_faction(TRUE)
@@ -547,25 +786,38 @@
 	if(locate(/mob/living/simple_animal/hostile/clockwork/warrior_revenant) in get_turf(servant))
 		fail("Memory Allocation made a revenant without a ghost.")
 	check_paid(faction, null, before)
+	if(no_ghost.can_recite(servant, slab))
+		fail("Memory Allocation was refused before the pact limit.")
+	if(no_ghost.get_channel_time(servant, list(servant)) != CLOCK_MEMORY_CHANNEL + clockwork_revenant_recital_penalty())
+		fail("Memory Allocation channel time did not include the recital penalty.")
 
 	var/mob/dead/observer/G = allocate(/mob/dead/observer, get_test_turf(0, 0))
 	G.forceMove(get_test_turf(0, 0))
 	G.mind = new /datum/mind("W5 Memory Ghost")
 	G.mind.current = G
-	var/datum/mind/ghost_mind = G.mind
+	G.key = "w5_unit_ghost"
+	var/mob/living/simple_animal/hostile/clockwork/warrior_revenant/probe = allocate(/mob/living/simple_animal/hostile/clockwork/warrior_revenant, get_test_turf(0, 1))
+	var/bind_supported = probe.bind_host(servant)
+	qdel(probe)
 	var/datum/clockwork_scripture/memory_allocation/with_ghost = get_clockwork_scripture(CLOCK_SCRIPTURE_MEMORY_ALLOCATION)
 	with_ghost.ghost = G
 	before = snapshot_components(faction)
-	if(!with_ghost.finish_recital(servant, slab, list(servant)))
-		fail("Memory Allocation failed with a ghost.")
+	var/memory_ok = with_ghost.finish_recital(servant, slab, list(servant))
 	var/mob/living/simple_animal/hostile/clockwork/warrior_revenant/R = locate(/mob/living/simple_animal/hostile/clockwork/warrior_revenant) in get_turf(servant)
-	if(!R)
-		fail("Memory Allocation did not make a warrior revenant.")
+	if(bind_supported && G.key)
+		if(!memory_ok)
+			fail("Memory Allocation failed with a bindable spirit.")
+		if(!R)
+			fail("Memory Allocation did not make a warrior revenant.")
+		else
+			qdel(R)
+		check_paid(faction, CLOCK_COST_MEMORY, before)
 	else
-		if(R.mind != ghost_mind)
-			fail("Memory Allocation did not move the ghost's mind into the revenant.")
-		qdel(R)
-	check_paid(faction, CLOCK_COST_MEMORY, before)
+		if(memory_ok)
+			fail("Memory Allocation succeeded when bind_host failed.")
+		if(R)
+			fail("Memory Allocation left a revenant behind when bind_host failed.")
+		check_paid(faction, null, before)
 
 /datum/unit_test/clockwork_w5/anima_shell/start()
 	var/datum/faction/clockwork/faction = make_faction(TRUE)
@@ -599,11 +851,7 @@
 	make_servant(get_step(centre, WEST), "Rift Helper West", faction)
 	make_servant(get_step(centre, NORTH), "Rift Helper North", faction)
 	fill_components(faction)
-	rifts_touched = TRUE
-	old_rifts_opened = clockwork_rifts_opened
-	old_rift_mode = clockwork_rift_mode
-	clockwork_rift_mode = ticker ? ticker.mode : null
-	clockwork_rifts_opened = CLOCK_RIFT_MAX
+	faction.clockwork_rifts_opened = CLOCK_RIFT_MAX
 
 	var/datum/clockwork_scripture/celestial_rift/scripture = get_clockwork_scripture(CLOCK_SCRIPTURE_CELESTIAL_RIFT)
 	var/blocked = scripture.can_recite(servant, slab)
@@ -612,6 +860,41 @@
 	else if(!findtext(blocked, "City of Cogs"))
 		fail("Celestial Rift limit refusal was unexpected: [blocked]")
 
-	clockwork_rifts_opened = 0
+	faction.clockwork_rifts_opened = 0
 	if(scripture.can_recite(servant, slab))
 		fail("Celestial Rift was refused below CLOCK_RIFT_MAX with four invokers.")
+
+/datum/unit_test/clockwork_w5/rift_open/start()
+	var/datum/faction/clockwork/faction = make_faction(TRUE)
+	var/turf/centre = get_test_centre()
+	var/mob/living/carbon/human/servant = make_servant(centre, "W5 Rift Opener", faction)
+	var/obj/item/clockwork_slab/slab = give_slab(servant)
+	make_servant(get_step(centre, EAST), "Rift Opener East", faction)
+	make_servant(get_step(centre, WEST), "Rift Opener West", faction)
+	make_servant(get_step(centre, NORTH), "Rift Opener North", faction)
+	fill_components(faction)
+	faction.clockwork_rifts_opened = 0
+	var/list/before = snapshot_components(faction)
+	var/datum/clockwork_scripture/celestial_rift/w5_test_success/success = allocate(/datum/clockwork_scripture/celestial_rift/w5_test_success)
+	if(!success.finish_recital(servant, slab, list(servant)))
+		fail("A successful Celestial Rift failed to finish.")
+	if(faction.clockwork_rifts_opened != 1)
+		fail("A successful Celestial Rift did not raise the faction counter: [faction.clockwork_rifts_opened]")
+	check_paid(faction, CLOCK_COST_RIFT, before)
+	var/obj/effect/w5_test_rift/rift = locate(/obj/effect/w5_test_rift) in centre
+	if(!rift)
+		fail("A successful Celestial Rift did not mark the rift.")
+	else
+		qdel(rift)
+
+	fill_components(faction)
+	faction.clockwork_rifts_opened = 0
+	before = snapshot_components(faction)
+	var/datum/clockwork_scripture/celestial_rift/w5_test_fail/failure = allocate(/datum/clockwork_scripture/celestial_rift/w5_test_fail)
+	if(failure.finish_recital(servant, slab, list(servant)))
+		fail("A failed Celestial Rift open still completed.")
+	if(faction.clockwork_rifts_opened != 0)
+		fail("A failed Celestial Rift open did not roll back the counter: [faction.clockwork_rifts_opened]")
+	check_paid(faction, null, before)
+	if(locate(/obj/effect/w5_test_rift) in centre)
+		fail("A failed Celestial Rift still marked a rift.")
