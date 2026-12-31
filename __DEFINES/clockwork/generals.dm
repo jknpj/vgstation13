@@ -1,3 +1,6 @@
+// W8 owns the general growth and Hierophant hooks; W0f stubs use this guard.
+#define CLOCKWORK_W8_BODIES
+
 #define CLOCK_GENERAL_INVOKERS 4
 #define CLOCK_GENERAL_CHANNEL 4 SECONDS
 #define CLOCK_GENERALS_ACTIVE_MAX 1
