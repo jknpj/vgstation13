@@ -333,7 +333,8 @@ var/stacking_limit = 90
 
 					if (rule.execute())//this should never fail since ready() returned 1
 						rule.stillborn = IsRoundAboutToEnd()
-						executed_rules += rule
+						if(!(rule in executed_rules))
+							executed_rules += rule
 						if (rule.persistent)
 							current_rules += rule
 						for(var/mob/M in rule.assigned)
@@ -496,16 +497,18 @@ var/stacking_limit = 90
 		return 0
 
 /datum/gamemode/dynamic/proc/pick_delay(var/datum/dynamic_ruleset/roundstart/delayed/rule)
+	if(!(rule in executed_rules))
+		executed_rules += rule
 	spawn()
 		sleep(rule.delay)
 		rule.candidates = player_list.Copy()
 		rule.trim_candidates()
 		if (rule.execute())//this should never fail since ready() returned 1
 			rule.stillborn = IsRoundAboutToEnd()
-			executed_rules += rule
 			if (rule.persistent)
 				current_rules += rule
 		else
+			executed_rules -= rule
 			message_admins("DYNAMIC MODE: ....except not because whomever coded that ruleset forgot some cases in ready() apparently! execute() returned 0.")
 			log_admin("DYNAMIC MODE: ....except not because whomever coded that ruleset forgot some cases in ready() apparently! execute() returned 0.")
 	return 1
@@ -747,7 +750,10 @@ var/stacking_limit = 90
 		forced_latejoin_rule.candidates = list(newPlayer)
 		forced_latejoin_rule.trim_candidates()
 		message_admins("Forcing ruleset [forced_latejoin_rule]")
-		if (forced_latejoin_rule.ready(1))
+		if (excluded_by(forced_latejoin_rule, executed_rules))
+			message_admins("DYNAMIC MODE: Forced latejoin ruleset [forced_latejoin_rule.name] refused as it conflicts with an already active ruleset.")
+			log_admin("DYNAMIC MODE: Forced latejoin ruleset [forced_latejoin_rule.name] refused as it conflicts with an already active ruleset.")
+		else if (forced_latejoin_rule.ready(1))
 			if (forced_latejoin_rule.choose_candidates())
 				picking_latejoin_rule(list(forced_latejoin_rule))
 		forced_latejoin_rule = null

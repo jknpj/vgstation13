@@ -43,7 +43,7 @@
 	var/role_category_override = null // If a role is to be considered another for the purpose of bannig.
 
 	var/weight_category = null	//Allows multiple rulesets to share the same dynamic weight (like Wizard and CWC, or a Roundstart Ruleset with its Midround/Latejoin variants)
-	var/exclusion_group = null	//Rulesets sharing a non-null group can never run together
+	var/exclusion_group = null
 
 /datum/dynamic_ruleset/New()
 	..()
