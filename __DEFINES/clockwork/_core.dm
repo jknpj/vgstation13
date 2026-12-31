@@ -94,3 +94,9 @@
 
 #define CLOCK_HOLY_DOUBT_MAX 100
 #define CLOCK_HOLY_DOUBT_PER_UNIT 2
+
+#define CLOCK_HOLOMAP_FILTER (1<<9)
+#define CLOCK_HOLOMAP_ICON 'icons/holomap_markers.dmi'
+#define CLOCK_HOLOMAP_MARKER_CACHE "holomap_cache"
+#define CLOCK_HOLOMAP_MARKER_OBELISK "holomap_obelisk"
+#define CLOCK_HOLOMAP_MARKER_ARK "holomap_ark"
