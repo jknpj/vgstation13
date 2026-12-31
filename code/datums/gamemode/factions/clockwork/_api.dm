@@ -248,3 +248,40 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 	var/list/structures = list()
 
 #endif
+
+#ifndef CLOCKWORK_W16_BODIES
+
+/proc/clockwork_growth_record(area/A)
+	return
+
+/proc/clockwork_claim_setup(datum/faction/clockwork/faction)
+	return
+
+/proc/clockwork_claim_process()
+	return
+
+/proc/clockwork_claim_shutdown(datum/faction/clockwork/faction = null)
+	return
+
+#endif
+
+#ifndef CLOCKWORK_W11_BODIES
+
+/atom
+	var/clockwork_cv_multiplier = 1
+
+/proc/get_clockwork_religion()
+	return null
+
+/proc/get_clockwork_schism_line()
+	return null
+
+/datum/religion/proc/on_clockwork_doubt(mob/living/M, amount)
+
+#endif
+
+/atom/proc/clockworkify()
+	return
+
+/atom/proc/clockwork_convert()
+	return clockworkify()

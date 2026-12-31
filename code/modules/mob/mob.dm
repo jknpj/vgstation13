@@ -234,7 +234,7 @@
 /mob/proc/cultify(var/obj/machinery/singularity/narsie/N)
 	return
 
-/mob/proc/clockworkify()
+/mob/clockworkify()
 	return
 
 /mob/New()
