@@ -314,3 +314,74 @@ var/global/clockwork_ratvar_round_end_ready = FALSE
 	var/state = null
 
 #endif
+
+#ifndef CLOCKWORK_API_BODIES
+
+/obj/item/clockwork_component
+	var/id = null
+	var/plain_role = ""
+
+/obj/item/clockwork_slab
+	var/list/stored_components = list()
+
+/datum/faction/clockwork/proc/count_servants()
+	return 0
+
+#endif
+
+#ifndef CLOCKWORK_W2_BODIES
+
+/obj/item/clockwork_slab/proc/hierophant_active()
+	return FALSE
+
+/proc/get_clockwork_claim_overlay(var/z)
+	return null
+
+/proc/clockwork_holomap_changed()
+	return
+
+#endif
+
+#ifndef CLOCKWORK_W3_BODIES
+
+/mob/living
+	var/datum/clockwork_vanguard/clockwork_vanguard = null
+
+#endif
+
+#ifndef CLOCKWORK_W6_BODIES
+
+/atom/proc/is_clockwork_dormant()
+	return FALSE
+
+/atom/proc/clockwork_awaken()
+	return FALSE
+
+/atom/proc/refresh_clockwork_cv()
+	return
+
+/obj/structure/clockwork/proc/counts_for_claim()
+	return FALSE
+
+/turf/simulated/wall/mineral/clockwork
+	var/dormant = FALSE
+
+/turf/simulated/wall/r_wall/mineral/clockwork
+	var/dormant = FALSE
+
+/turf/simulated/floor/mineral/clockwork
+	var/dormant = FALSE
+
+/obj/structure/window/reinforced/clockwork
+	var/dormant = FALSE
+
+/obj/structure/window/full/reinforced/clockwork
+	var/dormant = FALSE
+
+/obj/structure/table/reinforced/clockwork
+	var/dormant = FALSE
+
+/obj/machinery/door/airlock/clockwork
+	var/dormant = FALSE
+
+#endif
