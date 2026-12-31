@@ -10,28 +10,40 @@
 
 /obj/structure/clockwork/mending_motor/New()
 	..()
-	next_convert_at = world.time + CLOCK_MENDING_CONVERT_TIME
+	var/area/A = get_area(src)
+	next_convert_at = world.time + CLOCK_MENDING_CONVERT_TIME / clockwork_nezbere_growth_multiplier(A)
 	processing_objects += src
+
+/obj/structure/clockwork/mending_motor/counts_for_claim()
+	return TRUE
 
 /obj/structure/clockwork/mending_motor/process()
 	var/area/A = get_area(src)
 	if(!anchored || !A || !A.powered(EQUIP))
 		return
 	A.use_power(CLOCK_MACHINE_POWER, EQUIP)
+	var/heal = CLOCK_MENDING_HEAL
+	if(is_reebe(src))
+		heal *= CLOCK_REEBE_HEAL_MULT
 	for(var/mob/living/L in A)
 		if(istype(L, /mob/living/simple_animal/hostile/clockwork))
 			if(L.health < L.maxHealth)
-				L.adjustBruteLoss(-CLOCK_MENDING_HEAL)
+				L.adjustBruteLoss(-heal)
 		else if(istype(L, /mob/living/silicon/robot) && isclockworkservant(L))
 			var/mob/living/silicon/robot/R = L
 			if(R.health < R.maxHealth)
-				R.adjustBruteLoss(-CLOCK_MENDING_HEAL)
-				R.adjustFireLoss(-CLOCK_MENDING_HEAL)
+				R.adjustBruteLoss(-heal)
+				R.adjustFireLoss(-heal)
 				R.updatehealth()
 	if(world.time < next_convert_at)
 		return
-	next_convert_at = world.time + CLOCK_MENDING_CONVERT_TIME
-	if(!clockwork_growth_permitted(A))
+	next_convert_at = world.time + CLOCK_MENDING_CONVERT_TIME / clockwork_nezbere_growth_multiplier(A)
+	var/growth_allowed = clockwork_growth_allowed(A)
+#if UNIT_TESTS_ENABLED
+	if(!isnull(clockwork_w6_test_growth_allowed))
+		growth_allowed = clockwork_w6_test_growth_allowed
+#endif
+	if(!growth_allowed)
 		return
 	var/list/turfs = A.area_turfs
 	if(!turfs || !turfs.len)
@@ -55,9 +67,18 @@
 			break
 	if(!target)
 		return
+	var/recorded = FALSE
 	if(isturf(target))
 		var/turf/TC = target
+		var/tx = TC.x
+		var/ty = TC.y
+		var/tz = TC.z
 		TC.clockworkify()
+		var/turf/after = locate(tx, ty, tz)
+		recorded = after && after.is_clockwork_brass()
 	else if(isobj(target))
 		var/obj/OC = target
 		OC.clockworkify()
+		recorded = QDELETED(OC)
+	if(recorded)
+		clockwork_growth_record(A)

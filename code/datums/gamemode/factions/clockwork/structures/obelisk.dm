@@ -34,6 +34,9 @@
 		return TRUE
 	return ..()
 
+/obj/structure/clockwork/obelisk/counts_for_claim()
+	return TRUE
+
 /obj/structure/clockwork/obelisk/invoker_weight()
 	if(!anchored)
 		return 0

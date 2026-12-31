@@ -32,29 +32,6 @@ var/global/clockwork_w6_test_claimed = null
 	if(faction)
 		faction.unregister_structure(src)
 
-/proc/clockwork_structure_count(typepath)
-#ifdef CLOCKWORK_API_BODIES
-	var/datum/faction/clockwork/faction = get_clockwork_faction()
-	return faction ? faction.count_structures(typepath) : 0
-#else
-	var/list/candidates
-	if(typepath == /obj/structure/clockwork/cache)
-		candidates = clockwork_caches
-	else if(typepath == /obj/structure/clockwork/warden)
-		candidates = clockwork_wardens
-	else if(typepath == /obj/structure/clockwork/daemon)
-		candidates = clockwork_daemons
-	else if(typepath == /obj/structure/clockwork/trap)
-		candidates = clockwork_traps
-	if(!candidates)
-		return 0
-	var/count = 0
-	for(var/atom/A in candidates)
-		if(!QDELETED(A) && clockwork_cv_location_valid(A))
-			count++
-	return count
-#endif
-
 /proc/clockwork_conversion_allowed(atom/A)
 	if(!A)
 		return FALSE
@@ -70,13 +47,6 @@ var/global/clockwork_w6_test_claimed = null
 		return FALSE
 	return TRUE
 
-/proc/clockwork_growth_permitted(area/A)
-#if UNIT_TESTS_ENABLED
-	if(!isnull(clockwork_w6_test_growth_allowed))
-		return clockwork_w6_test_growth_allowed
-#endif
-	return clockwork_growth_allowed(A)
-
 /proc/clockwork_structure_placement_reason(structure_type, atom/where)
 	if(!structure_type || !ispath(structure_type) || !where)
 		return "it needs a place on the floor."
@@ -85,26 +55,29 @@ var/global/clockwork_w6_test_claimed = null
 		return "it needs a place on the floor."
 	if(!clockwork_cv_location_valid(T) || !clockwork_conversion_allowed(T))
 		return "it cannot be built here."
+	var/datum/faction/clockwork/faction = get_clockwork_faction()
+	if(!faction)
+		return "the clockwork has not answered."
 	if(ispath(structure_type, /obj/structure/clockwork/cache))
-		if(clockwork_structure_count(/obj/structure/clockwork/cache) >= CLOCK_MAX_CACHES)
+		if(faction.count_structures(/obj/structure/clockwork/cache) >= CLOCK_MAX_CACHES)
 			return "the cult cannot maintain another cache."
 		return null
-	var/caches = clockwork_structure_count(/obj/structure/clockwork/cache)
+	var/caches = faction.count_structures(/obj/structure/clockwork/cache)
 	if(ispath(structure_type, /obj/structure/clockwork/warden))
-		if(clockwork_structure_count(/obj/structure/clockwork/warden) >= caches * CLOCK_WARDENS_PER_CACHE)
+		if(faction.count_structures(/obj/structure/clockwork/warden) >= caches * CLOCK_WARDENS_PER_CACHE)
 			return "the cult cannot maintain another warden."
 		for(var/obj/structure/clockwork/warden/W in clockwork_wardens)
 			if(!QDELETED(W) && get_dist(T, W) < CLOCK_WARDEN_SPACING)
 				return "another warden is too close."
 		return null
 	if(ispath(structure_type, /obj/structure/clockwork/daemon))
-		if(clockwork_structure_count(/obj/structure/clockwork/daemon) >= caches * CLOCK_DAEMONS_PER_CACHE)
+		if(faction.count_structures(/obj/structure/clockwork/daemon) >= caches * CLOCK_DAEMONS_PER_CACHE)
 			return "the cult cannot maintain another daemon."
 		return null
 	if(ispath(structure_type, /obj/structure/clockwork/trap))
 		if(!istype(T, /turf/simulated/floor))
 			return "it can only be placed on a floor."
-		if(clockwork_structure_count(/obj/structure/clockwork/trap) >= caches * CLOCK_TRAPS_PER_CACHE)
+		if(faction.count_structures(/obj/structure/clockwork/trap) >= caches * CLOCK_TRAPS_PER_CACHE)
 			return "the cult cannot maintain another trap."
 		var/obj/structure/clockwork/trap/existing = null
 		for(var/obj/structure/clockwork/trap/Other in T)
@@ -385,6 +358,9 @@ var/global/clockwork_w6_test_claimed = null
 		return TRUE
 	return FALSE
 
+/obj/structure/clockwork/proc/counts_for_claim()
+	return FALSE
+
 /obj/structure/clockwork/proc/set_clockwork_holomap_marker(marker_id)
 	var/turf/T = get_turf(src)
 	if(!T || !marker_id)
@@ -401,3 +377,5 @@ var/global/clockwork_w6_test_claimed = null
 /obj/structure/clockwork/proc/clear_clockwork_holomap_marker(marker_id)
 	if(marker_id)
 		holomap_markers -= marker_id + "_\ref[src]"
+
+

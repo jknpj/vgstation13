@@ -23,8 +23,10 @@
 /obj/structure/clockwork/chronometer/New()
 	. = ..()
 	clockwork_relays += src
+	set_clockwork_holomap_marker(CLOCK_HOLOMAP_MARKER_CHRONOMETER)
 
 /obj/structure/clockwork/chronometer/Destroy()
+	clear_clockwork_holomap_marker(CLOCK_HOLOMAP_MARKER_CHRONOMETER)
 	clockwork_relays -= src
 	return ..()
 

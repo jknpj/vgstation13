@@ -30,13 +30,24 @@
 
 /obj/structure/clockwork/cache/process()
 	if(world.time >= next_seed_at)
-		next_seed_at = world.time + CLOCK_CACHE_SEED_TIME
 		var/area/A = get_area(src)
-		if(A && counts_for_cv() && clockwork_growth_permitted(A))
+		next_seed_at = world.time + CLOCK_CACHE_SEED_TIME / clockwork_nezbere_growth_multiplier(A)
+		var/growth_allowed = clockwork_growth_allowed(A)
+#if UNIT_TESTS_ENABLED
+		if(!isnull(clockwork_w6_test_growth_allowed))
+			growth_allowed = clockwork_w6_test_growth_allowed
+#endif
+		if(A && counts_for_cv() && growth_allowed)
 			for(var/turf/T in range(CLOCK_ADJACENT_RANGE, src))
 				if(istype(T, /turf/simulated/wall) && !T.is_clockwork_brass() && clockwork_conversion_allowed(T))
+					var/tx = T.x
+					var/ty = T.y
+					var/tz = T.z
 					T.clockworkify()
-					break
+					var/turf/after = locate(tx, ty, tz)
+					if(after && after.is_clockwork_brass())
+						clockwork_growth_record(A)
+						break
 	if(!counts_for_cv())
 		next_production_at = 0
 		return

@@ -11,6 +11,9 @@
 	..()
 	processing_objects += src
 
+/obj/structure/clockwork/mania_motor/counts_for_claim()
+	return TRUE
+
 /obj/structure/clockwork/mania_motor/process()
 	var/area/A = get_area(src)
 	if(!anchored || !A || !A.powered(EQUIP))

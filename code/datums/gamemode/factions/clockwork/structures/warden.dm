@@ -11,8 +11,10 @@
 	. = ..()
 	clockwork_wardens += src
 	processing_objects += src
+	set_clockwork_holomap_marker(CLOCK_HOLOMAP_MARKER_WARDEN)
 
 /obj/structure/clockwork/warden/Destroy()
+	clear_clockwork_holomap_marker(CLOCK_HOLOMAP_MARKER_WARDEN)
 	clockwork_wardens -= src
 	target = null
 	return ..()

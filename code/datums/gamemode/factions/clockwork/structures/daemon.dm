@@ -29,8 +29,8 @@
 	if(!faction || !counts_for_cv() || metal_fed < CLOCK_DAEMON_METAL)
 		next_production_at = 0
 		return
-	var/caches = clockwork_structure_count(/obj/structure/clockwork/cache)
-	var/daemons = clockwork_structure_count(/obj/structure/clockwork/daemon)
+	var/caches = faction.count_structures(/obj/structure/clockwork/cache)
+	var/daemons = faction.count_structures(/obj/structure/clockwork/daemon)
 	if(!caches)
 		next_production_at = 0
 		return
