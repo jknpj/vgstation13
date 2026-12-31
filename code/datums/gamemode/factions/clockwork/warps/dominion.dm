@@ -14,6 +14,11 @@
 var/global/list/clockwork_claimed_areas = list()
 var/global/list/clockwork_tracked_areas = list()
 
+#ifndef CLOCKWORK_W6_BODIES
+/obj/structure/clockwork/proc/counts_for_claim()
+	return FALSE
+#endif
+
 /obj/machinery/proc/clockwork_ai_control_disabled()
 	return (stat & NOAICONTROL) ? TRUE : FALSE
 
