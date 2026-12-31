@@ -38,6 +38,8 @@
 
 /datum/clockwork_scripture/volt_void/get_channel_time(mob/living/invoker, list/invokers)
 	channel_start_time = world.time
+	if(clockwork_hour_active(get_area(invoker)))
+		return channel_time * CLOCK_HOUR_CHANNEL_MULT
 	return channel_time
 
 /datum/clockwork_scripture/volt_void/on_channel_tick(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
@@ -78,8 +80,10 @@
 		var/obj/item/weapon/cell/C = A.get_cell()
 		if(!C || C.charge <= 0)
 			continue
+		var/mob/living/silicon/robot/drained_robot = null
 		if(istype(A, /mob/living/silicon/robot))
-			if(isclockworkservant(A))
+			drained_robot = A
+			if(isclockworkservant(drained_robot))
 				continue
 		if(istype(A, /obj/mecha))
 			var/obj/mecha/M = A
@@ -91,8 +95,8 @@
 		if(!C.use(drained))
 			continue
 		absorbed += drained
-		if(istype(A, /mob/living/silicon/robot))
-			add_logs(invoker, A, "drained charge from", object = "Volt Void")
+		if(drained_robot)
+			add_logs(invoker, drained_robot, "drained charge from", object = "Volt Void")
 	if(absorbed <= 0)
 		return FALSE
 	invoker.visible_message("<span class='warning'>[invoker] flares a brilliant orange!</span>",
@@ -157,7 +161,10 @@
 
 /datum/clockwork_scripture/fellowship_armory/get_channel_time(mob/living/invoker, list/invokers)
 	var/count = invokers ? length(invokers) : 1
-	return max(CLOCK_ARMORY_MAX_CHANNEL - (count - 1) * CLOCK_ARMORY_SPEEDUP_PER_INVOKER, 0)
+	var/duration = max(CLOCK_ARMORY_MAX_CHANNEL - (count - 1) * CLOCK_ARMORY_SPEEDUP_PER_INVOKER, 0)
+	if(clockwork_hour_active(get_area(invoker)))
+		duration *= CLOCK_HOUR_CHANNEL_MULT
+	return duration
 
 /datum/clockwork_scripture/fellowship_armory/invoke(mob/living/invoker, obj/item/clockwork_slab/S, list/invokers)
 	if(!invokers || !length(invokers))
@@ -236,7 +243,10 @@
 		total_invoker_weight = weight
 	if(weight <= 0)
 		weight = invokers ? length(invokers) : 1
-	return CLOCK_GATEWAY_TIMES[max(1, min(weight, length(CLOCK_GATEWAY_TIMES)))]
+	var/duration = CLOCK_GATEWAY_TIMES[max(1, min(weight, length(CLOCK_GATEWAY_TIMES)))]
+	if(clockwork_hour_active(get_area(invoker)))
+		duration *= CLOCK_HOUR_CHANNEL_MULT
+	return duration
 
 /datum/clockwork_scripture/spatial_gateway/can_recite(mob/living/invoker, obj/item/clockwork_slab/S)
 	var/reason = ..()
