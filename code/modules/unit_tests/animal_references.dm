@@ -6,9 +6,16 @@
 	var/obj/item/weapon/reagent_containers/food/snacks/meat/food = allocate(/obj/item/weapon/reagent_containers/food/snacks/meat, get_test_turf(1, 0))
 
 	animal.nutrition = animal.max_food * 0.3
-	animal.Life() // Gets hungry
-	animal.Life() // Looks for food
-	TEST_ASSERT_EQUAL(vars_holding(animal, food), "target", "Vars of a hungry animal that hold the food it sees")
+	for(var/i in 1 to 8)
+		unit_test_bt_pass(animal.ai_controller)
+		if(animal.food_target)
+			break
+	animal.Life()
+	TEST_ASSERT_EQUAL(vars_holding(animal, food), "food_target", "Vars of a hungry animal that hold the food it sees")
+
+	animal.get_objects_in_view()
+	animal.ai_paused()
+	TEST_ASSERT_EQUAL(vars_holding(animal, food), "food_target", "Vars of a paused animal that hold the food it sees")
 
 	animal.death()
 	TEST_ASSERT_EQUAL(vars_holding(animal, food), "", "Vars of a dead animal that hold its last target")

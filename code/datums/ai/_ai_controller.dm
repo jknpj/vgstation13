@@ -577,6 +577,10 @@
 /mob/living/proc/ai_allow_idle_schedule()
 	return TRUE
 
+/// Called on each AI pass the pawn is skipped for being paused (SSmob.is_paused()).
+/mob/living/proc/ai_paused()
+	return
+
 /mob/living/proc/ai_get_follow_target()
 	return null
 

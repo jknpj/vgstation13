@@ -62,6 +62,7 @@
 	var/lasthealth=0.0
 	var/ticks_dead=0
 	
+	// Dropped by Life(), death and pausing: a list kept while the tree no longer runs would hard delete everything in it.
 	var/list/cache_objects_in_view = null
 	/// world.time cache_objects_in_view was built.
 	var/cache_objects_in_view_at = 0
@@ -155,8 +156,13 @@
 	revenge_target = null
 	trespass_target = null
 	flee_target = null
+	cache_objects_in_view = null
+
+/mob/living/simple_animal/complex/ai_paused()
+	cache_objects_in_view = null
 
 /mob/living/simple_animal/complex/Life()
+	cache_objects_in_view = null
 	update_icon()
 	if(stat == DEAD)
 		death_logic()
