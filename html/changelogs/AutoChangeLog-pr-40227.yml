@@ -1,0 +1,5 @@
+author: jknpj
+delete-after: true
+changes:
+- bugfix: Stickers, sticky notes and ribbons on people now turn with them and hide
+    when they face away.
