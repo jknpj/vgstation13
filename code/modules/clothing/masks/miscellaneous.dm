@@ -108,6 +108,10 @@
 		dye_base_iconstate_override = "scarf_up"
 	..()
 
+/obj/item/clothing/mask/scarf/linen/wool
+	name = "wool scarf"
+	desc = "A thick scarf knitted from wool, soft against the neck."
+
 /obj/item/clothing/mask/balaclava
 	name = "balaclava"
 	desc = "LOADSAMONEY!"

@@ -20,15 +20,22 @@ var/global/list/animal_count = list() //Stores types, and amount of animals of t
  *
  * Counted per vLevel, so that the animals in a vault don't keep the station's from breeding. The world has a higher cap,
  * so that carrying animals off to other levels doesn't get around this one for long.
+ * animal_type can also be a list of types, whose animals are counted together.
  */
 /proc/animal_cap_reached(var/animal_type, var/atom/A, var/cap = ANIMAL_CHILD_CAP)
-	var/world_total = animal_count[animal_type]
+	var/list/counted_types = islist(animal_type) ? animal_type : list(animal_type)
+	var/world_total = 0
+	for(var/counted_type in counted_types)
+		world_total += animal_count[counted_type]
 	if(world_total < cap)
 		return FALSE
 	if(world_total >= cap * ANIMAL_WORLD_CAP_FACTOR)
 		return TRUE
-	var/list/level_count = get_level_animal_count(A, animal_type)
-	return level_count[animal_type] >= cap
+	var/list/level_count = get_level_animal_count(A, islist(animal_type) ? /mob/living/simple_animal : animal_type)
+	var/level_total = 0
+	for(var/counted_type in counted_types)
+		level_total += level_count[counted_type]
+	return level_total >= cap
 
 /mob/living/simple_animal
 	name = "animal"
@@ -827,19 +834,21 @@ var/global/list/animal_count = list() //Stores types, and amount of animals of t
 	if(alone && partner && children < 3)
 		give_birth()
 
+/// Returns 0 as soon as the cap stops it, otherwise the last child born (1 when none were due)
 /mob/living/simple_animal/proc/give_birth()
+	var/mob/living/simple_animal/child
 	for(var/i=1; i<=child_amount; i++)
 		if(animal_count[childtype] > ANIMAL_CHILD_CAP)
 			return 0
 
-		var/mob/living/simple_animal/child = new childtype(loc)
+		child = new childtype(loc)
 		if(istype(child))
 			child.inherit_mind(src)
 		if(colour)
 			child.colour = colour
 			child.update_icon()
 
-	return 1
+	return child || 1
 
 /mob/living/simple_animal/proc/grow_up(type_override = null)
 	var/new_type = species_type

@@ -2326,6 +2326,8 @@ var/global/num_vending_terminals = 1
 		/obj/item/weapon/reagent_containers/syringe = 5,
 		/obj/item/weapon/reagent_containers/dropper = 2,
 		/obj/item/weapon/storage/bag/plants = 5,
+		/obj/item/ranch_feed_bag/wheat = 5,
+		/obj/item/ranch_nametag = 5,
 		)
 	contraband = list(
 		/obj/item/weapon/reagent_containers/glass/bottle/toxin = 10,

@@ -178,6 +178,9 @@
 /mob/living/proc/beam_defense(var/obj/effect/beam/B)
 	return 1
 
+/mob/living/proc/hatched_from(obj/item/weapon/reagent_containers/food/snacks/egg/E)
+	return
+
 /mob/living/verb/succumb()
 	set hidden = 1
 	succumb_proc(0)

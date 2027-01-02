@@ -183,6 +183,15 @@
 	containsicon = /mob/living/simple_animal/chick
 	containsdesc = "A crate filled to the brim with chickens. We fit in as many as we could."
 
+/datum/supply_packs/sheep
+	name = "Sheep"
+	cost = 40
+	containertype = /obj/structure/largecrate/lamb
+	containername = "sheep crate"
+	group = "Hydroponics"
+	containsicon = /mob/living/simple_animal/lamb
+	containsdesc = "Two lambs, a ewe and a ram, for anyone who wants to start a flock."
+
 /datum/supply_packs/lisa
 	name = "Corgi"
 	contains = list()

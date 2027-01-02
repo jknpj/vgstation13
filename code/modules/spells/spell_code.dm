@@ -218,6 +218,9 @@ var/list/spells = typesof(/spell) //needed for the badmin verb for now
 /spell/proc/choose_targets(mob/user = usr) //depends on subtype - see targeted.dm, aoe_turf.dm, dumbfire.dm, or code in general folder
 	return
 
+/spell/proc/ai_target(mob/living/enemy)
+	return enemy
+
 /// Public: helper proc for checking if a target is valid.
 /// Call in `choose_targets`. Automatically called by targetted/aoe_turf spells.
 /spell/proc/is_valid_target(atom/target, mob/user, options, bypass_range = 0)

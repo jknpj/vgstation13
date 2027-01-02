@@ -7,6 +7,44 @@
 	var/amount_grown = 0
 	var/can_color = TRUE
 	var/hatch_type = /mob/living/simple_animal/chick
+	var/ranch_breed
+	var/ranch_happiness = 0
+
+/obj/item/weapon/reagent_containers/food/snacks/egg/proc/set_ranch_breed(id, happiness)
+	var/datum/ranch_breed/B = get_ranch_breed(id)
+	var/datum/ranch_breed/old_breed = ranch_breed ? get_ranch_breed(ranch_breed) : null
+	if(old_breed)
+		for(var/reagent_id in old_breed.egg_reagents)
+			reagents.del_reagent(reagent_id)
+	for(var/reagent_id in B.egg_reagents)
+		reagents.add_reagent(reagent_id, B.egg_reagents[reagent_id])
+	ranch_breed = id
+	ranch_happiness = happiness
+	hatch_type = B.hatch_type
+	icon = B.icon
+	icon_state = "egg-[id]"
+	can_color = id == RANCH_BREED_WHITE
+	B.on_egg_set(src)
+
+// Only plain eggs take an incubator catalyst; an egg with a nature of its own, like vox or pomf, is left alone
+/obj/item/weapon/reagent_containers/food/snacks/egg/proc/accepts_catalyst()
+	return ranch_breed ? ranch_breed == RANCH_BREED_WHITE : can_color
+
+// Hatch type -> every type counted against the cap with it. Walking all animal types is slow, so it is done once per hatch type.
+var/global/list/egg_species_types = list()
+
+/obj/item/weapon/reagent_containers/food/snacks/egg/proc/population_full()
+	if(!egg_species_types[hatch_type])
+		var/mob/living/animal = hatch_type
+		var/adult_type = initial(animal.species_type) || hatch_type
+		var/list/counted_types = typesof(adult_type) | typesof(hatch_type)
+		// Young and old of the species count together, whichever of them hatches
+		for(var/candidate in typesof(/mob/living/simple_animal))
+			var/mob/living/simple_animal/species_member = candidate
+			if(initial(species_member.species_type) == adult_type)
+				counted_types |= typesof(candidate)
+		egg_species_types[hatch_type] = counted_types
+	return animal_cap_reached(egg_species_types[hatch_type], src)
 
 /obj/item/weapon/reagent_containers/food/snacks/egg/New()
 	..()
@@ -110,17 +148,23 @@
 			return
 
 		to_chat(user, "<span class='notice'>You colour [src] [clr].</span>")
+		icon = initial(icon)
 		icon_state = "egg-[clr]"
 		_color = clr
 	else
 		..()
 
 /obj/item/weapon/reagent_containers/food/snacks/egg/proc/hatch(var/faction)
+	var/datum/ranch_breed/B = ranch_breed ? get_ranch_breed(ranch_breed) : null
+	if(B && !B.can_hatch())
+		visible_message("<span class='notice'>[src] stays still and silent.</span>")
+		return
 	visible_message("[src] hatches with a quiet cracking sound.")
 	new/obj/item/trash/egg(loc)
 	var/mob/living/L = new hatch_type(get_turf(src))
 	if(istype(L) && faction) //If it's mob/living, make it take the faction
 		L.faction = faction
+	L.hatched_from(src)
 	processing_objects.Remove(src)
 	qdel(src)
 
@@ -141,7 +185,7 @@
 /obj/item/weapon/reagent_containers/food/snacks/egg/cockatrice/New()
 	..()
 
-	reagents.add_reagent(PETRITRICIN, rand(5,15)/10)
+	reagents.add_reagent(PETRITRICIN, rand(RANCH_COCKATRICE_VENOM_MIN, RANCH_COCKATRICE_VENOM_MAX) / RANCH_COCKATRICE_VENOM_DIVISOR)
 
 /obj/item/weapon/reagent_containers/food/snacks/egg/bigroach
 	name = "mutated cockroach eggs"
@@ -211,6 +255,9 @@ var/snail_egg_count = 0
 	desc = "An ordinary egg. Yep. Definitely. But where's that voice coming from?"
 	icon_state = "egg"
 	hatch_type = /mob/living/simple_animal/chicken/pomf
+
+/obj/item/weapon/reagent_containers/food/snacks/egg/pomf/accepts_catalyst()
+	return FALSE
 
 /obj/item/weapon/reagent_containers/food/snacks/egg/pomf/examine(var/mob/user)
 	..()

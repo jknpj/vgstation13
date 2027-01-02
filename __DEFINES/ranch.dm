@@ -1,0 +1,270 @@
+// Ranch tick: the multiplier is the time since the last tick in units of one nominal tick
+#define RANCH_TICK_INTERVAL (2 SECONDS)
+#define RANCH_MIN_TICK_MULT 1
+#define RANCH_MAX_TICK_MULT 5
+#define RANCH_NAMED_SLOWDOWN 20
+#define RANCH_NO_SLOWDOWN 1
+
+#define RANCH_ADULT_AGE 100
+#define RANCH_SENIOR_AGE_BASE 500
+#define RANCH_SENIOR_HAPPY_MULT 3
+#define RANCH_SENIOR_AGE_MIN 300
+#define RANCH_SENIOR_AGE_MAX 800
+
+// Hunger. It only ever costs happiness and eggs, never life.
+#define RANCH_HUNGER_MULT_DIVISOR 2
+#define RANCH_HUNGER_MIN_GAIN 1
+#define RANCH_HUNGER_UNHAPPY 30
+#define RANCH_HUNGER_HAPPY_DIVISOR 3
+#define RANCH_HUNGER_MAX 150
+// Below the cluwne threshold, so only real unhappiness gets a honk bird there, and it stops sinking
+#define RANCH_HAPPINESS_FLOOR -2000
+
+#define RANCH_CROWD_RADIUS 5
+#define RANCH_CROWD_CHECK_TICKS 5
+#define RANCH_CROWD_COEFF 2
+#define RANCH_CROWD_EMOTE_CHANCE 20
+#define RANCH_CROWDED_CHICKEN 15
+
+#define RANCH_PRODUCE_CLAMP 100
+#define RANCH_HUNGER_COMFORT 25
+#define RANCH_HUNGER_PENALTY_MULT 2
+#define RANCH_MIN_PRODUCE_CHANCE 20
+
+#define RANCH_PET_HAPPY_MIN 1
+#define RANCH_PET_HAPPY_MAX 5
+#define RANCH_PET_FRIEND_MULT 2
+#define RANCH_PET_DELAY (2 SECONDS)
+#define RANCH_HEART_TIME (2 SECONDS)
+#define RANCH_PET_SOUND_VOLUME 80
+#define RANCH_MASTER_CHANCE 5
+#define RANCH_PECK_DAMAGE_MIN 1
+#define RANCH_PECK_DAMAGE_MAX 3
+
+#define RANCH_FEED_BASE_HAPPY 5
+#define RANCH_FEED_BASE_HUNGER 20
+#define RANCH_FAVORITE_BONUS 5
+#define RANCH_OVERFED_HUNGER -50
+#define RANCH_OVERFED_HAPPY_FLOOR -100
+#define RANCH_OVERFED_PENALTY 100
+#define RANCH_DISGUST_HAPPY_CAP -50
+#define RANCH_VOMIT_DELAY (3 SECONDS)
+#define RANCH_HAPPY_PLUS_THRESHOLD 5
+#define RANCH_SICK_THRESHOLD -5
+#define RANCH_FEED_REAGENT_MIN 1
+#define RANCH_PROXY_FORCE_MULT 2
+#define RANCH_FEED_BAG_USES 10
+#define RANCH_WHEAT_HAPPY 3
+#define RANCH_WHEAT_HUNGER 5
+#define RANCH_GOLD_HAPPY -7
+#define RANCH_GOLD_HUNGER 1
+#define RANCH_MEAT_HAPPY 5
+#define RANCH_MEAT_HUNGER 8
+#define RANCH_LIZARD_HAPPY 8
+#define RANCH_LIZARD_HUNGER 8
+#define RANCH_ICECREAM_HAPPY 5
+#define RANCH_ICECREAM_HUNGER 2
+#define RANCH_EGG_FEED_HAPPY 3
+#define RANCH_EGG_FEED_HUNGER 8
+#define RANCH_GRINDER_CYCLES 3
+#define RANCH_GRINDER_MAX_QUEUE 10
+#define RANCH_BUBBLE_TIME (2 SECONDS)
+#define RANCH_SFX_VOLUME 50
+#define RANCH_GRINDER_HUM_VOLUME 30
+#define RANCH_GRINDER_IDLE_POWER 10
+#define RANCH_GRINDER_ACTIVE_POWER 500
+#define RANCH_FEED_TILE_VARIANTS 3
+#define RANCH_CONTENT_HAPPINESS 50
+
+#define RANCH_BUBBLE_LOVE "status-love"
+#define RANCH_BUBBLE_HAPPY_PLUS "status-happy_plus"
+#define RANCH_BUBBLE_HAPPY "status-happy"
+#define RANCH_BUBBLE_NEUTRAL "status-neutral"
+#define RANCH_BUBBLE_SAD "status-sad"
+#define RANCH_BUBBLE_SICK "status-sick"
+
+#define RANCH_FLAG_WHEAT "wheat"
+#define RANCH_FLAG_RICE "rice"
+#define RANCH_FLAG_SILKIE "silkie"
+#define RANCH_FLAG_SPICY "spicy"
+#define RANCH_FLAG_SNOW "snow"
+#define RANCH_FLAG_PEANUT "peanut"
+#define RANCH_FLAG_TOMATO "tomato"
+#define RANCH_FLAG_EGGPLANT "eggplant"
+#define RANCH_FLAG_HONK "honk"
+#define RANCH_FLAG_PEAS "peas"
+#define RANCH_FLAG_GLASS "glass"
+#define RANCH_FLAG_METAL "metal"
+#define RANCH_FLAG_GOLD "gold"
+#define RANCH_FLAG_CHICKEN_MEAT "chicken_meat"
+#define RANCH_FLAG_RAPTOR "raptor"
+#define RANCH_FLAG_FISH "fish"
+#define RANCH_FLAG_SYNTH "synth"
+#define RANCH_FLAG_LIZARD "lizard"
+#define RANCH_FLAG_ICECREAM "icecream"
+#define RANCH_FLAG_CHICKEN_EGG "chicken_egg"
+#define RANCH_FLAG_STONE "stone"
+#define RANCH_FLAG_WIZARD "wizard"
+#define RANCH_FLAG_ROBOT "robot"
+#define RANCH_FLAG_SILKIE_BLACK "silkie_black"
+#define RANCH_FLAG_SILKIE_WHITE "silkie_white"
+#define RANCH_FLAG_SUGAR "sugar"
+#define RANCH_FLAG_NICOTINE "nicotine"
+#define RANCH_FLAG_HYDROGEN "hydrogen"
+#define RANCH_FLAG_PURPLE "purple"
+
+#define RANCH_FIGHT_RANGE 6
+#define RANCH_FLEE_DISTANCE 5
+#define RANCH_FLEE_UNHAPPY 20
+#define RANCH_FIGHT_UNHAPPY 20
+#define RANCH_FIGHT_HAPPY 10
+#define RANCH_GOSSIP_CHANCE 10
+#define RANCH_GOSSIP_RANGE 5
+#define RANCH_EAT_HUNGER 20
+#define RANCH_EAT_HUNGER_MAYBE 10
+#define RANCH_EAT_MAYBE_CHANCE 50
+#define RANCH_REACH 1
+#define RANCH_FEED_SEARCH_RANGE 10
+#define RANCH_FEED_SEARCH_DELAY (5 SECONDS)
+#define RANCH_GENDER_ALL_MALE 100
+#define RANCH_EAT_COOLDOWN (3 SECONDS)
+#define RANCH_FOLLOW_DISTANCE 2
+#define RANCH_NEST_SEARCH_RANGE 10
+#define RANCH_GOAL_TIMEOUT (30 SECONDS)
+#define RANCH_GOAL_STEP_DELAY 2
+
+#define RANCH_EGG_COOLDOWN_HEN 25
+#define RANCH_EGG_COOLDOWN_ROOSTER 20
+#define RANCH_EGG_COOLDOWN_SLOW 60
+#define RANCH_EGG_PITY_LIMIT 5
+// A fed hen keeps laying for a few minutes after her last meal; only a neglected one stops
+#define RANCH_LAY_MAX_HUNGER 100
+#define RANCH_NEST_MAX_CONTENTS 52
+#define RANCH_NEST_MAX_EGGS 12
+#define RANCH_NEST_FULL_PENALTY 10
+#define RANCH_WARM_TIME (8 SECONDS)
+#define RANCH_WARM_MAX_EGGS 6
+#define RANCH_DAD_SWAP_CHANCE 50
+#define RANCH_EGG_HAPPY_DIVISOR 3
+#define RANCH_FRUSTRATION_DIVISOR 10
+#define RANCH_GENDER_BALANCE_DEFAULT 50
+#define RANCH_EGG_PIXEL_JITTER 6
+#define RANCH_EGG_REAGENT_AMOUNT 2
+#define RANCH_EGG_CHEM_AMOUNT 3
+// Life ticks an effect acts for whatever the dose, and the fewest it must have run for its closing effect to be paid
+#define RANCH_EGG_ACTIVE_TICKS 10
+#define RANCH_EGG_MIN_TICKS 3
+// Below zero gives no heavy pulse at all, as a heavy range of 0 still covers the centre tile (like the ninja's smoke bomb)
+#define RANCH_EMP_NO_HEAVY_RANGE -1
+#define RANCH_POMF_CHANCE 5
+
+#define RANCH_FEED_EVOLVE_THRESHOLD 7
+#define RANCH_FEED_EVOLVE_LOW 3
+
+#define RANCH_FEATHER_REGEN_TIME (5 MINUTES)
+#define RANCH_FEATHERS_LOW 2
+
+#define RANCH_BREED_WHITE "white"
+#define RANCH_BREED_BROWN "brown"
+#define RANCH_BREED_GOLDEN "golden"
+#define RANCH_BREED_SILKIE "silkie"
+#define RANCH_BREED_SILKIE_WHITE "silkie_white"
+#define RANCH_BREED_PLANT "plant"
+#define RANCH_BREED_PURPLE "purple"
+#define RANCH_BREED_PET "pet"
+#define RANCH_BREED_ONAGADORI "onagadori"
+#define RANCH_BREED_KNIGHT "knight"
+#define RANCH_BREED_SILKIE_BLACK "silkie_black"
+#define RANCH_BREED_SPICY "spicy"
+#define RANCH_BREED_HONK "honk"
+#define RANCH_BREED_CLUWNE "cluwne"
+#define RANCH_BREED_RAPTOR "raptor"
+#define RANCH_BREED_ROBOT "robot"
+#define RANCH_BREED_CANDY "candy"
+#define RANCH_BREED_SEA "sea"
+#define RANCH_BREED_DREAM "dream"
+#define RANCH_BREED_SNOW "snow"
+#define RANCH_BREED_POPSICLE "popsicle"
+#define RANCH_BREED_PIGEON "pigeon"
+#define RANCH_BREED_WIZARD "wizard"
+#define RANCH_BREED_BALLOON "balloon"
+#define RANCH_BREED_GLASS "glass"
+#define RANCH_BREED_STONE "stone"
+#define RANCH_BREED_COCKATRICE "cockatrice"
+#define RANCH_BREED_GHOST "ghost"
+#define RANCH_BREED_MIME "mime"
+#define RANCH_BREED_TIME "time"
+#define RANCH_BREED_SPACE "space"
+#define RANCH_BREED_POWER_BLUE "power_blue"
+#define RANCH_BREED_POWER_GOLD "power_gold"
+
+#define RANCH_ABILITY_CHANCE 15
+#define RANCH_CIG_XP 1
+// A silkie_black hen at least this old lays a dream egg when she turns senior
+#define RANCH_DREAM_EGG_AGE 666
+#define RANCH_CLUWNE_HAPPINESS -1332
+#define RANCH_WIZARD_TIER_TWO_XP 1000
+#define RANCH_WIZARD_TIER_THREE_XP 10000
+#define RANCH_GLASS_SHATTER_DAMAGE 1
+#define RANCH_STONE_SHATTER_DAMAGE 10
+#define RANCH_GRENADE_CHICKENS 5
+#define RANCH_BALLOON_WATER 10
+#define RANCH_BALLOON_BLAST_LIGHT 1
+#define RANCH_BALLOON_NO_DEVASTATION_RANGE 0
+#define RANCH_BALLOON_NO_HEAVY_RANGE 0
+#define RANCH_BALLOON_NO_FLASH_RANGE 0
+#define RANCH_COCKATRICE_VENOM_MIN 5
+#define RANCH_COCKATRICE_VENOM_MAX 15
+#define RANCH_COCKATRICE_VENOM_DIVISOR 10
+
+#define RANCH_AMT_HAPPINESS "happiness"
+#define RANCH_AMT_HUNGER "hunger"
+#define RANCH_AMT_VOMIT "vomit"
+
+#define RANCH_BREED_SHEEP "sheep"
+#define RANCH_CROWDED_SHEEP 25
+#define RANCH_SHEEP_HEALTH 30
+#define RANCH_LAMB_HEALTH 10
+#define RANCH_HOOF_DAMAGE_MIN 1
+#define RANCH_HOOF_DAMAGE_MAX 3
+
+#define RANCH_WOOL_MIN_COUNT 30
+#define RANCH_WOOL_MAX_COUNT 100
+#define RANCH_WOOL_PER_SHEAR 1
+#define RANCH_SHEAR_TIME (2 SECONDS)
+
+#define RANCH_WOOL_WHITE "#E9E5E5"
+#define RANCH_WOOL_BROWN "#6E4B2E"
+#define RANCH_WOOL_GOLD "#D8B84A"
+#define RANCH_WOOL_BLACK "#2E2E30"
+
+#define RANCH_YARN_BALL_MAX 3
+#define RANCH_YARN_TICKS_PER_UNIT 40
+#define RANCH_YARN_SCARF_COST 3
+#define RANCH_YARN_MITTENS_COST 2
+#define RANCH_YARN_SKIMASK_COST 2
+
+// Who a sheep is willing to pair with. The rolls are upper bounds of a d100: same, same or different, none, otherwise different.
+#define RANCH_PREFERENCE_SAME 1
+#define RANCH_PREFERENCE_DIFF 2
+#define RANCH_PREFERENCE_ROLL_MAX 100
+#define RANCH_PREFERENCE_SAME_ROLL 4
+#define RANCH_PREFERENCE_BOTH_ROLL 8
+#define RANCH_PREFERENCE_NONE_ROLL 10
+
+#define RANCH_PAIR_BOND 1
+#define RANCH_PAIR_BIRTH 2
+#define RANCH_MATE_HAPPY 30
+#define RANCH_MATE_HUNGER 20
+#define RANCH_MATE_SEARCH_RANGE 10
+#define RANCH_MATE_REACH 2
+#define RANCH_MATE_TIME (6 SECONDS)
+#define RANCH_MATE_RETRY_DELAY (30 SECONDS)
+#define RANCH_BOND_HAPPY 10
+#define RANCH_REFUSAL_UNHAPPY 10
+#define RANCH_FOLLOW_MATE_VIEW 6
+#define RANCH_FOLLOW_MATE_DISTANCE 3
+#define RANCH_CHILD_HAPPY 50
+#define RANCH_CHILD_RANGE 5
+#define RANCH_CHILD_COOLDOWN (60 SECONDS)
+#define RANCH_PARENT_PICK_CHANCE 50

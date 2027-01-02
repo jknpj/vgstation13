@@ -68,6 +68,16 @@
 	category = "Machine Boards"
 	build_path = /obj/item/weapon/circuitboard/egg_incubator
 
+/datum/design/feedgrinder
+	name = "Circuit Design (Feed Grinder)"
+	desc = "Allows for the construction of circuit boards used to build a Feed Grinder."
+	id = "feedgrinder"
+	req_tech = list(Tc_BIOTECH = 3)
+	build_type = IMPRINTER
+	materials = list(MAT_GLASS = 2000, SACID = 20)
+	category = "Machine Boards"
+	build_path = /obj/item/weapon/circuitboard/feed_grinder
+
 /datum/design/confectionator
 	name = "Circuit Design (Confectionator)"
 	desc = "Allows for the construction of circuit boards used to build a confectionator."

@@ -5,6 +5,8 @@ It is very likely that there are modifications to be compatible or on par with o
 
 `icons/obj/stickers.dmi` is a selection of states from `icons/misc/stickers.dmi` in the current [goonstation repository](https://github.com/goonstation/goonstation) (commit 94e0adbefb), under the same license.
 
+Ranching sprites in `goon/icons/mob/ranch/`, `goon/icons/obj/ranch/` and `goon/icons/effects/ranch_status_bubble.dmi` are unmodified copies from [goonstation/goonstation](https://github.com/goonstation/goonstation) commit 94e0adbe (2026-12-24), licensed as in LICENSE.md. The status bubble comes from that repository's `icons/misc/ranch/`.
+
 ## License
 
 See LICENSE.md

@@ -1971,7 +1971,7 @@ Use this proc preferably at the end of an equipment loadout
 //High order proc to remove a mobs spell channeling, removes channeling fully
 /mob/proc/remove_spell_channeling()
 	if(spell_channeling)
-		spell_channeling.channel_spell(force_remove = 1)
+		spell_channeling.channel_spell(user = src, force_remove = 1)
 		return 1
 	return 0
 

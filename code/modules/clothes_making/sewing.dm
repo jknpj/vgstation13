@@ -69,7 +69,7 @@
 	if(istype(target, /obj/item/stack/sheet/cloth))
 		if (stored_cloth)
 			var/obj/item/stack/sheet/cloth/C = target
-			if (C.color == stored_cloth.color)
+			if (C.color == stored_cloth.color && C.type == stored_cloth.type)
 				to_chat(user, "You add some more cloth.")
 				C.merge(stored_cloth)
 			else
@@ -92,7 +92,7 @@
 	if(istype(W, /obj/item/stack/sheet/cloth))
 		if(user.drop_item(W, src))
 			if (stored_cloth)
-				if (W.color == stored_cloth.color)
+				if (W.color == stored_cloth.color && W.type == stored_cloth.type)
 					to_chat(user, "You add some more cloth.")
 					var/obj/item/stack/sheet/cloth/C = W
 					C.forceMove(get_turf(src))//moves the new roll out so its on_empty() won't empty the needles
@@ -228,10 +228,10 @@
 			var/diff = stored_cloth.amount % MAX_SHEET_STACK_AMOUNT
 			if(diff)
 				stored_cloth.use(diff)
-				new /obj/item/stack/sheet/cloth(loc, diff, stored_cloth.color)
+				new stored_cloth.type(loc, diff, stored_cloth.color)
 			else
 				stored_cloth.use(MAX_SHEET_STACK_AMOUNT)
-				new /obj/item/stack/sheet/cloth(loc, MAX_SHEET_STACK_AMOUNT, stored_cloth.color)
+				new stored_cloth.type(loc, MAX_SHEET_STACK_AMOUNT, stored_cloth.color)
 
 /obj/machinery/sewing_machine/spillContents(var/destroy_chance = 0)
 	..()
@@ -256,7 +256,7 @@
 			return
 		if(user.drop_item(W, src))
 			if (stored_cloth)
-				if (W.color == stored_cloth.color)
+				if (W.color == stored_cloth.color && W.type == stored_cloth.type)
 					to_chat(user, "You add some more cloth.")
 					var/obj/item/stack/sheet/cloth/C = W
 					C.forceMove(loc)//moves the new roll out so its on_empty() won't empty the machine
@@ -270,10 +270,10 @@
 						var/diff = stored_cloth.amount % MAX_SHEET_STACK_AMOUNT
 						if(diff)
 							stored_cloth.use(diff)
-							new /obj/item/stack/sheet/cloth(user.loc, diff, stored_cloth.color)
+							new stored_cloth.type(user.loc, diff, stored_cloth.color)
 						else
 							stored_cloth.use(MAX_SHEET_STACK_AMOUNT)
-							new /obj/item/stack/sheet/cloth(user.loc, MAX_SHEET_STACK_AMOUNT, stored_cloth.color)
+							new stored_cloth.type(user.loc, MAX_SHEET_STACK_AMOUNT, stored_cloth.color)
 					stored_cloth = W
 					stored_cloth.forceMove(src)
 					stored_cloth.max_amount = max_amount
@@ -311,7 +311,7 @@
 		return FALSE
 	if(istype(AM, /obj/item/stack/sheet/cloth))
 		if (stored_cloth)
-			if (AM.color == stored_cloth.color)
+			if (AM.color == stored_cloth.color && AM.type == stored_cloth.type)
 				var/obj/item/stack/sheet/cloth/C = AM
 				C.merge(stored_cloth)
 			else
@@ -335,10 +335,10 @@
 			var/diff = stored_cloth.amount % MAX_SHEET_STACK_AMOUNT
 			if(diff)
 				stored_cloth.use(diff)
-				new /obj/item/stack/sheet/cloth(user.loc, diff, stored_cloth.color)
+				new stored_cloth.type(user.loc, diff, stored_cloth.color)
 			else
 				stored_cloth.use(MAX_SHEET_STACK_AMOUNT)
-				new /obj/item/stack/sheet/cloth(user.loc, MAX_SHEET_STACK_AMOUNT, stored_cloth.color)
+				new stored_cloth.type(user.loc, MAX_SHEET_STACK_AMOUNT, stored_cloth.color)
 		stored_cloth.max_amount = initial(stored_cloth.max_amount)
 		stored_cloth.forceMove(loc)
 		if (user)

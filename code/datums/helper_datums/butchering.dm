@@ -341,23 +341,12 @@
 	var/obj/item/stack/sheet/feather/F = new result(location)
 	var/mob/living/simple_animal/chicken/C = parent
 	if(istype(parent, /mob/living/simple_animal/chicken))
-		var/color_key = C.body_color
-		// Only allow brown, black, or white
-		if(!(color_key in list("brown", "black", "white")))
-			color_key = "brown" // fallback
-		var/list/color_data = feather_colors[color_key]
+		var/list/color_data = feather_colors[C.feather_color]
 		if(color_data)
 			F.color = color_data["hex"]
 			F.name = "[color_data["name"]] feather"
 		if(amount == 0)
-			if(!C.original_body_color)
-				C.original_body_color = C.body_color
-			C.icon_living = "chicken_plucked"
-			C.icon_dead = "chicken_plucked_dead"
-			if(C.stat == DEAD)
-				C.icon_state = "chicken_plucked_dead"
-			else
-				C.icon_state = "chicken_plucked"
+			C.plucked = TRUE
 			C.update_icon()
 	return F
 

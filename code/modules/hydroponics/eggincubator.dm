@@ -53,13 +53,25 @@
 		if(contents.len >= limit)
 			to_chat(user, "\The [src] has no more space!")
 			return 1
-		if(animal_count[/mob/living/simple_animal/chicken] >= ANIMAL_CHILD_CAP)
+		if(population_full(O))
 			to_chat(user, "<span class='warning'>You get the feeling there are enough of those already.</span>")
 			return 1
 		if(user.drop_item(O, src))
 			user.visible_message( \
 				"<span class='notice'>\The [user] has added \the [O] to \the [src].</span>", \
 				"<span class='notice'>You add \the [O] to \the [src].</span>")
+	else
+		var/catalyst_breed
+		for(var/catalyst_type in ranch_egg_catalysts)
+			if(istype(O, catalyst_type))
+				catalyst_breed = ranch_egg_catalysts[catalyst_type]
+		if(catalyst_breed)
+			for(var/obj/item/weapon/reagent_containers/food/snacks/egg/E in contents)
+				if(E.accepts_catalyst() && user.drop_item(O))
+					E.set_ranch_breed(catalyst_breed, E.ranch_happiness)
+					user.visible_message("<span class='notice'>[user] sets [O] against [E], and it sinks in and is gone.</span>", "<span class='notice'>You set [O] against [E], and it sinks in and is gone.</span>")
+					qdel(O)
+					return 1
 	src.updateUsrDialog()
 
 /obj/machinery/egg_incubator/attack_paw(mob/user as mob)
@@ -112,11 +124,14 @@
 	var/any_hatch = 0
 	for(var/obj/item/weapon/reagent_containers/food/snacks/egg/E in incubating_objects)
 		E.amount_grown += rand(2,3)+speed_bonus
-		if(E.amount_grown>=100)
+		if(E.amount_grown>=100 && !population_full(E))
 			eject(E)
 			E.hatch()
 			any_hatch = 1
 	return any_hatch
+
+/obj/machinery/egg_incubator/proc/population_full(obj/item/weapon/reagent_containers/food/snacks/egg/E)
+	return E.population_full()
 
 /obj/machinery/egg_incubator/proc/eject(var/obj/E)
 	if(E.loc != src)
@@ -127,7 +142,7 @@
 
 /obj/machinery/egg_incubator/conveyor_act(var/atom/movable/AM, var/obj/machinery/conveyor/CB)
 	if(istype(AM, input_path))
-		if(contents.len >= limit || animal_count[/mob/living/simple_animal/chicken] >= ANIMAL_CHILD_CAP)
+		if(contents.len >= limit || population_full(AM))
 			return
 		AM.forceMove(src)
 
@@ -139,6 +154,9 @@
 	active_state = "pod_g"
 	input_path = /obj/item/weapon/reagent_containers/food/snacks/meat/box
 	circuitpath = /obj/item/weapon/circuitboard/box_cloner
+
+/obj/machinery/egg_incubator/box_cloner/population_full(obj/item/weapon/reagent_containers/food/snacks/meat/box/B)
+	return animal_count[/mob/living/simple_animal/chicken] >= ANIMAL_CHILD_CAP
 
 /obj/machinery/egg_incubator/box_cloner/handle_growth(var/list/incubating_objects)
 	var/any_hatch = 0

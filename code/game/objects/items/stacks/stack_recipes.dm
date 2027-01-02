@@ -534,6 +534,7 @@ var/list/datum/stack_recipe/wood_recipes = list (
 	new/datum/stack_recipe("wall girders",		/obj/structure/girder/wood,				2, 		time = 25, 	one_per_turf = 1, 	on_floor = 1),
 	new/datum/stack_recipe("wooden door",		/obj/machinery/door/mineral/wood,		10,		time = 20,	one_per_turf = 1,	on_floor = 1),
 	new/datum/stack_recipe("barricade kit",		/obj/item/weapon/barricade_kit,			5													),
+	new/datum/stack_recipe("nesting box",		/obj/structure/nesting_box,				5,		time = 25,	one_per_turf = 1,	on_floor = 1),
 	new/datum/stack_recipe("railings",   		/obj/structure/railing/wood/loose,      2,		time = 25, on_floor = 1),
 	null,
 	new/datum/stack_recipe("barrel",            /obj/structure/reagent_dispensers/cauldron/barrel/wood, 20, time = 5 SECONDS, one_per_turf = 1   ),
@@ -644,6 +645,14 @@ var/list/datum/stack_recipe/cloth_recipes_with_tool = list (
 	"Accessories",
 	new/datum/stack_recipe/cloth("Tie",						/obj/item/clothing/accessory/tie/linen,			1,	time = 40),
 	new/datum/stack_recipe/cloth("Armband",					/obj/item/clothing/accessory/armband/linen,		1,	time = 40),
+	)
+
+var/list/datum/stack_recipe/yarn_recipes_with_tool = list (
+	"Masks",
+	new/datum/stack_recipe/cloth("Wool Scarf",				/obj/item/clothing/mask/scarf/linen/wool,		RANCH_YARN_SCARF_COST,	time = RANCH_YARN_SCARF_COST * RANCH_YARN_TICKS_PER_UNIT),
+	new/datum/stack_recipe/cloth("Ski Mask",				/obj/item/clothing/mask/balaclava/skimask/linen,	RANCH_YARN_SKIMASK_COST,	time = RANCH_YARN_SKIMASK_COST * RANCH_YARN_TICKS_PER_UNIT),
+	"Gloves",
+	new/datum/stack_recipe/cloth("Mittens",					/obj/item/clothing/gloves/mittens,				RANCH_YARN_MITTENS_COST,	time = RANCH_YARN_MITTENS_COST * RANCH_YARN_TICKS_PER_UNIT),
 	)
 
 /datum/stack_recipe/cloth/composite/before_build(var/mob/user)

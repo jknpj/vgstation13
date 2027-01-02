@@ -141,8 +141,9 @@
 		color = param_color
 
 /obj/item/stack/sheet/cloth/can_stack_with(obj/item/other_stack)
-	if(ispath(other_stack) && (src.type == other_stack))
-		return (uppertext(color) == COLOR_LINEN)
+	if(ispath(other_stack))
+		var/obj/item/stack/sheet/cloth/cloth_type = other_stack
+		return (src.type == other_stack) && (uppertext(color) == uppertext(initial(cloth_type.color)))
 
 	if (src.type == other_stack.type)
 		if (src.color == other_stack.color)
@@ -235,11 +236,13 @@
 	else
 		return (user.get_active_hand() == src)
 
-/obj/item/stack/sheet/cloth/list_recipes(var/mob/user, var/recipes_sublist)
+/obj/item/stack/sheet/cloth/proc/recipes_for_context()
 	if (in_needles_or_machine())
-		recipes = cloth_recipes_by_hand + cloth_recipes_with_tool
-	else
-		recipes = cloth_recipes_by_hand
+		return cloth_recipes_by_hand + cloth_recipes_with_tool
+	return cloth_recipes_by_hand
+
+/obj/item/stack/sheet/cloth/list_recipes(var/mob/user, var/recipes_sublist)
+	recipes = recipes_for_context()
 	..()
 
 /obj/item/stack/sheet/cloth/update_icon()
@@ -253,14 +256,16 @@
 		icon_state = "sheet-cloth"
 		name = singular_name
 
+/obj/item/stack/sheet/cloth/proc/craft_hint()
+	if(amount == 1)
+		return "Enough for a rag maybe..."
+	if(amount >= (MAX_SHEET_STACK_AMOUNT / 2))
+		return "Now all you need is a loom or some sewing implements."
+	return "Can be used on its own to produce some basic items and clothing, but more can be made using the proper tools."
+
 /obj/item/stack/sheet/cloth/examine()
 	..()
-	if(amount == 1)
-		to_chat(usr, "<span class='info'>Enough for a rag maybe...</span>")
-	else if(amount >= (MAX_SHEET_STACK_AMOUNT / 2))
-		to_chat(usr, "<span class='info'>Now all you need is a loom or some sewing implements.</span>")
-	else
-		to_chat(usr, "<span class='info'>Can be used on its own to produce some basic items and clothing, but more can be made using the proper tools.</span>")
+	to_chat(usr, "<span class='info'>[craft_hint()]</span>")
 
 
 /*

@@ -959,6 +959,16 @@ to destroy them and players will be able to make replacements.
 							/obj/item/weapon/stock_parts/matter_bin = 1,
 							/obj/item/weapon/stock_parts/capacitor = 2)
 
+/obj/item/weapon/circuitboard/feed_grinder
+	name = "Circuit Board (Feed Grinder)"
+	desc = "A circuit board used to run a machine that grinds crops into animal feed."
+	build_path = /obj/machinery/feed_grinder
+	board_type = MACHINE
+	origin_tech = Tc_BIOTECH + "=3"
+	req_components = list(
+							/obj/item/weapon/stock_parts/matter_bin = 1,
+							/obj/item/weapon/stock_parts/manipulator = 1)
+
 /obj/item/weapon/circuitboard/box_cloner
 	name = "Circuit Board (Box Cloner)"
 	build_path = /obj/machinery/egg_incubator/box_cloner

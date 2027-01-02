@@ -107,3 +107,19 @@
 	spawner_type = /mob/living/simple_animal/hostile/bear
 	deliveryamt = 5
 	origin_tech = Tc_MATERIALS + "=1;" + Tc_MAGNETS + "=1;" + Tc_SYNDICATE + "=2"
+
+/obj/item/weapon/grenade/spawnergrenade/chicken
+	name = "chicken delivery grenade"
+	desc = "A crate of very cross roosters, squeezed into a grenade. They are trained to leave whoever threw it alone."
+	spawner_type = /mob/living/simple_animal/chicken/rooster
+	deliveryamt = RANCH_GRENADE_CHICKENS
+	origin_tech = Tc_MATERIALS + "=3;" + Tc_BIOTECH + "=3;" + Tc_SYNDICATE + "=3"
+
+/obj/item/weapon/grenade/spawnergrenade/chicken/handle_faction(mob/living/spawned, mob/living/L)
+	if(!spawned || !L)
+		return
+	var/mob/living/simple_animal/ranch/rooster = spawned
+	rooster.faction = "\ref[L]"
+	if(!(L in rooster.friends))
+		rooster.friends.Add(L)
+	rooster.hyperaggressive = TRUE

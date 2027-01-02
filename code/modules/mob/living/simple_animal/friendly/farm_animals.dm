@@ -216,12 +216,12 @@
 	milktype = CHOCOLATEMILK
 
 /mob/living/simple_animal/chick
+	parent_type = /mob/living/simple_animal/ranch
 	name = "chick"
 	desc = "Adorable! They make such a racket though."
 	icon_state = "chick"
 	icon_living = "chick"
 	icon_dead = "chick_dead"
-	icon_gib = "chick_gib"
 	speak = list("Cherp.","Cherp?","Chirrup.","Cheep!")
 	speak_emote = list("cheeps")
 	emote_hear = list("cheeps")
@@ -236,29 +236,28 @@
 	response_harm   = "kicks"
 	attacktext = "kicks"
 	health = 1
-	var/amount_grown = 0
+	is_child = TRUE
 	pass_flags = PASSTABLE | PASSGRILLE
 	size = SIZE_TINY
 	speak_override = TRUE
 	treadmill_speed = 0
+	pet_messages = list("cheeps happily.", "nestles against your hand.")
 
 /mob/living/simple_animal/chick/New()
 	..()
 	pixel_x = rand(-6, 6) * PIXEL_MULTIPLIER
 	pixel_y = rand(0, 10) * PIXEL_MULTIPLIER
 
-/mob/living/simple_animal/chick/Life()
-	if(timestopped)
-		return 0 //under effects of time magick
-	. =..()
-	if(!.)
+/mob/living/simple_animal/chick/get_stage_name()
+	return breed.chick_name
+
+/mob/living/simple_animal/chick/update_icon()
+	if(!breed)
 		return
-	if(!stat && !ckey)
-		amount_grown += rand(1,2)
-		if(amount_grown >= 100)
-			grow_up()
+	set_ranch_icon(breed.icon, "chick-[breed.id]", "chick-[breed.id]-dead")
 
 /mob/living/simple_animal/chicken
+	parent_type = /mob/living/simple_animal/ranch
 	name = "chicken"
 	desc = "Hopefully the eggs are good this season."
 	icon_state = "chicken"
@@ -272,73 +271,87 @@
 	speak_chance = 2
 	turns_per_move = 3
 	meat_type = /obj/item/weapon/reagent_containers/food/snacks/meat/rawchicken
+	species_type = /mob/living/simple_animal/chicken
 	response_help  = "pets"
 	response_disarm = "gently pushes aside"
 	response_harm   = "kicks"
-	attacktext = "kicks"
+	attacktext = "pecks"
+	melee_damage_lower = RANCH_PECK_DAMAGE_MIN
+	melee_damage_upper = RANCH_PECK_DAMAGE_MAX
 	health = 10
-	var/eggsleft = 0
-	var/body_color
-	var/feather_regen = 0
-	var/original_body_color = null
+	gender = FEMALE
+	age = RANCH_ADULT_AGE
 	var/mob/master
+	var/plucked = FALSE
+	var/feather_regen_ends = 0
+	var/egg_breed
+	var/datum/ranch_evolution/current_evolution
+	var/egg_timer = 0
+	var/egg_cooldown = RANCH_EGG_COOLDOWN_HEN
+	var/egg_pity_count = 0
+	var/egg_ready = FALSE
+	var/warm_start = 0
+	// Hens of the white breed wear one of vg's older looks, or the breed's own. Null means the breed's own.
+	var/hen_skin
+	var/feather_color
 	pass_flags = PASSTABLE
 	size = SIZE_SMALL
 	speak_override = TRUE
+	pet_messages = list("clucks happily.", "cocks its head happily.", "spreads out its wings.")
 
+/mob/living/simple_animal/chicken/rooster
+	gender = MALE
 
-/mob/living/simple_animal/chicken/attack_hand(mob/living/carbon/human/M) //can now pet chickens. Germansanta 2/10/2026
-	. = ..()
-	react_to_touch(M)
-	M.delayNextAttack(2 SECONDS)
-
-/mob/living/simple_animal/chicken/proc/react_to_touch(mob/M)
-	if(M && !isUnconscious())
-		switch(M.a_intent)
-			if(I_HELP)
-				var/image/heart = image('icons/mob/animal.dmi',src,"heart-ani2")
-				heart.plane = relative_plane(ABOVE_HUMAN_PLANE)
-				flick_overlay(heart, list(M.client), 20)
-				emote("me", EMOTE_AUDIBLE, pick("clucks happily.","cocks happily.","spreads out wings!","wraps wings around your leg! [M]."))
-				playsound(loc, 'sound/voice/chick.ogg', 80, 1)
-				if(prob(5))
-					master = M
-					to_chat(M, "[src] seems closer to you now. At least until somebody else gives them attention, anyway.")
-			if(I_HURT)
-				playsound(loc, 'sound/voice/chicken.ogg', 80, 1)
-				emote("me", EMOTE_AUDIBLE, "clucks.")
+/mob/living/simple_animal/chicken/pomf
+	name = "Pomf chicken"
+	keep_name = TRUE
+	hen_skin = "white"
 
 /mob/living/simple_animal/chicken/New()
-	if(prob(5))
+	if(name == initial(name) && prob(RANCH_POMF_CHANCE))
 		name = "Pomf chicken"
-		body_color = "white"
-
-	if(!body_color)
-		body_color = pick( list("brown","black","white") )
-	icon_state = "chicken_[body_color]"
-	icon_living = "chicken_[body_color]"
-	icon_dead = "chicken_[body_color]_dead"
-	..() //call this after icons to generate the proper static overlays
+		keep_name = TRUE
+		hen_skin = "white"
+	if(!hen_skin)
+		hen_skin = pick(list(null, "white", "brown", "black"))
+	..() //call this after the look is chosen to generate the proper static overlays
 	pixel_x = rand(-6, 6) * PIXEL_MULTIPLIER
 	pixel_y = rand(0, 10) * PIXEL_MULTIPLIER
 
 	init_butchering_list()
 
-/mob/living/simple_animal/chicken/attackby(var/obj/item/O as obj, var/mob/user as mob)
-	if(istype(O, /obj/item/weapon/reagent_containers/food/snacks/grown/wheat)) //feedin' dem chickens
-		if(!stat && eggsleft < 8)
-			if(!user.drop_item(O, failmsg = TRUE))
-				return
+/mob/living/simple_animal/chicken/Destroy()
+	master = null
+	return ..()
 
-			user.visible_message("<span class='notice'>[user] feeds [O] to [name]! It clucks happily.</span>","<span class='notice'>You feed [O] to [name]! It clucks happily.</span>")
-			qdel(O)
-			eggsleft += rand(1, 4)
-//			to_chat(world, eggsleft)
-		else
-			to_chat(user, "<span class='notice'>[name] doesn't seem hungry!</span>")
-	else if(istype(O, /obj/item/weapon/dnainjector))
-		var/obj/item/weapon/dnainjector/I = O
-		I.inject(src, user)
+/mob/living/simple_animal/chicken/get_stage_name()
+	return gender == MALE ? breed.rooster_name : breed.hen_name
+
+/mob/living/simple_animal/chicken/apply_breed()
+	..()
+	if(!current_evolution)
+		egg_breed = breed.id
+	egg_cooldown = gender == MALE ? breed.rooster_egg_cooldown : breed.hen_egg_cooldown
+
+/mob/living/simple_animal/chicken/update_icon()
+	if(!breed)
+		return
+	var/vg_skin = hen_skin && gender == FEMALE && breed.id == RANCH_BREED_WHITE
+	feather_color = vg_skin ? hen_skin : breed.feather_color
+	if(plucked)
+		set_ranch_icon('icons/mob/animal.dmi', "chicken_plucked", "chicken_plucked_dead")
+	else if(vg_skin)
+		set_ranch_icon('icons/mob/animal.dmi', "chicken_[hen_skin]", "chicken_[hen_skin]_dead")
+	else
+		var/role = gender == MALE ? "rooster" : "hen"
+		set_ranch_icon(breed.icon, "[role]-[breed.id]", "[role]-[breed.id]-dead")
+
+/mob/living/simple_animal/chicken/can_fight()
+	return gender == MALE || hens_fight
+
+/mob/living/simple_animal/chicken/special_feed_behavior(flag, list/amounts)
+	if(flag == RANCH_FLAG_CHICKEN_MEAT && favorite_flag != RANCH_FLAG_CHICKEN_MEAT)
+		sicken_on_feed(amounts)
 	else
 		..()
 
@@ -351,45 +364,171 @@
 				F.spawn_result(get_turf(src), src)
 				return
 		to_chat(M, "<span class='notice'>[src] has no feathers left to pluck!</span>")
-	else
-		..()
-
-/mob/living/simple_animal/chicken/Life()
-	if(timestopped)
-		return 0 //under effects of time magick
-	. =..()
-	if(!.)
 		return
-	if(!stat && prob(3) && eggsleft > 0)
-		visible_message("[src] [pick("lays an egg.","squats down and croons.","begins making a huge racket.","begins clucking raucously.")]")
-		eggsleft--
-		var/obj/item/weapon/reagent_containers/food/snacks/egg/E = new(get_turf(src))
-		E.pixel_x = rand(-6,6) * PIXEL_MULTIPLIER
-		E.pixel_y = rand(-6,6) * PIXEL_MULTIPLIER
-		if(animal_count[src.type] < ANIMAL_CHILD_CAP && prob(10))
-			processing_objects.Add(E)
+	. = ..()
+	react_to_touch(M)
+	M.delayNextAttack(RANCH_PET_DELAY)
 
-	//feather regeneration
+/mob/living/simple_animal/chicken/proc/react_to_touch(mob/M)
+	if(M && !isUnconscious())
+		switch(M.a_intent)
+			if(I_HELP)
+				var/image/heart = image('icons/mob/animal.dmi',src,"heart-ani2")
+				heart.plane = relative_plane(ABOVE_HUMAN_PLANE)
+				flick_overlay(heart, list(M.client), RANCH_HEART_TIME)
+				playsound(loc, 'sound/voice/chick.ogg', RANCH_PET_SOUND_VOLUME, TRUE)
+				if(prob(RANCH_MASTER_CHANCE))
+					master = M
+					to_chat(M, "[src] seems closer to you now. At least until somebody else gives them attention, anyway.")
+			if(I_HURT)
+				playsound(loc, 'sound/voice/chicken.ogg', RANCH_PET_SOUND_VOLUME, TRUE)
+				emote("me", EMOTE_AUDIBLE, "clucks.")
+
+/mob/living/simple_animal/chicken/attackby(var/obj/item/O as obj, var/mob/user as mob)
+	if(istype(O, /obj/item/weapon/dnainjector))
+		var/obj/item/weapon/dnainjector/I = O
+		I.inject(src, user)
+		return
+	return ..()
+
+/mob/living/simple_animal/chicken/ranch_tick(mult)
+	. = ..()
+	if(gcDestroyed || stat == DEAD)
+		return
+	// Not slowed(): a name tag must not cost the hen her eggs
+	egg_timer = max(0, egg_timer - mult)
+
+	for(var/datum/ranch_evolution/E in breed.evolutions)
+		if(E == current_evolution || !E.conditions(src))
+			continue
+		if(E.changes_self)
+			current_evolution = null
+			breed_id = E.result_breed
+			apply_breed()
+			return
+		if(!current_evolution || current_evolution.priority < E.priority)
+			current_evolution = E
+			egg_breed = E.result_breed
+	if(current_evolution && !current_evolution.conditions(src))
+		current_evolution = null
+		egg_breed = breed.id
+
 	for(var/datum/butchering_product/feathers/chicken/F in butchering_drops)
-		if(F.amount <= 2)
-			feather_regen += 1 SECONDS
-			if(feather_regen == 2 SECONDS) //it would constantly spam if I didn't do this.
-				visible_message("<span class='notice'>[src] starts to regrow some feathers.</span>")
-		if(feather_regen >= 5 MINUTES)
+		if(F.amount > RANCH_FEATHERS_LOW)
+			continue
+		if(!feather_regen_ends)
+			feather_regen_ends = world.time + RANCH_FEATHER_REGEN_TIME
+			visible_message("<span class='notice'>[src] starts to regrow some feathers.</span>")
+		else if(world.time >= feather_regen_ends)
 			F.amount = F.initial_amount
 			visible_message("<span class='notice'>[src] regrows their feathers.</span>")
-			feather_regen = 0
-			if(original_body_color)
-				body_color = original_body_color
-				original_body_color = null
-			icon_state = "chicken_[body_color]"
-			icon_living = "chicken_[body_color]"
-			icon_dead = "chicken_[body_color]_dead"
+			feather_regen_ends = 0
+			plucked = FALSE
 			update_icon()
 
-/mob/living/simple_animal/chicken/pomf
-	name = "Pomf chicken"
-	body_color = "white"
+/mob/living/simple_animal/chicken/ranch_goal()
+	if(is_senior || egg_timer > 0 || (gender != MALE && hunger > RANCH_LAY_MAX_HUNGER))
+		return FALSE
+	if(!egg_ready)
+		if(!prob(produce_chance()) && egg_pity_count < RANCH_EGG_PITY_LIMIT)
+			egg_timer = egg_cooldown
+			egg_pity_count++
+			return FALSE
+		egg_ready = TRUE
+		goal_deadline = world.time + RANCH_GOAL_TIMEOUT
+
+	if(gender != MALE)
+		if(!client)
+			var/list/open_boxes = list()
+			var/full_box_seen = FALSE
+			for(var/obj/structure/nesting_box/B in view(RANCH_NEST_SEARCH_RANGE, src))
+				if(B.is_full())
+					full_box_seen = TRUE
+				else
+					open_boxes.Add(B)
+			var/obj/structure/nesting_box/box = nearest_of(open_boxes)
+			if(!box && full_box_seen)
+				visible_message("<span class='notice'>[src] fusses around a packed nesting box and gives up.</span>")
+				egg_timer = egg_cooldown * RANCH_NEST_FULL_PENALTY
+				egg_ready = FALSE
+				return FALSE
+			if(box && loc != box.loc && world.time < goal_deadline)
+				move_toward_goal(box, 0)
+				return TRUE
+		egg_ready = FALSE
+		egg_pity_count = 0
+		egg_timer = egg_cooldown
+		var/datum/ranch_breed/egg_type = get_ranch_breed(egg_breed)
+		var/obj/item/laid = egg_type.make_egg(src, get_turf(src))
+		laid.pixel_x = rand(-RANCH_EGG_PIXEL_JITTER, RANCH_EGG_PIXEL_JITTER) * PIXEL_MULTIPLIER
+		laid.pixel_y = rand(-RANCH_EGG_PIXEL_JITTER, RANCH_EGG_PIXEL_JITTER) * PIXEL_MULTIPLIER
+		visible_message("[src] [pick("lays an egg.","squats down and croons.","begins making a huge racket.","begins clucking raucously.")]")
+		return TRUE
+
+	var/turf/spot
+	if(client)
+		spot = loc
+	else
+		var/list/nest_eggs = list()
+		var/list/floor_eggs = list()
+		for(var/obj/item/weapon/reagent_containers/food/snacks/egg/E in view(RANCH_NEST_SEARCH_RANGE, src))
+			if(E.ranch_breed && isturf(E.loc))
+				if(locate(/obj/structure/nesting_box) in E.loc)
+					nest_eggs.Add(E)
+				else
+					floor_eggs.Add(E)
+		var/obj/item/weapon/reagent_containers/food/snacks/egg/nearest_egg = nearest_of(nest_eggs) || nearest_of(floor_eggs)
+		if(nearest_egg)
+			spot = nearest_egg.loc
+	var/list/warmable = list()
+	if(spot)
+		for(var/obj/item/weapon/reagent_containers/food/snacks/egg/E in spot)
+			if(E.ranch_breed)
+				warmable.Add(E)
+	if(!warmable.len)
+		warm_start = 0
+		egg_ready = FALSE
+		egg_timer = egg_cooldown
+		return FALSE
+	if(loc != spot)
+		if(world.time < goal_deadline)
+			move_toward_goal(spot, 0)
+			return TRUE
+		egg_ready = FALSE
+		egg_timer = egg_cooldown
+		return FALSE
+	var/obj/structure/nesting_box/nest = locate() in loc
+	if(nest && nest.is_full())
+		visible_message("<span class='notice'>[src] shuffles irritably around the crowded nesting box.</span>")
+		change_happiness(-happiness / RANCH_FRUSTRATION_DIVISOR)
+		egg_timer = egg_cooldown
+		egg_ready = FALSE
+		return FALSE
+	if(!warm_start)
+		warm_start = world.time
+		stop_automated_movement = TRUE
+		walk(src, 0)
+		visible_message("<span class='notice'>[src] settles down over the eggs.</span>")
+		return TRUE
+	if(world.time < warm_start + RANCH_WARM_TIME)
+		return TRUE
+	warm_start = 0
+	egg_ready = FALSE
+	var/eggs_left = RANCH_WARM_MAX_EGGS
+	for(var/obj/item/weapon/reagent_containers/food/snacks/egg/E in warmable)
+		if(!eggs_left)
+			break
+		eggs_left--
+		var/special_breed = breed.special_hatch(E)
+		if(special_breed)
+			E.set_ranch_breed(special_breed, E.ranch_happiness)
+		else if(prob(RANCH_DAD_SWAP_CHANCE))
+			E.set_ranch_breed(egg_breed, E.ranch_happiness + happiness / RANCH_EGG_HAPPY_DIVISOR)
+		if(!E.population_full())
+			E.hatch()
+	egg_pity_count = 0
+	egg_timer += egg_cooldown
+	return TRUE
 
 /mob/living/simple_animal/chicken/get_butchering_products()
 	return list(/datum/butchering_product/feathers/chicken)

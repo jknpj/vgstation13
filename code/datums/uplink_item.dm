@@ -1096,6 +1096,14 @@ var/list/discounted_items_of_the_round = list()
 	discounted_cost = 8
 	jobs_with_discount = list("Botanist")
 
+/datum/uplink_item/jobspecific/service/chickennade
+	name = "Chicken Delivery Grenade"
+	desc = "A handful of furious roosters packed into a grenade. They are trained to leave whoever threw it alone, and to peck at everyone else."
+	item = /obj/item/weapon/grenade/spawnergrenade/chicken
+	cost = 8
+	discounted_cost = 4
+	jobs_with_discount = list("Botanist")
+
 /datum/uplink_item/jobspecific/service/specialsauce
 	name = "Chef Excellence's Special Sauce"
 	desc = "Twenty units of a custom-made sauce cooked from the toxin glands of an exotic species of space carps, and other delicious, hand-picked high-quality ingredients. If roughly two units are ingested, the victim will drop dead a few minutes after ingestion."

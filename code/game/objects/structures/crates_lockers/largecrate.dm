@@ -86,6 +86,18 @@
 			new /mob/living/simple_animal/chick(loc)
 	..()
 
+/obj/structure/largecrate/lamb
+	name = "sheep crate"
+	icon_state = "lisacrate"
+
+/obj/structure/largecrate/lamb/attackby(obj/item/weapon/W as obj, mob/user as mob)
+	if(iscrowbar(W))
+		var/mob/living/simple_animal/lamb/ewe_lamb = new(loc)
+		ewe_lamb.gender = FEMALE
+		var/mob/living/simple_animal/lamb/ram_lamb = new(loc)
+		ram_lamb.gender = MALE
+	..()
+
 /obj/structure/largecrate/hissing/attackby(obj/item/weapon/W as obj, mob/user as mob)
 	if(iscrowbar(W))
 		var/num = rand(2, 4)

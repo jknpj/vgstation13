@@ -28,6 +28,10 @@ Aoe turf spells have two useful flags: IGNOREDENSE and IGNORESPACE. These are ex
 
 	return targets
 
+// Range 0 spells are centred on the caster, so aiming them at the enemy would leave nothing in range
+/spell/aoe_turf/ai_target(mob/living/enemy)
+	return range ? get_turf(enemy) : get_turf(holder)
+
 /spell/aoe_turf/is_valid_target(atom/target, mob/user, options, bypass_range = 0)
 	var/spell_center = user
 	if(center)

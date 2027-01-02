@@ -6,13 +6,14 @@
 */
 
 #define CLOTH_PER_FLAX	2
+#define YARN_PER_WOOL	2
 
 ////////////////////MANUAL LOOM//////////////////////////////////////////////////////////////////////////////////////////
-//TODO: support wool as well, and maybe other plants such as coton
+//TODO: maybe other plants such as coton
 //I chose linen to start with because of too much time playing Pharaoh
 /obj/structure/spinning_wheel
 	name = "spinning wheel"
-	desc = "Allows you to manually weave grown flax into linen cloth."
+	desc = "Allows you to manually weave grown flax into linen cloth, or spin wool into yarn."
 	icon = 'icons/obj/clothes_making.dmi'
 	icon_state = "wooden_loom"
 	density = 1
@@ -23,6 +24,26 @@
 
 	var/remaining_cloth_to_spin = 0
 	var/mob/spinner = null
+	var/spin_input = /obj/item/weapon/reagent_containers/food/snacks/grown/flax
+	var/spin_result = /obj/item/stack/sheet/cloth
+	var/spin_color = COLOR_LINEN
+	var/spin_noun = "flax"
+	var/spin_ratio = CLOTH_PER_FLAX
+
+/obj/structure/spinning_wheel/proc/can_load_fibre(input_type, input_color, mob/user)
+	if(remaining_cloth_to_spin <= 0 || (spin_input == input_type && spin_color == input_color))
+		return TRUE
+	to_chat(user, "<span class='warning'>The [spin_noun] already on the wheel has to be spun out before anything else goes on.</span>")
+	return FALSE
+
+/obj/structure/spinning_wheel/proc/load_fibre(input_type, result_type, input_color, input_noun, lengths_per_input, input_amount = 1)
+	if(remaining_cloth_to_spin <= 0)
+		spin_input = input_type
+		spin_result = result_type
+		spin_color = input_color
+		spin_noun = input_noun
+		spin_ratio = lengths_per_input
+	remaining_cloth_to_spin += lengths_per_input * input_amount
 
 /obj/structure/spinning_wheel/Destroy()
 	if (spinner)
@@ -33,9 +54,9 @@
 /obj/structure/spinning_wheel/examine(mob/user)
 	..()
 	if(remaining_cloth_to_spin > 0)
-		to_chat(user, "<span class='info'>There is enough flax in it to produce [remaining_cloth_to_spin] more length[remaining_cloth_to_spin > 1 ? "s" : ""] of cloth.</span>")
+		to_chat(user, "<span class='info'>There is enough [spin_noun] on it to produce [remaining_cloth_to_spin] more length[remaining_cloth_to_spin > 1 ? "s" : ""].</span>")
 	else
-		to_chat(user, "<span class='info'>Grow flax and insert it to spin cloth.</span>")
+		to_chat(user, "<span class='info'>Grow flax or shear a sheep, and put the fibre on the wheel to spin it.</span>")
 
 /obj/structure/spinning_wheel/attack_hand(var/mob/user)
 	if (spinner)
@@ -48,12 +69,12 @@
 			to_chat(user, "<span class='warning'>\The [spinner] is currently weaving at this [src] already.</span>")
 	else if (remaining_cloth_to_spin > 0)
 		spinner = user
-		to_chat(user, "<span class='notice'>You start weaving the flax into cloth.</span>")
+		to_chat(user, "<span class='notice'>You start working the [spin_noun] on the wheel.</span>")
 		processing_objects.Add(src)
 		playsound(src, 'sound/machines/loom_wooden_start.ogg', 10, 0)
 		update_icon()
 	else
-		to_chat(user, "<span class='warning'>Can't use the wheel before some flax to weave has been added to it.</span>")
+		to_chat(user, "<span class='warning'>Can't use the wheel before some flax or wool has been added to it.</span>")
 
 /obj/structure/spinning_wheel/attackby(var/obj/item/W, var/mob/user)
 	if(W.is_wrench(user))
@@ -65,20 +86,34 @@
 			"<span class='notice'>You dissasemble \the [src].</span>")
 			var/turf/T = get_turf(src)
 			drop_stack(sheet_type,loc,sheet_amt,user)
-			for (var/i = 1 to round(remaining_cloth_to_spin/CLOTH_PER_FLAX))
-				new /obj/item/weapon/reagent_containers/food/snacks/grown/flax(T)
+			var/refund = round(remaining_cloth_to_spin/spin_ratio)
+			if(ispath(spin_input, /obj/item/stack))
+				drop_dyed_stack(spin_input, T, refund, spin_color)
+			else
+				for (var/i = 1 to refund)
+					new spin_input(T)
 			qdel(src)
 	else if (istype(W, /obj/item/weapon/reagent_containers/food/snacks/grown/flax))
-		if(user.drop_item(W, loc))
-			remaining_cloth_to_spin += CLOTH_PER_FLAX
+		if(can_load_fibre(/obj/item/weapon/reagent_containers/food/snacks/grown/flax, COLOR_LINEN, user) && user.drop_item(W, loc))
+			load_fibre(/obj/item/weapon/reagent_containers/food/snacks/grown/flax, /obj/item/stack/sheet/cloth, COLOR_LINEN, "flax", CLOTH_PER_FLAX)
 			qdel(W)
 			to_chat(user, "<span class='notice'>You mount the flax upon the loom..</span>")
 			playsound(src, 'sound/items/bonegel.ogg', 50, 0)
 			update_icon()
+	else if (istype(W, /obj/item/stack/sheet/wool))
+		var/obj/item/stack/sheet/wool/wool = W
+		if(can_load_fibre(wool.type, wool.color, user) && user.drop_item(W, loc))
+			load_fibre(wool.type, /obj/item/stack/sheet/cloth/yarn, wool.color, "wool", YARN_PER_WOOL, wool.amount)
+			qdel(W)
+			to_chat(user, "<span class='notice'>You wind the wool onto the wheel.</span>")
+			playsound(src, 'sound/items/bonegel.ogg', 50, 0)
+			update_icon()
 	else if (istype(W, /obj/item/weapon/storage/bag/plants))
 		var/inserted = FALSE
+		if(!can_load_fibre(/obj/item/weapon/reagent_containers/food/snacks/grown/flax, COLOR_LINEN, user))
+			return
 		for (var/obj/item/weapon/reagent_containers/food/snacks/grown/flax/F in W.contents)
-			remaining_cloth_to_spin += CLOTH_PER_FLAX
+			load_fibre(/obj/item/weapon/reagent_containers/food/snacks/grown/flax, /obj/item/stack/sheet/cloth, COLOR_LINEN, "flax", CLOTH_PER_FLAX)
 			inserted = TRUE
 			qdel(F)
 		if (inserted)
@@ -108,9 +143,9 @@
 
 /obj/structure/spinning_wheel/proc/spawn_cloth(var/mob/_spinner)
 	remaining_cloth_to_spin--
-	drop_stack(/obj/item/stack/sheet/cloth, loc, 1)
+	drop_dyed_stack(spin_result, loc, 1, spin_color)
 	if (remaining_cloth_to_spin <= 0)
-		to_chat(_spinner, "<span class='warning'>There [src] is out of flax.</span>")
+		to_chat(_spinner, "<span class='warning'>\The [src] is out of [spin_noun].</span>")
 		spinner = null
 		update_icon()
 		processing_objects.Remove(src)

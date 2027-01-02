@@ -252,12 +252,7 @@
 
 			if(CHICKEN)
 				win_value = 400 * spin_cost //6000$
-				var/mob/living/simple_animal/chicken/C = new(src.loc)
-				C.name = "Pomf chicken"
-				C.body_color = "white"
-				C.icon_state = "chicken_white"
-				C.icon_living = "chicken_white"
-				C.icon_dead = "chicken_white_dead"
+				new /mob/living/simple_animal/chicken/pomf(src.loc)
 			if(DIAMOND)
 				win_value = 300 * spin_cost //4500$
 			if(CHERRY)

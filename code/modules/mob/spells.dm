@@ -55,6 +55,10 @@
 	if(!(spell_to_remove in spell_list))
 		return
 
+	// Clearing the channel needs the spell's button, which the spell master takes away below
+	if(spell_channeling == spell_to_remove)
+		remove_spell_channeling()
+
 	if(!spell_masters || !spell_masters.len)
 		return
 

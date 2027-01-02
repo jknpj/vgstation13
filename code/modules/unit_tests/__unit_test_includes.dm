@@ -95,6 +95,7 @@
 #include "radial_finish.dm"
 #include "radio_speech.dm"
 #include "radio_vlevels.dm"
+#include "ranch.dm"
 #include "ray.dm"
 #include "reach_checks.dm"
 #include "reagent_ids.dm"
