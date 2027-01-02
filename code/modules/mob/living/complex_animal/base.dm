@@ -150,12 +150,11 @@
 			if(prob(10))
 				visible_message("<b>\The [src]</b>'s corpse rots away into nothing...")
 				qdel(src)
-	ai_stop_moving()
+	abort_target()
 	food_target = null
 	revenge_target = null
 	trespass_target = null
 	flee_target = null
-	target = null
 
 /mob/living/simple_animal/complex/Life()
 	update_icon()

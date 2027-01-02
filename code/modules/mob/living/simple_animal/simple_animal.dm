@@ -269,6 +269,7 @@ var/global/list/animal_count = list() //Stores types, and amount of animals of t
 	if(stat == DEAD)
 		if(health > 0)
 			icon_state = icon_living
+			update_stuck_items() // the living sprite can face directions the corpse doesn't
 			src.resurrect()
 			stat = CONSCIOUS
 			// Death stops the AI. Restart it even when revival only restores health.
@@ -704,6 +705,7 @@ var/global/list/animal_count = list() //Stores types, and amount of animals of t
 	if(icon_dying && !gibbed)
 		do_flick(src, icon_dying, icon_dying_time)
 	icon_state = icon_dead
+	update_stuck_items() // most corpses have a single direction
 	setDensity(FALSE)
 
 	animal_count[src.type]--

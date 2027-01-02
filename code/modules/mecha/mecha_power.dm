@@ -1,5 +1,3 @@
-// Mecha subsystem: cell charge, power use and beam damage (split out of mecha.dm).
-
 ///////////////////////
 ///// Power stuff /////
 ///////////////////////
@@ -31,6 +29,9 @@
 		cell.give(amount)
 		return 1
 	return 0
+
+/obj/mecha/can_mech_stake()
+	return TRUE
 
 /obj/mecha/dissolvable()
 	return 0

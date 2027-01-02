@@ -153,8 +153,8 @@ var/list/blob_overminds = list()
 	update_health()
 	update_icon()
 
-/obj/effect/blob/can_mech_drill()
-	return TRUE
+/obj/effect/blob/can_mech_drill(obj/item/mecha_parts/mecha_equipment/tool/drill/drill)
+	return MECHDRILL_DELAY_NORMAL
 
 /obj/effect/blob/process()
 	handle_beams()
@@ -171,6 +171,14 @@ var/list/blob_overminds = list()
 /obj/effect/blob/ex_act(severity)
 	var/damage = 150
 	health -= ((damage/brute_resist) - (severity * 5))
+	update_health()
+	update_icon()
+
+/obj/effect/blob/can_mech_stake()
+	return TRUE
+
+/obj/effect/blob/mech_stake_act(damage, mob/living/pilot)
+	health -= damage
 	update_health()
 	update_icon()
 

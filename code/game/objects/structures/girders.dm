@@ -455,10 +455,25 @@
 			return
 	return
 
-/obj/structure/girder/mech_drill_act(severity)
+/obj/structure/girder/mech_drill_act(severity, child, obj/item/mecha_parts/mecha_equipment/tool/drill/drill, mob/user)
+	if(drill)
+		drill.report_drilled(src, "Your drill destroys \the [src]!", "\The [drill.chassis] destroys \the [src]!")
 	new /obj/item/stack/sheet/metal(get_turf(src))
 	qdel(src)
 	return
+
+/obj/structure/girder/can_mech_stake()
+	return TRUE
+
+/obj/structure/girder/mech_stake_act(damage, mob/living/pilot)
+	//A reinforced girder loses its struts first, like a reinforced wall loses its cover.
+	if(state)
+		new /obj/item/stack/rods(get_turf(src), 2)
+		state = 0
+		update_icon()
+		return
+	drop_stack(sheet_type, get_turf(src), sheet_amt)
+	qdel(src)
 
 /obj/structure/girder/update_icon()
 	//Names really shouldn't be set here, but it's the only proc that checks where needed
@@ -574,7 +589,15 @@
 			return
 	return
 
-/obj/structure/cultgirder/mech_drill_act(severity)
+/obj/structure/cultgirder/can_mech_stake()
+	return TRUE
+
+/obj/structure/cultgirder/mech_stake_act(damage, mob/living/pilot)
+	return mech_drill_act()
+
+/obj/structure/cultgirder/mech_drill_act(severity, child, obj/item/mecha_parts/mecha_equipment/tool/drill/drill, mob/user)
+	if(drill)
+		drill.report_drilled(src)
 	new /obj/effect/decal/remains/human(loc)
 	qdel(src)
 	return

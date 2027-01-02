@@ -1,5 +1,3 @@
-// Mecha equipment: bolas launcher (split out of weapons.dm).
-
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/missile_rack/bolas
 	name = "\improper PCMK-6 Bolas Launcher"
 	icon_state = "mecha_bolas"
@@ -9,6 +7,7 @@
 	missile_speed = 1
 	missile_range = 30
 	projectile_energy_cost = 50
+	feed_capacity = 0
 	equip_cooldown = 10
 
 /obj/item/mecha_parts/mecha_equipment/weapon/ballistic/missile_rack/bolas/action(target)

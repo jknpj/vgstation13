@@ -45,7 +45,6 @@
 					var/admin_number_afk = get_afk_admins()
 					var/available_admins = admins_number - admin_number_afk
 					//Dunno if it's okay to log IP or ID here
-					send2adminirc("Notice: [key_name(src)] has the same IP and ID as [key_name(M)][M.client ? "" : " (no longer logged in)"].  [available_admins ? "" : "No non-AFK admins online"]")
 					send2admindiscord("**Notice: [key_name(src)] has the same IP and ID as [key_name(M)][M.client ? "" : " (no longer logged in)"].  [available_admins ? "" : "No non-AFK admins online"]**")
 
 // Do not call ..()
@@ -66,7 +65,7 @@
 			client.screen -= spell_master
 
 	client.reset_screen()				//remove hud items just in case
-	hud_used = new /datum/hud(src)
+	hud_used = new hud_type(src)
 	client.screen += catcher //Catcher of clicks
 	client.screen += clickmaster // click catcher planesmaster on plane 0 with mouse opacity 0 - allows click catcher to work with SEE_BLACKNESS
 	client.screen += clickmaster_dummy // honestly fuck you lummox

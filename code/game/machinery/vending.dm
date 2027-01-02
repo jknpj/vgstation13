@@ -2242,13 +2242,15 @@ var/global/num_vending_terminals = 1
 		/obj/item/weapon/storage/box/evidence = 6,
 		/obj/item/weapon/legcuffs/bolas = 8,
 		/obj/item/taperoll/police = 5,
+		/obj/item/device/ticket_writer = 4,
 		)
 	contraband = list(
 		/obj/item/clothing/glasses/sunglasses/security = 2,
 		/obj/item/weapon/storage/fancy/donut_box = 2,
 		/obj/item/clothing/head/helmet/metrocop = 2,
 		/obj/item/clothing/under/rank/metrocop = 2,
-		/obj/item/clothing/suit/armor/vest/metrocop = 2
+		/obj/item/clothing/suit/armor/vest/metrocop = 2,
+		/obj/item/clothing/mask/bandana/skull = 2
 		)
 	premium = list(
 		/obj/item/clothing/head/helmet/siren = 2,
@@ -3510,6 +3512,10 @@ var/global/num_vending_terminals = 1
 		/obj/item/weapon/storage/box/smartbox/clothing_box/carapace = 3,
 		/obj/item/weapon/storage/box/smartbox/clothing_box/aqua = 3,
 		/obj/item/weapon/storage/box/smartbox/clothing_box/stealth = 3,
+		/obj/item/clothing/mask/gas/respirator = 2,
+		/obj/item/clothing/mask/gas/tactical = 2,
+		/obj/item/clothing/mask/bandana/skull = 2,
+		/obj/item/clothing/head/skullhelmet = 2,
 		/obj/item/weapon/storage/fancy/cigarettes/shoalsticks = 4,
 		/obj/item/weapon/lighter/vox = 2,
 		)
@@ -3529,6 +3535,10 @@ var/global/num_vending_terminals = 1
 		/obj/item/weapon/storage/box/smartbox/clothing_box/carapace = 30,
 		/obj/item/weapon/storage/box/smartbox/clothing_box/aqua = 30,
 		/obj/item/weapon/storage/box/smartbox/clothing_box/stealth = 30,
+		/obj/item/clothing/mask/gas/respirator = 30,
+		/obj/item/clothing/mask/gas/tactical = 30,
+		/obj/item/clothing/mask/bandana/skull = 30,
+		/obj/item/clothing/head/skullhelmet = 30,
 		/obj/item/weapon/storage/fancy/cigarettes/shoalsticks = 20,
 		/obj/item/weapon/lighter/vox = 15,
 		)

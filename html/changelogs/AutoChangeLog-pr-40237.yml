@@ -1,0 +1,5 @@
+author: jknpj
+delete-after: true
+changes:
+- bugfix: An airlock's Electrify wire now works when a proximity sensor or other assembly
+    triggers its signaler.

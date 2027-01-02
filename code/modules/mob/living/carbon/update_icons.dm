@@ -50,7 +50,10 @@
 		shrunken_prev = shrunken // so we don't try to animate until there's been another change.
 
 	if(animate)
+		var/turned = final_dir != dir
 		animate(src, transform = final_transform, pixel_y = final_pixel_y, dir = final_dir, time = 2, easing = EASE_IN | EASE_OUT)
+		if(turned)
+			update_stuck_items() // falling over turns a sideways mob to face north or south
 
 /mob/living/carbon/proc/remove_overlay(cache_index)
 	var/I = overlays_standing[cache_index]
@@ -94,8 +97,7 @@
 		client.screen |= contents
 	if(hud_used)
 		update_internals()
-		hud_used.hidden_inventory_update() 	//Updates the screenloc of the items on the 'other' inventory bar
-		hud_used.persistant_inventory_update()	//The same for the slots that are always there, unless F12 hid them
+		hud_used.update_inventory_slots()
 
 /mob/living/carbon/proc/update_inv_by_slot(slot_flags)
 	if(slot_flags & SLOT_BACK)

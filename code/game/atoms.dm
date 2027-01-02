@@ -456,6 +456,9 @@ its easier to just keep the beam vertical.
 					//I've found that 3 ticks provided a nice balance for my use.
 	for(var/obj/effect/overlay/beam/O in orange(10,src)) if(O.BeamSource==src) qdel(O)
 
+/atom/proc/get_examine_spot()
+	return src
+
 //Woo hoo. Overtime
 //All atoms
 /atom/proc/examine(mob/user, var/size = "", var/show_name = TRUE, var/show_icon = TRUE)
@@ -529,11 +532,24 @@ its easier to just keep the beam vertical.
 /atom/proc/ex_act(var/severity, var/child=null, var/mob/whodunnit)
 	return
 
-/atom/proc/mech_drill_act(var/severity, var/child=null)
+/atom/proc/mech_drill_act(var/severity, var/child=null, obj/item/mecha_parts/mecha_equipment/tool/drill/drill, mob/user)
+	if(drill)
+		drill.report_drilled(src)
 	return ex_act(severity, child)
 
-/atom/proc/can_mech_drill()
-	return dissolvable()
+/// Whether a pile bunker stake can hit this. Checks only, changes nothing.
+/atom/proc/can_mech_stake()
+	return FALSE
+
+/atom/proc/mech_stake_act(damage, mob/living/pilot)
+	return
+
+/// How long drilling this takes, as a multiple of the drill's cooldown, or FALSE if the drill can't touch it. Checks only, changes nothing.
+/atom/proc/can_mech_drill(obj/item/mecha_parts/mecha_equipment/tool/drill/drill)
+	return dissolvable() ? MECHDRILL_DELAY_NORMAL : FALSE
+
+/atom/proc/mech_drill_refused(obj/item/mecha_parts/mecha_equipment/tool/drill/drill)
+	return
 
 /atom/proc/blob_act(destroy = 0, var/obj/effect/blob/source = null)
 	if(flags & INVULNERABLE)
@@ -620,27 +636,15 @@ its easier to just keep the beam vertical.
 /atom/proc/emag_act(var/mob/user)
 	return
 
-/**
- * Whether a pAI may start a wirejack on this atom.
- * The effect is applied by wirejack_act() once the pAI's progress reaches WIREJACK_COMPLETE.
- * @param P /mob/living/silicon/pai The pAI whose software is running the hack.
- */
+/// Whether a pAI may start a wirejack on this atom.
 /atom/proc/can_wirejack(var/mob/living/silicon/pai/P)
 	return FALSE
 
-/**
- * How much progress one wirejack tick makes on this atom, as a percentage.
- * Targets that should take longer (or be trivial) override this.
- * @param P /mob/living/silicon/pai The pAI whose software is running the hack.
- */
+/// How much progress one wirejack tick makes on this atom, as a percentage.
 /atom/proc/wirejack_step(var/mob/living/silicon/pai/P)
 	return rand(WIREJACK_STEP_MIN, WIREJACK_STEP_MAX)
 
-/**
- * Apply the wirejack's effect.
- * @param P /mob/living/silicon/pai The pAI whose software ran the hack.
- * @return TRUE if the effect was applied, which is what makes the holder see the engaged message.
- */
+/// Applies the wirejack's effect; returns TRUE if it was applied.
 /atom/proc/wirejack_act(var/mob/living/silicon/pai/P)
 	return FALSE
 

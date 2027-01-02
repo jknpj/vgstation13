@@ -24,9 +24,9 @@ A /datum/shuttle_dock_request goes through these states:
 	ENDED: one of the shuttles left, or the approach was called off. The temporary port is deleted once the
 		initiator is no longer on it or flying to it.
 
-Docked shuttles don't drag each other along. When either one starts a departure countdown, both crews are told
-and the doors at the dock are closed. When it actually moves, the dock is released and the other shuttle stays
-where it is. A target that departs calls off any approach still under way.
+Docked shuttles don't drag each other along, unless the target's docking_link_policy() says so. When either one starts a
+departure countdown, both crews are told and the doors at the dock are closed. When it actually moves, the dock is released
+and the other shuttle stays where it is. A target that departs calls off any approach still under way.
 */
 
 #if SDR_DEBUG_PORT_SELECTION
@@ -496,7 +496,7 @@ where it is. A target that departs calls off any approach still under way.
 			return "Both ships must be able to stop in deep space to meet."
 	return "Unknown error ([code])."
 
-// Every turf in the shuttle's areas, ie everything move_area_to() moves
+// Every turf in the shuttle's areas, ie everything a move takes along
 /datum/shuttle/proc/hull_turfs()
 	. = list()
 	for(var/area/A in linked_areas)
@@ -512,7 +512,92 @@ where it is. A target that departs calls off any approach still under way.
 		return null
 	return rotation
 
-// The shuttle docked to dock, a destination port aboard src, which move_to_dock() carries along wherever src goes. Null if there's none.
+/* Docking links: what happens to the shuttles docked to src when it flies. Each is docked to a destination port aboard src,
+ * or alongside it through a /datum/shuttle_dock_request. docking_link_policy() decides for each of them, by where the
+ * flight ends. It's asked again for each leg, when src leaves and when it lands, since a ship can change course on the way:
+ * - DOCK_LINK_CARRY: it comes along, as part of the same /datum/shuttle_move_plan. If it has no room where src lands, it's
+ *   let go before src leaves.
+ * - DOCK_LINK_RELEASE: it's let go before src leaves.
+ * - DOCK_LINK_RELEASE_ON_ARRIVAL: it comes along through hyperspace, and is let go at its own parking spot in deep space
+ *   before src lands. On a flight that skips hyperspace it's let go before src leaves.
+ * - DOCK_LINK_BLOCK: src can't set a course while it's docked. It comes along on moves that doesn't stop: a flight that's
+ *   already counting down, one out of hyperspace, or an admin's.
+ * A round-end jump doesn't ask: it lets go of them all first (see release_docked_shuttles()).
+ */
+
+// What src does with S, docked to it, on a flight to D: one of the DOCK_LINK_* policies. D is null while src only looks
+// for room alongside another shuttle.
+/datum/shuttle/proc/docking_link_policy(datum/shuttle/S, obj/docking_port/D)
+	var/datum/shuttle_dock_request/R = S.active_dock
+	return (R?.target == src && R.state == SDR_STATE_DOCKED) ? DOCK_LINK_RELEASE : DOCK_LINK_CARRY
+
+// Would S, docked to src, come along on a flight to D? landing asks about the move that ends the flight, rather than the
+// one into hyperspace.
+/datum/shuttle/proc/will_carry_along(datum/shuttle/S, obj/docking_port/D = destination_port, landing = FALSE)
+	switch(docking_link_policy(S, D))
+		if(DOCK_LINK_RELEASE)
+			return FALSE
+		if(DOCK_LINK_RELEASE_ON_ARRIVAL)
+			return !landing
+	return TRUE
+
+// Every shuttle docked to src, associated with the port it's docked to
+/datum/shuttle/proc/docked_shuttles()
+	. = list()
+	for(var/obj/docking_port/destination/dock in docking_ports_aboard)
+		var/datum/shuttle/S = carried_shuttle_at(dock)
+		if(S)
+			.[S] = dock
+	for(var/datum/shuttle_dock_request/R in visiting_requests)
+		if(R.state == SDR_STATE_DOCKED)
+			.[R.initiator] = R.dest
+
+// Lets go of S, docked to src, before src moves without it. Its crew is told why.
+/datum/shuttle/proc/release_docked_shuttle(datum/shuttle/S, why)
+	var/datum/shuttle_dock_request/R = S.active_dock
+	if(R?.state == SDR_STATE_DOCKED)
+		R.seal_airlocks()
+	// Left in hyperspace it would be stranded there, so it drops out at its own parking spot, where src is on the overmap
+	if(in_hyperspace())
+		var/obj/docking_port/destination/spot = S.ensure_parking_port()
+		var/datum/overmap_object/chart_spot = S.overmap_ship?.deep_space
+		if(chart_spot && chart_spot.overmap == overmap_ship?.overmap)
+			chart_spot.x = overmap_ship.get_x()
+			chart_spot.y = overmap_ship.get_y()
+		if(spot && !spot.docked_with && S.move_to_dock(spot, ignore_innacuracy = TRUE))
+			S.overmap_ship?.refresh_anchor()
+			S.docking_announce("Docking clamps released: [why]. The shuttle has dropped out of hyperspace.")
+			return
+	if(R?.state == SDR_STATE_DOCKED)
+		R.end("Docking clamps released: [why].", "Released [S.name].")
+	else
+		cast_off_docked_shuttle(S, why)
+
+// Lets go of every shuttle docked to src, whatever its policy: a round-end jump takes none of them along
+/datum/shuttle/proc/release_docked_shuttles(why)
+	for(var/datum/shuttle/S in docked_shuttles())
+		log_game("[S.name] ([S.type]) was undocked from [name] ([type]): [why].")
+		release_docked_shuttle(S, why)
+
+// Tells whoever asked if a shuttle docked to src keeps it from setting a course for D. Returns TRUE if one does.
+/datum/shuttle/proc/links_block_travel(obj/docking_port/D, obj/machinery/computer/shuttle_control/broadcast, mob/user)
+	if(transit_port && current_port == transit_port) // It mustn't strand src in hyperspace
+		return FALSE
+	for(var/datum/shuttle/S in docked_shuttles())
+		if(docking_link_policy(S, D) != DOCK_LINK_BLOCK)
+			continue
+		var/msg = link_block_message(S)
+		if(broadcast)
+			broadcast.announce(msg)
+		else if(user)
+			to_chat(user, "<span class='warning'>[msg]</span>")
+		return TRUE
+	return FALSE
+
+/datum/shuttle/proc/link_block_message(datum/shuttle/S)
+	return "No course can be set while the [S.name] is docked with us."
+
+// The shuttle docked to dock, a destination port aboard src. Null if there's none.
 /datum/shuttle/proc/carried_shuttle_at(obj/docking_port/destination/dock)
 	if(QDELETED(dock))
 		return null
@@ -521,12 +606,7 @@ where it is. A target that departs calls off any approach still under way.
 		return null
 	return P.linked_shuttle
 
-// Would src take S, docked to a destination port aboard it, along on its next move? A shuttle that src sends away
-// first needs no room where src is going.
-/datum/shuttle/proc/will_carry_along(datum/shuttle/S)
-	return TRUE
-
-// Where move_to_dock() puts S, carried along at dock, when src moves so that the turf old_pivot lands on new_pivot, turned clockwise
+// Where S goes, carried along at dock, when src moves so that the turf old_pivot lands on new_pivot, turned clockwise
 // by rotation degrees: list(the turf S's docking port lands on, S's own rotation), or null if that's off the map.
 /datum/shuttle/proc/carried_landing(datum/shuttle/S, obj/docking_port/destination/dock, turf/old_pivot, turf/new_pivot, rotation)
 	var/c = round(cos(rotation), 1)
@@ -538,67 +618,7 @@ where it is. A target that departs calls off any approach still under way.
 	var/turf/landing = new_dock ? get_step(new_dock, new_dir) : null
 	if(!landing)
 		return null
-	var/carried_rotation = 0
-	if(S.can_rotate && S.linked_port.dir != turn(new_dir, 180))
-		carried_rotation = dir2angle(turn(new_dir, 180)) - dir2angle(S.linked_port.dir)
-		if(carried_rotation < 0)
-			carried_rotation += 360
-	return list(landing, carried_rotation)
-
-/* Adds to footprint the turfs src's hull would cover if it moved so that the turf old_pivot lands on new_pivot, turned clockwise by
- * rotation degrees (the transform move_area_to() applies). Then does the same for every shuttle docked to a destination
- * port aboard src, since move_to_dock() carries those along (unless src sends them away first, see will_carry_along()). Returns FALSE as soon as one of those turfs isn't clear.
- * Clear means open space, more than TRANSITIONEDGE tiles inside vz, in no shuttle's area, in neither blocked nor
- * footprint, and crushable by the shuttle landing there.
- * hulls caches each shuttle's hull_turfs() across calls. visited keeps a shuttle from being counted twice.
- */
-/datum/shuttle/proc/add_dock_footprint(list/footprint, turf/old_pivot, turf/new_pivot, rotation, datum/virtual_z/vz, list/shuttle_areas, list/blocked, list/hulls, list/visited)
-	if(!old_pivot || !new_pivot || new_pivot.z != vz.z())
-		return FALSE
-	visited[src] = TRUE
-	var/list/hull = hulls[src]
-	if(!hull)
-		hull = hull_turfs()
-		hulls[src] = hull
-	var/x_lo = vz.x_min + TRANSITIONEDGE + 1
-	var/x_hi = vz.x_max - TRANSITIONEDGE - 1
-	var/y_lo = vz.y_min + TRANSITIONEDGE + 1
-	var/y_hi = vz.y_max - TRANSITIONEDGE - 1
-	var/c = round(cos(rotation), 1)
-	var/s = round(sin(rotation), 1)
-	for(var/turf/T in hull)
-		var/dx = T.x - old_pivot.x
-		var/dy = T.y - old_pivot.y
-		var/nx = new_pivot.x + c * dx + s * dy
-		var/ny = new_pivot.y - s * dx + c * dy
-		if(nx < x_lo || nx > x_hi || ny < y_lo || ny > y_hi)
-			return FALSE
-		var/turf/N = locate(nx, ny, new_pivot.z)
-		if(!istype(N, /turf/space) || blocked[N] || footprint[N])
-			return FALSE
-		var/area/A = N.loc
-		if(shuttle_areas[A] || (!A.shuttle_can_crush && !destroy_everything))
-			return FALSE
-		footprint[N] = TRUE
-
-	for(var/obj/docking_port/destination/dock in docking_ports_aboard)
-		var/datum/shuttle/S = carried_shuttle_at(dock)
-		if(!S || visited[S] || !will_carry_along(S))
-			continue
-		var/list/landing = carried_landing(S, dock, old_pivot, new_pivot, rotation)
-		if(!landing || !S.add_dock_footprint(footprint, get_turf(S.linked_port), landing[1], landing[2], vz, shuttle_areas, blocked, hulls, visited))
-			return FALSE
-	return TRUE
-
-/* The turfs src would cover with pa docked against pb after the given rotation, along with the shuttles docked to it
- * that it carries along, or null if they aren't all clear (see add_dock_footprint()). pa lands on the turf pb faces.
- * Returns an associative list of turfs.
- */
-/datum/shuttle/proc/dock_footprint(obj/docking_port/shuttle/dynamic/pa, obj/docking_port/shuttle/dynamic/pb, rotation, datum/virtual_z/vz, list/shuttle_areas, list/blocked, list/hulls)
-	var/list/footprint = list()
-	if(!add_dock_footprint(footprint, get_turf(pa), get_step(pb, pb.dir), rotation, vz, shuttle_areas, blocked, hulls, list()))
-		return null
-	return footprint
+	return list(landing, S.rotation_to_face(turn(new_dir, 180)))
 
 // Fills shuttle_areas with every shuttle's areas, and blocked with the turfs other shuttles' approaches have reserved
 /datum/shuttle/proc/get_docking_obstacles(list/shuttle_areas, list/blocked)
@@ -610,32 +630,9 @@ where it is. A target that departs calls off any approach still under way.
 			for(var/turf/T in R.footprint)
 				blocked[T] = TRUE
 
-// Docking alongside another shuttle at P: would S, docked to dock aboard src, land clear (see add_dock_footprint())?
-// find_dock_pair() checked the shuttles docked to src when the request was accepted, but another may have docked since.
-/datum/shuttle/proc/carried_shuttle_fits_at_dock(datum/shuttle/S, obj/docking_port/destination/dock, obj/docking_port/P)
-	var/turf/old_pivot = get_turf(linked_port)
-	var/turf/new_pivot = P.get_docking_turf()
-	var/datum/virtual_z/vz = P.get_virtual_z()
-	if(!old_pivot || !new_pivot || !vz)
-		return FALSE
-	var/rotation = 0 // As move_to_dock() works it out
-	if(can_rotate && linked_port.dir != turn(P.dir, 180))
-		rotation = dir2angle(turn(P.dir, 180)) - dir2angle(linked_port.dir)
-		if(rotation < 0)
-			rotation += 360
-	var/list/landing = carried_landing(S, dock, old_pivot, new_pivot, rotation)
-	if(!landing)
-		return FALSE
-	var/list/shuttle_areas = list()
-	var/list/blocked = list()
-	get_docking_obstacles(shuttle_areas, blocked)
-	var/list/visited = list()
-	visited[src] = TRUE
-	return S.add_dock_footprint(list(), get_turf(S.linked_port), landing[1], landing[2], vz, shuttle_areas, blocked, list(), visited)
-
 /* Picks the dynamic ports for src to dock at target with. Returns list(pa, pb, footprint, rotation), or null and sets out_error[1].
  * Both ports must be free and admit the other shuttle, src must be able to turn to line them up, and its hull must land
- * on clear space, along with the hulls of the shuttles docked to it that it carries along.
+ * on clear space, along with the hulls of the shuttles docked to it that it carries along (see /datum/shuttle_move_plan/docking).
  * Ports whose whitelist admits the other shuttle are preferred over the rest (on either side), then pairs that need no rotation.
  */
 /datum/shuttle/proc/find_dock_pair(datum/shuttle/target, list/out_error)
@@ -671,12 +668,16 @@ where it is. A target that departs calls off any approach still under way.
 			var/score = (length(pa.shuttle_whitelist) ? 2 : 0) + (length(pb.shuttle_whitelist) ? 2 : 0) + (rotation ? 0 : 1)
 			if(score <= best_score)
 				continue
-			var/list/footprint = dock_footprint(pa, pb, rotation, vz, shuttle_areas, blocked, hulls)
-			if(!footprint)
-				SDR_DEBUG("skip pa ([pa.x],[pa.y]) / pb ([pb.x],[pb.y]): the hull, or a shuttle docked to it, doesn't fit")
+			// pa lands on the turf pb faces
+			var/datum/shuttle_move_plan/docking/plan = new(src, shuttle_areas, blocked)
+			plan.to_vz = vz
+			plan.hulls = hulls
+			plan.map(get_turf(pa), pb.get_docking_turf(), rotation)
+			if(plan.problem || plan.left_behind.len)
+				SDR_DEBUG("skip pa ([pa.x],[pa.y]) / pb ([pb.x],[pb.y]): [plan.problem || "a shuttle docked to the [name] can't come along"]")
 				continue
 			SDR_DEBUG("candidate pa ([pa.x],[pa.y]) / pb ([pb.x],[pb.y]), rotation [rotation], score [score]")
-			best = list(pa, pb, footprint, rotation)
+			best = list(pa, pb, plan.footprint, rotation)
 			best_score = score
 
 	if(!best && out_error)
@@ -743,9 +744,13 @@ where it is. A target that departs calls off any approach still under way.
 		R.seal_airlocks()
 		docking_announce("Undocking from [R.target.name]. Closing the airlocks at the dock.")
 		R.target.docking_announce("[name] is undocking. Closing the airlocks at the dock.")
+	var/landing = !enters_hyperspace()
 	for(var/datum/shuttle_dock_request/V in visiting_requests)
 		if(V.state == SDR_STATE_INBOUND)
 			V.initiator.docking_announce("[name] is preparing to depart. Our approach will be called off if it leaves before we dock.")
+		else if(V.state == SDR_STATE_DOCKED && will_carry_along(V.initiator, D, landing))
+			V.initiator.docking_announce("[name] is departing for [D.areaname] and will take us along.")
+			docking_announce("Departing with [V.initiator.name] docked.")
 		else if(V.state == SDR_STATE_DOCKED)
 			V.seal_airlocks()
 			V.initiator.docking_announce("[name] is departing and will release us. Closing the airlocks at the dock.")
@@ -754,13 +759,14 @@ where it is. A target that departs calls off any approach still under way.
 // Called by actually_travel_to() once a departure countdown has run out and nothing stopped src from leaving.
 // Calls off approaches to src, and closes the doors at docks made during the countdown.
 /datum/shuttle/proc/docking_departure_committed(obj/docking_port/D)
+	var/landing = !enters_hyperspace()
 	for(var/datum/shuttle_dock_request/V in visiting_requests.Copy())
 		if(V.state == SDR_STATE_INBOUND)
 			V.abort_approach("[name] is departing.")
-		else if(V.state == SDR_STATE_DOCKED)
+		else if(V.state == SDR_STATE_DOCKED && !will_carry_along(V.initiator, D, landing))
 			V.seal_airlocks()
 
-// Called by move_to_dock() after src moved from old_port to D. old_port and D are the same port when src was carried
+// Called after src moved from old_port to D (see /datum/shuttle_move/proc/arrive()). old_port and D are the same port when src was carried
 // along by the shuttle that port is aboard, but src still moved away from whoever docked with it.
 /datum/shuttle/proc/docking_moved(obj/docking_port/old_port, obj/docking_port/D)
 	var/datum/shuttle_dock_request/R = active_dock
@@ -770,11 +776,10 @@ where it is. A target that departs calls off any approach still under way.
 		else if(R.state == SDR_STATE_DOCKED || D != transit_port)
 			// Left the dock, or went somewhere other than the dock or the transit on the way to it
 			R.end("Undocked from [R.target.name].", "[name] has undocked.")
+	// Shuttles docked alongside came along, or were let go before the move (see release_docked_shuttle())
 	for(var/datum/shuttle_dock_request/V in visiting_requests.Copy())
 		if(V.state == SDR_STATE_INBOUND)
 			V.abort_approach("[name] has departed.")
-		else
-			V.end("[name] has released us.", "Released [V.initiator.name].")
 	if(old_port != D && (old_port in temporary_destinations))
 		discard_dock_destination(old_port)
 
